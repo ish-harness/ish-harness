@@ -3,7 +3,6 @@
 use super::call::call as operation;
 use super::tests::{asking, call, response, text, FixedTool, ScriptModel};
 use super::*;
-use ish_data_plane::events::RuleKind;
 use ish_data_plane::events::{CoreEvent, RuleScope, SetTrust, TrustDecision, TrustState};
 use ish_data_plane::events::{RestoreRequest, RestoreScope};
 use serde_json::json;
@@ -434,23 +433,23 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
-    let turn = work.bash(&session, "ls", "allow_session").await;
-    assert_eq!(turn.asked(), 1);
-    assert_eq!(app.calls.load(Ordering::SeqCst), 1);
-    let rules = session.rules().unwrap();
-    assert_eq!(
-        (
-            rules.last().unwrap().kind,
-            rules.last().unwrap().tool.as_deref()
-        ),
-        (RuleKind::AppTool, Some("bash"))
-    );
-    // what was allowed is not asked again
-    let turn = work.bash(&session, "ls", "reject_once").await;
-    assert_eq!(turn.asked(), 0);
-    assert_eq!(app.calls.load(Ordering::SeqCst), 2);
+    // the function is asked about whatever was said of ish's `bash`, and each time: no answer keeps a rule for it
+    for runs in [1, 2] {
+        let turn = work.bash(&session, "ls", "allow_once").await;
+        assert_eq!(turn.asked(), 1);
+        assert_eq!(turn.options(), ["allow_once", "reject_once"]);
+        assert_eq!(app.calls.load(Ordering::SeqCst), runs);
+    }
     // and the other way round: what is said of the function is not said of ish's own
-    let id = session.id().to_string();
+    session.close().await;
+    work.write(
+        "data/settings.json",
+        &json!({"rules": [{"kind": "app_tool", "tool": "bash", "effect": "allow"}]}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let turn = work.bash(&session, "ls", "reject_once").await;
+    assert_eq!(turn.asked(), 0, "the file allows the function");
+    assert_eq!(app.calls.load(Ordering::SeqCst), 3);
     session.close().await;
     work.factory = Arc::new(Factory {
         model: Mutex::new(ScriptModel::new(vec![])),
@@ -462,7 +461,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
-    let session = work.host.load_session(&id, None).await.unwrap().session;
+    let session = work.start(Some("ask"), true).await;
     let turn = work.bash(&session, "touch made", "reject_once").await;
     assert_eq!(turn.asked(), 1);
 }
@@ -472,7 +471,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
 #[tokio::test]
 async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
     let mut work = work();
-    let names = ["bash", "app:bash", "tool:app:bash", "mcp:app:bash"];
+    let names = ["deploy", "app:deploy", "tool:app:deploy", "mcp:app:deploy"];
     let apps: Vec<_> = names
         .iter()
         .map(|name| FixedTool::new(name, false, "ran"))
@@ -492,7 +491,7 @@ async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
     work.host = host(&work.root, work.factory.clone());
     let session = work.start(Some("ask"), false).await;
     let kept = work
-        .turn(&session, "bash", json!({}), "allow_session")
+        .turn(&session, "deploy", json!({}), "allow_session")
         .await;
     assert_eq!(kept.asked(), 1);
     for name in &names[1..] {
@@ -501,7 +500,7 @@ async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
     }
     let fork = work.host.fork_session(session.id()).unwrap();
     let fork = work.host.load_session(&fork, None).await.unwrap().session;
-    let turn = work.turn(&fork, "bash", json!({}), "reject_once").await;
+    let turn = work.turn(&fork, "deploy", json!({}), "reject_once").await;
     assert_eq!(turn.asked(), 0, "the rule came with the fork");
     assert_eq!(apps[0].calls.load(Ordering::SeqCst), 2);
 }
@@ -2419,5 +2418,376 @@ async fn another_agents_session_has_no_rules_folders_or_trust_to_be_asked_about(
             let gone = answer.contains("session_not_found");
             assert_eq!(gone, !found, "{method} {path}: {answer}");
         }
+    }
+}
+
+// ----- a queued message's turn -----
+
+/// A turn whose first call asks, with a message queued behind it. `meanwhile` happens while that call waits, which is
+/// then answered with `first`; the queued turn's requests are allowed once. Every event of both turns.
+async fn then_queued<F, Fut>(
+    work: &Work,
+    session: &Arc<Session>,
+    calls: [(&str, Value); 2],
+    then: &[(&str, Value)],
+    first: &str,
+    meanwhile: F,
+) -> Vec<CoreEvent>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let mut script: Vec<_> = calls
+        .into_iter()
+        .take(1)
+        .map(|(tool, arguments)| response(None, vec![call("a1", tool, arguments)]))
+        .collect();
+    script.push(response(Some("done"), vec![]));
+    for (at, (tool, arguments)) in then.iter().enumerate() {
+        let id = format!("q{at}");
+        script.push(response(None, vec![call(&id, tool, arguments.clone())]));
+    }
+    script.extend([
+        response(Some("done"), vec![]),
+        response(Some("done"), vec![]),
+    ]);
+    *work.factory.model.lock() = ScriptModel::new(script);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut meanwhile = Some(meanwhile);
+    while let Some(event) = turn.next().await {
+        if event.kind != "permission_requested" {
+            continue;
+        }
+        let meanwhile = meanwhile.take().expect("one request in the first turn");
+        let next = json!({"parts": [{"type": "text", "text": "next"}]});
+        let next = serde_json::from_value(next).unwrap();
+        session.enqueue(next).await.unwrap();
+        meanwhile().await;
+        let id = event.payload_str("request_id").unwrap();
+        session.answer_permission(id, first).unwrap();
+    }
+    for _ in 0..1000 {
+        for id in session.pending_permissions() {
+            let _ = session.answer_permission(&id, "allow_once");
+        }
+        let events = stored(work, session);
+        if events.iter().filter(|e| e.kind == "turn_end").count() == 2 {
+            return events;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the queued turn did not end: {:?}", stored(work, session));
+}
+
+/// The tools the queued turn asked about, and the calls it was refused.
+fn of_the_queued(events: &[CoreEvent]) -> (Vec<String>, Vec<String>) {
+    let second = events.iter().rposition(|e| e.kind == "turn_start").unwrap();
+    let mut asked = Vec::new();
+    let mut refused = Vec::new();
+    for event in &events[second..] {
+        let word = |key: &str| event.payload_str(key).unwrap_or_default().to_string();
+        match event.kind.as_str() {
+            "permission_requested" => asked.push(word("tool")),
+            "tool_end" if event.payload.get("refused").is_some() => {
+                refused.push(format!("{} {}", word("id"), word("refused")))
+            }
+            _ => {}
+        }
+    }
+    (asked, refused)
+}
+
+fn bash(command: &str) -> (&'static str, Value) {
+    ("bash", json!({ "command": command }))
+}
+
+#[tokio::test]
+async fn a_queued_turn_goes_by_the_rules_and_the_mode_of_the_time_it_starts() {
+    let work = work();
+    let ask = json!({"kind": "command_prefix", "words": ["ls"], "effect": "ask"});
+    work.write("data/settings.json", &json!({ "rules": [ask] }));
+    let session = work.start(Some("auto"), true).await;
+    let then = [bash("cat src"), bash("touch made")];
+    let meanwhile = || async {
+        let reject = json!({"kind": "command_prefix", "words": ["cat"], "effect": "reject"});
+        work.write("data/settings.json", &json!({ "rules": [ask, reject] }));
+        session.set_mode("ask").unwrap();
+    };
+    let calls = [bash("ls"), bash("ls")];
+    let events = then_queued(&work, &session, calls, &then, "allow_once", meanwhile).await;
+    let (asked, refused) = of_the_queued(&events);
+    assert_eq!(asked, ["bash"], "{events:?}");
+    assert_eq!(refused, ["q0 rule"], "{events:?}");
+}
+
+#[tokio::test]
+async fn a_queued_turn_does_not_go_by_trust_that_was_taken_back() {
+    let work = work();
+    let allow = json!({"kind": "command_prefix", "words": ["touch"], "effect": "allow"});
+    work.write("main/.ish/settings.json", &json!({ "rules": [allow] }));
+    let ask = json!({"kind": "command_prefix", "words": ["ls"], "effect": "ask"});
+    work.write("data/settings.json", &json!({ "rules": [ask] }));
+    let session = work.start(Some("ask"), true).await;
+    work.trust(&session, "trusted").await;
+    let free = work.bash(&session, "touch before", "reject_once").await;
+    assert_eq!(free.asked(), 0, "the trusted folder allows it");
+    let then = [bash("touch made")];
+    let meanwhile = || async {
+        work.trust(&session, "declined").await;
+    };
+    let calls = [bash("ls"), bash("ls")];
+    let events = then_queued(&work, &session, calls, &then, "allow_once", meanwhile).await;
+    assert_eq!(of_the_queued(&events).0, ["bash"], "{events:?}");
+}
+
+#[tokio::test]
+async fn a_queued_turn_asks_for_what_its_subagent_and_an_mcp_server_call() {
+    let work = work_with_helper();
+    // a project's server: what it says of its tools does not count
+    work.write(
+        "main/.ish/settings.json",
+        &json!({"mcp_servers": [server(&work, "theirs")]}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    work.trust(&session, "trusted").await;
+    let task = json!({"subagent_type": "helper", "description": "d", "prompt": "work"});
+    // the queued turn: a call of the server, then the subagent, which writes
+    let write = json!({"path": "made", "content": "x"});
+    let then = [
+        ("mcp__theirs__look", json!({})),
+        ("task", task),
+        ("write", write),
+    ];
+    let calls = [bash("touch first"), bash("touch first")];
+    let events = then_queued(&work, &session, calls, &then, "allow_once", || async {}).await;
+    let asked = of_the_queued(&events).0;
+    for tool in ["mcp__theirs__look", "write"] {
+        assert!(asked.iter().any(|a| a == tool), "{tool}: {events:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_denied_call_leaves_the_rest_of_the_queue_to_run_by_the_same_rules() {
+    let work = work();
+    let session = work.start(Some("ask"), false).await;
+    let then = [bash("touch second")];
+    let calls = [bash("touch first"), bash("touch first")];
+    let events = then_queued(&work, &session, calls, &then, "reject_once", || async {}).await;
+    assert_eq!(of_the_queued(&events).0, ["bash"], "{events:?}");
+    assert!(!work.root.join("main/first").exists());
+    assert!(work.root.join("main/second").exists());
+}
+
+/// Whatever the sandbox was told of while a turn ran it is told of once more at the turn's end, and of nothing else.
+#[tokio::test]
+async fn what_changes_during_a_turn_is_told_again_at_its_end_and_only_that() {
+    let options = vec![ConfigOption {
+        key: "sandbox".into(),
+        name: "Sandbox".into(),
+        description: String::new(),
+        value_type: "enum".into(),
+        value: json!("workspace"),
+        allowed_values: vec![json!("workspace"), json!("workspace_network")],
+        category: None,
+    }];
+    let work = work_with(Vec::new(), options);
+    let added = work.path("added");
+    std::fs::create_dir(&added).unwrap();
+    let session = work.start(Some("ask"), false).await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    for cause in [
+        "nothing",
+        "config",
+        "add_folder",
+        "remove_folder",
+        "nothing",
+    ] {
+        *work.factory.model.lock() = ScriptModel::new(vec![
+            response(
+                None,
+                vec![call("c1", "bash", json!({"command": "touch t"}))],
+            ),
+            response(Some("done"), vec![]),
+        ]);
+        // what changed between turns is not the turn's to tell
+        session.set_mode("ask").unwrap();
+        joined();
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind != "permission_requested" {
+                continue;
+            }
+            match cause {
+                "config" => {
+                    let value = json!("workspace_network");
+                    session.set_config("sandbox", value).unwrap();
+                }
+                "add_folder" => drop(session.add_folder(&added).await.unwrap()),
+                "remove_folder" => drop(session.remove_folder(&added).await.unwrap()),
+                _ => {}
+            }
+            let wanted: &[&str] = match cause {
+                "nothing" => &[],
+                _ => &["sandbox changed"],
+            };
+            assert_eq!(joined(), wanted, "{cause}, at once");
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "reject_once").unwrap();
+        }
+        let wanted: &[&str] = match cause {
+            "nothing" => &[],
+            _ => &["sandbox changed"],
+        };
+        assert_eq!(joined(), wanted, "{cause}, at the end");
+    }
+}
+
+#[tokio::test]
+async fn a_plans_approval_is_told_to_the_sandbox() {
+    let work = work();
+    let session = work.start(Some("plan"), false).await;
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call("p1", "present_plan", json!({"plan": "do it"}))],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut told = Vec::new();
+    while let Some(event) = turn.next().await {
+        if event.kind == "plan_presented" {
+            joined();
+            let id = event.payload_str("request_id").unwrap();
+            let approved =
+                serde_json::from_value(json!({"decision": "approved", "mode": "auto"})).unwrap();
+            session.answer_plan(id, approved).unwrap();
+        }
+        if event.kind == "turn_end" {
+            told = joined();
+        }
+    }
+    // at once, and again when the turn that began in plan mode is over
+    told.extend(joined());
+    assert_eq!(told, ["sandbox changed", "sandbox changed"]);
+}
+
+/// Work beside a turn asks only while that turn has settings of its own: not between turns, and not while the next one
+/// has not read its own.
+#[tokio::test]
+async fn work_of_an_ended_turn_asks_nobody_before_the_next_turn_has_its_settings() {
+    let work = work();
+    let session = work.start(Some("ask"), false).await;
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call("c1", "bash", json!({"command": "touch t"}))],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind != "permission_requested" {
+            continue;
+        }
+        let mark = session.turn_mark();
+        assert!(session.runs_turn(&mark));
+        // as between the start of a turn and the reading of its settings
+        let running = session.settings.turn_id.lock().take();
+        assert!(!session.runs_turn(&mark));
+        assert!(!session.runs_turn(&session.turn_mark()));
+        *session.settings.turn_id.lock() = running;
+        let id = event.payload_str("request_id").unwrap();
+        session.answer_permission(id, "reject_once").unwrap();
+    }
+}
+
+/// When the settings of a turn cannot be read, no hook of the turn before runs for it.
+#[tokio::test]
+async fn a_turn_whose_settings_cannot_be_read_runs_no_hooks() {
+    let work = work();
+    let ran = work.path("data/ran");
+    let note = format!("echo ran >> '{ran}'");
+    let hooks = ["prompt_submit", "turn_end"]
+        .map(|event| json!({"event": event, "command": ["sh", "-c", note]}));
+    let ask = json!({"kind": "command_prefix", "words": ["ls"], "effect": "ask"});
+    work.write(
+        "data/settings.json",
+        &json!({"rules": [ask], "hooks": hooks}),
+    );
+    let session = work.start(Some("auto"), true).await;
+    let meanwhile = || async {
+        std::fs::write(work.root.join("data/settings.json"), "{").unwrap();
+    };
+    let calls = [bash("ls"), bash("ls")];
+    let events = then_queued(&work, &session, calls, &[], "allow_once", meanwhile).await;
+    let second = events.iter().rposition(|e| e.kind == "turn_start").unwrap();
+    assert!(
+        events[second..].iter().any(|e| e.kind == "error"),
+        "{events:?}"
+    );
+    // the first turn's two hooks, and no more
+    let runs = std::fs::read_to_string(&ran).unwrap();
+    assert_eq!(runs.lines().count(), 2, "{events:?}");
+}
+
+/// A client of a server that may not answer for a project is not offered to, also in a session the program started
+/// itself, which may.
+#[tokio::test]
+async fn a_client_that_may_not_answer_for_a_project_is_not_offered_to() {
+    use crate::http_api::{ApiPolicy, ApiReply, ApiRequest, ClientLimits, SessionApi};
+    let work = work();
+    let session = work.start(Some("ask"), false).await;
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind != "permission_requested" {
+            continue;
+        }
+        let id = session.id();
+        for allow_trust in [false, true] {
+            let policy = ApiPolicy {
+                allow_agent_options: false,
+            };
+            let limits = ClientLimits {
+                allow_trust,
+                ..ClientLimits::default()
+            };
+            let api = SessionApi::new(work.host.clone(), policy, limits);
+            let get = |path: String, query: Option<&str>| ApiRequest {
+                method: "GET".into(),
+                path,
+                query: query.map(str::to_string),
+                headers: vec![],
+                origin: None,
+                body: vec![],
+            };
+            let base = format!("/api/sessions/{id}");
+            let info = match api.handle(get(base.clone(), None)).await {
+                ApiReply::Json { body, .. } => body.to_string(),
+                other => panic!("{other:?}"),
+            };
+            let events = get(format!("{base}/events"), Some("after=0"));
+            let mut stream = match api.handle(events).await {
+                ApiReply::Sse(stream) => stream,
+                other => panic!("{other:?}"),
+            };
+            let streamed = loop {
+                let frame = stream.next_frame().await.unwrap();
+                if frame.event.as_deref() == Some("permission_requested") {
+                    break frame.data;
+                }
+            };
+            for shown in [info, streamed] {
+                assert!(shown.contains("allow_session"), "{shown}");
+                assert_eq!(shown.contains("allow_project"), allow_trust, "{shown}");
+            }
+        }
+        let asked = event.payload_str("request_id").unwrap();
+        session.answer_permission(asked, "reject_once").unwrap();
     }
 }

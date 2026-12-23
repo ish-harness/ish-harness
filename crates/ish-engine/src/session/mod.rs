@@ -219,6 +219,11 @@ pub trait SessionFactory: Send + Sync {
     fn functions(&self) -> Option<String> {
         None
     }
+    /// The name under which a rule kept for a project about a function of the application is kept and found again:
+    /// applications of one name share such rules in a folder.
+    fn rules_owner(&self) -> String {
+        self.agent_info().0
+    }
     /// `(name, version)` for ACP `agentInfo`.
     fn agent_info(&self) -> (String, String) {
         ("ish".to_string(), env!("CARGO_PKG_VERSION").to_string())
@@ -3776,6 +3781,8 @@ pub struct FnSessionFactory {
     pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The folder a session that asks for this one keeps, or why it is refused.
     pub folder: Option<FolderFn>,
+    /// The agent's name, for [`SessionFactory::rules_owner`]; else the one of `info`.
+    pub rules_owner: Option<String>,
 }
 
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
@@ -3797,6 +3804,7 @@ impl FnSessionFactory {
             secret_env_names: Vec::new(),
             secrets: Arc::new(Vec::new),
             folder: None,
+            rules_owner: None,
         }
     }
 }
@@ -3828,6 +3836,11 @@ impl SessionFactory for FnSessionFactory {
     }
     fn agent_info(&self) -> (String, String) {
         self.info.clone()
+    }
+    fn rules_owner(&self) -> String {
+        self.rules_owner
+            .clone()
+            .unwrap_or_else(|| self.info.0.clone())
     }
     fn end_jobs_on_close(&self) -> bool {
         self.end_jobs_on_close

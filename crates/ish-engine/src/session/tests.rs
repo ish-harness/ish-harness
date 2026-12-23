@@ -422,15 +422,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .iter()
         .map(|o| o["option_id"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        options,
-        [
-            "allow_once",
-            "allow_session",
-            "reject_once",
-            "reject_session"
-        ]
-    );
+    assert_eq!(options, ["allow_once", "reject_once"]);
     // an unknown option is an error and the request stays pending
     let id = request.payload["request_id"].as_str().unwrap().to_string();
     let err = session.answer_permission(&id, "maybe").unwrap_err();

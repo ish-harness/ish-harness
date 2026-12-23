@@ -11,6 +11,7 @@ use ish_data_plane::events::{
 };
 use ish_data_plane::paths::canonicalize;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 /// The most folders added to a session's working folder.
 const MAX_ADDED_FOLDERS: usize = 16;
@@ -251,6 +252,7 @@ impl Session {
 
     /// The folders, the working folder, the mode or `interactive` have changed.
     pub(super) fn sandbox_changed(&self) {
+        self.settings.changed.store(true, Ordering::SeqCst);
         #[cfg(test)]
         self.settings.joined.lock().push("sandbox changed".into());
     }
