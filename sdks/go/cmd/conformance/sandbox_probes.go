@@ -224,7 +224,7 @@ func containerSession() (map[string]any, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(folder)
-	sandbox, err := ish.NewSandbox(ish.SandboxOptions{Container: &types.ContainerOptions{Image: "img:1", Engine: types.ContainerEnginePodman, MountWorkspace: true}})
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{Container: &types.ContainerOptions{Image: "img:1", Engine: new(types.ContainerEnginePodman), MountWorkspace: new(true)}})
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +261,7 @@ func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]a
 		return nil, err
 	}
 	return map[string]any{
-		"shared_workspace":     refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: types.SandboxScopeShared, MountWorkspace: true}),
+		"shared_workspace":     refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: new(types.SandboxScopeShared), MountWorkspace: new(true)}),
 		"session":              session,
 		"with_root_dir":        refusal(ish.SandboxOptions{RootDir: new("/x")}, types.ContainerOptions{Image: "img:1"}),
 		"with_folder_limit":    refusal(ish.SandboxOptions{MaxMemoryBytes: new(1)}, types.ContainerOptions{Image: "img:1"}),

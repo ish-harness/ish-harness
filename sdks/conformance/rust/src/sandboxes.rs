@@ -6,9 +6,10 @@ use ish_harness::errors::{
     Error, SandboxGoneError, SandboxUnavailableDetails, SandboxUnavailableError,
 };
 use ish_harness::types::{
-    ContainerEngine, ContainerOptions, HostModelRequest, ModelResponse, SandboxCommand,
-    SandboxCommandResult, SandboxDownload, SandboxExecuteRequest, SandboxFile, SandboxFileProblem,
-    SandboxMode, SandboxScope, SandboxSession, SandboxUpload, SessionStartRequest, ToolCall,
+    AgentSessionOptions, ContainerEngine, ContainerOptions, HostModelRequest, ModelResponse,
+    SandboxCommand, SandboxCommandResult, SandboxDownload, SandboxExecuteRequest, SandboxFile,
+    SandboxFileProblem, SandboxMode, SandboxScope, SandboxSession, SandboxUpload,
+    SessionStartRequest, ToolCall,
 };
 use ish_harness::{
     Agent, ModelChunks, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions,
@@ -190,21 +191,22 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
 fn container_session() -> Result<Value, InvokeError> {
     let folder =
         std::env::temp_dir().join(format!("ish-container-session-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|error| InvokeError::new(error.to_string()))?;
     let container = ContainerOptions::new()
         .image("img:1")
         .engine(ContainerEngine::PODMAN)
         .mount_workspace(true);
     let sandbox = Sandbox::new(SandboxOptions::new().container(container))?;
     let agent = Agent::new()
-        .model_handler(|_: HostModelRequest, _: &ModelChunks| {
+        .model_handler(|_: HostModelRequest, _: ModelChunks| {
             Ok(ModelResponse::new().content("done"))
         })
         .sandbox(&sandbox);
     let options = |mode| {
-        SessionStartRequest::new()
+        let options = AgentSessionOptions::new()
             .cwd(folder.to_string_lossy())
-            .sandbox(mode)
+            .sandbox(mode);
+        SessionStartRequest::new().options(options)
     };
     let refused = failure(agent.start_session_with(options(SandboxMode::OFF)))["code"].clone();
     let session = agent.start_session_with(options(SandboxMode::CONTAINER))?;

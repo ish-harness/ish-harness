@@ -165,14 +165,23 @@ final class SandboxCases {
     return failure(() -> new Sandbox(options.withContainer(container)));
   }
 
+  private static SessionStartRequest inFolder(java.nio.file.Path folder, SandboxMode sandbox) {
+    return new SessionStartRequest().withOptions(new AgentSessionOptions().withCwd(folder.toString()).withSandbox(sandbox));
+  }
+
   /** The folder of a session is mounted in its container, and its sandbox option has the one value of that. */
-  private static ObjectNode containerSession() throws java.io.IOException {
-    java.nio.file.Path folder = java.nio.file.Files.createTempDirectory("ish-container-session-");
+  private static ObjectNode containerSession() {
+    java.nio.file.Path folder;
+    try {
+      folder = java.nio.file.Files.createTempDirectory("ish-container-session-");
+    } catch (java.io.IOException error) {
+      throw new java.io.UncheckedIOException(error);
+    }
     ContainerOptions container = new ContainerOptions().withImage("img:1").withEngine(ContainerEngine.PODMAN).withMountWorkspace(true);
     try (Sandbox sandbox = new Sandbox(new SandboxOptions().withContainer(container))) {
       Agent agent = new Agent().withSandbox(sandbox).withModelHandler((request, chunks) -> new ModelResponse().withContent("done"));
-      ObjectNode refused = failure(() -> agent.startSession(new SessionStartRequest().withCwd(folder.toString()).withSandbox(SandboxMode.OFF)));
-      try (AgentSession session = agent.startSession(new SessionStartRequest().withCwd(folder.toString()).withSandbox(SandboxMode.CONTAINER))) {
+      ObjectNode refused = failure(() -> agent.startSession(inFolder(folder, SandboxMode.OFF)));
+      try (AgentSession session = agent.startSession(inFolder(folder, SandboxMode.CONTAINER))) {
         SandboxState state = session.info().getSandbox();
         ObjectNode out = obj().put("mode", state.getMode().toString()).put("files", state.getFiles().toString()).put("network", state.getNetwork().toString())
             .put("backend", state.getBackend().toString()).put("write_roots", state.getWriteRoots().size());
@@ -180,12 +189,12 @@ final class SandboxCases {
         return out;
       }
     } finally {
-      java.nio.file.Files.deleteIfExists(folder);
+      folder.toFile().delete();
     }
   }
 
   /** What a container is refused for before any engine is asked. */
-  static JsonNode containerOptions(JsonNode testCase) throws java.io.IOException {
+  static JsonNode containerOptions(JsonNode testCase) {
     ObjectNode out = obj();
     out.set("shared_workspace", refusal(new ContainerOptions().withImage("img:1").withScope(SandboxScope.SHARED).withMountWorkspace(true), new SandboxOptions()));
     out.set("session", containerSession());
