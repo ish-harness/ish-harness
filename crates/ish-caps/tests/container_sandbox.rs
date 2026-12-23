@@ -3,8 +3,8 @@
 //! fails when the engine does. Whether a real engine keeps a container closed is not shown here.
 
 use ish_caps::backend::{
-    ContainerOptions, ContainerPlaces, EngineKind, Mount, Sandbox, SeparateSandbox,
-    SeparateSettings, SANDBOX_GONE, SANDBOX_UNAVAILABLE,
+    ContainerOptions, ContainerPlaces, EngineKind, Sandbox, SeparateSandbox, SeparateSettings,
+    SANDBOX_UNAVAILABLE,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -151,7 +151,7 @@ async fn making_a_sandbox_starts_nothing() {
 #[cfg(unix)]
 mod inside {
     use super::*;
-    use ish_caps::backend::{FileError, Upload};
+    use ish_caps::backend::{FileError, Mount, Upload, SANDBOX_GONE};
     use ish_caps::jobs::with_job_owner;
     use ish_caps::{LocalSandbox, ToolSelection};
     use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError};
