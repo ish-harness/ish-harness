@@ -206,6 +206,11 @@ pub trait SandboxPlaces: Send + Sync + Debug {
     /// Whether every session has a sandbox of its own.
     fn per_session(&self) -> bool;
 
+    /// What a model should know about the place beyond its working folder: a sentence each.
+    fn about(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The session ended for good: its sandbox is removed, when it has one of its own.
     async fn close_session(&self, session: &str) -> Vec<String>;
 

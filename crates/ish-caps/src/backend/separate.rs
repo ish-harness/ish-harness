@@ -55,6 +55,9 @@ pub struct SeparateSettings {
     pub folders: Vec<String>,
 }
 
+/// The most a list of skill files may take.
+const SKILL_LIST_BYTES: u64 = 1024 * 1024;
+
 /// A sandbox behind a backend. Copies share its places and jobs.
 #[derive(Clone, Debug)]
 pub struct SeparateSandbox {
@@ -227,6 +230,53 @@ impl SeparateSandbox {
     /// Removes the sandbox. Returns what could not be removed.
     pub async fn close(&self) -> Vec<String> {
         self.places.close().await
+    }
+
+    /// What the system text says about where the tools work.
+    pub fn prompt_note(&self) -> String {
+        let mut note = format!(
+            "Your commands and file tools run in a sandbox, apart from the user's machine. Its working folder is `{}`.",
+            self.working_dir()
+        );
+        for sentence in self.places.about() {
+            note.push(' ');
+            note.push_str(&sentence);
+        }
+        note
+    }
+
+    /// The `SKILL.md` files of `folders`, paths in the working folder: the folder of each and its text.
+    pub async fn skills(&self, folders: &[&str]) -> Result<Vec<(String, String)>> {
+        let place = self.place();
+        let names = folders.iter().map(|folder| quote(folder));
+        let body = format!(
+            r#"cd {} || exit 0
+for d in {}; do
+  for f in "$d"/SKILL.md "$d"/*/SKILL.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
+done
+exit 0"#,
+            quote(self.working_dir()),
+            names.collect::<Vec<_>>().join(" ")
+        );
+        let (_, listed) = Self::capture(place.as_ref(), &body, SKILL_LIST_BYTES).await?;
+        let mut paths = String::from_utf8_lossy(&listed)
+            .lines()
+            .map(|line| self.resolve(line))
+            .collect::<Result<Vec<_>, _>>()?;
+        paths.sort();
+        paths.dedup();
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let files = place.download_files(paths.clone()).await?;
+        Ok(paths
+            .iter()
+            .zip(files)
+            .filter_map(|(path, file)| {
+                let folder = path.strip_suffix("/SKILL.md")?.to_string();
+                Some((folder, String::from_utf8_lossy(&file.ok()?).into_owned()))
+            })
+            .collect())
     }
 
     /// The sandbox of the session this work belongs to.

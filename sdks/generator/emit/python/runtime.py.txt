@@ -216,7 +216,7 @@ def _fits_object(arg: Any) -> bool:
 
 
 def _fits_text(arg: Any) -> bool:
-    return typing.get_origin(arg) is typing.Literal or str in getattr(arg, "__mro__", ())
+    return arg is bytes or typing.get_origin(arg) is typing.Literal or str in getattr(arg, "__mro__", ())
 
 
 _FITS: dict[type, Callable[[Any], bool]] = {dict: _fits_object, str: _fits_text}

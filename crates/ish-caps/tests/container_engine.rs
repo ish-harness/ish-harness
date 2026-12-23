@@ -1,7 +1,7 @@
 //! What only a real engine can show about containers as sandboxes. It looks for `docker` and `podman`:
 //!
-//! * one that is not installed or does not answer is reported as "not run here", unless `ISH_TEST_ENGINES` names it
-//!   (`docker,podman`): then its absence is a failure;
+//! * one that is not installed or does not answer is reported as "not run here", unless `ISH_REQUIRE_ENGINES` names it
+//!   (`docker,podman-rootless`): then its absence is a failure, and with `-rootless` so is an engine that runs as root;
 //! * with one that answers every check below has to pass; a check that cannot be made (no image, say) is a failure.
 //!
 //! `ISH_TEST_IMAGES` names the images, separated by commas; `debian:bookworm-slim` (`dash`) and `busybox:stable`
@@ -253,8 +253,26 @@ async fn sessions(bench: &Bench) {
     assert_eq!(bench.containers(), Vec::<String>::new());
 }
 
+/// What the engine says about running without root; panics when it does not say.
+fn rootless(kind: EngineKind) -> bool {
+    match kind {
+        EngineKind::Docker => {
+            ask("docker", &["info", "--format", "{{.SecurityOptions}}"]).contains("name=rootless")
+        }
+        EngineKind::Podman => {
+            ask(
+                "podman",
+                &["info", "--format", "{{.Host.Security.Rootless}}"],
+            ) == "true"
+        }
+    }
+}
+
 async fn on(kind: EngineKind) {
     let engine = kind.name();
+    let required = listed("ISH_REQUIRE_ENGINES", "");
+    let without_root = format!("{engine}-rootless");
+    let must_be_rootless = required.contains(&without_root);
     let answered = Command::new(engine).arg("info").output();
     let there = answered.as_ref().is_ok_and(|done| done.status.success());
     if !there {
@@ -263,13 +281,24 @@ async fn on(kind: EngineKind) {
             Err(error) => error.to_string(),
         };
         assert!(
-            !listed("ISH_TEST_ENGINES", "").contains(&engine.to_string()),
-            "{engine} was asked for and does not answer: {why}"
+            !must_be_rootless && !required.iter().any(|name| name == engine),
+            "ISH_REQUIRE_ENGINES names {engine}, which does not answer: {why}"
         );
         println!("not run here: {engine} does not answer ({why})");
         return;
     }
-    for image in listed("ISH_TEST_IMAGES", "debian:bookworm-slim,busybox:stable") {
+    let rootless = rootless(kind);
+    assert!(
+        rootless || !must_be_rootless,
+        "ISH_REQUIRE_ENGINES names {without_root}, and this {engine} runs as root"
+    );
+    println!(
+        "{engine}: {}",
+        if rootless { "without root" } else { "as root" }
+    );
+    let images = listed("ISH_TEST_IMAGES", "debian:bookworm-slim,busybox:stable");
+    assert!(!images.is_empty(), "ISH_TEST_IMAGES names no image");
+    for image in images {
         let bench = Bench {
             kind,
             image: image.clone(),
@@ -296,4 +325,15 @@ async fn with_docker() {
 #[tokio::test]
 async fn with_podman() {
     on(EngineKind::Podman).await;
+}
+
+/// A name nobody looks for would require nothing.
+#[test]
+fn the_required_engines_are_ones_this_looks_for() {
+    for name in listed("ISH_REQUIRE_ENGINES", "") {
+        assert!(
+            ["docker", "docker-rootless", "podman", "podman-rootless"].contains(&name.as_str()),
+            "ISH_REQUIRE_ENGINES names '{name}', which is no engine this test knows"
+        );
+    }
 }

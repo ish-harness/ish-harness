@@ -544,6 +544,54 @@ mod inside {
         sandbox.close().await;
     }
 
+    /// Skills are looked for in the sandbox alone, and the model is told what the place is.
+    #[tokio::test]
+    async fn skills_come_from_inside_and_the_note_says_what_the_place_is() {
+        let engine = Engine::new();
+        let shared = engine.home.path().join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        let work = engine.home.path().join("work dir");
+        std::fs::create_dir_all(&work).unwrap();
+        let sandbox = engine.sandbox(|options| {
+            options.working_dir = work.to_string_lossy().into_owned();
+            options.mounts = vec![Mount {
+                source: shared.clone(),
+                target: "/data".into(),
+                writable: false,
+            }];
+        });
+        assert!(sandbox.skills(&["skills"]).await.unwrap().is_empty());
+        for (path, text) in [
+            ("skills/b c/SKILL.md", "second"),
+            ("skills/a/SKILL.md", "first"),
+            ("skills/a/other.md", "no skill"),
+            (".ish/skills/SKILL.md", "one alone"),
+        ] {
+            sandbox.tool_write(path, text).await.unwrap();
+        }
+        let found = sandbox.skills(&["skills", ".ish/skills", "none"]).await;
+        let folder = |name: &str| work.join(name).to_string_lossy().into_owned();
+        assert_eq!(
+            found.unwrap(),
+            [
+                (folder(".ish/skills"), "one alone".to_string()),
+                (folder("skills/a"), "first".to_string()),
+                (folder("skills/b c"), "second".to_string()),
+            ]
+        );
+        let note = sandbox.prompt_note();
+        for part in [
+            "run in a sandbox",
+            "work dir`",
+            "no network",
+            "`/data`",
+            "read-only",
+        ] {
+            assert!(note.contains(part), "{part}: {note}");
+        }
+        sandbox.close().await;
+    }
+
     async fn call(tool: &Arc<dyn ToolBackend>, arguments: serde_json::Value) -> String {
         match tool.call(arguments).await {
             Ok(text) => text,

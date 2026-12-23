@@ -561,6 +561,27 @@ impl SandboxPlaces for ContainerPlaces {
         self.shared.options.per_session
     }
 
+    fn about(&self) -> Vec<String> {
+        let options = &self.shared.options;
+        let mut said = vec![if options.network {
+            "It has a network.".to_string()
+        } else {
+            "It has no network, so nothing can be downloaded or installed from one.".to_string()
+        }];
+        said.extend(options.mounts.iter().map(|mount| {
+            let kind = if mount.writable {
+                "changes there are the user's own files"
+            } else {
+                "read-only"
+            };
+            format!(
+                "`{}` is a folder of the user's machine ({kind}).",
+                mount.target
+            )
+        }));
+        said
+    }
+
     async fn close_session(&self, session: &str) -> Vec<String> {
         if let Some(place) = self.known(session) {
             return place.close().await;

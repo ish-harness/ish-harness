@@ -640,14 +640,26 @@ impl RunResources {
         if toggles.skills && !present(request, "skill_catalog_handle") {
             let root = super::agent_request::workspace_root(request, registry);
             let catalog = create("skills.create", json!({}))?;
-            if let super::agent_request::WorkspaceRoot::Folder(root) = root {
-                for folder in WORKSPACE_SKILL_FOLDERS {
-                    let path = root.join(folder);
-                    if path.is_dir() {
-                        operation_data(
-                            "skills.add_search_path",
-                            json!({"handle": catalog, "path": path.to_string_lossy()}),
-                        )?;
+            match root {
+                super::agent_request::WorkspaceRoot::Folder(root) => {
+                    for folder in WORKSPACE_SKILL_FOLDERS {
+                        let path = root.join(folder);
+                        if path.is_dir() {
+                            operation_data(
+                                "skills.add_search_path",
+                                json!({"handle": catalog, "path": path.to_string_lossy()}),
+                            )?;
+                        }
+                    }
+                }
+                super::agent_request::WorkspaceRoot::Separate(sandbox) => {
+                    let skills = catalog
+                        .as_str()
+                        .and_then(|handle| registry.skills.get(handle))
+                        .map(|known| known.clone())
+                        .ok_or("Invalid skill catalog handle")?;
+                    for (folder, manifest) in super::agent_request::separate_skills(sandbox)? {
+                        skills.add_from_sandbox(&folder, &manifest);
                     }
                 }
             }

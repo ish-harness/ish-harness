@@ -10422,6 +10422,32 @@ mod host_subagent_run_tests {
     }
 
     #[test]
+    fn the_system_text_says_where_the_tools_work_and_says_it_once() {
+        let root = tempfile::tempdir().unwrap();
+        let handle = sandbox_without_engine(root.path());
+        let tools = answered("sandbox.tools", json!({"handle": handle}))["tools"].clone();
+        let script = || vec![json!({"content": "done"})];
+        let harness = Harness::new(script(), Box::new(|_, _| (1, "unused".into())));
+        harness
+            .run(&json!({"user_prompt": "go", "tools": tools, "sandbox_handle": handle}))
+            .unwrap();
+        let seen = harness.model_requests.lock()[0].to_string();
+        assert_eq!(seen.matches("run in a sandbox").count(), 1, "{seen}");
+        assert!(
+            seen.contains("`/workspace`") && seen.contains("no network"),
+            "{seen}"
+        );
+        // An agent in a folder of this machine is told nothing of the kind.
+        let (local, tools) = sandbox_tool_descriptors(root.path(), &["bash"]);
+        let harness = Harness::new(script(), Box::new(|_, _| (1, "unused".into())));
+        harness
+            .run(&json!({"user_prompt": "go", "tools": tools, "sandbox_handle": local}))
+            .unwrap();
+        let seen = harness.model_requests.lock()[0].to_string();
+        assert!(!seen.contains("run in a sandbox"), "{seen}");
+    }
+
+    #[test]
     fn a_run_ends_when_its_sandbox_has_no_engine_and_nothing_ran_here() {
         let root = tempfile::tempdir().unwrap();
         let handle = sandbox_without_engine(root.path());

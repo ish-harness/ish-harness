@@ -220,25 +220,40 @@ pub(super) fn workspace_root(args: &Value, registry: &UniversalHandleRegistry) -
 fn separate_instructions(
     sandbox: crate::caps::backend::SeparateSandbox,
 ) -> Result<Vec<String>, String> {
-    let owner = crate::caps::jobs::current_job_owner();
-    let work = async move {
+    through(async move {
         let paths = crate::engine::presets::WORKSPACE_INSTRUCTION_FILES
             .iter()
             .map(|name| sandbox.resolve(name))
             .collect::<Result<Vec<_>, _>>()?;
-        let files = sandbox.download_files(paths).await;
-        files.map_err(|error| match error.code() {
-            Some(code) => super::coded_error(code, error),
-            None => error.to_string(),
-        })
-    };
-    let files =
-        super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(owner, work))??;
-    Ok(files
-        .into_iter()
-        .flatten()
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .collect())
+        let files = sandbox.download_files(paths).await?;
+        Ok(files
+            .into_iter()
+            .flatten()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .collect())
+    })
+}
+
+/// The skills of a separate sandbox's working folder: the folder of each and its `SKILL.md`.
+pub(super) fn separate_skills(
+    sandbox: crate::caps::backend::SeparateSandbox,
+) -> Result<Vec<(String, String)>, String> {
+    let folders = crate::engine::presets::WORKSPACE_SKILL_FOLDERS;
+    through(async move { sandbox.skills(&folders).await })
+}
+
+/// Waits for work in a separate sandbox, done for the session this belongs to.
+fn through<T: Send + 'static>(
+    work: impl std::future::Future<Output = Result<T, crate::caps::backend::SeparateError>>
+        + Send
+        + 'static,
+) -> Result<T, String> {
+    let owner = crate::caps::jobs::current_job_owner();
+    let work = crate::caps::jobs::with_job_owner(owner, work);
+    super::run_on_shared_ffi_runtime_no_enter(work)?.map_err(|error| match error.code() {
+        Some(code) => super::coded_error(code, error),
+        None => error.to_string(),
+    })
 }
 
 /// Computes the canonical request metadata shared by all language SDKs.
@@ -585,6 +600,13 @@ pub(super) fn plan_agent_request_in_mode(
     }
 
     let mut prompt = base_prompt(args, registry)?;
+    if let WorkspaceRoot::Separate(sandbox) = workspace_root(args, registry) {
+        let note = sandbox.prompt_note();
+        if !prompt.contains(&note) {
+            prompt.push_str(crate::engine::presets::SYSTEM_PROMPT_SEPARATOR);
+            prompt.push_str(&note);
+        }
+    }
     let mut prompt_subagents: Vec<(String, String)> = native_subagents
         .iter()
         .chain(host_subagents.iter())
