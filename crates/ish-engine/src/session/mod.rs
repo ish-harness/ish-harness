@@ -2822,7 +2822,7 @@ impl Session {
     pub(crate) fn close_after_clients(&self, limit: Duration) -> bool {
         let mut clients = self.clients.lock();
         let last = clients.here.is_empty();
-        clients.close = Some(limit).filter(|_| !last);
+        clients.close = (!last).then_some(limit);
         last
     }
 
