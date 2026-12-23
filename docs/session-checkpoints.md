@@ -114,6 +114,8 @@ Limits:
 - Two writes of the same length within one tick of the file system's clock, one just before and one just after ish read
   the file, look like one.
 - On a network share whose clock is more than three seconds off, a file changed at the moment it is read can be taken for unchanged.
+- A record of another session's write that is damaged and has no end keeps its file from going back (`conflict`, or
+  `uncertain`) until that session is deleted: ish cannot tell whether the write still runs.
 
 ## Events
 
