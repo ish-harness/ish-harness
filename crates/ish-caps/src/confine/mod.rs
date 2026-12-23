@@ -196,6 +196,10 @@ pub struct ConfinementSettings {
     /// Programs that hooks and MCP servers run, which stay unchanged also where they lie in a writable folder, as
     /// do every such folder's `.ish` and its git repository's settings and hooks.
     pub protect: Vec<PathBuf>,
+    /// Files of ish's own that the running session names, its store and settings among them: closed like ish's own
+    /// folders, and said to be open ([`Limit::CredentialsReadable`]) where one of them cannot be, also one that is
+    /// not there yet.
+    pub own_files: Vec<PathBuf>,
     /// The name of the setting that confines the commands, for the text the model sees when one fails.
     pub setting: String,
 }
@@ -207,6 +211,8 @@ pub struct Paths {
     pub keys: Vec<PathBuf>,
     /// ish's own: not read, not changed.
     pub own: Vec<PathBuf>,
+    /// Files of the session's own, closed as `own`; a command could make one that is missing.
+    pub own_files: Vec<PathBuf>,
     /// Read although they lie in a folder of the two above.
     pub show: Vec<PathBuf>,
     /// ish's project settings and the programs they name: not changed.
@@ -307,7 +313,10 @@ fn open_limits(write: &[PathBuf], mounts: bool, paths: &Paths) -> Vec<Limit> {
     [
         (Limit::HookProgramsWritable, open(&paths.programs)),
         (Limit::GitConfigWritable, open(&paths.git)),
-        (Limit::CredentialsReadable, open(&present(&paths.own))),
+        (
+            Limit::CredentialsReadable,
+            open(&present(&paths.own)) || open(&paths.own_files),
+        ),
         (Limit::KeysReadable, open(&present(&paths.keys))),
     ]
     .into_iter()
@@ -346,7 +355,7 @@ impl Confinement {
         let network = plan.profile.network == SandboxNetworkPolicy::Allow;
         let policy = apply::Policy {
             write: writable(&plan.profile.write_roots)?,
-            hide: resolved(&[&paths.keys[..], &paths.own].concat()),
+            hide: resolved(&[&paths.keys[..], &paths.own, &paths.own_files].concat()),
             show: resolved(&paths.show),
             protect: resolved(&[&paths.programs[..], &paths.git].concat()),
             network,
@@ -566,6 +575,7 @@ fn places(
         write.extend(linked);
     }
     own_paths(&mut paths, &own_folders(own, env), &write, output);
+    paths.own_files = resolved(&settings.own_files);
     (write, paths)
 }
 

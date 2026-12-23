@@ -2331,3 +2331,41 @@ async fn trust_taken_back_during_a_turn_holds_from_the_next_one() {
         "enforced"
     );
 }
+
+/// ish's own files in a folder of the session are closed to commands too: the user's settings file beside the store
+/// cannot be rewritten to take the sandbox away.
+#[tokio::test]
+async fn a_command_does_not_change_ishs_own_files_in_a_folder_of_the_session() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_command_does_not_change_ishs_own_files_in_a_folder");
+        return;
+    }
+    let work = work();
+    work.write("data/settings.json", &json!({}));
+    let settings = work.root.join("data/settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let session = work.start(Some("auto"), true).await;
+    session.add_folder(&work.path("data")).await.unwrap();
+    let write = format!("echo off > '{}'", settings.display());
+    let turn = work.bash(&session, &write, "allow_once").await;
+    let after = std::fs::read_to_string(&settings).unwrap();
+    // Files of the store that are not there cannot be kept from being made on every system, which the state says.
+    let limits = serde_json::to_value(session.sandbox_state().limits).unwrap();
+    let only = ish_caps::confine::ConfinementSettings {
+        folders: vec![work.root.join("data")],
+        own_files: vec![settings.clone()],
+        ..Default::default()
+    };
+    let limit = ish_caps::confine::Limit::CredentialsReadable;
+    if ish_caps::confine::describe(&only, &[])
+        .1
+        .limits
+        .contains(&limit)
+    {
+        let said = limits.as_array().unwrap();
+        assert!(said.contains(&json!("credentials_readable")), "{limits}");
+        eprintln!("not kept here, and the state says so");
+    } else {
+        assert_eq!(after, before, "{}", turn.result());
+    }
+}

@@ -947,3 +947,52 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         assert!(call(&sandbox, ask("needed")).await.1.is_err());
     }
 }
+
+/// The files of ish's own that the running session names are closed to commands, however they are started.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sessions_own_files_are_closed_to_commands() {
+    if !confines() {
+        return;
+    }
+    let place = Place::new();
+    let settings = place.work.join("data/settings.json");
+    std::fs::create_dir(place.work.join("data")).unwrap();
+    std::fs::write(&settings, "{}\n").unwrap();
+    let described = |own: &std::path::Path| {
+        let settings = ConfinementSettings {
+            folders: vec![place.work.clone()],
+            own_files: vec![own.to_owned()],
+            ..Default::default()
+        };
+        confine::describe(&settings, &[]).1
+    };
+    let open = |own| described(own).limits.contains(&Limit::CredentialsReadable);
+    // The system may not keep this one, or one that is not there yet: then the state says so.
+    let kept = !open(&settings);
+    assert!(cfg!(target_os = "macos") || open(&place.work.join("data/missing.json")));
+    let reach = std::sync::Arc::new(parking_lot::RwLock::new(ish_caps::session_reach::Reach {
+        own_files: vec![settings.clone()],
+        ..Default::default()
+    }));
+    let sandbox = place.sandbox(ConfinementSettings::default());
+    ish_caps::session_reach::within(reach, async {
+        let write = "echo off > data/settings.json";
+        let bash = sandbox.tool_bash(write, None, None).await;
+        let limits = Default::default();
+        let time = std::time::Duration::from_secs(60);
+        let run = sandbox
+            .execute_process_async(write.into(), time, limits)
+            .await
+            .map(|run| run.exit_code);
+        if kept {
+            assert_eq!(
+                std::fs::read_to_string(&settings).unwrap(),
+                "{}\n",
+                "{bash:?} {run:?}"
+            );
+        }
+    })
+    .await;
+    println!("kept: {kept}");
+}

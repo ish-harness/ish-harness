@@ -72,6 +72,8 @@ struct Wanted {
     mode: SandboxMode,
     folders: Vec<PathBuf>,
     own: Vec<PathBuf>,
+    /// Files of the session's own, which no command reaches.
+    own_files: Vec<PathBuf>,
 }
 
 /// Whether a command may ask to run outside: the session allows it, and somebody is there to answer.
@@ -115,6 +117,7 @@ fn wanted(
         mode: chosen(state).or(of_settings).unwrap_or(places.sandbox),
         folders,
         own: places.own,
+        own_files: Vec::new(),
     }
 }
 
@@ -127,6 +130,7 @@ impl Wanted {
         }
         let settings = ConfinementSettings {
             folders: self.folders.clone(),
+            own_files: self.own_files.clone(),
             ..ConfinementSettings::default()
         };
         let (roots, status) = confine::describe(&settings, &self.own);
@@ -230,7 +234,7 @@ impl Session {
             of_settings,
             &mut settled,
         );
-        wanted.own.extend(own_files);
+        wanted.own_files = own_files;
         wanted
     }
 

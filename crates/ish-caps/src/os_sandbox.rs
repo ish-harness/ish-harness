@@ -1306,6 +1306,10 @@ impl LocalSandbox {
         if let Some(settings) = self.confinement_now() {
             let (root, folder) = (self.root_dir.clone(), self.output_dir.clone());
             let own = self.own_folders.clone();
+            let mut settings = (*settings).clone();
+            settings
+                .own_files
+                .extend(crate::session_reach::current().own_files);
             // Reads folders, and tries the OS the first time.
             let plan = move || {
                 let env = crate::shell::process_environment();

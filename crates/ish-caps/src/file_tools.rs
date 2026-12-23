@@ -878,6 +878,10 @@ impl LocalSandbox {
                     (self.root_dir.clone(), self.output_dir.clone(), env.clone());
                 // Reads folders, and tries the OS the first time.
                 let own = self.own_folders.clone();
+                let mut settings = (*settings).clone();
+                settings
+                    .own_files
+                    .extend(crate::session_reach::current().own_files);
                 let plan = move || crate::confine::for_call(&settings, &own, &root, &folder, &vars);
                 let (confinement, set) = tokio::task::spawn_blocking(plan)
                     .await
