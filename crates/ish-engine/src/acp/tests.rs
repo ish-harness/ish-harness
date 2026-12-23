@@ -1953,6 +1953,37 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
 }
 
+/// Deletes sent as the last thing before the client leaves run to their end, whatever the server does
+/// with its sessions then.
+#[tokio::test]
+async fn deletes_sent_right_before_the_client_leaves_are_carried_out() {
+    for close_sessions in [None, Some(WAIT)] {
+        let s = setup(vec![], vec![], defaults());
+        let mut config = AcpServerConfig::new(s.host.clone());
+        config.close_sessions = close_sessions;
+        let client = MockClient::start(config);
+        client.initialize(no_caps()).await;
+        let mut ids = Vec::new();
+        for _ in 0..30 {
+            ids.push(client.new_session(json!([])).await);
+        }
+        let sent = ids.iter();
+        let sent: Vec<_> = sent
+            .map(|id| client.start_request("session/delete", json!({"sessionId": id})))
+            .collect();
+        client.finish().await;
+        drop(sent);
+        let gone = async {
+            while !s.host.list_sessions().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(WAIT, gone)
+            .await
+            .expect("every session is deleted");
+    }
+}
+
 // ----- end to end -----
 
 #[tokio::test]

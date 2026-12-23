@@ -3411,6 +3411,8 @@ mod plan_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(test)]
+mod refused_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod turn_order_tests;
