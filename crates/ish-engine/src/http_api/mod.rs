@@ -1,8 +1,8 @@
-//! The session API over HTTP, transport-neutral: F's routes as a function from a parsed request to
+//! The session API over HTTP, transport-neutral: the routes as a function from a parsed request to
 //! a JSON reply or an SSE stream. No sockets and no HTTP library here; `serve_http` (ish-core) and
 //! ish-server each put their own listener in front of [`SessionApi::handle`].
 //!
-//! Errors use F's table: a failure before a stream opens is JSON `{code, error, details?}` with the
+//! Errors have the codes of `UiErrorCode`: a failure before a stream opens is JSON `{code, error, details?}` with the
 //! status of [`UiErrorCode::http_status`]; a failure after the stream opened (a model failure, a
 //! context overflow, an interrupted turn) is already an `error` core event followed by `turn_end`
 //! inside the stream, never an HTTP status.

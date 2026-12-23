@@ -1355,7 +1355,7 @@ impl SessionHost {
         }
     }
 
-    /// A stored session's history view (superseded chunks dropped), built a page of the store at
+    /// A stored session's history view (superseded chunks and what a restore hides dropped), built a page of the store at
     /// a time: the raw log is never held whole.
     pub fn stored_history(&self, id: &str) -> Result<Vec<CoreEvent>, UiError> {
         let mut history = Vec::new();
@@ -1370,18 +1370,29 @@ impl SessionHost {
         id: &str,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
+        let undone = match self.session(id) {
+            Ok(session) => session.undone(),
+            Err(_) => {
+                let state = self.inner.store.load_state(id).map_err(ui_store_error)?;
+                state.map(|state| state.undone).unwrap_or_default()
+            }
+        };
+        let hidden = |event: &CoreEvent| {
+            let mut ranges = undone.iter();
+            ranges.any(|(first, last)| (*first..=*last).contains(&event.sequence))
+        };
+        let mut take = |mut view: Vec<CoreEvent>| {
+            view.retain(|event| !hidden(event));
+            if !view.is_empty() {
+                take(view);
+            }
+        };
         let mut view = HistoryView::default();
         self.each_stored_page(id, 0, |page| {
             page.into_iter().for_each(|event| view.push(event));
-            let settled = view.take_settled();
-            if !settled.is_empty() {
-                take(settled);
-            }
+            take(view.take_settled());
         })?;
-        let rest = view.finish();
-        if !rest.is_empty() {
-            take(rest);
-        }
+        take(view.finish());
         Ok(())
     }
 

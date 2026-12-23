@@ -150,6 +150,32 @@ mod tests {
         (host, factory)
     }
 
+    /// What a restore hid is not in the history, whether the session is open or only stored.
+    #[tokio::test]
+    async fn the_history_leaves_out_what_a_restore_hides() {
+        let (one, _) = host(None, "one");
+        let session = one.start_session(Default::default()).await.unwrap();
+        for mode in ["ask", "plan", "auto"] {
+            session.set_mode(mode).unwrap();
+        }
+        let modes = || {
+            let history = one.stored_history(session.id()).unwrap();
+            let modes = history.iter().filter_map(|e| e.payload_str("mode"));
+            modes.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(modes(), ["ask", "plan", "auto"]);
+        let events = one.stored_events(session.id(), 0).unwrap();
+        let plan = events
+            .iter()
+            .find(|e| e.payload_str("mode") == Some("plan"));
+        let hidden = plan.unwrap().sequence;
+        session.state.lock().undone = vec![(hidden, hidden)];
+        assert_eq!(modes(), ["ask", "auto"]);
+        session.save_state();
+        session.close().await;
+        assert_eq!(modes(), ["ask", "auto"]);
+    }
+
     /// Two agents over one store: neither can use the other's sessions by their ids. One that a
     /// version stored which did not write down the agent is anyone's.
     #[tokio::test]

@@ -1,4 +1,4 @@
-//! The HTTP/1.1 listener behind `serve_http`: F's session routes on a TCP port.
+//! The HTTP/1.1 listener behind `serve_http`: the session routes on a TCP port.
 //!
 //! This is only the transport. Every route, body and error code lives in
 //! `ish_engine::http_api::SessionApi`, which this file feeds parsed requests and whose replies it
