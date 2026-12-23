@@ -96,30 +96,7 @@ console.log(new ControlPlaneServer({ port: 8787 }).status());
 
 ## Native library
 
-### Library lookup
-
-The first step that yields a path decides, in this order, identically in every ISH SDK:
-
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
-2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
-
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
-
-The library is loaded once, on first use, and stays loaded for the process.
-
-| OS | Architecture | Bundled copy |
-| --- | --- | --- |
-| linux | x86_64 | `native/linux-x86_64/libish_core.so` |
-| linux | aarch64 | `native/linux-aarch64/libish_core.so` |
-| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |
-| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |
-| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
-| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
-
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
-
-The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
+@LIBRARY_LOOKUP@
 
 ## Building from source
 

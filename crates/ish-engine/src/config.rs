@@ -80,6 +80,17 @@ pub struct RunnerConfig {
     pub cost_rate_provenance: Option<CostRateProvenance>,
     pub max_total_tokens: Option<usize>,
     pub on_budget_exceeded: String,
+    /// The usage scope of the run that delegated this one (`delegation.usage_scope`, an id of
+    /// [`crate::usage_scopes`]): a run started off that run's task counts its usage there and is
+    /// bounded by its budgets. Unknown, ended or absent: the run's usage is its own.
+    pub usage_scope: Option<String>,
+    /// This run's position in the delegation chain, resolved from the request's `delegation` and
+    /// `max_depth`. Used by a run no other run of this process started on its own task; `None`: a
+    /// root run with the default depth limit.
+    pub delegation: Option<crate::subagents::DelegationState>,
+    /// What the run this one resumes had used when it paused for an approval, and its caps
+    /// (`spent`): this run counts on from there, and the original caps bound it too.
+    pub spent: Option<ish_data_plane::approvals::RunSpent>,
     pub skip_rust_deref: bool,
     /// Resolve portable `$SOURCE_DATA` references in Rust while leaving opaque
     /// host object/blob handles for the language adapter.
@@ -103,9 +114,18 @@ pub struct RunnerConfig {
     /// Shared Rust-owned lifecycle callback. Presence disables speculative
     /// read-only batching so hook order matches serial tool execution.
     pub lifecycle_observer: Option<Arc<dyn crate::interceptors::LifecycleObserver>>,
+    /// `tool_end` events also carry the whole output a tool stored on disk (`full_result`, up to
+    /// 16 MiB), for a consumer that records it. Off by default: the event has the inline result
+    /// and `raw_output_path`.
+    pub full_tool_results: bool,
     pub agent_name: String,
     pub max_unfolded_calls: usize,
     pub initial_source_data: HashMap<String, String>,
+    /// The compaction archives of a conversation that outlives one run (a session): each run
+    /// starts with them in its registers and adds the archives it makes, so a summary in the
+    /// history can still be paged through with `read_context_archive` in a later run.
+    pub context_archives:
+        Option<Arc<parking_lot::Mutex<std::collections::BTreeMap<String, String>>>>,
     pub inherited_source_data: HashMap<String, String>,
     /// Optional shared context destination for accepted tool results. The core
     /// adapter resolves the handle; the engine only receives a cloned store.
@@ -172,7 +192,7 @@ pub(crate) struct RunnerCheckpointStateV1 {
 pub(crate) fn checkpoint_identity(
     execution_fingerprint: &str,
     system_prompt: Option<&str>,
-    user_prompt: &str,
+    user_prompt: &[crate::types::MessagePart],
     history: &[ChatMessage],
     config: &RunnerConfig,
     tools: &HashMap<String, Arc<dyn ToolBackend>>,
@@ -190,6 +210,11 @@ pub(crate) fn checkpoint_identity(
                     .and_then(serde_json::Value::as_str),
             )
     });
+    let user_prompt = match user_prompt {
+        [] => serde_json::json!(""),
+        [crate::types::MessagePart::Text { text }] => serde_json::json!(text),
+        parts => serde_json::json!(parts),
+    };
     let value = serde_json::json!({
         "execution_fingerprint": execution_fingerprint,
         "system_prompt": system_prompt, "user_prompt": user_prompt, "history": history,
@@ -227,9 +252,14 @@ impl RunnerCheckpointRuntime {
     pub(crate) async fn save(
         &mut self,
         status: crate::persistence::RunnerCheckpointStatus,
-    ) -> Result<(), String> {
-        let state_json = serde_json::to_string(&self.state)
-            .map_err(|error| format!("RunnerCheckpointError: {error}"))?;
+    ) -> Result<(), crate::errors::RunnerCheckpointError> {
+        let failed = |error: String| {
+            crate::errors::RunnerCheckpointError::Execution(format!(
+                "RunnerCheckpointError: {error}"
+            ))
+        };
+        let state_json =
+            serde_json::to_string(&self.state).map_err(|error| failed(error.to_string()))?;
         let logger = self.logger.clone();
         let run_id = self.run_id.clone();
         let sequence = self.state.sequence;
@@ -249,7 +279,7 @@ impl RunnerCheckpointRuntime {
             )
         })
         .await
-        .map_err(|error| format!("RunnerCheckpointError: {error}"))?;
+        .map_err(|error| failed(error.to_string()))?;
         self.record = Some(record);
         Ok(())
     }
@@ -310,11 +340,6 @@ impl GuardrailStages {
             }),
             None => Ok(()),
         }
-    }
-
-    pub(crate) fn check(&self, stage: &str, text: &str) -> Result<(), String> {
-        self.check_typed(stage, text)
-            .map_err(|details| CoreRunnerError::GuardrailViolation(details).to_string())
     }
 }
 
@@ -986,6 +1011,9 @@ impl Default for RunnerConfig {
             cost_rate_provenance: None,
             max_total_tokens: None,
             on_budget_exceeded: "summarize_and_exit".to_string(),
+            usage_scope: None,
+            delegation: None,
+            spent: None,
             skip_rust_deref: false,
             resolve_source_data_in_rust: false,
             blob_table: None,
@@ -1003,6 +1031,8 @@ impl Default for RunnerConfig {
             agent_name: "agent".to_string(),
             max_unfolded_calls: 32,
             initial_source_data: HashMap::new(),
+            context_archives: None,
+            full_tool_results: false,
             inherited_source_data: HashMap::new(),
             context_store: None,
             context_publish_excluded_tools: Vec::new(),
@@ -1078,6 +1108,21 @@ impl RunnerConfig {
             }
         }
         None
+    }
+
+    /// A resumed run keeps the caps of the run it resumes: the lower of each pair applies.
+    pub(crate) fn keep_original_caps(&mut self) {
+        let Some(spent) = &self.spent else { return };
+        let limit = |cap: Option<u64>| cap.and_then(|cap| usize::try_from(cap).ok());
+        if let Some(cap) = limit(spent.max_turns) {
+            self.max_turns = self.max_turns.min(cap);
+        }
+        if let Some(cap) = limit(spent.max_total_tokens) {
+            self.max_total_tokens = Some(self.max_total_tokens.map_or(cap, |own| own.min(cap)));
+        }
+        if let Some(cap) = spent.max_cost_usd {
+            self.max_cost_usd = Some(self.max_cost_usd.map_or(cap, |own| own.min(cap)));
+        }
     }
 
     pub fn from_json(json_str: &str) -> Self {
@@ -1258,6 +1303,25 @@ impl RunnerConfig {
                     .and_then(|v| v.as_str())
                     .unwrap_or("summarize_and_exit")
                     .to_string(),
+                spent: val
+                    .get("spent")
+                    .and_then(|value| ish_data_plane::approvals::RunSpent::parse(value).ok()),
+                delegation: ["delegation", "max_depth"]
+                    .iter()
+                    .any(|name| val.get(name).is_some_and(|value| !value.is_null()))
+                    .then(|| {
+                        crate::subagents::run_delegation_state(
+                            &agent_name,
+                            val.get("delegation"),
+                            val.get("max_depth").and_then(serde_json::Value::as_i64),
+                        )
+                        .ok()
+                    })
+                    .flatten(),
+                usage_scope: val
+                    .pointer("/delegation/usage_scope")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
                 skip_rust_deref: val
                     .get("skip_rust_deref")
                     .and_then(|v| v.as_bool())
@@ -1288,6 +1352,8 @@ impl RunnerConfig {
                     .get("initial_source_data")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default(),
+                context_archives: None,
+                full_tool_results: false,
                 inherited_source_data: val
                     .get("inherited_source_data")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())

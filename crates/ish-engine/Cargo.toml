@@ -38,5 +38,9 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# With the job supervisor's test switches.
+ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
 tempfile = "3.10"
+# paused time: a test waits out the cancelled-call grace without taking it
+tokio = { workspace = true, features = ["test-util"] }

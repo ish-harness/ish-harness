@@ -187,8 +187,13 @@ pub(super) fn dispatch(
                 None => AsyncJobStore::new(),
             };
             let sqlite_synchronous = store.sqlite_synchronous();
-            reg.async_jobs.insert(id.clone(), store);
-            Ok(json!({"handle": id, "sqlite_synchronous": sqlite_synchronous}))
+            let created = json!({
+                "handle": id,
+                "sqlite_synchronous": sqlite_synchronous,
+                "warnings": store.warnings(),
+            });
+            reg.async_jobs.insert(id, store);
+            Ok(created)
         }
         "async_jobs.launch" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");

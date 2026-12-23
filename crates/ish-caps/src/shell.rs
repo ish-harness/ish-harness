@@ -59,7 +59,7 @@ pub struct ShellCallOutcome {
     /// Jobs still running when the call returned (started by this call or earlier ones).
     pub running_jobs: Vec<ShellJob>,
     /// Warnings to surface as events, as (code, message): `supervisor_fallback`,
-    /// `cleanup_incomplete`.
+    /// `cleanup_incomplete`, `output_incomplete`, `cgroup_unavailable`, `memory_limit_unavailable`.
     pub warnings: Vec<(String, String)>,
 }
 
@@ -71,7 +71,8 @@ pub trait ShellLauncher: Send + Sync + Debug {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String>;
 }
 
-/// Variables that carry ish's own model credentials (B.1).
+/// Variables that carry credentials ish itself reads (B.1): the model providers' keys, the
+/// control plane's admin key and the tracing exporters' secrets.
 pub const STANDARD_SECRET_VARIABLES: &[&str] = &[
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -82,6 +83,11 @@ pub const STANDARD_SECRET_VARIABLES: &[&str] = &[
     "AZURE_AI_KEY",
     "DEEPSEEK_API_KEY",
     "OPENROUTER_API_KEY",
+    "TYPESAFE_API_KEY",
+    "JEV_API_KEY",
+    "ISH_ADMIN_API_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGTRACE_API_KEY",
 ];
 
 /// Variables a non-isolated shell receives (plus the prefixes below).
@@ -102,8 +108,16 @@ const ALLOWLIST: &[&str] = &[
     "SystemRoot",
     "WINDIR",
     "USERPROFILE",
+    // Certificate bundles (paths, not secrets): what a TLS client in the child trusts.
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "PIP_CERT",
+    "CARGO_HTTP_CAINFO",
+    "AWS_CA_BUNDLE",
     "VIRTUAL_ENV",
     "PYTHONPATH",
     "PYTHONHOME",
@@ -141,9 +155,16 @@ const ALLOWLIST: &[&str] = &[
     "BUNDLE_PATH",
     "RBENV_ROOT",
     "PYENV_ROOT",
+    // The active conda environment and the conda that manages it, by name: other `CONDA_*`
+    // settings (`CONDA_CHANNEL_ALIAS`, `CONDA_PROXY_SERVERS`) can carry a token or a password.
     "CONDA_PREFIX",
     "CONDA_DEFAULT_ENV",
     "CONDA_EXE",
+    "CONDA_PYTHON_EXE",
+    "CONDA_SHLVL",
+    "CONDA_PROMPT_MODIFIER",
+    "CONDA_ENVS_PATH",
+    "CONDA_PKGS_DIRS",
     "ASDF_DIR",
     "ASDF_DATA_DIR",
     "SDKMAN_DIR",
@@ -159,79 +180,260 @@ const ALLOWLIST: &[&str] = &[
     "LDFLAGS",
     "PKG_CONFIG_PATH",
     "CI",
+    // Windows: where node, npm, pip and uv keep their per-user state and find the system; a
+    // program started through a `.cmd` shim (`npx`, `uvx`) needs them.
+    "APPDATA",
+    "LOCALAPPDATA",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "SystemDrive",
+    "ComSpec",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+    // The locale categories by name (POSIX and glibc's), not every `LC_*`: an `LC_` prefix is the
+    // usual way to carry arbitrary variables through ssh's `SendEnv LC_*`.
+    "LC_ALL",
+    "LC_CTYPE",
+    "LC_COLLATE",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NUMERIC",
+    "LC_TIME",
+    "LC_ADDRESS",
+    "LC_IDENTIFICATION",
+    "LC_MEASUREMENT",
+    "LC_NAME",
+    "LC_PAPER",
+    "LC_TELEPHONE",
 ];
-const ALLOWLIST_PREFIXES: &[&str] = &["LC_", "XDG_", "CONDA_"];
+const ALLOWLIST_PREFIXES: &[&str] = &["XDG_"];
 
-/// The environment of a `bash` call. `host` is the process environment, `extra_secret_vars` the
-/// variables ish reads secrets from besides the standard provider key variables.
+/// Provider keys shorter than this are not matched by value: no provider key is that short, and
+/// a short placeholder (`OPENAI_API_KEY=1` or `=ollama` for a local server) would otherwise remove
+/// unrelated variables that happen to hold the same text (`CI=1`, `USER=ollama`). A provider key
+/// variable is one of [`STANDARD_SECRET_VARIABLES`] or a name the caller gives as one (`ish code`'s
+/// key variable), whoever else names it. The variables themselves are removed whatever their
+/// length. A secret of this length or more is also found inside a longer value (a key in a URL's
+/// query or userinfo, such as an isolated run's `*_BASE_URL`, in a header string, or with
+/// trailing space); a shorter secret the caller declared matches only an equal value, since a
+/// short text inside a longer value is too likely to be a coincidence.
+const MIN_SECRET_VALUE_CHARS: usize = 16;
+
+/// Whether two environment variable names are the same variable: on Windows names are compared
+/// without regard to case (`Path` is `PATH`), elsewhere exactly.
+pub(crate) fn same_variable(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+/// The environment a child process of ish inherits (B.0): the `bash` tool's (see
+/// [`shell_environment`]) and a stdio MCP server's. `host` is the process environment,
+/// `provider_key_vars` names more provider key variables besides [`STANDARD_SECRET_VARIABLES`],
+/// and `extra_secret_vars` the other variables ish reads secrets from.
 ///
 /// ish's credentials are always removed: the named variables, and every variable whose value
-/// equals the value of any of them (empty values never match). When `isolated`, everything else is
-/// passed on; otherwise only the allowlist (PATH, HOME, LANG, TERM, toolchain and virtualenv
-/// variables). `DEBIAN_FRONTEND`, `GIT_PAGER` and `PAGER` are always set.
+/// holds the value of one of them. A provider key variable's value is looked for only from 16
+/// characters on (shorter values are placeholders and match nothing); a declared secret's at any
+/// length but empty. Secrets of 16 characters or more (surrounding space ignored) are found
+/// anywhere in a value; shorter ones only as the whole value. When `isolated`, everything else is passed on; otherwise only the allowlist (PATH,
+/// HOME, LANG, the locale categories, TERM, toolchain and virtualenv variables,
+/// certificate-bundle paths, and on Windows the profile and system folders). Proxy variables are
+/// not on it, since a proxy URL can hold a password. Names compare as the platform compares them
+/// (without case on Windows).
+pub fn child_environment(
+    host: &BTreeMap<String, String>,
+    isolated: bool,
+    provider_key_vars: &[String],
+    extra_secret_vars: &[String],
+) -> BTreeMap<String, String> {
+    let listed = |list: &[String], name: &str| list.iter().any(|item| same_variable(item, name));
+    let provider_key = |name: &str| {
+        STANDARD_SECRET_VARIABLES
+            .iter()
+            .any(|secret| same_variable(secret, name))
+            || listed(provider_key_vars, name)
+    };
+    let named = |name: &str| provider_key(name) || listed(extra_secret_vars, name);
+    // The secrets to look for, each with whether only an equal value matches it. The provider
+    // key rule is tested first: a provider key variable that is also declared keeps the floor.
+    let mut secrets: Vec<(&str, bool)> = Vec::new();
+    for (name, value) in host {
+        let trimmed = value.trim();
+        if trimmed.chars().count() >= MIN_SECRET_VALUE_CHARS {
+            if named(name) {
+                secrets.push((trimmed, false));
+            }
+        } else if !provider_key(name) && named(name) && !value.is_empty() {
+            secrets.push((value, true));
+        }
+    }
+    let holds_secret = |value: &str| {
+        secrets.iter().any(|(secret, whole)| {
+            if *whole {
+                value == *secret
+            } else {
+                value.contains(secret)
+            }
+        })
+    };
+    host.iter()
+        .filter(|(name, value)| !named(name) && !holds_secret(value))
+        .filter(|(name, _)| {
+            isolated
+                || ALLOWLIST.iter().any(|allowed| same_variable(allowed, name))
+                || ALLOWLIST_PREFIXES.iter().any(|prefix| {
+                    name.get(..prefix.len())
+                        .is_some_and(|start| same_variable(start, prefix))
+                })
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// The process environment as text: a variable whose name or value is not Unicode is left out
+/// (it cannot be passed on as text, and reading it with [`std::env::vars`] would panic).
+pub(crate) fn process_environment() -> BTreeMap<String, String> {
+    unicode_environment(std::env::vars_os())
+}
+
+/// [`process_environment`] over `vars`.
+fn unicode_environment(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> BTreeMap<String, String> {
+    vars.into_iter()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
+}
+
+/// The environment of a `bash` call: [`child_environment`], plus `DEBIAN_FRONTEND`, `GIT_PAGER`
+/// and `PAGER`, which are always set.
 pub fn shell_environment(
     host: &BTreeMap<String, String>,
     isolated: bool,
+    provider_key_vars: &[String],
     extra_secret_vars: &[String],
 ) -> BTreeMap<String, String> {
-    let secret_values: Vec<&String> = STANDARD_SECRET_VARIABLES
-        .iter()
-        .copied()
-        .chain(extra_secret_vars.iter().map(String::as_str))
-        .filter_map(|name| host.get(name))
-        .filter(|value| !value.is_empty())
-        .collect();
-    let named = |name: &str| {
-        STANDARD_SECRET_VARIABLES.contains(&name) || extra_secret_vars.iter().any(|s| s == name)
-    };
-    let mut env: BTreeMap<String, String> = host
-        .iter()
-        .filter(|(name, value)| {
-            !named(name) && (value.is_empty() || !secret_values.contains(value))
-        })
-        .filter(|(name, _)| {
-            isolated
-                || ALLOWLIST.contains(&name.as_str())
-                || ALLOWLIST_PREFIXES
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix))
-        })
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
+    let mut env = child_environment(host, isolated, provider_key_vars, extra_secret_vars);
     env.insert("DEBIAN_FRONTEND".into(), "noninteractive".into());
     env.insert("GIT_PAGER".into(), "cat".into());
     env.insert("PAGER".into(), "cat".into());
     env
 }
 
+/// Longest wait for the `git config` call of [`fallback_git_identity`]; a `git` that does not
+/// answer by then counts as having an identity (nothing is set).
+const GIT_IDENTITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long the answer that nothing must be set is used again for the same folder and environment.
+const GIT_IDENTITY_KEPT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// The environment and folder of a `git config` call, and which of the two names it asked for.
+type IdentityQuestion = (BTreeMap<String, String>, PathBuf, bool, bool);
+
 /// The git identity variables to add when `git` has no identity in `cwd` (B.1): an existing
-/// identity (configuration or environment) is kept.
+/// identity (configuration or environment) is kept. One `git config` call answers both names; it
+/// blocks for at most [`GIT_IDENTITY_TIMEOUT`]. An answer that leaves nothing to set is kept for
+/// [`GIT_IDENTITY_KEPT`]; one that sets something is not, because a command may configure an
+/// identity at any time and it must then be used.
 pub fn fallback_git_identity(
     env: &BTreeMap<String, String>,
     cwd: &std::path::Path,
 ) -> Vec<(String, String)> {
-    let configured = |key: &str| -> bool {
-        std::process::Command::new("git")
-            .args(["config", "--get", key])
-            .current_dir(cwd)
-            .env_clear()
-            .envs(env)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map(|out| out.status.success() && !out.stdout.iter().all(u8::is_ascii_whitespace))
-            .unwrap_or(true) // no git to ask: nothing to set
-    };
-    let mut set = Vec::new();
     let has = |name: &str| env.get(name).is_some_and(|v| !v.is_empty());
-    if !has("GIT_AUTHOR_NAME") && !has("GIT_COMMITTER_NAME") && !configured("user.name") {
+    let need_name = !has("GIT_AUTHOR_NAME") && !has("GIT_COMMITTER_NAME");
+    let need_email = !has("GIT_AUTHOR_EMAIL") && !has("GIT_COMMITTER_EMAIL");
+    if !need_name && !need_email {
+        return Vec::new();
+    }
+    static KEPT: parking_lot::Mutex<Vec<(IdentityQuestion, std::time::Instant)>> =
+        parking_lot::Mutex::new(Vec::new());
+    let question = (env.clone(), cwd.to_path_buf(), need_name, need_email);
+    {
+        let mut kept = KEPT.lock();
+        kept.retain(|(_, at)| at.elapsed() < GIT_IDENTITY_KEPT);
+        if kept.iter().any(|(known, _)| *known == question) {
+            return Vec::new();
+        }
+    }
+    // No git to ask, or no answer in time: nothing to set.
+    let (name, email) = git_identity_keys(env, cwd).unwrap_or((true, true));
+    if (name || !need_name) && (email || !need_email) {
+        let mut kept = KEPT.lock();
+        if kept.len() >= 64 {
+            kept.remove(0);
+        }
+        kept.push((question, std::time::Instant::now()));
+        return Vec::new();
+    }
+    let mut set = Vec::new();
+    if need_name && !name {
         set.push(("GIT_AUTHOR_NAME".into(), "ish".into()));
         set.push(("GIT_COMMITTER_NAME".into(), "ish".into()));
     }
-    if !has("GIT_AUTHOR_EMAIL") && !has("GIT_COMMITTER_EMAIL") && !configured("user.email") {
+    if need_email && !email {
         set.push(("GIT_AUTHOR_EMAIL".into(), "ish@localhost".into()));
         set.push(("GIT_COMMITTER_EMAIL".into(), "ish@localhost".into()));
     }
     set
+}
+
+/// Whether git in `cwd` has a non-empty `user.name` and `user.email`; `None` when git cannot be
+/// run or does not answer within [`GIT_IDENTITY_TIMEOUT`] (it is then ended).
+fn git_identity_keys(
+    env: &BTreeMap<String, String>,
+    cwd: &std::path::Path,
+) -> Option<(bool, bool)> {
+    let mut child = std::process::Command::new("git")
+        .args(["config", "--get-regexp", r"^user\.(name|email)$"])
+        .current_dir(cwd)
+        .env_clear()
+        .envs(env)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + GIT_IDENTITY_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
+    }
+    // Exit status 1: neither key is set.
+    if !status.success() && status.code() != Some(1) {
+        return None;
+    }
+    let set = |key: &str| {
+        out.lines().any(|line| {
+            line.split_once(' ')
+                .is_some_and(|(k, v)| k.eq_ignore_ascii_case(key) && !v.trim().is_empty())
+        })
+    };
+    Some((set("user.name"), set("user.email")))
 }
 
 /// The shell program: `ISH_BASH`, else `bash` on PATH, else the usual places.
@@ -277,7 +479,7 @@ pub struct ProcessGroupLauncher;
 #[cfg(unix)]
 mod unix_launcher {
     use super::*;
-    use std::fs::{File, OpenOptions};
+    use std::fs::File;
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -300,13 +502,9 @@ mod unix_launcher {
         fn write(&mut self, bytes: &[u8]) {
             if self.file.is_none() {
                 if let Some(parent) = self.path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+                    let _ = crate::private::create_dir_all(parent);
                 }
-                self.file = OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)
-                    .ok();
+                self.file = crate::private::append_file(&self.path).ok();
                 self.size = self
                     .file
                     .as_ref()
@@ -318,11 +516,7 @@ mod unix_launcher {
                 let mut previous = self.path.clone().into_os_string();
                 previous.push(".1");
                 let _ = std::fs::rename(&self.path, PathBuf::from(previous));
-                self.file = OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)
-                    .ok();
+                self.file = crate::private::append_file(&self.path).ok();
                 self.size = 0;
             }
             if let Some(file) = self.file.as_mut() {
@@ -444,10 +638,10 @@ mod unix_launcher {
             return Err("command must not be empty".into());
         }
         if let Some(parent) = request.output_path.parent() {
-            std::fs::create_dir_all(parent)
+            crate::private::create_dir_all(parent)
                 .map_err(|e| format!("could not create the output folder: {e}"))?;
         }
-        let out = File::create(&request.output_path)
+        let out = crate::private::create_file(&request.output_path)
             .map_err(|e| format!("could not create the output file: {e}"))?;
         let (read_fd, write_fd) = make_pipe()?;
         let write_fd2 = write_fd
@@ -547,7 +741,7 @@ impl ShellLauncher for ProcessGroupLauncher {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String> {
         use tokio::io::AsyncReadExt;
         if let Some(parent) = request.output_path.parent() {
-            std::fs::create_dir_all(parent)
+            crate::private::create_dir_all(parent)
                 .map_err(|e| format!("could not create the output folder: {e}"))?;
         }
         let mut process = tokio::process::Command::new(&request.shell);
@@ -589,7 +783,7 @@ impl ShellLauncher for ProcessGroupLauncher {
                 let _ = child.kill().await;
             }
         }
-        std::fs::write(&request.output_path, bytes)
+        crate::private::write(&request.output_path, &bytes)
             .map_err(|e| format!("could not write the output file: {e}"))?;
         Ok(outcome)
     }
@@ -610,16 +804,16 @@ mod tests {
     fn credentials_are_removed_by_name_and_by_value() {
         let env = host(&[
             ("PATH", "/bin"),
-            ("OPENAI_API_KEY", "sk-one"),
-            ("ANTHROPIC_API_KEY", "sk-two"),
-            ("COPY_ONE", "sk-one"),
-            ("COPY_TWO", "sk-two"),
-            ("MY_KEY", "sk-three"),
-            ("COPY_THREE", "sk-three"),
+            ("OPENAI_API_KEY", "sk-fake-one-0123456789"),
+            ("ANTHROPIC_API_KEY", "sk-fake-two-0123456789"),
+            ("COPY_ONE", "sk-fake-one-0123456789"),
+            ("COPY_TWO", "sk-fake-two-0123456789"),
+            ("MY_KEY", "sk-fake-three-0123456789"),
+            ("COPY_THREE", "sk-fake-three-0123456789"),
             ("EMPTY_A", ""),
             ("OTHER", "keep"),
         ]);
-        let shell = shell_environment(&env, true, &["MY_KEY".to_string()]);
+        let shell = shell_environment(&env, true, &[], &["MY_KEY".to_string()]);
         for gone in [
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",
@@ -637,10 +831,272 @@ mod tests {
         assert_eq!(shell["PAGER"], "cat");
     }
 
+    /// A short placeholder in a standard provider key variable matches nothing by value, so
+    /// unrelated variables holding the same text stay; the named variables are still removed.
+    /// From 16 characters on a value is matched.
+    #[test]
+    fn short_secret_values_match_nothing() {
+        let env = host(&[
+            ("OPENAI_API_KEY", "1"),
+            ("ANTHROPIC_API_KEY", "ollama"),
+            ("DEEPSEEK_API_KEY", "fifteen-chars-x"),
+            ("GEMINI_API_KEY", "sixteen-chars-xy"),
+            ("CI", "1"),
+            ("USER", "ollama"),
+            ("TERM", "fifteen-chars-x"),
+            ("HOME", "sixteen-chars-xy"),
+        ]);
+        for isolated in [false, true] {
+            let child = child_environment(&env, isolated, &[], &[]);
+            for gone in [
+                "OPENAI_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "DEEPSEEK_API_KEY",
+                "GEMINI_API_KEY",
+                "HOME",
+            ] {
+                assert!(!child.contains_key(gone), "{gone} leaked: {child:?}");
+            }
+            assert_eq!(child.get("CI").map(String::as_str), Some("1"), "{child:?}");
+            assert_eq!(child.get("USER").map(String::as_str), Some("ollama"));
+            assert_eq!(
+                child.get("TERM").map(String::as_str),
+                Some("fifteen-chars-x")
+            );
+        }
+    }
+
+    /// A variable the caller declared secret is matched by value however short it is: a copy of
+    /// it under another name is removed too. An empty declared variable matches nothing.
+    #[test]
+    fn a_declared_secret_is_matched_by_value_at_any_length() {
+        let env = host(&[
+            ("DB_PASSWORD", "hunter2"),
+            ("PGPASSWORD", "hunter2"),
+            ("EMPTY_SECRET", ""),
+            ("TERM", ""),
+            ("LANG", "C"),
+        ]);
+        let declared = ["DB_PASSWORD".to_string(), "EMPTY_SECRET".to_string()];
+        for isolated in [false, true] {
+            let child = child_environment(&env, isolated, &[], &declared);
+            for gone in ["DB_PASSWORD", "PGPASSWORD", "EMPTY_SECRET"] {
+                assert!(!child.contains_key(gone), "{gone} leaked: {child:?}");
+            }
+            assert_eq!(child.get("TERM").map(String::as_str), Some(""), "{child:?}");
+            assert_eq!(child.get("LANG").map(String::as_str), Some("C"));
+        }
+    }
+
+    /// A provider key variable keeps the placeholder floor whoever names it: given as one
+    /// (`ish code --api-key-env LOCAL_KEY`), or a standard one that is also declared secret.
+    #[test]
+    fn a_provider_key_variable_keeps_the_floor_whoever_names_it() {
+        let env = host(&[
+            ("LOCAL_KEY", "ollama"),
+            ("OPENAI_API_KEY", "1"),
+            ("USER", "ollama"),
+            ("CI", "1"),
+            ("SHLVL", "1"),
+        ]);
+        let cases: [(&[String], &[String]); 2] = [
+            (&["LOCAL_KEY".to_string()], &[]),
+            (&[], &["OPENAI_API_KEY".to_string()]),
+        ];
+        for (provider_keys, declared) in cases {
+            let child = child_environment(&env, true, provider_keys, declared);
+            assert!(!child.contains_key("OPENAI_API_KEY"), "{child:?}");
+            assert_eq!(
+                child.contains_key("LOCAL_KEY"),
+                provider_keys.is_empty(),
+                "{child:?}"
+            );
+            for kept in ["USER", "CI", "SHLVL"] {
+                assert_eq!(child.get(kept), env.get(kept), "{kept}: {child:?}");
+            }
+        }
+    }
+
+    /// A secret of 16 characters or more is found inside a longer value (a URL, a header, a
+    /// PATH-like list, trailing space); a short declared secret only as the whole value.
+    #[test]
+    fn a_long_secret_is_found_inside_a_value_and_a_short_one_only_whole() {
+        let key = "sk-fake-long-0123456789";
+        let env = host(&[
+            ("OPENAI_API_KEY", key),
+            ("MY_TOKEN", " tok-fake-0123456789abc "),
+            ("DB_PASSWORD", "hunter2"),
+            (
+                "OPENAI_BASE_URL",
+                "https://gw.example/v1?api-key=sk-fake-long-0123456789",
+            ),
+            (
+                "EXTRA_HEADERS",
+                "Authorization: Bearer sk-fake-long-0123456789",
+            ),
+            ("WITH_SPACE", "sk-fake-long-0123456789 "),
+            ("TOKEN_COPY", "x=tok-fake-0123456789abc"),
+            ("PATH", "/bin:/opt/sk-fake-long-0123456789/bin"),
+            ("PGPASSWORD", "hunter2"),
+            ("DATABASE_URL", "postgres://app:hunter2@db/app"),
+            ("TOOLS", "/opt/hunter2/bin"),
+        ]);
+        let declared = ["MY_TOKEN".to_string(), "DB_PASSWORD".to_string()];
+        let child = child_environment(&env, true, &[], &declared);
+        for gone in [
+            "OPENAI_BASE_URL",
+            "EXTRA_HEADERS",
+            "WITH_SPACE",
+            "TOKEN_COPY",
+            "PATH",
+            "PGPASSWORD",
+        ] {
+            assert!(!child.contains_key(gone), "{gone} leaked: {child:?}");
+        }
+        // A short declared secret inside a longer value is not looked for.
+        for kept in ["DATABASE_URL", "TOOLS"] {
+            assert_eq!(child.get(kept), env.get(kept), "{kept}: {child:?}");
+        }
+    }
+
+    /// The credentials ish itself reads are removed by name, and by value from 16 characters on.
+    #[test]
+    fn the_credentials_ish_reads_are_removed() {
+        let names = [
+            "ISH_ADMIN_API_KEY",
+            "LANGFUSE_SECRET_KEY",
+            "LANGTRACE_API_KEY",
+            "TYPESAFE_API_KEY",
+            "JEV_API_KEY",
+        ];
+        let values: Vec<String> = (0..names.len())
+            .map(|index| format!("fake-credential-{index}-0123456789"))
+            .collect();
+        let mut pairs: Vec<(String, String)> = names
+            .iter()
+            .zip(&values)
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect();
+        pairs.extend(
+            values
+                .iter()
+                .enumerate()
+                .map(|(index, value)| (format!("COPY_{index}"), value.clone())),
+        );
+        pairs.push(("LANGFUSE_PUBLIC_KEY".into(), "pk-lf-public".into()));
+        let env: BTreeMap<String, String> = pairs.into_iter().collect();
+        let child = child_environment(&env, true, &[], &[]);
+        assert_eq!(
+            child.keys().collect::<Vec<_>>(),
+            vec!["LANGFUSE_PUBLIC_KEY"],
+            "{child:?}"
+        );
+    }
+
+    /// The locale categories pass by name; another `LC_*` variable does not.
+    #[test]
+    fn only_the_locale_categories_pass() {
+        let env = host(&[
+            ("LC_ALL", "C"),
+            ("LC_CTYPE", "en_US.UTF-8"),
+            ("LC_TELEPHONE", "en_US.UTF-8"),
+            ("LC_SMUGGLED_TOKEN", "x"),
+        ]);
+        let child = child_environment(&env, false, &[], &[]);
+        assert_eq!(
+            child.keys().collect::<Vec<_>>(),
+            vec!["LC_ALL", "LC_CTYPE", "LC_TELEPHONE"]
+        );
+    }
+
+    /// A variable whose name or value is not Unicode is left out of the process environment
+    /// instead of failing the read.
+    #[cfg(unix)]
+    #[test]
+    fn variables_that_are_not_unicode_are_left_out() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let vars = vec![
+            (OsString::from("GOOD"), OsString::from("yes")),
+            (
+                OsString::from("OLDPWD"),
+                OsString::from_vec(b"/home/caf\xe9".to_vec()),
+            ),
+            (OsString::from_vec(b"BAD\xff".to_vec()), OsString::from("x")),
+        ];
+        let env = unicode_environment(vars);
+        assert_eq!(env, host(&[("GOOD", "yes")]));
+    }
+
+    /// Only the named conda variables pass the allowlist: other `CONDA_*` settings can carry a
+    /// token or a password. Certificate-bundle paths pass; proxy variables do not.
+    #[test]
+    fn a_non_isolated_child_gets_conda_and_certificate_paths_but_no_proxy() {
+        let env = host(&[
+            ("CONDA_PREFIX", "/opt/conda/envs/x"),
+            ("CONDA_DEFAULT_ENV", "x"),
+            ("CONDA_EXE", "/opt/conda/bin/conda"),
+            ("CONDA_PYTHON_EXE", "/opt/conda/bin/python"),
+            ("CONDA_SHLVL", "1"),
+            ("CONDA_PROMPT_MODIFIER", "(x) "),
+            ("CONDA_ENVS_PATH", "/opt/envs"),
+            ("CONDA_PKGS_DIRS", "/opt/pkgs"),
+            ("CONDA_CHANNEL_ALIAS", "https://user:token@conda.example"),
+            ("CONDA_PROXY_SERVERS", "http://user:password@proxy:8080"),
+            ("CONDA_SOMETHING_ELSE", "y"),
+            ("SSL_CERT_FILE", "/etc/ssl/cert.pem"),
+            ("SSL_CERT_DIR", "/etc/ssl/certs"),
+            ("NODE_EXTRA_CA_CERTS", "/etc/ssl/extra.pem"),
+            ("REQUESTS_CA_BUNDLE", "/etc/ssl/bundle.pem"),
+            ("CURL_CA_BUNDLE", "/etc/ssl/curl.pem"),
+            ("GIT_SSL_CAINFO", "/etc/ssl/git.pem"),
+            ("PIP_CERT", "/etc/ssl/pip.pem"),
+            ("CARGO_HTTP_CAINFO", "/etc/ssl/cargo.pem"),
+            ("AWS_CA_BUNDLE", "/etc/ssl/aws.pem"),
+            ("HTTPS_PROXY", "http://user:password@proxy:8080"),
+            ("HTTP_PROXY", "http://user:password@proxy:8080"),
+            ("https_proxy", "http://user:password@proxy:8080"),
+            ("NO_PROXY", "localhost"),
+        ]);
+        let child = child_environment(&env, false, &[], &[]);
+        for kept in [
+            "CONDA_PREFIX",
+            "CONDA_DEFAULT_ENV",
+            "CONDA_EXE",
+            "CONDA_PYTHON_EXE",
+            "CONDA_SHLVL",
+            "CONDA_PROMPT_MODIFIER",
+            "CONDA_ENVS_PATH",
+            "CONDA_PKGS_DIRS",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+            "NODE_EXTRA_CA_CERTS",
+            "REQUESTS_CA_BUNDLE",
+            "CURL_CA_BUNDLE",
+            "GIT_SSL_CAINFO",
+            "PIP_CERT",
+            "CARGO_HTTP_CAINFO",
+            "AWS_CA_BUNDLE",
+        ] {
+            assert_eq!(child.get(kept), env.get(kept), "{kept}: {child:?}");
+        }
+        for gone in [
+            "CONDA_CHANNEL_ALIAS",
+            "CONDA_PROXY_SERVERS",
+            "CONDA_SOMETHING_ELSE",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "https_proxy",
+            "NO_PROXY",
+        ] {
+            assert!(!child.contains_key(gone), "{gone} leaked: {child:?}");
+        }
+    }
+
     #[test]
     fn empty_secret_values_match_nothing() {
         let env = host(&[("OPENAI_API_KEY", ""), ("OTHER", "")]);
-        let shell = shell_environment(&env, true, &[]);
+        let shell = shell_environment(&env, true, &[], &[]);
         assert_eq!(shell["OTHER"], "");
         assert!(!shell.contains_key("OPENAI_API_KEY"));
     }
@@ -655,12 +1111,134 @@ mod tests {
             ("AWS_SECRET_ACCESS_KEY", "x"),
             ("RANDOM_THING", "y"),
         ]);
-        let shell = shell_environment(&env, false, &[]);
+        let shell = shell_environment(&env, false, &[], &[]);
         assert_eq!(shell["PATH"], "/bin");
         assert_eq!(shell["HOME"], "/h");
         assert_eq!(shell["VIRTUAL_ENV"], "/v");
         assert_eq!(shell["LC_ALL"], "C");
         assert!(!shell.contains_key("AWS_SECRET_ACCESS_KEY"));
         assert!(!shell.contains_key("RANDOM_THING"));
+    }
+
+    /// What node and Python tools need on Windows passes the allowlist, spelled as Windows spells
+    /// it; names compare without case there, credentials included.
+    #[test]
+    fn a_non_isolated_child_gets_the_windows_profile_variables() {
+        let env = host(&[
+            ("Path", "C:\\bin"),
+            ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+            ("SystemRoot", "C:\\Windows"),
+            ("windir", "C:\\Windows"),
+            ("APPDATA", "C:\\Users\\u\\AppData\\Roaming"),
+            ("LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local"),
+            ("USERPROFILE", "C:\\Users\\u"),
+            ("TEMP", "C:\\Temp"),
+            ("ComSpec", "C:\\Windows\\system32\\cmd.exe"),
+            ("RANDOM_THING", "y"),
+        ]);
+        let child = child_environment(&env, false, &[], &[]);
+        for kept in [
+            "PATHEXT",
+            "SystemRoot",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "USERPROFILE",
+            "TEMP",
+            "ComSpec",
+        ] {
+            assert!(child.contains_key(kept), "{kept} missing: {child:?}");
+        }
+        assert!(!child.contains_key("RANDOM_THING"));
+        assert!(
+            !child.contains_key("DEBIAN_FRONTEND"),
+            "shell-only additions"
+        );
+        assert_eq!(child.contains_key("Path"), cfg!(windows), "{child:?}");
+        assert_eq!(child.contains_key("windir"), cfg!(windows), "{child:?}");
+        let secret = host(&[
+            ("Openai_Api_Key", "sk-fake-x-0123456789"),
+            ("COPY", "sk-fake-x-0123456789"),
+            ("PATH", "/bin"),
+        ]);
+        let child = child_environment(&secret, true, &[], &[]);
+        assert_eq!(
+            child.contains_key("Openai_Api_Key"),
+            !cfg!(windows),
+            "{child:?}"
+        );
+        assert_eq!(child.contains_key("COPY"), !cfg!(windows), "{child:?}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod git_identity_tests {
+    use super::fallback_git_identity;
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake_git(dir: &std::path::Path, body: &str) -> BTreeMap<String, String> {
+        let path = dir.join("git");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        BTreeMap::from([("PATH".to_string(), dir.to_string_lossy().into_owned())])
+    }
+
+    #[test]
+    fn one_git_call_answers_both_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = fake_git(dir.path(), "echo 'user.name Someone'");
+        assert_eq!(
+            fallback_git_identity(&env, dir.path()),
+            vec![
+                ("GIT_AUTHOR_EMAIL".to_string(), "ish@localhost".to_string()),
+                (
+                    "GIT_COMMITTER_EMAIL".to_string(),
+                    "ish@localhost".to_string()
+                ),
+            ]
+        );
+        let env = fake_git(dir.path(), "exit 1");
+        assert_eq!(fallback_git_identity(&env, dir.path()).len(), 4);
+    }
+
+    /// `git` is asked once for both names. An identity it has is not asked for again in the folder;
+    /// a missing one is, so an identity configured meanwhile is used.
+    #[test]
+    fn git_is_asked_once_and_again_only_while_an_identity_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let counted = dir.path().join("calls");
+        let calls = || {
+            std::fs::read_to_string(&counted)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let count = format!("echo call >> '{}'", counted.display());
+        let env = fake_git(dir.path(), &format!("{count}; exit 1"));
+        assert_eq!(fallback_git_identity(&env, dir.path()).len(), 4);
+        assert_eq!(calls(), 1);
+        let configured = "echo 'user.name A'; echo 'user.email a@b'";
+        let env = fake_git(dir.path(), &format!("{count}; {configured}"));
+        assert!(fallback_git_identity(&env, dir.path()).is_empty());
+        assert_eq!(calls(), 2, "a missing identity is looked for again");
+        assert!(fallback_git_identity(&env, dir.path()).is_empty());
+        assert_eq!(calls(), 2, "a known identity is not");
+        let elsewhere = tempfile::tempdir().unwrap();
+        assert!(fallback_git_identity(&env, elsewhere.path()).is_empty());
+        assert_eq!(calls(), 3, "another folder may have another identity");
+    }
+
+    /// A `git` that never answers is ended after the time limit and nothing is set.
+    #[test]
+    fn a_git_that_does_not_answer_is_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = fake_git(dir.path(), "exec sleep 120");
+        let started = std::time::Instant::now();
+        assert!(fallback_git_identity(&env, dir.path()).is_empty());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(60),
+            "waited {:?}",
+            started.elapsed()
+        );
     }
 }

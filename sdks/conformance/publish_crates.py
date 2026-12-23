@@ -37,11 +37,15 @@ def workspace_packages() -> tuple[dict[str, dict], dict[str, set[str]]]:
         for package in metadata["packages"]
         if package["id"] in workspace_ids and package.get("publish") != []
     }
+    # A path-only dev-dependency is removed from the published manifest, so it never constrains
+    # the order (a crate may dev-depend on itself to switch on a test feature).
     dependencies = {
         name: {
             dependency["name"]
             for dependency in package["dependencies"]
-            if dependency.get("path") and dependency["name"] in packages
+            if dependency.get("path")
+            and dependency.get("kind") != "dev"
+            and dependency["name"] in packages
         }
         for name, package in packages.items()
     }

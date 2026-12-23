@@ -4,6 +4,7 @@ use super::*;
 use crate::models::ModelBackend;
 use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
+use futures::FutureExt;
 use ish_data_plane::events::StopReason;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
@@ -69,6 +70,10 @@ impl ScriptModel {
                 })
                 .collect(),
         });
+        // A provider refuses a history whose tool calls and results do not pair up; so does
+        // this model, so a test fails where a real session would.
+        crate::history_shape::check_tool_pairing(history)
+            .map_err(|error| format!("400 invalid_request_error: {error}"))?;
         let mut script = self.script.lock();
         if script.is_empty() {
             Ok(response(Some("done"), vec![]))
@@ -129,6 +134,36 @@ impl ToolBackend for FixedTool {
     }
     fn read_only(&self) -> bool {
         self.read_only
+    }
+    /// The file tools and `bash` accept paths under `/w` (a stand-in workspace), as a client may
+    /// be handed them.
+    fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
+        matches!(self.name, "read" | "write" | "edit" | "bash").then(|| {
+            if path == "/w" || path.starts_with("/w/") {
+                Ok(std::path::PathBuf::from(path))
+            } else {
+                Err(format!("Access denied: '{path}' outside '/w'."))
+            }
+        })
+    }
+    fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
+        (self.name == "bash").then(|| Ok(requested.unwrap_or(300.0)))
+    }
+    fn delegated_command_result(
+        &self,
+        outcome: &ish_data_plane::tool_backend::DelegatedCommandOutcome,
+    ) -> Option<Result<String, String>> {
+        (self.name == "bash").then(|| {
+            let mut text = outcome.output.clone();
+            if let Some(seconds) = outcome.timed_out_after {
+                text.push_str(&format!("\n[timed out after {seconds} s]"));
+            } else if let Some(signal) = &outcome.signal {
+                text.push_str(&format!("\n[signal {signal}]"));
+            } else if let Some(code) = outcome.exit_code.filter(|code| *code != 0) {
+                text.push_str(&format!("\n[exit code {code}]"));
+            }
+            Ok(text)
+        })
     }
 }
 
@@ -467,6 +502,75 @@ async fn permission_options_once_always_reject() {
     assert!(ends.iter().all(|e| e.payload["status"] == "failed"));
 }
 
+/// An `edit` whose calls can run together.
+struct ParallelEdit;
+
+#[async_trait]
+impl ToolBackend for ParallelEdit {
+    fn name(&self) -> &str {
+        "edit"
+    }
+    fn description(&self) -> &str {
+        "test edit"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Ok("edited".into())
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {"path": {"type": "string"}}}))
+    }
+    fn parallel_safe(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn two_pending_calls_of_one_tool_answered_out_of_order_keep_their_own_outcome() {
+    let model = ScriptModel::new(vec![response(
+        None,
+        vec![
+            call("a", "edit", json!({"path": "a.rs"})),
+            call("b", "edit", json!({"path": "b.rs"})),
+        ],
+    )]);
+    let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(ParallelEdit)]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut requests = HashMap::new();
+    let mut statuses = HashMap::new();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while let Some(event) = turn.next().await {
+            if event.kind == "permission_requested" {
+                let call = event.payload_str("tool_call_id").unwrap().to_string();
+                let request = event.payload_str("request_id").unwrap().to_string();
+                requests.insert(call, request);
+                if requests.len() == 2 {
+                    session
+                        .answer_permission(&requests["b"], "reject_once")
+                        .unwrap();
+                    session
+                        .answer_permission(&requests["a"], "allow_once")
+                        .unwrap();
+                }
+            }
+            if event.kind == "tool_end" {
+                let id = event.payload_str("id").unwrap().to_string();
+                statuses.insert(id, event.payload_str("status").unwrap().to_string());
+            }
+        }
+    })
+    .await
+    .expect("both calls asked and the turn ended");
+    assert_eq!(statuses["a"], "completed");
+    assert_eq!(statuses["b"], "failed");
+}
+
 #[tokio::test]
 async fn permissions_and_always_rules_are_scoped_to_their_session() {
     let model = ScriptModel::new(vec![]);
@@ -509,9 +613,13 @@ async fn cancel_ends_the_turn_cancelled_and_the_session_stays_usable() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let waiting = started.notified();
     let turn = session.prompt(text("go")).await.unwrap();
-    waiting.await;
+    tokio::time::timeout(Duration::from_secs(30), waiting)
+        .await
+        .expect("the call started");
     session.cancel();
-    let events = collect(turn).await;
+    let events = tokio::time::timeout(Duration::from_secs(30), collect(turn))
+        .await
+        .expect("the cancelled turn ended");
     let end = events.last().unwrap();
     assert_eq!(end.kind, "turn_end");
     assert_eq!(end.payload["stop_reason"], "cancelled");
@@ -524,10 +632,167 @@ async fn cancel_ends_the_turn_cancelled_and_the_session_stays_usable() {
         .find(|e| e.kind == "tool_end")
         .expect("open call ended");
     assert_eq!(tool_end.payload["status"], "cancelled");
-    // the next prompt runs normally
+    // the next prompt runs normally: the model (which refuses a call without a result, as every
+    // provider does) gets the cancelled call answered
     let next = collect(session.prompt(text("again")).await.unwrap()).await;
     assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
     assert_eq!(StopReason::Cancelled.as_str(), "cancelled");
+    assert_call_answered(
+        &session.history(),
+        "c1",
+        crate::history_shape::UNFINISHED_CALL_RESULT,
+    );
+    // ... and so does a prompt after the session is closed and loaded again
+    let id = session.id().to_string();
+    session.close().await;
+    let loaded = host.load_session(&id, None).await.unwrap();
+    let after_load = collect(loaded.session.prompt(text("after load")).await.unwrap()).await;
+    assert_eq!(
+        after_load.last().unwrap().payload["stop_reason"],
+        "end_turn"
+    );
+    assert_eq!(model.requests.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_loaded_history_keeps_a_tool_call_message_with_null_content() {
+    let model = ScriptModel::new(vec![]);
+    let (host, _) = host_with(TestFactory::new(model.clone(), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.state.lock().history = vec![
+        json!({"role": "user", "content": [{"type": "text", "text": "read it"}]}),
+        json!({"role": "assistant", "content": null,
+               "tool_calls": [{"id": "c1", "name": "read", "arguments": {}}]}),
+        json!({"role": "tool", "name": "read", "tool_call_id": "c1",
+               "content": [{"type": "text", "text": "the file"}]}),
+    ];
+    session.save_state();
+    let id = session.id().to_string();
+    session.close().await;
+    let loaded = host.load_session(&id, None).await.unwrap();
+    let events = collect(loaded.session.prompt(text("go on")).await.unwrap()).await;
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
+    let seen = model.seen.lock();
+    assert!(seen[0].history.contains("\"id\":\"c1\""), "{seen:?}");
+}
+
+/// A factory whose runs compact above a low ceiling while `compacts` is set.
+struct CompactingFactory {
+    inner: Arc<TestFactory>,
+    compacts: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SessionFactory for CompactingFactory {
+    fn config_options(&self) -> Vec<ConfigOption> {
+        self.inner.config_options()
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        let mut agent = self.inner.build_turn(build)?;
+        if self.compacts.load(Ordering::SeqCst) {
+            agent.config.context_window_tokens = Some(32_768);
+            agent.config.context_max_output_tokens = Some(1_024);
+            agent.config.compaction_ceiling = Some(10_000);
+        }
+        Ok(agent)
+    }
+}
+
+#[tokio::test]
+async fn a_summarys_archive_is_readable_in_later_turns_and_after_a_load() {
+    let model = ScriptModel::new(vec![
+        response(Some("first answer"), vec![]),
+        response(None, vec![call("c1", "read", json!({}))]),
+    ]);
+    let read = FixedTool::new("read", true, "x".repeat(11_000).leak());
+    let compacts = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (host, _) = host_with(Arc::new(CompactingFactory {
+        inner: TestFactory::new(model.clone(), vec![read]),
+        compacts: compacts.clone(),
+    }));
+    let mut session = host.start_session(SessionOptions::default()).await.unwrap();
+    for prompt in ["the first question", "read it"] {
+        collect(session.prompt(text(prompt)).await.unwrap()).await;
+    }
+    let history = serde_json::to_string(&session.history()).unwrap();
+    let start = history
+        .find("context_archive_")
+        .expect("the turn was compacted and its summary names the archive");
+    let key = history[start..start + "context_archive_".len() + 64].to_string();
+    compacts.store(false, Ordering::SeqCst);
+    for after_load in [false, true] {
+        if after_load {
+            let id = session.id().to_string();
+            session.close().await;
+            session = host.load_session(&id, None).await.unwrap().session;
+        }
+        let id = format!("archive_{after_load}");
+        model.script.lock().push(response(
+            None,
+            vec![call(
+                &id,
+                crate::context_archive::CONTEXT_ARCHIVE_TOOL_NAME,
+                json!({"archive_id": format!("$SOURCE_DATA:{key}")}),
+            )],
+        ));
+        collect(session.prompt(text("what was asked first?")).await.unwrap()).await;
+        let history = session.history();
+        let result = history
+            .iter()
+            .find(|message| message["tool_call_id"] == json!(id))
+            .expect("the archive call has a result")
+            .to_string();
+        assert!(result.contains("the first question"), "{result}");
+    }
+}
+
+/// The stored history answers the call `id` once, with `result`, and pairs every call.
+fn assert_call_answered(history: &[Value], id: &str, result: &str) {
+    let history: Vec<ChatMessage> = history
+        .iter()
+        .map(|message| serde_json::from_value(message.clone()).unwrap())
+        .collect();
+    crate::history_shape::check_tool_pairing(&history).unwrap();
+    let answers: Vec<&ChatMessage> = history
+        .iter()
+        .filter(|message| message.tool_call_id.as_deref() == Some(id))
+        .collect();
+    assert_eq!(answers.len(), 1, "{id} is answered once");
+    assert_eq!(answers[0].text(), result);
+}
+
+#[tokio::test]
+async fn cancel_during_two_calls_keeps_the_finished_result_and_answers_the_other() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![response(
+        None,
+        vec![
+            call("c1", "read", json!({"command": "cat a"})),
+            call("c2", "bash", json!({})),
+        ],
+    )]);
+    let read = FixedTool::new("read", true, "contents of a");
+    let wait = Arc::new(WaitTool {
+        started: started.clone(),
+        release: Arc::new(tokio::sync::Notify::new()),
+    });
+    let (host, _) = host_with(TestFactory::new(model.clone(), vec![read.clone(), wait]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let waiting = started.notified();
+    let turn = session.prompt(text("go")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), waiting)
+        .await
+        .expect("the second call started");
+    session.cancel();
+    let events = tokio::time::timeout(Duration::from_secs(30), collect(turn))
+        .await
+        .expect("the cancelled turn ended");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "cancelled");
+    assert_eq!(read.calls.load(Ordering::SeqCst), 1);
+    let history = session.history();
+    assert_call_answered(&history, "c1", "contents of a");
+    assert_call_answered(&history, "c2", crate::history_shape::UNFINISHED_CALL_RESULT);
+    let next = collect(session.prompt(text("again")).await.unwrap()).await;
+    assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
 }
 
 #[tokio::test]
@@ -881,6 +1146,7 @@ async fn close_ends_jobs_then_closes_the_log() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     // the listener records the start
@@ -914,12 +1180,74 @@ async fn close_ends_jobs_then_closes_the_log() {
     session.close().await;
 }
 
+/// Ending jobs on close waits for processes (a job that ignores SIGTERM takes the whole grace period);
+/// the runtime's only thread must stay free for other tasks meanwhile.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn close_does_not_block_the_runtime_while_jobs_end() {
+    use std::os::unix::process::CommandExt;
+    let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("trapped");
+    let mut command = std::process::Command::new("sh");
+    command.args([
+        "-c",
+        "trap '' TERM; : > \"$1\"; while :; do sleep 1; done",
+        "sh",
+        ready.to_str().unwrap(),
+    ]);
+    command.process_group(0);
+    let mut child = command.spawn().unwrap();
+    // The shell has installed its trap before the first SIGTERM.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the shell never installed its trap"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    jobs.started(
+        session.id(),
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "trap".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+            log_path: None,
+        },
+    );
+    let reaper = std::thread::spawn(move || child.wait());
+    let ticks = Arc::new(AtomicU64::new(0));
+    let ticker = {
+        let ticks = ticks.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                ticks.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+    };
+    session.close().await;
+    ticker.abort();
+    reaper.join().unwrap().unwrap();
+    // The SIGTERM grace alone lasts 2 s: a blocked runtime would have counted next to nothing.
+    assert!(
+        ticks.load(Ordering::SeqCst) >= 20,
+        "the runtime was blocked while the jobs ended"
+    );
+}
+
 #[tokio::test]
 async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
     let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     assert_eq!(
-        session.end_job("nope").unwrap_err().code,
+        session.end_job("nope").await.unwrap_err().code,
         UiErrorCode::JobNotFound
     );
     let mut child = std::process::Command::new("sleep")
@@ -936,6 +1264,7 @@ async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     for _ in 0..50 {
@@ -945,7 +1274,7 @@ async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let reaper = std::thread::spawn(move || child.wait());
-    let end = session.end_job("j1").unwrap();
+    let end = session.end_job("j1").await.unwrap();
     assert!(end.signal.is_some());
     reaper.join().unwrap().unwrap();
     let events = host_events(&session).await;
@@ -1129,6 +1458,7 @@ async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orpha
                 state: "running".into(),
                 exit_code: None,
                 tracking: Some("process_group".into()),
+                log_path: None,
             },
         );
         for _ in 0..50 {
@@ -1159,7 +1489,7 @@ async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orpha
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].state, "orphaned");
     let reaper = std::thread::spawn(move || child.wait());
-    let end = loaded.session.end_job("j1").unwrap();
+    let end = loaded.session.end_job("j1").await.unwrap();
     assert!(end.signal.is_some());
     reaper.join().unwrap().unwrap();
     assert!(loaded.session.jobs().is_empty());
@@ -1211,12 +1541,18 @@ impl ClientBackend for RecordingClient {
     async fn run_command(
         &self,
         _s: &str,
+        _shell: &str,
         command: &str,
         _cwd: Option<&str>,
-        _t: Option<u64>,
-    ) -> Result<(String, Option<i64>), String> {
+        _t: f64,
+        _on_terminal: &(dyn for<'t> Fn(&'t str) + Send + Sync),
+    ) -> Result<ish_data_plane::tool_backend::DelegatedCommandOutcome, super::CommandError> {
         self.log.lock().push(format!("run {command}"));
-        Ok(("hello\n".into(), Some(3)))
+        Ok(ish_data_plane::tool_backend::DelegatedCommandOutcome {
+            output: "hello\n".into(),
+            exit_code: Some(3),
+            ..Default::default()
+        })
     }
 }
 
@@ -1479,6 +1815,92 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     );
 }
 
+/// A host over an in-memory store with no live session, for tests of the load lock itself.
+fn lock_test_host() -> SessionHost {
+    SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(TestFactory {
+            model: ScriptModel::new(vec![]),
+            tools: vec![],
+            max_turns: 1,
+        }),
+        jobs: Arc::new(NoJobs),
+    })
+}
+
+/// A load that stops waiting after the holder has handed it the lock (a client gone mid-load) leaves
+/// no lock entry behind, and the next load of that id still gets the lock.
+#[tokio::test]
+async fn a_load_cancelled_while_waiting_leaves_no_lock_entry() {
+    let host = lock_test_host();
+    let holder = host.inner.lock_session("s").await;
+    let mut waiter = Box::pin(host.inner.lock_session("s"));
+    assert!(
+        futures::poll!(waiter.as_mut()).is_pending(),
+        "the waiter queues behind the holder"
+    );
+    // The holder releases first, so the lock passes to the waiter, which is then dropped unpolled.
+    drop(holder);
+    drop(waiter);
+    assert!(
+        host.inner.load_locks.lock().is_empty(),
+        "no lock entry outlives its loads"
+    );
+    let again = tokio::time::timeout(Duration::from_secs(5), host.inner.lock_session("s"))
+        .await
+        .expect("the lock is free again");
+    drop(again);
+    assert!(host.inner.load_locks.lock().is_empty());
+}
+
+/// Holders of the load lock of one id never overlap, however callers arrive, leave or are
+/// cancelled while waiting; other ids are not held up; no entry is left at the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_load_lock_of_one_id_is_never_held_twice() {
+    const IDS: usize = 4;
+    const CALLERS: usize = 16;
+    const ROUNDS: usize = 200;
+    let host = lock_test_host();
+    let holding: Arc<Vec<AtomicU64>> = Arc::new((0..IDS).map(|_| AtomicU64::new(0)).collect());
+    let overlaps = Arc::new(AtomicU64::new(0));
+    let tasks: Vec<_> = (0..CALLERS)
+        .map(|caller| {
+            let host = host.clone();
+            let holding = holding.clone();
+            let overlaps = overlaps.clone();
+            tokio::spawn(async move {
+                for round in 0..ROUNDS {
+                    let index = (caller + round) % IDS;
+                    let id = format!("s{index}");
+                    if (caller + round) % 3 == 0 {
+                        // Give up after one poll: a waiter cancelled while queued (or a holder that
+                        // got the lock at once and drops it).
+                        let mut waiter = Box::pin(host.inner.lock_session(&id));
+                        let _ = futures::poll!(waiter.as_mut());
+                        tokio::task::yield_now().await;
+                        drop(waiter);
+                        continue;
+                    }
+                    let _guard = host.inner.lock_session(&id).await;
+                    if holding[index].fetch_add(1, Ordering::SeqCst) != 0 {
+                        overlaps.fetch_add(1, Ordering::SeqCst);
+                    }
+                    tokio::task::yield_now().await;
+                    holding[index].fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(overlaps.load(Ordering::SeqCst), 0, "two holders of one id");
+    assert!(
+        host.inner.load_locks.lock().is_empty(),
+        "no lock entry outlives its loads"
+    );
+}
+
 #[tokio::test]
 async fn deleting_a_stored_session_that_is_not_live_does_not_deadlock() {
     let dir = tempfile::tempdir().unwrap();
@@ -1535,6 +1957,7 @@ async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
     // A's saved MCP server never answers the handshake while the process lives
     let slow = SessionState {
         mcp_servers: vec![McpServerSpec {
+            timeout: None,
             name: "slow".into(),
             transport: "stdio".into(),
             command: Some("sleep".into()),
@@ -1577,4 +2000,313 @@ async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
         .expect("deleting B waited for A's MCP server")
         .unwrap();
     loading_a.abort();
+}
+
+/// Two saves of different states: the one taken last is what the store keeps, even when the earlier one is
+/// slower to write.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let job = |state: &str| JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: state.into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    };
+    let _gate = save_gate::hold_next_save(session.id());
+    // The earlier save: the job still runs; its write is held.
+    let earlier = {
+        let session = session.clone();
+        let job = job("orphaned");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    save_gate::wait_until_held();
+    // The later save: the job has ended.
+    let later = {
+        let session = session.clone();
+        let job = job("exited");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    earlier.join().unwrap();
+    later.join().unwrap();
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
+    assert_eq!(session.state.lock().jobs[0].state, "exited");
+}
+
+/// A job end recorded twice (the job listener's and `end_job`'s): whichever returns, the end is already in the
+/// store, even while the other's write is still under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.state.lock().jobs = vec![JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: "orphaned".into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    }];
+    session.save_state();
+    let _gate = save_gate::hold_next_save(session.id());
+    // The first record of the end: its write is held.
+    let first = {
+        let session = session.clone();
+        std::thread::spawn(move || session.record_job_end("j1", None, Some("SIGKILL".into())))
+    };
+    save_gate::wait_until_held();
+    // The second finds the end recorded.
+    session.record_job_end("j1", None, Some("SIGKILL".into()));
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    first.join().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
+}
+
+#[tokio::test]
+async fn a_call_is_failed_when_its_tool_fails_not_when_its_output_reads_like_an_error() {
+    struct FailingTool;
+    #[async_trait]
+    impl ToolBackend for FailingTool {
+        fn name(&self) -> &str {
+            "boom"
+        }
+        fn description(&self) -> &str {
+            "always fails"
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Err("it broke".into())
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type": "object", "properties": {}}))
+        }
+    }
+    let model = ScriptModel::new(vec![
+        response(
+            None,
+            vec![
+                call("g", "grep", json!({"command": "x"})),
+                call("b", "boom", json!({})),
+            ],
+        ),
+        response(Some("ok"), vec![]),
+    ]);
+    let grep = FixedTool::new("grep", true, "error: a line the search matched");
+    let (host, _) = host_with(TestFactory::new(model, vec![grep, Arc::new(FailingTool)]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("go")).await.unwrap()).await;
+    let status = |id: &str| {
+        events
+            .iter()
+            .find(|e| e.kind == "tool_end" && e.payload["id"] == id)
+            .unwrap()
+            .payload["status"]
+            .clone()
+    };
+    assert_eq!(status("g"), "completed");
+    assert_eq!(status("b"), "failed");
+}
+
+/// A job host whose `end_all` says that it began, then waits (the first time) until the test lets
+/// it go: a session close that is slow at a known point.
+pub(crate) struct GatedJobs {
+    pub entered: tokio::sync::mpsc::UnboundedSender<()>,
+    pub gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl JobHost for GatedJobs {
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        NoJobs.list(session_id)
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, _session_id: &str) -> JobsEnded {
+        let _ = self.entered.send(());
+        let gate = self.gate.lock().take();
+        if let Some(gate) = gate {
+            // also ends when the test gave up (its sender is gone)
+            let _ = gate.recv();
+        }
+        JobsEnded::default()
+    }
+    fn adopt(&self, session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
+        NoJobs.adopt(session_id, recorded)
+    }
+}
+
+/// A load that comes while the session is still closing waits for the close: there is never a
+/// second live session beside the closing one, and the session the load returns stays the live
+/// one, whatever the first object does afterwards.
+#[tokio::test]
+async fn a_load_during_a_close_waits_for_it_and_its_session_stays_the_live_one() {
+    let (entered, mut began) = tokio::sync::mpsc::unbounded_channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+        jobs: Arc::new(GatedJobs {
+            entered,
+            gate: Mutex::new(Some(gate)),
+        }),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let closing = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    began.recv().await.unwrap();
+
+    let mut load = Box::pin(host.load_session(&id, None));
+    assert!(
+        futures::poll!(&mut load).is_pending(),
+        "the load did not wait for the close in progress"
+    );
+    release.send(()).unwrap();
+    closing.await.unwrap();
+    let loaded = load.await.unwrap().session;
+    assert!(!Arc::ptr_eq(&loaded, &session));
+    assert!(Arc::ptr_eq(&host.session(&id).unwrap(), &loaded));
+
+    // closing the first object again leaves the loaded session live, and it takes a prompt
+    session.close().await;
+    assert!(Arc::ptr_eq(&host.session(&id).unwrap(), &loaded));
+    let turn = collect(loaded.prompt(text("hi")).await.unwrap()).await;
+    assert_eq!(turn.last().unwrap().kind, "turn_end");
+    // one log: no two events share a sequence number
+    assert_gapless(&host.stored_events(&id, 0).unwrap(), 1);
+    loaded.close().await;
+    assert!(host.session(&id).is_err());
+}
+
+/// A prompt that passed its first check and is overtaken by a close (while its image is decoded)
+/// is refused: no turn runs on a closed session.
+#[tokio::test]
+async fn a_prompt_overtaken_by_a_close_is_refused_and_no_turn_starts() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let prompt = tokio::spawn({
+        let session = session.clone();
+        let image = ContentPart::Image {
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into(),
+            mime_type: "image/png".into(),
+            uri: None,
+        };
+        async move { session.prompt(vec![image]).await.map(|_| ()) }
+    });
+    // the prompt runs up to the decoding of its image, which happens off this thread
+    tokio::task::yield_now().await;
+    session.close().await;
+    let error = prompt.await.unwrap().unwrap_err();
+    assert!(error.message.contains("is closed"), "{error:?}");
+    let stored = host.stored_events(session.id(), 0).unwrap();
+    assert!(
+        !kinds(&stored).contains(&"turn_start"),
+        "{:?}",
+        kinds(&stored)
+    );
+}
+
+/// A tool that returns only when the test releases it, also after its turn was cancelled: it
+/// keeps its thread, so the turn cannot go on without it. Only for multi-thread runtimes.
+pub(crate) struct HeldTool {
+    started: tokio::sync::mpsc::UnboundedSender<()>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl HeldTool {
+    /// The tool, what says it began, and what releases it (a dropped sender releases it too).
+    pub fn new() -> (
+        Arc<Self>,
+        tokio::sync::mpsc::UnboundedReceiver<()>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (started, began) = tokio::sync::mpsc::unbounded_channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let tool = Arc::new(Self {
+            started,
+            release: Mutex::new(gate),
+        });
+        (tool, began, release)
+    }
+}
+
+#[async_trait]
+impl ToolBackend for HeldTool {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "held"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        let _ = self.started.send(());
+        tokio::task::block_in_place(|| {
+            let _ = self.release.lock().recv();
+        });
+        Ok("released".into())
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// A reader that has caught up does not end while a close is still ending the running turn: it
+/// gets the turn's last events and `session_closed`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reader_gets_the_last_events_of_a_turn_that_a_close_cancels() {
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "bash", json!({}))])]);
+    let (tool, mut began, release) = HeldTool::new();
+    let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let _turn = session.prompt(text("go")).await.unwrap();
+    began.recv().await.unwrap();
+    let mut cursor = session.events(None);
+    while cursor.next().now_or_never().flatten().is_some() {}
+    let closing = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    while !session.is_closed() {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        cursor.next().now_or_never().is_none(),
+        "the reader ended before the turn did"
+    );
+    release.send(()).unwrap();
+    let mut rest = Vec::new();
+    while let Some(event) = cursor.next().await {
+        rest.push(event);
+    }
+    closing.await.unwrap();
+    let kinds = kinds(&rest);
+    assert!(
+        kinds.ends_with(&["turn_end", "session_closed"]),
+        "{kinds:?}"
+    );
+    assert!(kinds.contains(&"tool_end"), "{kinds:?}");
+    let end = rest.iter().find(|e| e.kind == "turn_end").unwrap();
+    assert_eq!(end.payload["stop_reason"], "cancelled");
 }

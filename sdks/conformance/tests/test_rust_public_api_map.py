@@ -248,3 +248,16 @@ def test_unmapped_native_crate_declarations_cannot_hide_behind_a_crate_wide_reas
         for row in rows:
             if row["crate"] == crate and row["kind"] == "function" and mapping[row["id"]]["classification"] == "rust-specific":
                 assert mapping[row["id"]]["reason"] in ("platform-path-normalization", "model-http-transport"), (crate, row["name"])
+
+
+def test_help_and_unknown_arguments_write_nothing(monkeypatch):
+    ran = []
+    monkeypatch.setattr(inventory, "generate", lambda: ran.append("generate") or 0)
+    monkeypatch.setattr(inventory, "check", lambda: ran.append("check") or 0)
+    for argv, status in ((["--help"], 0), (["--chekc"], 2), (["surface.json"], 2), (["--check", "extra"], 2)):
+        with pytest.raises(SystemExit) as stopped:
+            inventory.main(argv)
+        assert stopped.value.code == status, argv
+    assert ran == []
+    assert inventory.main(["--check"]) == 0 and inventory.main([]) == 0
+    assert ran == ["check", "generate"]

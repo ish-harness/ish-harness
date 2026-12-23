@@ -481,16 +481,29 @@ mod lifecycle_dispatch_tests {
             config,
         );
         let error = runner
-            .run(
+            .run_with_history_events_typed(
                 "literal-sanitizer-failure-test".into(),
                 None,
                 "use echo".into(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
             )
             .await
             .expect_err("sanitizer failure should abort before calling the tool");
-        assert!(error
-            .to_string()
-            .contains("custom sanitizer rejected the argument"));
+        assert_eq!(
+            error,
+            crate::CoreRunnerError::DataPlane(
+                "DataPlanePolicyError: custom sanitizer rejected the argument".into()
+            )
+        );
+        assert_eq!(
+            error.abi_error_details().0,
+            Some("data_plane_policy_violation")
+        );
     }
 }
 
@@ -722,7 +735,7 @@ mod session_history_tests {
             &result_history,
             &persisted,
             &[],
-            "current question",
+            &crate::prompt_parts("current question"),
         );
 
         assert_eq!(
@@ -2333,8 +2346,14 @@ mod structured_output_tests {
         let mut core = runner(vec![response("continued", 2, 1)], 0);
         core.config.structured_output_schema = None;
         core.config.wal_logger = Some(logger.clone());
-        let identity =
-            super::checkpoint_identity("fixture-v1", None, "hello", &[], &core.config, &core.tools);
+        let identity = super::checkpoint_identity(
+            "fixture-v1",
+            None,
+            &crate::prompt_parts("hello"),
+            &[],
+            &core.config,
+            &core.tools,
+        );
         let mut state = super::RunnerCheckpointStateV1 {
             version: 1,
             sequence: 1,
@@ -2834,10 +2853,29 @@ mod structured_output_tests {
             vec![response(r#"{"name":7}"#, 3, 2), response("not JSON", 7, 3)],
             1,
         )
-        .run("typed-exhausted".into(), None, "return a name".into())
+        .run_with_history_events_typed(
+            "typed-exhausted".into(),
+            None,
+            "return a name".into(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
         .await
         .expect_err("invalid response after bounded repair must fail");
-        assert!(error.contains("StructuredOutputValidationError"));
+        assert!(
+            matches!(error, CoreRunnerError::StructuredOutput(_)),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.abi_error_details().0,
+            Some("structured_output_invalid")
+        );
+        let error = error.to_string();
+        assert!(error.starts_with("StructuredOutputValidationError: response did not match"));
         assert!(error.contains("after 1 repair attempt"));
     }
 
@@ -3416,7 +3454,9 @@ mod tool_cancellation_tests {
     #[tokio::test]
     async fn non_interruptible_side_effecting_tool_finishes_before_cancel_is_observed() {
         let (outcome, finished) = run_with_cancellation(false).await;
-        assert!(matches!(outcome, ToolCallCompletion::Cancelled));
+        // The call finished through the cancel: its real result is kept, so the model knows the
+        // side effect happened.
+        assert!(matches!(outcome, ToolCallCompletion::Completed(Ok(_))));
         assert!(
             finished,
             "in-flight side effect must finish before cancellation returns"

@@ -153,3 +153,56 @@ def test_null_layers_and_null_members_are_rust_answers():
     for variant in (null_layer, null_members):
         shaped = ox.shape(json.dumps(variant), "agent.request.compose")
         assert shaped != ox.shape(json.dumps(base), "agent.request.compose")
+
+
+@needs_rust
+def test_a_handle_of_the_sdk_process_is_planned_with_a_stand_in():
+    def request(handle, **tool):
+        return {"request": {"context_handle": handle}, "host": {"layers": [{"members": [
+            {"member": "tools", "primitives": [primitive("alpha", tool)]}]}]}}
+
+    one, other = "context_0000aaaa", "context_1111bbbb"
+    # Rust answers both, so the zero-valued spellings it treats as absent are one request
+    assert same("agent.request.compose", request(one, parameters="", raw_handles=False), request(other))
+    assert ox.NOT_PLANNED_HERE not in ox.shape(json.dumps(request(one)), "agent.request.compose")
+    assert not same("agent.request.compose", request(one, raw_handles=True), request(other))
+    assert not same("agent.request.compose", request(one, parameters="a: string"), request(other))
+
+
+def test_a_null_the_case_states_is_the_callers_and_any_other_is_an_sdks():
+    history = lambda content: {"history": [{"role": "assistant", "content": content}]}
+    cases = [{"id": "c", "operation_sequence": [{"operation": "agent.run", "payload": history(None)}]}]
+    sent = [("agent.run", json.dumps(history(None)))]
+    assert ox.null_member_errors({("c", "python"): sent}, cases) == []
+    assert ox.null_member_errors({("d", "python"): sent}, cases)  # another case's null allows nothing here
+    named = {"history": [{"role": "assistant", "content": None, "name": None}]}
+    errors = ox.null_member_errors({("c", "go"): [("agent.run", json.dumps(named))]}, cases)
+    assert len(errors) == 1 and "/history/0/name" in errors[0] and "content" not in errors[0]
+
+
+def _closes(handles, *, released=()):
+    return [("handle.close", json.dumps({"handle": h})) for h in handles] + [("handle.release", json.dumps({"handle": h})) for h in released]
+
+
+def test_an_explicit_close_replaced_by_a_release_is_reported():
+    traces = {("case", "python"): _closes(["wal_1", "ctx_1"]), ("case", "rust"): _closes(["wal_1"], released=["ctx_1"])}
+    counts = ox.request_differences(traces)["counts"]
+    assert counts == ["case/handle.close: calls per SDK {'python': 2, 'rust': 1}"]
+
+
+def test_an_sdk_that_only_releases_is_compared_with_the_ones_that_close():
+    traces = {("case", "python"): _closes(["wal_1"]), ("case", "go"): _closes([], released=["wal_1"])}
+    assert ox.request_differences(traces)["counts"] == ["case/handle.close: calls per SDK {'go': 0, 'python': 1}"]
+
+
+def test_releases_from_a_collector_are_not_counted():
+    traces = {("case", "python"): _closes(["wal_1"], released=["ctx_1"]), ("case", "java"): _closes(["wal_1"])}
+    assert ox.request_differences(traces) == {"keys": [], "values": [], "counts": []}
+
+
+def test_a_session_job_id_is_masked_but_other_values_like_it_are_not():
+    # a session's job ids are `<8 hex>-<n>`, new in every run; the same text elsewhere is data
+    assert ox.shape('{"handle":"h","job_id":"f9ce0eff-1"}') == ox.shape('{"handle":"h","job_id":"4bf227fa-12"}')
+    assert ox.shape('{"handle":"h","job_id":"9fade5b75f0a476a-1"}') == ox.shape('{"handle":"h","job_id":"3b0513440d61438e-1"}')
+    assert ox.shape('{"handle":"h","job_id":"nightly-1"}') != ox.shape('{"handle":"h","job_id":"weekly-1"}')
+    assert ox.shape('{"name":"f9ce0eff-1"}') != ox.shape('{"name":"4bf227fa-1"}')

@@ -86,28 +86,88 @@ fn evaluation_run_summary(
     })
 }
 
+/// How long a claim holds with nobody releasing it, so that a process that ended
+/// does not keep a run id for ever. It is as long as a prepared run is retained,
+/// and an abandoned run is only reaped when another is prepared: a run that lasts
+/// longer can lose its run id to another claim.
+pub const CLAIM_LEASE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn new_claim_owner() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn is_released(claim: &serde_json::Value) -> bool {
+    claim["released"] == true
+}
+
 impl SqliteWalLogger {
     /// Atomically reserve an evaluation run ID before host callbacks execute.
-    /// A claim remains until it is consumed by `save_claimed_eval_run` or
-    /// explicitly released after failure/recovery.
+    /// A claim remains until it is consumed by `save_claimed_eval_run`,
+    /// explicitly released after failure/recovery, or its lease runs out.
     pub fn claim_eval_run(&self, run_id: &str, claimed_at: f64) -> Result<(), String> {
+        self.claim_eval_run_as(run_id, claimed_at, &new_claim_owner(), &|_| false)
+    }
+
+    /// [`Self::claim_eval_run`] for the owner `owner`. A claim already there is
+    /// taken over, by compare-and-swap, when its owner is one `ended` answers
+    /// for (the caller knows that run is over, whether or not its release has
+    /// reached the store), when its lease ran out ([`CLAIM_LEASE`]), or when it
+    /// was released.
+    pub fn claim_eval_run_as(
+        &self,
+        run_id: &str,
+        claimed_at: f64,
+        owner: &str,
+        ended: &dyn Fn(&str) -> bool,
+    ) -> Result<(), String> {
         validate_eval_run_id(run_id)?;
         if !claimed_at.is_finite() || claimed_at < 0.0 {
             return Err("claimed_at must be finite and non-negative".into());
         }
+        let now = unix_now();
+        let lease_until = now + CLAIM_LEASE.as_secs_f64();
+        let in_progress = || format!("evaluation run '{run_id}' is already in progress");
         if let Some(connector) = self.storage_connector() {
             if connector.get("evaluation_runs", run_id)?.is_some() {
                 return Err(format!("evaluation run '{run_id}' already exists"));
             }
-            if !connector.put_if(
-                "evaluation_run_claims",
-                run_id,
-                serde_json::json!({"run_id":run_id,"claimed_at":claimed_at,"revision":1}),
-                None,
-            )? {
-                return Err(format!("evaluation run '{run_id}' is already in progress"));
+            let claim = |revision: u64| serde_json::json!({"run_id":run_id,"claimed_at":claimed_at,"revision":revision,"owner":owner,"lease_until":lease_until});
+            if connector.put_if("evaluation_run_claims", run_id, claim(1), None)? {
+                return Ok(());
             }
-            return Ok(());
+            // The record changes under a release that is just landing: read again.
+            for _ in 0..3 {
+                let Some(held) = connector.get("evaluation_run_claims", run_id)? else {
+                    if connector.put_if("evaluation_run_claims", run_id, claim(1), None)? {
+                        return Ok(());
+                    }
+                    continue;
+                };
+                let free = is_released(&held)
+                    || held["owner"].as_str().is_some_and(ended)
+                    || held["lease_until"]
+                        .as_f64()
+                        .is_some_and(|until| until < now);
+                let Some(revision) = held["revision"].as_u64().filter(|_| free) else {
+                    break;
+                };
+                if connector.put_if(
+                    "evaluation_run_claims",
+                    run_id,
+                    claim(revision + 1),
+                    Some(revision),
+                )? {
+                    return Ok(());
+                }
+            }
+            return Err(in_progress());
         }
         let mut conn = self
             .sqlite_connection()
@@ -126,19 +186,30 @@ impl SqliteWalLogger {
         if completed {
             return Err(format!("evaluation run '{run_id}' already exists"));
         }
+        let held: Option<(Option<String>, Option<f64>)> = tx
+            .query_row(
+                "SELECT o.owner, o.lease_until FROM evaluation_run_claims c \
+                 LEFT JOIN evaluation_run_claim_owners o ON o.run_id = c.run_id WHERE c.run_id = ?1",
+                params![run_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some((held_by, until)) = held {
+            if !(held_by.as_deref().is_some_and(ended) || until.is_some_and(|until| until < now)) {
+                return Err(in_progress());
+            }
+        }
         tx.execute(
-            "INSERT INTO evaluation_run_claims (run_id, claimed_at) VALUES (?1, ?2)",
+            "INSERT OR REPLACE INTO evaluation_run_claims (run_id, claimed_at) VALUES (?1, ?2)",
             params![run_id, claimed_at],
         )
-        .map_err(|error| {
-            if matches!(error, rusqlite::Error::SqliteFailure(ref code, _)
-                if code.code == rusqlite::ErrorCode::ConstraintViolation)
-            {
-                format!("evaluation run '{run_id}' is already in progress")
-            } else {
-                error.to_string()
-            }
-        })?;
+        .map_err(|error| error.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO evaluation_run_claim_owners (run_id, owner, lease_until) VALUES (?1, ?2, ?3)",
+            params![run_id, owner, lease_until],
+        )
+        .map_err(|error| error.to_string())?;
         tx.commit().map_err(|error| error.to_string())?;
         Ok(())
     }
@@ -148,7 +219,11 @@ impl SqliteWalLogger {
     pub fn release_eval_run_claim(&self, run_id: &str) -> Result<bool, String> {
         validate_eval_run_id(run_id)?;
         if let Some(connector) = self.storage_connector() {
-            return connector.delete("evaluation_run_claims", run_id);
+            let released = connector
+                .get("evaluation_run_claims", run_id)?
+                .is_some_and(|held| is_released(&held));
+            let deleted = connector.delete("evaluation_run_claims", run_id)?;
+            return Ok(deleted && !released);
         }
         let conn = self
             .sqlite_connection()
@@ -158,6 +233,43 @@ impl SqliteWalLogger {
             .execute(
                 "DELETE FROM evaluation_run_claims WHERE run_id = ?1",
                 params![run_id],
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(deleted > 0)
+    }
+
+    /// Release the claim of `run_id` only while `owner` holds it, for a release
+    /// that may land late: a claim made since stays. A connector store has no
+    /// conditional delete, so the record is marked released by compare-and-swap
+    /// (a released record is no claim). Returns whether this released it.
+    pub fn release_eval_run_claim_of(&self, run_id: &str, owner: &str) -> Result<bool, String> {
+        validate_eval_run_id(run_id)?;
+        if let Some(connector) = self.storage_connector() {
+            let Some(held) = connector.get("evaluation_run_claims", run_id)? else {
+                return Ok(false);
+            };
+            let Some(revision) = held["revision"]
+                .as_u64()
+                .filter(|_| held["owner"] == owner && !is_released(&held))
+            else {
+                return Ok(false);
+            };
+            return connector.put_if(
+                "evaluation_run_claims",
+                run_id,
+                serde_json::json!({"run_id":run_id,"revision":revision + 1,"released":true}),
+                Some(revision),
+            );
+        }
+        let conn = self
+            .sqlite_connection()
+            .expect("connector path handled before SQLite access")
+            .lock();
+        let deleted = conn
+            .execute(
+                "DELETE FROM evaluation_run_claims WHERE run_id = ?1 AND EXISTS(\
+                 SELECT 1 FROM evaluation_run_claim_owners WHERE run_id = ?1 AND owner = ?2)",
+                params![run_id, owner],
             )
             .map_err(|error| error.to_string())?;
         Ok(deleted > 0)
@@ -201,7 +313,11 @@ impl SqliteWalLogger {
                 "failed":summary.failed,"created_at":summary.created_at
             });
             let existing = connector.get("evaluation_runs", run_id)?;
-            if existing.is_none() && connector.get("evaluation_run_claims", run_id)?.is_none() {
+            if existing.is_none()
+                && connector
+                    .get("evaluation_run_claims", run_id)?
+                    .is_none_or(|held| is_released(&held))
+            {
                 return Err(format!("evaluation run '{run_id}' has no active claim"));
             }
             match existing {
@@ -593,6 +709,95 @@ mod evaluation_run_store_tests {
             .claim_eval_run("claimed-run", 5.0)
             .unwrap_err()
             .contains("already exists"));
+    }
+
+    /// A claim left by a process that is gone is free once its lease ran out, and not before;
+    /// a release for another owner leaves a claim alone.
+    #[test]
+    fn an_evaluation_claim_is_free_once_its_lease_ran_out() {
+        let connector = SqliteWalLogger::from_connector(
+            std::sync::Arc::new(crate::connector::InMemoryStorageConnector::default()),
+            crate::wal::WalMode::Tiered,
+            64,
+            crate::wal::OverflowPolicy::Reject,
+        );
+        for logger in [SqliteWalLogger::in_memory().unwrap(), connector] {
+            logger
+                .claim_eval_run_as("left", 1.0, "gone", &|_| false)
+                .unwrap();
+            let held = logger.claim_eval_run("left", 2.0).unwrap_err();
+            assert!(held.contains("already in progress"), "{held}");
+            assert!(!logger.release_eval_run_claim_of("left", "another").unwrap());
+
+            if let Some(store) = logger.storage_connector() {
+                let mut claim = store.get("evaluation_run_claims", "left").unwrap().unwrap();
+                claim["lease_until"] = json!(1.0);
+                store.put("evaluation_run_claims", "left", claim).unwrap();
+            } else {
+                logger
+                    .sqlite_connection()
+                    .unwrap()
+                    .lock()
+                    .execute(
+                        "UPDATE evaluation_run_claim_owners SET lease_until = 1.0",
+                        [],
+                    )
+                    .unwrap();
+            }
+            logger.claim_eval_run("left", 3.0).unwrap();
+        }
+    }
+
+    /// The owner of a claim goes with the claim, however it ends.
+    #[test]
+    fn a_claim_that_ends_takes_its_owner_record_with_it() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let sql = |statement: &str| {
+            logger
+                .sqlite_connection()
+                .unwrap()
+                .lock()
+                .query_row(statement, [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let owners = || sql("SELECT COUNT(*) FROM evaluation_run_claim_owners");
+
+        logger
+            .claim_eval_run_as("a", 1.0, "one", &|_| false)
+            .unwrap();
+        assert!(logger.release_eval_run_claim_of("a", "one").unwrap());
+        assert_eq!(owners(), 0, "release of an owner");
+        logger.claim_eval_run("a", 1.0).unwrap();
+        assert!(logger.release_eval_run_claim("a").unwrap());
+        assert_eq!(owners(), 0, "release");
+        let cases = vec![json!(
+            {"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"contains": "x"}}
+        )];
+        let artifact = crate::protocols::evaluate_case_suite(&cases).unwrap();
+        logger.claim_eval_run("saved", 1.0).unwrap();
+        logger
+            .save_claimed_eval_run("saved", &artifact.to_string(), 2.0)
+            .unwrap();
+        assert_eq!(owners(), 0, "save");
+    }
+
+    /// A claim made by a process that records no owner is not taken over because of an owner
+    /// record an earlier claim of the run id left behind.
+    #[test]
+    fn a_claim_with_no_owner_is_not_judged_by_a_record_left_behind() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        logger
+            .sqlite_connection()
+            .unwrap()
+            .lock()
+            .execute_batch(
+                "INSERT INTO evaluation_run_claim_owners (run_id, owner, lease_until) \
+                 VALUES ('old', 'gone', 1.0); \
+                 INSERT INTO evaluation_run_claims (run_id, claimed_at) VALUES ('old', 2.0);",
+            )
+            .unwrap();
+        let held = logger.claim_eval_run("old", 3.0).unwrap_err();
+        assert!(held.contains("already in progress"), "{held}");
     }
 
     #[test]

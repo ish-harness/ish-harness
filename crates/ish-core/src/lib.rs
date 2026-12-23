@@ -15,6 +15,7 @@ pub use ish_data_plane::{
 };
 pub use ish_engine::subagents;
 pub mod ffi;
+mod http_head;
 pub mod http_server;
 pub mod session_http;
 

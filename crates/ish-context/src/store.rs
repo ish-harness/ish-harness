@@ -166,9 +166,9 @@ impl ContextStore {
     pub fn agent_tool_specs(include_artifact_tools: bool) -> Vec<Value> {
         let mut tools = vec![
             json!({"name":"blackboard","description":Self::blackboard_tool_description(),"parameters":Self::blackboard_tool_schema(),"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
-            json!({"name":"write_context","description":"Write shared state to blackboard.","parameters":{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string"},"description":{"type":"string"}},"required":["key","value"]},"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
+            json!({"name":"write_context","description":"Write shared state to blackboard.","parameters":{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string"},"description":{"type":"string"},"expected_rev":{"type":"integer","minimum":0,"description":"Write only when the entry still has this revision."}},"required":["key","value"]},"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
             json!({"name":"read_context","description":"Read a shared context value.","parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
-            json!({"name":"list_context","description":"List shared context keys with previews.","parameters":{"type":"object"},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
+            json!({"name":"list_context","description":"List shared context keys with previews.","parameters":{"type":"object","properties":{}},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
             json!({"name":"grep_context","description":"Search a context entry using a regular expression.","parameters":{"type":"object","properties":{"key":{"type":"string"},"pattern":{"type":"string"},"context_lines":{"type":"integer","minimum":0}},"required":["key","pattern"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
             json!({"name":"read_context_slice","description":"Read a line range from a context entry.","parameters":{"type":"object","properties":{"key":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["key","start_line","end_line"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
         ];
@@ -176,7 +176,7 @@ impl ContextStore {
             tools.extend([
                 json!({"name":"write_artifact","description":"Write a file under the context storage root.","parameters":{"type":"object","properties":{"filename":{"type":"string"},"content":{"type":"string"}},"required":["filename","content"]},"read_only":false,"mutates":true,"parallel_safe":false}),
                 json!({"name":"read_artifact","description":"Read a file under the context storage root.","parameters":{"type":"object","properties":{"filename":{"type":"string"}},"required":["filename"]},"read_only":true,"mutates":false,"parallel_safe":true}),
-                json!({"name":"list_artifacts","description":"List files under the context storage root.","parameters":{"type":"object"},"read_only":true,"mutates":false,"parallel_safe":true}),
+                json!({"name":"list_artifacts","description":"List files under the context storage root.","parameters":{"type":"object","properties":{}},"read_only":true,"mutates":false,"parallel_safe":true}),
             ]);
         }
         tools

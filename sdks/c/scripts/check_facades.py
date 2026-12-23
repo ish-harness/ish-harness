@@ -41,7 +41,7 @@ ACRONYM = re.compile(r"[A-Z]{3,}")
 KINDS = {"handle", "value", "static", "stream"}
 HANDLE_KIND_KEYS = {"creator", "creator_entry", "close", "owned_prefix", "request_field", "response_field", "class"}
 CLASS_KEYS = {"kind", "internal", "prefixes", "handle_kind", "methods", "internal_methods", "excluded", "uses_handle", "carried", "properties",
-              "internal_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
+              "internal_properties", "close_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
 METHOD_KEYS = {"name", "op", "entry", "call", "fixed", "functions", "static", "returns", "ack", "durable_op", "requires_variant",
                "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions", "result_member"}
 FUNCTION_KINDS = {"function", "tools", "subagents", "functions_by_name"}
@@ -286,6 +286,11 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
                 err(f"{where}: property {prop!r} must be snake_case")
             if k and k.get("creator") and field not in props(res(k["creator"])):
                 err(f"{where}: property {prop!r} reads {field!r}, which is no creator response member")
+        for prop, field in c.get("close_properties", {}).items():
+            if not SNAKE.match(prop):
+                err(f"{where}: close property {prop!r} must be snake_case")
+            if field not in props(res("handle.close")):
+                err(f"{where}: close property {prop!r} reads {field!r}, which is no handle.close response member")
         for alt in c.get("creator_alternatives", []):
             if alt.get("entry"):
                 if alt["entry"] not in entries or alt.get("handle_kind") not in kinds:

@@ -5,7 +5,7 @@
 //! `n` with no gap and no repeat. The wire form is produced by [`SseFrame::to_wire`]; sockets and
 //! HTTP framing belong to the caller.
 
-use crate::session::{EventCursor, TurnHandle};
+use crate::session::{EventCursor, StoredEvents, TurnHandle};
 use ish_data_plane::events::CoreEvent;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -43,10 +43,11 @@ impl SseFrame {
         out
     }
 
-    /// The frame of a core event.
+    /// The frame of a core event. An event that was not stored (empty `event_id`, such as a
+    /// store read failure) has no `id:`, so a client's `Last-Event-ID` stays on the last stored one.
     pub fn from_event(event: &CoreEvent) -> Self {
         Self {
-            id: Some(event.sequence),
+            id: (!event.event_id.is_empty()).then_some(event.sequence),
             event: Some(event.kind.clone()),
             data: event.to_json().to_string(),
         }
@@ -66,6 +67,7 @@ pub enum SseNext {
 enum Source {
     Cursor(EventCursor),
     Stored(VecDeque<CoreEvent>),
+    Paged(StoredEvents),
 }
 
 /// A stream of frames over a session's event log.
@@ -97,11 +99,19 @@ impl SseStream {
         }
     }
 
+    /// Frames of a session's stored events, read a page at a time (a session that is not live).
+    pub fn from_stored(events: StoredEvents) -> Self {
+        Self {
+            source: Source::Paged(events),
+        }
+    }
+
     /// The next frame, waiting for one; `None` when the stream is complete.
     pub async fn next_frame(&mut self) -> Option<SseFrame> {
         let event = match &mut self.source {
             Source::Cursor(cursor) => cursor.next().await,
             Source::Stored(events) => events.pop_front(),
+            Source::Paged(events) => events.next_event(),
         };
         event.as_ref().map(SseFrame::from_event)
     }

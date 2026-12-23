@@ -1,4 +1,4 @@
-pub(crate) use ish_data_plane::{abi, permissions};
+pub(crate) use ish_data_plane::abi;
 pub use os_sandbox as sandbox;
 
 pub mod coding_tools;
@@ -7,6 +7,8 @@ pub mod jobs;
 pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
+mod output_lock;
+mod private;
 pub mod safe_expression;
 mod sandbox_tools;
 pub mod shell;

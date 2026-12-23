@@ -161,6 +161,8 @@ pub struct TokenLedger {
     framing: Framing,
     /// `P`: the mandatory part's count (system prompt, tools, current task).
     mandatory: Option<i64>,
+    /// Serialized tool schemas' bytes: part of `P`, whichever way `P` is counted.
+    tools_bytes: i64,
     /// Recorded entries of the messages after the mandatory part.
     entries: Vec<Entry>,
     /// Last provider-reported prompt count and the history length it covered.
@@ -193,9 +195,29 @@ impl TokenLedger {
         self.framing = framing;
     }
 
+    /// The bytes of the tool schemas the run sends with every request. `P` counts them when
+    /// it rests on bytes (a run that starts with caller history, a provider without usage).
+    pub(crate) fn set_tools_bytes(&mut self, bytes: i64) {
+        self.tools_bytes = bytes.max(0);
+    }
+
     /// `P`, once known.
     pub fn mandatory(&self) -> Option<i64> {
         self.mandatory
+    }
+
+    /// `P`, or before the provider has counted it (the first request failed) its upper bound:
+    /// the system prompt and the task by bytes plus the tool schemas' bytes.
+    pub(crate) fn mandatory_or_bound(&self, history: &[ChatMessage], layout: Layout) -> i64 {
+        self.mandatory.unwrap_or_else(|| {
+            messages_upper_bound(
+                history.get(..layout.system_len).unwrap_or_default(),
+                &self.framing,
+            ) + history
+                .get(layout.task_index)
+                .map_or(0, |task| message_upper_bound(task, &self.framing))
+                + self.tools_bytes
+        })
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -243,6 +265,7 @@ impl TokenLedger {
                     });
                 }
             }
+            bound += self.tools_bytes;
             if self.mandatory.is_none() {
                 self.mandatory = Some(match reported {
                     Some(total)
@@ -250,7 +273,15 @@ impl TokenLedger {
                     {
                         total
                     }
-                    _ => bound,
+                    // Caller history came with the first request: the provider's count covers it
+                    // too, so `P` is its share by bytes, with a quarter on top (bytes are not
+                    // spread evenly over tokens), and never above either bound.
+                    Some(total) => {
+                        let all = messages_upper_bound(history, &self.framing) + self.tools_bytes;
+                        let share = (total as f64 * bound as f64 / all.max(1) as f64 * 1.25).ceil();
+                        (share as i64).min(total).min(bound)
+                    }
+                    None => bound,
                 });
             }
             let from = (layout.task_index + 1).min(history.len());
@@ -373,18 +404,18 @@ impl TokenLedger {
         out
     }
 
-    /// Rebuild after a compaction. `kept` are the kept turns' entries (their
-    /// recorded counts), `summary_bytes` the summary message's UTF-8 bytes.
-    /// The request's `C` is `P` plus each kept turn's count plus the framing
-    /// margin plus the summary's bytes; the provider's count replaces it after
+    /// Rebuild after a compaction. `p` is `P` ([`Self::mandatory_or_bound`]), `kept` are the
+    /// kept turns' entries (their recorded counts), `summary_bytes` the summary message's UTF-8
+    /// bytes. The request's `C` is `P` plus each kept turn's count plus the framing margin plus
+    /// the summary's bytes, as the compaction counted it; the provider's count replaces it after
     /// that request.
     pub fn rebuild_after_compaction(
         &mut self,
         history_len: usize,
+        p: i64,
         kept: Vec<Entry>,
         summary_bytes: i64,
     ) -> i64 {
-        let p = self.mandatory.unwrap_or(0);
         let margin = self.framing.per_message;
         let kept_tokens: i64 = kept.iter().map(|e| e.tokens + margin).sum();
         let summary = summary_bytes + self.framing.per_message;
@@ -495,6 +526,50 @@ mod tests {
     }
 
     #[test]
+    fn caller_history_p_counts_the_tools() {
+        let mut l = TokenLedger::new(Framing::verified(4, 1_600));
+        l.set_tools_bytes(900);
+        let h = vec![
+            msg("system", "sys"),
+            msg("user", "old question"),
+            msg("user", "task"),
+        ];
+        l.observe(
+            &h,
+            Layout {
+                system_len: 1,
+                task_index: 2,
+            },
+            Some(500),
+        );
+        // system (3 + 4) + task (4 + 4) + the tool schemas' bytes are nearly the whole request:
+        // the provider's own count of it bounds them.
+        assert_eq!(l.mandatory(), Some(500));
+    }
+
+    #[test]
+    fn caller_history_p_is_its_share_of_the_providers_count() {
+        let mut l = TokenLedger::new(Framing::verified(0, 0));
+        l.set_tools_bytes(8_000);
+        // 12,000 bytes of system prompt, tools and task in a request of 40,000 bytes that the
+        // provider counted as 10,000 tokens: 3,000 tokens and a quarter, not 12,000.
+        let h = vec![
+            msg("system", &"s".repeat(3_000)),
+            msg("user", &"h".repeat(28_000)),
+            msg("user", &"t".repeat(1_000)),
+        ];
+        l.observe(
+            &h,
+            Layout {
+                system_len: 1,
+                task_index: 2,
+            },
+            Some(10_000),
+        );
+        assert_eq!(l.mandatory(), Some(3_750));
+    }
+
+    #[test]
     fn caller_history_p_is_a_byte_bound() {
         let mut l = TokenLedger::new(Framing::verified(4, 1_600));
         let h = vec![
@@ -544,7 +619,7 @@ mod tests {
                 bounded: false,
             },
         ];
-        let c = l.rebuild_after_compaction(6, kept, 40);
+        let c = l.rebuild_after_compaction(6, l.mandatory_or_bound(&h, LAY), kept, 40);
         // P + (300+4) + (200+4) + (40+4)
         assert_eq!(c, 1_000 + 304 + 204 + 44);
         let h2 = vec![msg("system", "sys"); 6];

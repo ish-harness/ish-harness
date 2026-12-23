@@ -14,6 +14,12 @@ Scanned, for all six SDKs (Python, TypeScript, Go, C#, Java and the Rust crate `
 Every finding is a decision that belongs in Rust. There is no allowlist, no baseline and no per-file exemption; a rule that
 is wrong is fixed here, in review.
 
+The rules below read lines; a decision spelled another way is found by syntax tree (decision_syntax.py: tree-sitter, one grammar per
+SDK language), over every template and every generated source: a parameter default or an initialiser of a member of the description,
+a fallback however it is called, a value assigned where a member is unset, a limit, a length of time, a respelled name and a cache
+kept in an instance field. An emitter's strings are fragments no parser reads whole; what they write is read in the generated
+sources.
+
 Rules (the nine of the behaviour plan, then the mechanical surface rules of the surface design):
 
   ERR-TEXT     a string literal that reads as an error message, passed to an error constructor (raise/throw/Err/fromEnvelope/
@@ -40,6 +46,8 @@ Rules (the nine of the behaviour plan, then the mechanical surface rules of the 
                bound (`maxsize=`, bounded channel/queue capacity, `if size > 4096`) or a depth limit literal.
   BRANCH       a callable that contains both a native call and an error it raises itself (the 3-branch budget stays in
                check_wrapper_only.py).
+  CACHE        a result the SDK keeps and reuses: a callable that looks a key up in a field of its own object and, when it misses,
+               stores under a key in the same field (found by syntax tree only).
   PLUMBING     the host-plumbing failures (library_unavailable, abi_mismatch, native_null, spawn_failed, codec_failed,
                state_unexpected) must come from the catalogue in all six SDKs: a plumbing site that words its own text, and
                a kind that one SDK reads from the catalogue while another does not, are findings. (library_unavailable and
@@ -68,6 +76,7 @@ import functools
 import ast
 import collections
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -89,6 +98,7 @@ RULES = {
     "OMIT": "members the SDK drops by truthiness instead of the description",
     "POLICY": "a timeout/retry/buffer/order decision",
     "BRANCH": "a callable that calls native and raises its own error",
+    "CACHE": "a result the SDK keeps in an instance field and reuses",
     "PLUMBING": "a host-plumbing failure that is not the shared catalogue's",
     "SURF-INTERNAL": "an internal reachable from the public package",
     "SURF-FUNC": "an SDK-only package-level function",
@@ -579,7 +589,33 @@ def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]],
     return flags
 
 
-NATIVE_VALUE = re.compile(r"(?i)\b(status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)\b")
+# A native status, pointer or error value is not data that crosses the boundary: a test of ONE OF THOSE is no validation. The test is
+# read by its operand, never by what else stands on the line: `error instanceof Error` probes the error, while
+# `typeof value === "string" && !token.cancelled` probes `value` and is a finding.
+NATIVE_VALUE = re.compile(r"(?i)^(?:status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)$")
+OPERAND_FOLLOWS = re.compile(r"^(?:isinstance|len|typeof|Array\.isArray|IsNullOrEmpty|not)\b")
+CHAIN_BEFORE = re.compile(r"([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)\s*$")
+CHAIN_AFTER = re.compile(r"[\s(!*&]*([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)")
+
+
+def tested_operand(code: str, match: "re.Match[str]") -> str:
+    """The expression a VALIDATE test probes: what follows a prefix test (`isinstance(x`, `typeof x`, `len(x)`), else what stands
+    before the test (`x instanceof`, `x.(type)`, `x == ""`, `x.is_empty()`)."""
+    found = OPERAND_FOLLOWS.match(match.group(0))
+    if found:
+        after = CHAIN_AFTER.match(code, match.start() + found.end())
+        return after.group(1) if after else ""
+    before = CHAIN_BEFORE.search(code[:match.start()])
+    return before.group(1) if before else ""
+
+
+def probes_native_value(code: str, match: "re.Match[str]") -> bool:
+    """Whether the operand of a VALIDATE test is a native status, pointer or error value: one of the names of its own access chain
+    (`error`, `self.status`, `error.details`), calls' arguments and indexes left out."""
+    chain = re.sub(r"\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]", "", tested_operand(code, match))
+    return any(NATIVE_VALUE.match(name) for name in re.findall(r"[A-Za-z_]\w*", chain))
+
+
 VALIDATE = {
     "python": [r"\bisinstance\(", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d", r"[!=]=\s*\"\"", r"\bnot\s+\w+\.strip\(\)"],
     "typescript": [r"\btypeof\s+[\w.\[\]]+\s*[!=]==?\s*\"…?\"", r"\binstanceof\b", r"\bArray\.isArray\(", r"[!=]==?\s*\"\"",
@@ -646,7 +682,7 @@ def member_drop_without_proof(lang: str, lines: "list[Line]", idx: int, span: "t
     """None when line `idx` drops no members found in another collection (or is a drop its `disjoint:` proof binds); else the finding prefix."""
     code = lines[idx].code
     nxt = lines[idx + 1].code.strip() if idx + 1 < len(lines) else ""
-    if not (any(re.search(p, code) for p in MEMBER_DROP[lang]) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
+    if not (matches_any(tuple(MEMBER_DROP[lang]), code) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
         return None
     marks = DISJOINT_MARK.findall(statement_comments(lines, idx))
     if not marks:
@@ -826,7 +862,7 @@ def merge_without_proof(lang: str, lines: "list[Line]", idx: int, origin: str = 
     key = None if not loop else (loop.groupdict().get("k") or (loop.groupdict().get("kv") or "") + ".Key")
     copies = bool(loop) and any(re.search(r"[\w.\])]\s*\[\s*" + re.escape(key) + r"\s*\]\s*=(?!=)|\.(?:put|set|insert)\(\s*" + re.escape(key) + r"\b", ln.code)
                                 for ln in lines[idx + 1:idx + 3])
-    if not copies and not any(re.search(p, code) for p in MERGE[lang]):
+    if not copies and not matches_any(tuple(MERGE[lang]), code):
         return None
     explicit = EXPLICIT_KEYS.get(lang)
     if explicit and re.search(explicit, code):
@@ -1195,28 +1231,51 @@ def _method_base(name: str) -> str:
     return stripped.replace("_", "").lower()
 
 
-def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = ()) -> str:
+def innermost_spans(count: int, spans: "list[tuple[str, int, int]]") -> "list[tuple[str, int, int] | None]":
+    """The narrowest callable holding each of `count` lines."""
+    out: "list[tuple[str, int, int] | None]" = [None] * count
+    for span in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
+        for k in range(span[1], min(span[2] + 1, count)):
+            out[k] = span
+    return out
+
+
+def operation_literals(lines: "list[Line]", name: str, a: int, b: int, by_base: "dict[str, list[tuple[str, int, int]]]") -> set:
+    """The literals of the callable at lines a..b, and of the siblings of its own name that it delegates to (the sync twin of an
+    `*Async`, the `*With` / `*Impl` form of the same operation): the name is the operation's, in every language's casing."""
+    named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
+    siblings = by_base.get(_method_base(name), [])
+    reached, frontier = {name}, [(a, b)]
+    while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
+        fa, fb = frontier.pop()
+        for sname, sa, sb in siblings:
+            if sname not in reached and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
+                reached.add(sname)
+                frontier.append((sa, sb))
+                named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+    return named
+
+
+def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = (), kept: "dict | None" = None) -> str:
     """`code` without the names of the Rust operations a method here really calls: a name form of an operation (`retryPolicy(`) is not a retry
     decision when the method's own body (or the sync twin an `*_async` / `*Async` method delegates to) has a literal naming that very operation
     (`"workflow.retry_policy"`), as the generated facade and client methods do; a hand-written helper of that name with no such call is read as
-    the policy it is."""
-    enclosing = min(((name, a, b) for name, a, b in spans if a <= idx <= b), key=lambda s: s[2] - s[1], default=None)
+    the policy it is. `kept` holds what one scan of `lines` has already worked out about its callables."""
+    if not names_an_operation(code):
+        return code  # nothing to take out: the literals of the method need not be read
+    kept = {} if kept is None else kept
+    if "innermost" not in kept:
+        kept["innermost"] = innermost_spans(len(lines), spans)
+        kept["by_base"] = collections.defaultdict(list)
+        for span in spans:
+            kept["by_base"][_method_base(span[0])].append(span)
+    enclosing = kept["innermost"][idx]
     if enclosing is None:
         named = set(lines[idx].lits)
     else:
-        name, a, b = enclosing
-        named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
-        # a method that delegates to a sibling of its own name (the sync twin of an `*Async`, the `*With` / `*Impl` form of the same
-        # operation) inherits the operation literals of that sibling: the name is the operation's, in every language's casing
-        own_base = _method_base(name)
-        reached, frontier = {name}, [(a, b)]
-        while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
-            fa, fb = frontier.pop()
-            for sname, sa, sb in spans:
-                if sname not in reached and _method_base(sname) == own_base and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
-                    reached.add(sname)
-                    frontier.append((sa, sb))
-                    named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+        if enclosing not in kept:
+            kept[enclosing] = operation_literals(lines, *enclosing, kept["by_base"])
+        named = kept[enclosing]
 
     def drop(match: "re.Match[str]") -> str:
         exact = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
@@ -1224,6 +1283,18 @@ def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[t
         return "" if ops & named else match.group(0)
 
     return OPERATION_NAMES.sub(drop, code)
+@functools.lru_cache(maxsize=None)
+def matches_any(patterns: "tuple[str, ...]", code: str) -> bool:
+    """Whether one of a rule's patterns is found in the line. Generated sources repeat many lines, so each is matched once."""
+    return any(re.search(p, code) for p in patterns)
+
+
+@functools.lru_cache(maxsize=None)
+def names_an_operation(code: str) -> bool:
+    """Whether the line calls or declares something named like an operation (OPERATION_NAMES needs a `(` or `<` after the name)."""
+    return ("(" in code or "<" in code) and OPERATION_NAMES.search(code) is not None
+
+
 # A generated documentation attribute (Rust `#[doc = "..."]`): its text is the schema's description, not an error.
 DOC_ONLY = re.compile(r'^\s*#\[doc\s*=\s*"…?"\s*\]\s*$')
 
@@ -1440,8 +1511,8 @@ def zero_init_of_plain_member(lang: str, lines: list[Line], idx: int) -> bool:
     return False
 
 
-def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: int = 0) -> list[Finding]:
-    """Every per-line rule over the lexed lines of one source."""
+def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: int = 0, text: "str | None" = None) -> list[Finding]:
+    """Every per-line rule over the lexed lines of one source, and, given the whole `text` of a source file, every syntax-tree rule."""
     out: list[Finding] = []
     in_agent_handlers = _agent_handlers_lines(lang, lines)
     in_deserialize = serde_deserialize_lines(lines) if lang == "rust" else None
@@ -1477,6 +1548,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         (a, b) for _, a, b in spans
         if any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines[a:b + 1])
     }
+    operations: dict = {}  # own_operation_names, per callable of these lines
     for idx, line in enumerate(lines):
         code = line.code
         if not code.strip():
@@ -1499,17 +1571,18 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if not catalogue and re.search(CODE_COMPARE[lang], code):
             add("ERR-CODE", line, idx)
         # ---- DEFAULT
-        if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code) \
+        if matches_any(tuple(DEFAULT[lang]), code) \
                 and not zero_init_of_plain_member(lang, lines, idx) \
                 and not struct_update_of_zero_safe_class(lang, lines, idx, origin) \
                 and not (lang == "rust" and origin == "emitter" and re.fullmatch(r"[^\n]*Default::default\(\)[^\n]*", code.strip())
                          and not re.search(r"\b(?:let|=)\s*[^=]*\b\d", code)):  # the open-struct bag is the SDK's own member; an emitter's zero is judged in the generated code
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not codec[idx] and not lookup[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+        if not codec[idx] and not lookup[idx] and matches_any(tuple(VALIDATE[lang]), code) \
+                and any(not probes_native_value(code, m) for p in VALIDATE[lang] for m in re.finditer(p, code)):
             add("VALIDATE", line, idx)
         # ---- VARIANT
-        if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
+        if matches_any(tuple(VARIANT), code) or any(VARIANT_TEXT.search(t) for t in line.lits):
             add("VARIANT", line, idx)
         # ---- REWRITE
         wide_int_pat = WIDE_INT_CALL.get(lang)
@@ -1517,16 +1590,16 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
             (lang == "typescript" and re.search(r"\b(?:Integer64|WideInteger)\s*:", code))
             or (lang == "go" and any(lit in ("Integer64", "WideInteger") for ln in lines[max(0, idx - 1):idx + 1] for lit in ln.lits))
         )
-        kept_code = own_operation_names(code, lines, idx, spans) if not lookup[idx] else code
+        kept_code = own_operation_names(code, lines, idx, spans, operations) if not lookup[idx] else code
         if not lookup[idx] and (
-            any(re.search(p, kept_code) for p in REWRITE[lang])
+            matches_any(tuple(REWRITE[lang]), kept_code)
             or (STRING_SEARCH_CALL.search(code) and any(NUMBER_LEXEME_LIT.search(t) or ("." in t and ("e" in t or "E" in t)) for t in line.lits))
             or (wide_int_pat is not None and wide_int_pat.search(code) and span_at[idx] not in json_number_spans and not json_number_table_entry)
         ):
             add("REWRITE", line, idx)
         # writing the absent marker into a slot that holds none (`entry(k).or_insert(Json::Null)`) picks between no two sources of data
         writes_null = lang == "rust" and re.search(r"\.or_insert(?:_with)?\(\s*(?:\w+::)*Null\s*\)", code)
-        if not lookup[idx] and not writes_null and (any(re.search(p, code) for p in DEDUPE_REORDER[lang]) or guarded_insert(lang, lines, idx)):
+        if not lookup[idx] and not writes_null and (matches_any(tuple(DEDUPE_REORDER[lang]), code) or guarded_insert(lang, lines, idx)):
             add("REWRITE", line, idx)
         slot = None if lookup[idx] else slot_init_without_proof(lang, lines, idx, span_at[idx], origin)
         if slot is not None:
@@ -1538,20 +1611,33 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if merge is not None:
             out.append(Finding("REWRITE", lang, origin, path, line.no + offset, (merge + code.strip())[:160]))
         # ---- OMIT
-        if not lookup[idx] and any(re.search(p, code) for p in TRUTHY_DROP[lang]) and not complementary_filter(lang, lines, idx, span_at[idx]):
+        if not lookup[idx] and matches_any(tuple(TRUTHY_DROP[lang]), code) and not complementary_filter(lang, lines, idx, span_at[idx]):
             add("OMIT", line, idx)
         # ---- POLICY
         in_wait = bool(CANCELLATION_WAIT_SCOPE.search(scope[idx]))
         in_wait_clamp = in_wait or (span_at[idx] in wait_clamp_spans)
         if in_wait_clamp and WAIT_CLAMP.search(code):
             add("POLICY", line, idx)
-        own = own_operation_names(code, lines, idx, spans)
-        if any(re.search(p, own) for p in POLICY) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
+        own = own_operation_names(code, lines, idx, spans, operations)
+        if matches_any(tuple(POLICY), own) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
             add("POLICY", line, idx)
         elif re.search(NAME_CALL_POLICY, own) and not (
                 any(a == idx for _, a, _ in spans)  # a callable begins on this line: this is its declaration
                 and not any(decides(lines, a, b) for _, a, b in spans if a == idx)):
             add("POLICY", line, idx)  # a call of a retry/backoff helper; a declaration of one is not a decision unless its body chooses
+    # ---- the same decisions by syntax tree (decision_syntax.py), whatever they are called. The pre-load library lookup respells the
+    # platform's own names and waits on nothing of the SDK's choosing (see lookup_callables); nothing else is set aside.
+    if text is not None:
+        import decision_syntax
+
+        index = {ln.no: i for i, ln in enumerate(lines)}
+        flagged = {(f.rule, f.line) for f in out}
+        for rule, number, what in decision_syntax.scan(lang, text, ROOT):
+            i = index.get(number)
+            if (i is not None and lookup[i]) or (rule, number + offset) in flagged:
+                continue
+            flagged.add((rule, number + offset))
+            out.append(Finding(rule, lang, origin, path, number + offset, what))
     # ---- BRANCH: a callable that calls native and raises its own error
     seen: set[tuple[int, int]] = set()
     for name, a, b in spans:
@@ -1579,8 +1665,17 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
     return out
 
 
+NO_GRAMMAR = (".c", ".h")  # the cgo bridge is C: none of the six grammars reads it, the line rules do
+
+
+def whole_source(origin: str, path: str) -> bool:
+    """Whether the syntax-tree rules read this source: a template or a generated file of the SDK's own language. An emitter's string
+    is a fragment (its text is read where the generator wrote it)."""
+    return origin != "emitter" and Path(path).suffix not in NO_GRAMMAR
+
+
 def scan_code(lang: str, text: str, origin: str = "template", path: str = "<memory>") -> list[Finding]:
-    return line_findings(lang, lex(lang, text), origin, path)
+    return line_findings(lang, lex(lang, text), origin, path, text=text if whole_source(origin, path) else None)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1621,8 +1716,7 @@ def generated_files(sdk: str, root: Path = ROOT) -> list[Path]:
     for directory, pattern in GENERATED[sdk]:
         base = root / directory
         if base.is_dir():
-            out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not p.name.endswith(("_test.go", "_test.py")) and ".venv" not in p.parts
-                    and "__pycache__" not in p.parts]
+            out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not (sdk == "go" and p.name.endswith("_test.go"))]
     return out
 
 
@@ -1630,7 +1724,22 @@ GENERATOR_MARKER = "Code generated by sdks/generator/generate.py"
 SDK_ROOTS = {"python": "sdks/python", "typescript": "sdks/typescript", "go": "sdks/go", "csharp": "sdks/csharp", "java": "sdks/java",
              "rust": "crates/ish-harness"}
 SOURCE_SUFFIXES = {"python": (".py",), "typescript": (".ts", ".mjs"), "go": (".go",), "csharp": (".cs",), "java": (".java",), "rust": (".rs",)}
-SKIPPED_DIRS = {"node_modules", ".venv", "target", "bin", "obj", "__pycache__", "dist", "build", ".gradle"}
+
+
+def build_output(sdk: str, relative: Path) -> bool:
+    """Whether `relative` (under the SDK's root) is build output: one of the exact build roots of generate.BUILD_ROOTS, of the SDK itself or
+    of its test or runner project (`tests/obj`, `conformance/target`). A folder of such a name anywhere else is read."""
+    import generate
+    nested = [f"{project}/{folder}" for project in generate.TEST_ROOTS.get(sdk, ()) + generate.RUNNER_ROOTS.get(sdk, ())
+              for folder in generate.BUILD_ROOTS.get(sdk, ())]
+    return generate.under(relative, generate.BUILD_ROOTS.get(sdk, ()) + tuple(nested))
+
+
+def test_program(sdk: str, relative: Path) -> bool:
+    """Whether `relative` (under the SDK's root) is a test program: a file under one of the SDK's exact test roots (generate.TEST_ROOTS), or a
+    Go `_test.go` file, which the Go compiler itself keeps out of the package. A path that merely contains the word `test` is SDK code."""
+    import generate
+    return generate.under(relative, generate.TEST_ROOTS.get(sdk, ())) or (sdk == "go" and relative.name.endswith("_test.go"))
 
 
 def generated_test_files(sdk: str, root: Path = ROOT) -> list[Path]:
@@ -1641,7 +1750,8 @@ def generated_test_files(sdk: str, root: Path = ROOT) -> list[Path]:
     out: list[Path] = []
     base = root / SDK_ROOTS[sdk]
     for path in sorted(base.rglob("*")):
-        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES[sdk] or SKIPPED_DIRS & set(path.relative_to(base).parts) or path in known:
+        relative = path.relative_to(base)
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES[sdk] or build_output(sdk, relative) or path in known:
             continue
         with path.open(encoding="utf-8", errors="replace") as fh:
             head = "".join(fh.readline() for _ in range(3))
@@ -1773,7 +1883,8 @@ def scan_emitter(sdk: str, path: Path, root: Path = ROOT) -> list[Finding]:
 
 def scan_file(sdk: str, path: Path, origin: str, root: Path = ROOT) -> list[Finding]:
     rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-    return line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), origin, rel)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return line_findings(sdk, lex(sdk, text), origin, rel, text=text if whole_source(origin, rel) else None)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1971,15 +2082,45 @@ def surface_findings(root: Path = ROOT) -> list[Finding]:
 # ----------------------------------------------------------------------------------------------------------------------
 
 
+_JOBS: list = []
+
+
+def _scan_job(index: int) -> list[Finding]:
+    args, kwargs = _JOBS[index]
+    return line_findings(*args, **kwargs)
+
+
+def each_file(jobs: "list[tuple[tuple, dict]]") -> "list[list[Finding]]":
+    """`line_findings` of every job, in order, on as many processors as there are. The workers are forked, so they read the jobs from
+    this module's memory; where a process cannot fork, the files are read one after another."""
+    import multiprocessing
+
+    _JOBS[:] = jobs
+    try:
+        workers = min(os.cpu_count() or 1, len(jobs))
+        if workers < 2 or "fork" not in multiprocessing.get_all_start_methods():
+            return [_scan_job(i) for i in range(len(jobs))]
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            # the largest sources first, one at a time, so no worker is left with a long tail
+            order = sorted(range(len(jobs)), key=lambda i: -len(jobs[i][0][1]))
+            done = dict(zip(order, pool.map(_scan_job, order, chunksize=1)))
+        return [done[i] for i in range(len(jobs))]
+    finally:
+        _JOBS.clear()
+
+
 def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
     findings: list[Finding] = []
     missing: list[str] = []
+    jobs: list[tuple[tuple, dict]] = []  # the arguments of one line_findings call each: the files are independent of each other
+    emitted: list[tuple[int, int]] = []  # (job, line) of the emitter strings that spell a host member
     plumb: dict[str, list[tuple[str, str, list[Line]]]] = {s: [] for s in sdks}
     for sdk, path in template_files(root):
         if sdk in sdks:
             rel = path.relative_to(root).as_posix()
-            lines = lex(sdk, path.read_text(encoding="utf-8"))
-            findings += line_findings(sdk, lines, "template", rel)
+            text = path.read_text(encoding="utf-8")
+            lines = lex(sdk, text)
+            jobs.append(((sdk, lines, "template", rel), {"text": text if whole_source("template", rel) else None}))
             plumb[sdk].append(("template", rel, lines))
     for sdk, path in emitter_files(root):
         if sdk in sdks:
@@ -1987,13 +2128,9 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             handler_lines = handler_member_lines(ast.parse(path.read_text(encoding="utf-8")))
             for lineno, text in emitted_strings(path):
                 lines = lex(sdk, text)
-                found = line_findings(sdk, lines, "emitter", rel, offset=lineno - 1)
-                # the Agent emitter writes each runtime-described host member's empty initialiser (see
-                # HANDLER_CONTAINER_DEFAULT): the container of the user's own callbacks starts empty in every SDK. Only the string
-                # that spells one such member (handler_member_lines) is read this way; every other string of that emitter is checked.
                 if lineno in handler_lines:
-                    found = [f for f in found if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
-                findings += found
+                    emitted.append((len(jobs), lineno))
+                jobs.append(((sdk, lines, "emitter", rel), {"offset": lineno - 1}))
                 plumb[sdk].append(("emitter", rel, [Line(l.no + lineno - 1, l.code, l.lits, l.comment) for l in lines]))
     for sdk in sdks:
         # fail closed: a gate that found no template, no emitter or no generated source of a language checked nothing of it
@@ -2005,15 +2142,24 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             missing.append(sdk)
         for path in files:
             rel = path.relative_to(root).as_posix()
-            lines = lex(sdk, path.read_text(encoding="utf-8", errors="replace"))
-            findings += line_findings(sdk, lines, "generated", rel)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            lines = lex(sdk, text)
+            jobs.append(((sdk, lines, "generated", rel), {"text": text if whole_source("generated", rel) else None}))
             plumb[sdk].append(("generated", rel, lines))
     for sdk in sdks:
         for path in generated_test_files(sdk, root):
             rel = path.relative_to(root).as_posix()
-            if re.search(r"(?i)test", rel):
+            if test_program(sdk, path.relative_to(root / SDK_ROOTS[sdk])):
                 continue  # a generated TEST program asserts codes, texts and types by design: it is not SDK logic, so none of the rules apply
-            findings += line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), "generated", rel)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            jobs.append(((sdk, lex(sdk, text), "generated", rel), {"text": text if whole_source("generated", rel) else None}))
+    scanned = each_file(jobs)
+    # the Agent emitter writes each runtime-described host member's empty initialiser (see HANDLER_CONTAINER_DEFAULT): the container of
+    # the user's own callbacks starts empty in every SDK. Only the string that spells one such member (handler_member_lines) is read
+    # this way; every other string of that emitter is checked.
+    for job, _ in emitted:
+        scanned[job] = [f for f in scanned[job] if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
+    findings += [f for found in scanned for f in found]
     findings += plumbing_findings(plumb)
     findings += [f for f in surface_findings(root) if f.sdk in sdks or "," in f.sdk]
     return findings, missing
@@ -2072,4 +2218,13 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    try:
+        import tree_sitter_language_pack  # noqa: F401  (the grammars of the syntax-tree rules; a `dev` extra of sdks/python)
+    except ModuleNotFoundError:
+        # a plain `python3` has no grammars: run again in the Python SDK's environment, as check_wrapper_only.py does. The gate never
+        # runs without its syntax-tree rules.
+        import subprocess
+
+        raise SystemExit(subprocess.call(["uv", "run", "--directory", str(ROOT / "sdks/python"), "--extra", "dev", "python",
+                                          str(Path(__file__).resolve()), *sys.argv[1:]]))
     raise SystemExit(main(sys.argv[1:]))

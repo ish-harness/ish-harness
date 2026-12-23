@@ -34,6 +34,8 @@ struct Host {
     call_arguments: Option<Value>,
     /// The tool the scripted model calls (`echo` when unset).
     call_name: Option<&'static str>,
+    /// How long the scripted model takes to answer after the tool call (none when unset).
+    answer_delay: Option<std::time::Duration>,
 }
 
 impl Host {
@@ -122,6 +124,20 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, d
         return;
     }
     let result = answer(host, &name, &request);
+    let has_tool_result = request["messages"]
+        .as_array()
+        .is_some_and(|messages| messages.iter().any(|message| message["role"] == "tool"));
+    if let Some(delay) = host
+        .answer_delay
+        .filter(|_| name == "__ish_model" && has_tool_result)
+    {
+        std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            let text = CString::new(result.unwrap()).unwrap();
+            assert_eq!(ish_ffi_callback_complete(id, text.as_ptr()), COMPLETION_OK);
+        });
+        return;
+    }
     // Complete inline: the run thread is not the notify caller, so this cannot deadlock.
     match result {
         Ok(text) => {
@@ -484,18 +500,18 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
             json!({"kind": "context_overflow", "message": "request does not fit"}),
         ),
         (
-            CoreRunnerError::Other("DataPlanePolicyViolationError: nope".into()),
+            CoreRunnerError::DataPlane("DataPlanePolicyViolationError: nope".into()),
             Some("data_plane_policy_violation"),
             json!({"kind": "other", "error_class": "DataPlanePolicyViolationError",
                    "message": "nope"}),
         ),
         (
-            CoreRunnerError::Other("MissingHandleError: gone".into()),
+            CoreRunnerError::DataPlane("MissingHandleError: gone".into()),
             Some("missing_handle"),
             json!({"kind": "other", "error_class": "MissingHandleError", "message": "gone"}),
         ),
         (
-            CoreRunnerError::Other("AmbiguityError: two".into()),
+            CoreRunnerError::DataPlane("AmbiguityError: two".into()),
             Some("ambiguity"),
             json!({"kind": "other", "error_class": "AmbiguityError", "message": "two"}),
         ),
@@ -550,30 +566,24 @@ fn approval_required_has_the_rust_text_and_full_details() {
 }
 
 /// `mcp.transport.agent_tools` descriptors run inside `agent.run` through `mcp.transport.call`
-/// (the conformance MCP stdio fixture; skipped where no `python3` is on PATH).
+/// (the conformance MCP stdio fixture; without Python 3 skipped locally and failed in CI).
 #[test]
 fn mcp_agent_tools_run_through_the_transport() {
-    let python_available = std::process::Command::new("python3")
-        .arg("-c")
-        .arg("pass")
-        .status()
-        .is_ok_and(|status| status.success());
-    if !python_available {
+    let Some(python) =
+        crate::ffi::test_python::python_for("mcp_agent_tools_run_through_the_transport")
+    else {
         return;
-    }
+    };
     let invoke = |op: &str, payload: Value| -> Value {
         let out: Value =
             serde_json::from_str(&crate::ffi::ish_invoke_json(op, &payload.to_string())).unwrap();
         assert_eq!(out["ok"], true, "{op}: {out}");
         out["data"].clone()
     };
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../sdks/conformance/fixtures/mcp_stdio_server.py"
-    );
+    let command = crate::ffi::test_python::mcp_fixture_command(&python);
     let handle = invoke(
         "mcp.transport.start_stdio",
-        json!({"command": ["python3", fixture], "timeout": 10}),
+        json!({"command": command, "timeout": 10}),
     )["handle"]
         .as_str()
         .unwrap()
@@ -1075,4 +1085,201 @@ fn a_run_lists_the_background_jobs_its_sandbox_started_and_ends_them() {
     );
     assert_eq!(out["data"]["background_jobs"], json!([]), "{out}");
     let _ = crate::ffi::ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+}
+
+/// A run's tools can work in another sandbox than the run's own (a subagent's do): a job started there is
+/// listed and ends with the run as well.
+#[cfg(unix)]
+#[test]
+fn a_run_ends_the_jobs_its_tools_started_in_another_sandbox() {
+    let invoke = |op: &str, args: Value| -> Value {
+        let text = crate::ffi::ish_invoke_json(op, &args.to_string());
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(reply["ok"], true, "{reply}");
+        reply["data"].clone()
+    };
+    let root = tempfile::tempdir().unwrap();
+    let created = invoke("sandbox.create", json!({"root_dir": root.path()}));
+    let handle = created["handle"].as_str().unwrap().to_string();
+    let bash: Vec<Value> = invoke("sandbox.tools", json!({"handle": handle}))["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "bash")
+        .cloned()
+        .collect();
+    assert_eq!(bash.len(), 1);
+    let host = Host {
+        call_name: Some("bash"),
+        call_arguments: Some(json!({"command": "sleep 30 & echo started"})),
+        ..Host::default()
+    };
+    let out = run(
+        json!({
+            "name": "jobs",
+            "instructions": "s",
+            "user_prompt": "p",
+            "model_config": {"provider": "openai_chat", "name": "m"},
+            "tools": bash,
+        }),
+        &host,
+        HANDLER_MODEL,
+    );
+    // Closing the sandbox ends the job when the run did not.
+    invoke("handle.close", json!({"handle": handle}));
+    assert_eq!(out["ok"], true, "{out}");
+    let jobs = out["data"]["background_jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1, "{out}");
+    assert_eq!(jobs[0]["state"], "exited", "ended with the run: {out}");
+}
+
+/// Two runs share a sandbox: run A ends while run B, which started a job after A began, is still running. A's
+/// end ends and lists only A's own jobs; B's job runs on until B ends, which ends it.
+#[cfg(unix)]
+#[test]
+fn a_run_ends_only_its_own_jobs_not_those_of_a_run_beside_it() {
+    let root = tempfile::tempdir().unwrap();
+    let created: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+        "sandbox.create",
+        &json!({"root_dir": root.path()}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(created["ok"], true, "{created}");
+    let handle = created["data"]["handle"].as_str().unwrap().to_string();
+    let payload = |handle: &str| {
+        json!({
+            "name": "jobs",
+            "instructions": "s",
+            "user_prompt": "p",
+            "model_config": {"provider": "openai_chat", "name": "m"},
+            "sandbox_handle": handle,
+        })
+    };
+    let wait_for = |file: &std::path::Path| -> u32 {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            if let Some(pid) = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+            {
+                return pid;
+            }
+            assert!(std::time::Instant::now() < end, "{file:?} never written");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let alive = |pid: u32| ish_caps::jobs::procid::info(pid).is_some_and(|p| !p.zombie);
+    // Run A begins and holds its tool call for 3 s.
+    let a = {
+        let payload = payload(&handle);
+        std::thread::spawn(move || {
+            let host = Host {
+                call_name: Some("bash"),
+                call_arguments: Some(json!({"command": "echo $$ > a.started; sleep 3; echo a"})),
+                ..Host::default()
+            };
+            run(payload, &host, HANDLER_MODEL)
+        })
+    };
+    wait_for(&root.path().join("a.started"));
+    // Run B starts a job, and its model answers late: B runs on after A has ended.
+    let b = {
+        let payload = payload(&handle);
+        std::thread::spawn(move || {
+            let host = Host {
+                call_name: Some("bash"),
+                call_arguments: Some(
+                    json!({"command": "sleep 7811 > /dev/null 2>&1 & echo $! > b.pid"}),
+                ),
+                answer_delay: Some(std::time::Duration::from_secs(8)),
+                ..Host::default()
+            };
+            run(payload, &host, HANDLER_MODEL)
+        })
+    };
+    let job = wait_for(&root.path().join("b.pid"));
+    let start = ish_caps::jobs::procid::start_time(job).unwrap();
+    struct Reap(u32, u64);
+    impl Drop for Reap {
+        fn drop(&mut self) {
+            let _ = ish_caps::jobs::procid::signal_if_same(self.0, self.1, 9);
+        }
+    }
+    let _reap = Reap(job, start);
+    let out_a = a.join().unwrap();
+    assert_eq!(out_a["ok"], true, "{out_a}");
+    assert_eq!(out_a["data"]["background_jobs"], json!([]), "{out_a}");
+    assert!(alive(job), "run A's end ended run B's job");
+    let out_b = b.join().unwrap();
+    assert_eq!(out_b["ok"], true, "{out_b}");
+    let jobs = out_b["data"]["background_jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1, "{out_b}");
+    assert_eq!(jobs[0]["state"], "exited", "ended with run B: {out_b}");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while alive(job) {
+        assert!(std::time::Instant::now() < end, "run B's job still runs");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = crate::ffi::ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+}
+
+/// A failed run has no result, so the processes it could not end are named in the log.
+#[test]
+fn processes_a_failed_run_could_not_end_are_logged() {
+    #[derive(Clone, Default)]
+    struct Log(std::sync::Arc<std::sync::Mutex<String>>);
+    impl tracing::field::Visit for Log {
+        fn record_debug(&mut self, _: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.lock().unwrap().push_str(&format!("{value:?}\n"));
+        }
+    }
+    impl tracing::Subscriber for Log {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            event.record(&mut self.clone());
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+    let log = Log::default();
+    let left = ish_caps::jobs::survivors_warning(&[41, 42]);
+    tracing::subscriber::with_default(log.clone(), || {
+        super::log_left_by_failed_run(left.as_ref());
+    });
+    let text = log.0.lock().unwrap().clone();
+    assert!(
+        text.contains("cleanup_incomplete") && text.contains("[41, 42]"),
+        "{text}"
+    );
+}
+
+/// Processes that survived a run's end are named in one of the result's warnings, which has the members the
+/// result's schema gives a warning and no other.
+#[test]
+fn processes_that_survive_a_runs_end_are_a_warning_of_its_result() {
+    let end = |left: Vec<u32>| ish_caps::jobs::RunEnd {
+        jobs: Vec::new(),
+        left,
+    };
+    let result = |left| {
+        super::with_run_extras(
+            json!({"warnings": []}),
+            &[],
+            Vec::new(),
+            end(left).warning(),
+        )
+    };
+    assert_eq!(
+        result(vec![41, 42])["warnings"],
+        json!([{"code": "cleanup_incomplete",
+                "message": "processes could not be ended: [41, 42]"}])
+    );
+    assert_eq!(result(Vec::new())["warnings"], json!([]));
 }

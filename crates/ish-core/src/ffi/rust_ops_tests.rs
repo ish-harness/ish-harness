@@ -541,8 +541,6 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         ("events.poll", "limit", json!(100)),
         ("mcp.server.dispatch", "catalog_page_size", json!(100)),
         ("mcp.server.error", "code", json!(-32603)),
-        ("mcp.transport.start_http", "timeout", json!(30)),
-        ("mcp.transport.start_stdio", "timeout", json!(30)),
         ("model.decide", "timeout", json!(60)),
         ("model.decide", "max_tokens", json!(1024)),
         ("otel.build_span", "duration_ms", json!(50)),
@@ -553,7 +551,6 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         ("remote_agent.run", "timeout", json!(60)),
         ("sandbox.process.format", "timeout_seconds", json!(30)),
         ("sandbox.wasm.execute", "fuel_limit", json!(100000000)),
-        ("mcp.transport.start", "timeout", json!(30)),
         ("mcp.server.create", "catalog_page_size", json!(100)),
         ("workflow.graph.create", "max_steps", json!(50)),
         ("workflow.graph.add_node", "max_concurrency", json!(1)),
@@ -565,13 +562,17 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         );
     }
     // Declared nowhere, on purpose: a derived value (a tool's `read_only`, `mutates` and `parallel_safe` follow each other), a
-    // `configure` that keeps the current value when absent, and the model configuration, which echoes only what it was given.
+    // `configure` that keeps the current value when absent, the model configuration, which echoes only what it was given, and the
+    // timeout of an MCP client, which is not one number when absent (30 seconds, and 300 for a tool call).
     for (operation, member) in [
         ("tool.from_descriptors", "read_only"),
         ("tool.from_descriptors", "parallel_safe"),
         ("sandbox.process.options", "max_cpu_seconds"),
         ("workflow.graph.configure", "max_steps"),
         ("mcp.server.configure", "catalog_page_size"),
+        ("mcp.transport.start", "timeout"),
+        ("mcp.transport.start_http", "timeout"),
+        ("mcp.transport.start_stdio", "timeout"),
         ("model.provider.normalize", "store"),
         ("model.provider.normalize", "retry_attempts"),
     ] {
@@ -1076,4 +1077,17 @@ fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
     let defaults = data("otel.exporter.create", json!({}));
     assert_eq!(defaults["service_name"], "ish-agent");
     assert_eq!(defaults["trace_export_data"], "digest");
+}
+
+/// A registry handle id carries a whole random UUID (128 bits), so a new handle never takes the id
+/// of a live one and a late close of an old id cannot reach a new object.
+#[test]
+fn registry_handle_ids_carry_a_whole_uuid() {
+    for (op, prefix) in [("context.create", "context_"), ("plan.create", "plan_")] {
+        let handle = data(op, json!({}))["handle"].as_str().unwrap().to_owned();
+        let random = handle.strip_prefix(prefix).expect(&handle);
+        assert_eq!(random.len(), 32, "{handle}");
+        assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{handle}");
+        data("handle.close", json!({"handle": handle}));
+    }
 }

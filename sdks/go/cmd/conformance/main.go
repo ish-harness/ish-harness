@@ -806,6 +806,35 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			}
 			continue
 		}
+		if signal := step["mock_signal"]; signal != nil {
+			// mock_signal: tells the mock that this point was reached (a scripted answer with wait_for_signal waits for it).
+			if err := mockSignal(asString(signal)); err != nil {
+				return nil, err
+			}
+			results[key] = map[string]any{}
+			continue
+		}
+		if exchange, isExchange := step["socket_exchange"]; isExchange && exchange != nil {
+			// socket_exchange: {port, request, held}: `held` idle connections are opened first, then the raw request is sent
+			// on a new one and the answer read until the server closes it.
+			spec := asMap(sequenceRef(exchange, results, testCase))
+			port, _ := asInt64(spec["port"])
+			held, err := socketHeld(port, spec["held"])
+			if err != nil {
+				return nil, err
+			}
+			response, err := socketExchange(port, asString(spec["request"]))
+			socketRelease(held)
+			if err != nil {
+				return nil, err
+			}
+			answer := map[string]any{"response": response}
+			results[key] = answer
+			if record, isBool := step["record"].(bool); !isBool || record {
+				recorded[key] = answer
+			}
+			continue
+		}
 		if answer, isHandlerStep, err := runHandlerStep(client, step); isHandlerStep {
 			if err != nil {
 				return nil, err
@@ -824,11 +853,21 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		}
 		var value any
 		var err error
-		if raw, _ := step["raw"].(bool); raw {
-			// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
-			value, err = rawCall(operation, payload)
-		} else {
-			value, err = invoke(client, operation, payload)
+		// poll_seconds: an outcome that does not match the expectation yet (a success where an error is expected, or the
+		// other way round) is tried again every 20 ms until that many seconds have passed.
+		pollSeconds, _ := asFloat64(step["poll_seconds"])
+		deadline := time.Now().Add(time.Duration(pollSeconds * float64(time.Second)))
+		for {
+			if raw, _ := step["raw"].(bool); raw {
+				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
+				value, err = rawCall(operation, payload)
+			} else {
+				value, err = invoke(client, operation, payload)
+			}
+			if (err == nil) == (expect == nil) || !time.Now().Before(deadline) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		var answer any = value
 		switch {
@@ -841,6 +880,13 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 				answer = map[string]any{"error_contains": text, "code": errorCode(err), "error_type": errorType(err)}
 			} else {
 				answer = map[string]any{"error": err.Error(), "code": errorCode(err), "error_type": errorType(err)}
+			}
+			// `fields` of a failed step names members of the error's details, as `details.<path>`.
+			named, _ := step["fields"].([]any)
+			for _, field := range named {
+				if found := sequenceField(map[string]any{"details": a_json(a_details(err))}, asString(field)); found != nil {
+					answer.(map[string]any)[asString(field)] = found
+				}
 			}
 		}
 		results[key] = answer

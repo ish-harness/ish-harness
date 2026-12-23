@@ -893,6 +893,32 @@ internal static partial class Runner
                 }
                 continue;
             }
+            if (Js.At(step, "mock_signal") is { } signal)
+            {
+                // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it); nothing is recorded.
+                UsageProbes.MockSignal(Js.Str(signal) ?? signal.ToString());
+                results[key] = new JsonObject();
+                continue;
+            }
+            if (Js.At(step, "socket_exchange") is { } exchangeSpec)
+            {
+                // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new one and the answer read until the server closes it.
+                var spec = SequenceRef(exchangeSpec, results, testCase);
+                var port = Js.U64(Js.At(spec, "port")) ?? 0UL;
+                var held = HeldConnections(port, Js.At(spec, "held"));
+                JsonNode answer;
+                try
+                {
+                    answer = Js.Obj(("response", SocketExchange(port, Latin1(Js.Str(Js.At(spec, "request")) ?? ""))));
+                }
+                finally
+                {
+                    foreach (var connection in held) connection.Dispose();
+                }
+                results[key] = Js.Clone(answer);
+                if (Js.Bool(Js.At(step, "record")) != false) recorded[key] = Js.Clone(answer);
+                continue;
+            }
             if (HandlerSteps.Run(step) is { } custom)
             {
                 if (Js.Bool(Js.At(step, "record")) != false)
@@ -915,15 +941,25 @@ internal static partial class Runner
             JsonNode? value;
             JsonNode? invoked = null;
             InvokeError? invokeError = null;
-            try
+            // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
+            var pollSeconds = Js.At(step, "poll_seconds") is JsonValue pollNode && pollNode.TryGetValue<double>(out var pollValue) ? pollValue : 0.0;
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
             {
-                invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
-                    ? Host.InvokeRaw(operation, payload)
-                    : Host.Invoke(operation, payload);
-            }
-            catch (InvokeError error)
-            {
-                invokeError = error;
+                invoked = null;
+                invokeError = null;
+                try
+                {
+                    invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
+                        ? Host.InvokeRaw(operation, payload)
+                        : Host.Invoke(operation, payload);
+                }
+                catch (InvokeError error)
+                {
+                    invokeError = error;
+                }
+                if ((invokeError is null) == (expect is null) || deadline.Elapsed.TotalSeconds >= pollSeconds) break;
+                Thread.Sleep(20);
             }
             if (invokeError is null && expect is null)
             {
@@ -951,6 +987,11 @@ internal static partial class Runner
                 }
                 shown["code"] = error.Code is null ? null : JsonValue.Create(error.Code);
                 shown["error_type"] = JsonValue.Create(UErrors.ErrorType(error.Code));
+                // `fields` of a failed step names members of the error's details, as `details.<path>`.
+                foreach (var field in Js.AsArray(Js.At(step, "fields")) ?? new JsonArray())
+                {
+                    if (Js.Str(field) is { } name && SequenceField(Js.Obj(("details", Js.Clone(error.Details))), name) is { } found) shown[name] = found;
+                }
                 value = shown;
             }
             if (Js.Bool(Js.At(step, "record")) != false)

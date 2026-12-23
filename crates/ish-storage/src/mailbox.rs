@@ -1,3 +1,4 @@
+use crate::private_fs;
 use parking_lot::RwLock;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -254,17 +255,25 @@ impl Drop for TenantQuotaLease {
     }
 }
 
-fn durable_mailbox_quota_key(path: &std::path::Path) -> String {
-    if path == std::path::Path::new(":memory:") {
-        return format!(
+/// The key under which every open handle of one durable mailbox shares its byte count: the database file,
+/// however the path spells it. An in-memory mailbox has its own. Call once the file exists.
+fn durable_mailbox_quota_key(path: &std::path::Path) -> std::io::Result<String> {
+    let Some(file) = private_fs::database_file(path)? else {
+        return Ok(format!(
             "sqlite-memory-{}",
             NEXT_MAILBOX_QUOTA_KEY.fetch_add(1, Ordering::Relaxed)
-        );
-    }
-    ish_data_plane::paths::canonicalize(path)
-        .unwrap_or_else(|_| path.to_path_buf())
+        ));
+    };
+    Ok(ish_data_plane::paths::canonicalize(file)?
         .to_string_lossy()
-        .into_owned()
+        .into_owned())
+}
+
+fn cannot_open(message: String) -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+        Some(message),
+    )
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -571,6 +580,7 @@ pub struct SqliteMailbox {
     quota: FlowControlQuota,
     conn: Arc<parking_lot::Mutex<Connection>>,
     quota_lease: Arc<TenantQuotaLease>,
+    warnings: Arc<[ish_data_plane::types::Warning]>,
 }
 
 /// SQLite `synchronous` setting of a durable mailbox when none is requested.
@@ -581,8 +591,7 @@ impl SqliteMailbox {
         path: P,
         quota: FlowControlQuota,
     ) -> Result<Self, rusqlite::Error> {
-        let quota_key = durable_mailbox_quota_key(path.as_ref());
-        Self::open_for_tenant(path, quota, format!("__isolated_durable_{quota_key}"))
+        Self::open_with_synchronous(path, quota, None)
     }
 
     pub fn open_for_tenant<P: AsRef<std::path::Path>>(
@@ -599,13 +608,7 @@ impl SqliteMailbox {
         quota: FlowControlQuota,
         synchronous: Option<&str>,
     ) -> Result<Self, rusqlite::Error> {
-        let quota_key = durable_mailbox_quota_key(path.as_ref());
-        Self::open_for_tenant_with_synchronous(
-            path,
-            quota,
-            format!("__isolated_durable_{quota_key}"),
-            synchronous,
-        )
+        Self::open_file(path.as_ref(), quota, None, synchronous)
     }
 
     /// [`SqliteMailbox::open_for_tenant`] with a SQLite `synchronous` setting (`OFF`, `NORMAL`,
@@ -616,28 +619,29 @@ impl SqliteMailbox {
         tenant_id: impl Into<String>,
         synchronous: Option<&str>,
     ) -> Result<Self, rusqlite::Error> {
-        let path = path.as_ref();
+        Self::open_file(path.as_ref(), quota, Some(tenant_id.into()), synchronous)
+    }
+
+    /// Opens the mailbox; without a tenant its backlog counts for this mailbox only.
+    fn open_file(
+        path: &std::path::Path,
+        quota: FlowControlQuota,
+        tenant_id: Option<String>,
+        synchronous: Option<&str>,
+    ) -> Result<Self, rusqlite::Error> {
         // As for a persistence store: `~` is the home directory and the missing directories of the path are created.
-        let expanded = match path.strip_prefix("~") {
-            Ok(relative) => std::env::home_dir().map(|home| home.join(relative)),
-            Err(_) => None,
-        };
-        let path = expanded.as_deref().unwrap_or(path);
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent).map_err(|error| {
-                rusqlite::Error::SqliteFailure(
-                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
-                    Some(format!(
-                        "cannot create mailbox directory '{}': {error}",
-                        parent.display()
-                    )),
-                )
-            })?;
-        }
-        let quota_key = durable_mailbox_quota_key(path);
+        let path = &private_fs::expand_home(path, std::env::home_dir()).map_err(cannot_open)?;
+        private_fs::create_database_parent(path).map_err(|error| {
+            cannot_open(format!(
+                "cannot create the mailbox directory of '{}': {error}",
+                path.display()
+            ))
+        })?;
+        let prepared = |error| cannot_open(format!("cannot prepare the mailbox file: {error}"));
+        let warnings = private_fs::prepare_private_database(path)
+            .map_err(prepared)?
+            .into_iter()
+            .collect();
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
@@ -679,6 +683,10 @@ impl SqliteMailbox {
             [],
             |row| row.get::<_, i64>(0),
         )? as usize;
+        // Only now does the file exist on every platform: outside Unix SQLite creates it, so before that the
+        // first handle would be counted under another spelling than the next ones.
+        let quota_key = durable_mailbox_quota_key(path).map_err(prepared)?;
+        let tenant_id = tenant_id.unwrap_or_else(|| format!("__isolated_durable_{quota_key}"));
         let quota_lease = Arc::new(TenantQuotaLease::register(
             tenant_id,
             quota_key,
@@ -690,7 +698,14 @@ impl SqliteMailbox {
             quota,
             conn: Arc::new(parking_lot::Mutex::new(conn)),
             quota_lease,
+            warnings,
         })
+    }
+
+    /// What opening the mailbox could not do to keep its files readable by their owner only (empty when
+    /// nothing went wrong).
+    pub fn warnings(&self) -> &[ish_data_plane::types::Warning] {
+        &self.warnings
     }
 
     pub fn send(&self, topic: &str, payload: &str) -> Result<u64, BackpressureError> {
@@ -1077,6 +1092,81 @@ mod mailbox_tests {
         barrier.wait();
         let claims = [a.join().unwrap(), b.join().unwrap()];
         assert_eq!(claims.iter().filter(|claim| claim.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_file_uri_mailbox_is_the_owner_only_file_it_names() {
+        #[cfg(unix)]
+        let _umask = crate::store_file_tests::Umask022::set();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("box").join("m.sqlite");
+        let uri = crate::store_file_tests::file_uri(&path, "mode=rwc");
+        let mailbox = SqliteMailbox::open(&uri, FlowControlQuota::default()).unwrap();
+        assert_eq!(mailbox.send("inbox", "one").unwrap(), 1);
+        assert!(path.is_file());
+        assert!(
+            !std::path::Path::new("file:").exists(),
+            "no folder named after the URI"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+        }
+        drop(mailbox);
+    }
+
+    /// Every spelling of one file is one mailbox: the bytes queued in it count once, on every handle.
+    #[test]
+    fn a_path_and_a_file_uri_of_one_mailbox_share_its_byte_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.sqlite");
+        let uri = crate::store_file_tests::file_uri(&path, "mode=rwc");
+        let by_uri = SqliteMailbox::open(&uri, FlowControlQuota::default()).unwrap();
+        let by_path = SqliteMailbox::open(&path, FlowControlQuota::default()).unwrap();
+        by_uri.send("inbox", "12345").unwrap();
+        assert_eq!(by_uri.quota_lease.usage(), 5);
+        assert_eq!(by_path.quota_lease.usage(), 5);
+        let memory = |path: &str| SqliteMailbox::open(path, FlowControlQuota::default()).unwrap();
+        for path in [":memory:", "file::memory:"] {
+            let (one, other) = (memory(path), memory(path));
+            one.send("inbox", "12345").unwrap();
+            assert_eq!(other.quota_lease.usage(), 0, "{path}");
+        }
+    }
+
+    /// A file whose mode ish does not change is said on the mailbox.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_mailbox_opens_with_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let (target, link) = (dir.path().join("real.db"), dir.path().join("m.db"));
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mailbox = SqliteMailbox::open(&link, FlowControlQuota::default()).unwrap();
+        assert_eq!(mailbox.warnings().len(), 1, "{:?}", mailbox.warnings());
+        assert!(mailbox.warnings()[0].message.contains("not a regular file"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sqlite_mailbox_is_owner_only_including_wal_and_shm() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::store_file_tests::with_umask_022(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("box").join("m.sqlite");
+            let mailbox = SqliteMailbox::open(&path, FlowControlQuota::default()).unwrap();
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&dir.path().join("box/m.sqlite-wal")), 0o600);
+            assert_eq!(mode(&dir.path().join("box/m.sqlite-shm")), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+            drop(mailbox);
+        });
     }
 
     #[test]

@@ -37,6 +37,12 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("lazy_close").is_some() {
         return Some(lazy_close());
     }
+    if step.get("failing_model_stream").is_some() {
+        return Some(failing_model_stream());
+    }
+    if step.get("close_warnings").is_some() {
+        return Some(close_warnings());
+    }
     if step.get("storage_directory").is_some() {
         return Some(storage_directory());
     }
@@ -307,6 +313,49 @@ fn lazy_close() -> Result<Value, InvokeError> {
     let second = metrics.close();
     Ok(
         json!({"first_close_ok": first.is_ok(), "use_code": code_of(&used), "second_close_ok": second.is_ok()}),
+    )
+}
+
+/// `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
+fn failing_model_stream() -> Result<Value, InvokeError> {
+    let agent = ish_harness::Agent::new().model_handler(|_request, _chunks| {
+        Err(ish_harness::errors::Error::new(
+            "the model is down",
+            None,
+            serde_json::Map::new(),
+            None,
+        ))
+    });
+    let stream = agent.stream("go").map_err(failed)?;
+    let mut loop_code = Value::Null;
+    loop {
+        match stream.next() {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(error) => {
+                loop_code = json!(error.code());
+                break;
+            }
+        }
+    }
+    let result_code = code_of(&stream.result());
+    stream.close().map_err(failed)?;
+    Ok(json!({"loop_code": loop_code, "result_code": result_code}))
+}
+
+/// `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.
+fn close_warnings() -> Result<Value, InvokeError> {
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let sandbox =
+        ish_harness::Sandbox::new(ish_harness::SandboxOptions::new().root_dir(directory))
+            .map_err(failed)?;
+    let before = sandbox.close_warnings().map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    let after = sandbox.close_warnings().map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    let again = sandbox.close_warnings().map_err(failed)?;
+    Ok(
+        json!({"before": before.is_none(), "after": after.is_none(), "closed_twice": again.is_none()}),
     )
 }
 

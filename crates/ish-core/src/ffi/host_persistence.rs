@@ -192,6 +192,8 @@ impl HostPersistence {
         if persisted.is_empty() {
             return Ok((caller_history, persisted));
         }
+        // After a compaction the run goes on from the summary, not from the rows it replaced.
+        let persisted = crate::runner::transcript::stored_model_history(persisted);
         let mut history = persisted.clone();
         history.extend(caller_history.unwrap_or_default());
         Ok((Some(history), persisted))

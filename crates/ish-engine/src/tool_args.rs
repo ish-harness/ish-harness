@@ -6,167 +6,12 @@
 //! own name before the call is checked and run. A bad call is answered with an
 //! error that lists every parameter, so the model can fix it in one turn.
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-/// Argument-name variants, canonical spelling first is *not* assumed: the
-/// canonical name of a group is whichever member the tool's schema declares.
-const ALIAS_GROUPS: &[&[&str]] = &[
-    &["path", "file_path", "filePath"],
-    &["command", "cmd"],
-    &["old_string", "old_str"],
-    &["new_string", "new_str"],
-    &["content", "contents"],
-    &["cwd", "workdir"],
-];
-
-/// `properties` of a JSON-schema object, in declaration order.
-pub fn schema_properties(schema: &Value) -> Vec<(String, Value)> {
-    schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-        .unwrap_or_default()
-}
-
-fn required(schema: &Value) -> Vec<String> {
-    schema
-        .get("required")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn type_label(prop: &Value) -> String {
-    match prop.get("type") {
-        Some(Value::String(t)) => t.clone(),
-        Some(Value::Array(ts)) => ts
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join("|"),
-        _ => "any".into(),
-    }
-}
-
-/// Every parameter of a tool, one per line, for an error message.
-pub fn describe_parameters(schema: &Value) -> String {
-    let req = required(schema);
-    let props = schema_properties(schema);
-    if props.is_empty() {
-        return "(no parameters)".into();
-    }
-    props
-        .iter()
-        .map(|(name, prop)| {
-            let mut line = format!(
-                "- {name} ({}{})",
-                type_label(prop),
-                if req.contains(name) { ", required" } else { "" }
-            );
-            if let Some(d) = prop.get("description").and_then(Value::as_str) {
-                line.push_str(": ");
-                line.push_str(d);
-            }
-            line
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
-/// Rewrite accepted argument-name variants to the schema's own names.
-///
-/// * `file_path`/`filePath`/`path`, `cmd`/`command`, `old_string`/`old_str`,
-///   `new_string`/`new_str`, `content`/`contents`, `cwd`/`workdir`;
-/// * on a tool with an `edits` array parameter, a flat
-///   `{path, old_string, new_string}` is one edit;
-/// * on a tool with a `command` parameter and no `cwd`/`workdir`, a `cwd` or
-///   `workdir` runs the command in that folder.
-pub fn normalize_arguments(schema: &Value, arguments: Value) -> Value {
-    let Value::Object(mut args) = arguments else {
-        return arguments;
-    };
-    let props: Vec<String> = schema_properties(schema)
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect();
-    if props.is_empty() {
-        return Value::Object(args);
-    }
-    for group in ALIAS_GROUPS {
-        let canonical = group.iter().find(|name| props.iter().any(|p| p == *name));
-        let Some(canonical) = canonical else { continue };
-        if args.contains_key(*canonical) {
-            continue;
-        }
-        for alias in group.iter().filter(|a| *a != canonical) {
-            // an alias only stands in for a name the schema does not itself declare
-            if props.iter().any(|p| p == alias) {
-                continue;
-            }
-            if let Some(value) = args.remove(*alias) {
-                args.insert((*canonical).to_string(), value);
-                break;
-            }
-        }
-    }
-    // The subagent `task` tool: models send subagent_type/description for subagent_name/prompt.
-    if props.iter().any(|p| p == "subagent_name") {
-        for (canonical, aliases) in [
-            ("subagent_name", &["subagent_type", "subagent"][..]),
-            ("prompt", &["description", "task"][..]),
-        ] {
-            if args.contains_key(canonical) || !props.iter().any(|p| p == canonical) {
-                continue;
-            }
-            for alias in aliases {
-                if let Some(value) = args.remove(*alias) {
-                    args.insert(canonical.to_string(), value);
-                    break;
-                }
-            }
-        }
-    }
-    // Flat edit: {path, old_string, new_string} is one edit.
-    if props.iter().any(|p| p == "edits") && !args.contains_key("edits") {
-        let take = |args: &mut Map<String, Value>, names: &[&str]| {
-            names.iter().find_map(|n| args.remove(*n))
-        };
-        let old = take(&mut args, &["old_string", "old_str"]);
-        let new = take(&mut args, &["new_string", "new_str"]);
-        if old.is_some() || new.is_some() {
-            let mut edit = Map::new();
-            if let Some(v) = old {
-                edit.insert("old_string".into(), v);
-            }
-            if let Some(v) = new {
-                edit.insert("new_string".into(), v);
-            }
-            args.insert("edits".into(), Value::Array(vec![Value::Object(edit)]));
-        }
-    }
-    // cwd/workdir on a shell tool that does not declare it.
-    if props.iter().any(|p| p == "command") && !props.iter().any(|p| p == "cwd") {
-        let dir = args
-            .remove("cwd")
-            .or_else(|| args.remove("workdir"))
-            .and_then(|v| v.as_str().map(str::to_string));
-        if let (Some(dir), Some(Value::String(cmd))) = (dir, args.get("command").cloned()) {
-            args.insert(
-                "command".into(),
-                Value::String(format!("cd {} && {{ {cmd}\n}}", shell_quote(&dir))),
-            );
-        }
-    }
-    Value::Object(args)
-}
+pub use ish_data_plane::tool_arguments::{
+    describe_parameters, normalize_arguments, schema_properties,
+};
+use ish_data_plane::tool_arguments::{required, type_label};
 
 fn json_type_matches(expected: &str, value: &Value) -> bool {
     match expected {
@@ -311,6 +156,14 @@ pub fn raw_arguments_value(raw: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn normalize_arguments(schema: &Value, arguments: Value) -> Value {
+        super::normalize_arguments(
+            schema,
+            arguments,
+            ish_data_plane::tool_arguments::OWN_SPELLINGS,
+        )
+    }
 
     fn edit_schema() -> Value {
         json!({"type":"object","properties":{

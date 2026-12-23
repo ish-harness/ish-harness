@@ -94,7 +94,8 @@
     },
     "model-http-transport": {
       "crates": [
-        "ish_models"
+        "ish_models",
+        "ish_data_plane"
       ],
       "kinds": [
         "function",
@@ -109,7 +110,7 @@
         "transport.rs",
         "sse.rs"
       ],
-      "text": "The provider HTTP client and server-sent-event line parser (connect/retry/backoff settings, shared client, gateway header parsing). Network plumbing under model.generate; SDKs never configure or call it, and conformance runs against a deterministic mock model."
+      "text": "The provider HTTP client and the server-sent-event decoder it shares with the MCP HTTP transport (connect/retry/backoff settings, shared client, gateway header parsing, event framing and size limits). Network plumbing under model.generate and mcp.transport.*; SDKs never configure or call it, and conformance runs against a deterministic mock model and a local MCP server."
     },
     "host-binding-error": {
       "crates": [
@@ -330,6 +331,11 @@
     },
     {
       "crate": "ish_models",
+      "source": "sse.rs",
+      "reason": "model-http-transport"
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "sse.rs",
       "reason": "model-http-transport"
     },
@@ -621,6 +627,14 @@
       }
     },
     {
+      "crate": "ish_data_plane",
+      "source": "private_fs.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
       "crate": "ish_workflows",
       "link": {
         "kind": "operation_group",
@@ -813,6 +827,14 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "net.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "crypto.rs",
       "link": {
         "kind": "operation_group",
@@ -921,6 +943,14 @@
       "link": {
         "kind": "operation_group",
         "id": "schema."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "tool_arguments.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
       }
     },
     {
@@ -1057,6 +1087,14 @@
       "link": {
         "kind": "operation_group",
         "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "usage_scopes.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|async_fleet."
       }
     },
     {

@@ -386,6 +386,7 @@ fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
     let tool = json!({
         "name": "read",
         "operation": "sandbox.read_file",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}},
         "base_payload": {"handle": "sbx_1", "path": "fixed"},
         "result_text_field": "output"
     });
@@ -400,6 +401,40 @@ fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
         request["payload"],
         json!({"handle": "sbx_1", "path": "fixed", "offset": 2})
     );
+    // The three forms a descriptor declares its parameters in are the same tool: an undeclared
+    // argument is refused in each.
+    for declared in [
+        json!({"parameters": "path: string, offset: integer?"}),
+        json!({"schema": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}}}),
+        json!({"parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}}}),
+    ] {
+        let mut tool = json!({"name": "read", "operation": "sandbox.read_file", "base_payload": {"handle": "sbx_1"}});
+        tool.as_object_mut()
+            .unwrap()
+            .extend(declared.as_object().unwrap().clone());
+        let plan = |arguments: Value| {
+            call(
+                "tool.operation.request",
+                json!({"tool": tool, "arguments": arguments}),
+            )
+        };
+        assert_eq!(
+            plan(json!({"path": "a", "offset": 2})).unwrap()["payload"],
+            json!({"handle": "sbx_1", "path": "a", "offset": 2}),
+            "{declared}"
+        );
+        let error = plan(json!({"path": "a", "handle": "sbx_2"})).unwrap_err();
+        assert!(
+            error.contains("unknown parameter 'handle'"),
+            "{declared}: {error}"
+        );
+        let refused: Value = serde_json::from_str(&ish_invoke_json(
+            "tool.operation.request",
+            &json!({"tool": tool, "arguments": {"handle": "sbx_2"}}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
     // Non-object arguments count as no arguments.
     let request = call(
         "tool.operation.request",

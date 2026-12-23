@@ -26,7 +26,11 @@ class Cancellation:
         native_library().ish_ffi_cancellation_token_release(self._token)
 
     def __del__(self) -> None:
-        self._release()
+        """Releases the Rust token. A Cancellation whose constructor failed has no token, and at interpreter exit the library may be gone:
+        neither has anything to release."""
+        library = native_library() if callable(native_library) else None
+        if library is not None and hasattr(self, "_token"):
+            library.ish_ffi_cancellation_token_release(self._token)
 
     def cancel(self) -> None:
         """Cancels: every registered callback runs once; later calls do nothing."""
@@ -46,7 +50,9 @@ class Cancellation:
         """Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides
         how long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a
         timeout beyond the longest delay a host timer accepts waits that long."""
-        self._event.wait(native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000)
+        limit = native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000
+        if not self.is_cancelled():
+            self._event.wait(limit)
         return self.is_cancelled()
 
     def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:

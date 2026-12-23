@@ -286,6 +286,8 @@ class ClassesMixin:
             body.append(self.property_fn(c, p))
         for p in c.get("shadowed_properties", []):
             body.append(self.property_fn(c, p, shadowed=True))
+        for p in c.get("close_properties", []):
+            body.append(self.close_property_fn(p))
         return "".join(body)
 
     def creator_fn(self, c: dict, creator: dict) -> str:
@@ -349,6 +351,14 @@ class ClassesMixin:
         pname = ident(p["name"])  # handles hold no member fields or setters (their options are a separate builder), so the name is free
         return (f"    /// `{p['field']}` of the creator's answer.\n    pub fn {pname}(&self) -> Result<{ret}, Error> {{\n{body}    }}\n\n")
 
+    def close_property_fn(self, p: dict) -> str:
+        resp = p["response"]
+        mf = self.member(resp, p["field"])
+        ty = self.shape(self.T[resp], mf)["ty"]
+        body = (f"        let answer: Option<{resp}> = decode(self.held.close_answer())?;\n"
+                f"        Ok(answer.and_then(|answer| answer.{self.fident(mf)}))\n")
+        return (f"    /// `{p['field']}` of Rust's answer to `close`; none before it, and when it holds none.\n    pub fn {ident(p['name'])}(&self) -> Result<{ty}, Error> {{\n{body}    }}\n\n")
+
     # ---- methods ----
     def static_method_head(self, c: dict, m: dict) -> bool:
         return bool(m.get("static")) or c["kind"] == "static"
@@ -369,14 +379,30 @@ class ClassesMixin:
             fixed.append(f"{json.dumps(key)}: {json.dumps(value)}")
         if call["kind"] == "self_request" and call.get("members_key") and c["name"] == "Agent":
             # the agent's own members, exactly what `validate` sends, under the request member the description names
-            fixed.append(f"{json.dumps(call['members_key'])}: self.request_for(None, &AgentRunRequest::new())?.0")
+            fixed.append(f"{json.dumps(call['members_key'])}: self.own_request()?")
         if not rows and not fixed:
             return "", "payload"
+        if self.sets_own_members(c, m):
+            # as in every SDK: the agent's members (one layering, as `validate`) set under their key, the request's own fields beside them
+            return "".join(f"        payload[{entry.split(': ', 1)[0]}] = {self.fixed_value(entry)};\n" for entry in fixed), "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
         if rows:
             # the class's carried members lay over the request as they are (the description's `carried`): Rust's layering lets the later layer win
             pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{''.join(rows)}        ])?;\n"
         return pre, "crate::runtime::layered(payload, Json::Null, fixed)?"
+
+    @staticmethod
+    def sets_own_members(c: dict, m: dict) -> bool:
+        """An agent method that sends the agent's own members under `members_key` and carries no member of its own: the payload is
+        the request with those members set, built without a second layering."""
+        call = m["call"]
+        return call["kind"] == "self_request" and bool(call.get("members_key")) and c["name"] == "Agent" and not m.get("carried")
+
+    @staticmethod
+    def fixed_value(entry: str) -> str:
+        """The value of one `"key": value` entry of the fixed layer, as a JSON value expression."""
+        value = entry.split(": ", 1)[1]
+        return value if value.startswith("self.") else f"serde_json::json!({value})"
 
     def method_rs(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
@@ -393,8 +419,8 @@ class ClassesMixin:
             return self.resp_ty(entry.get("response"))
         return "Json"
 
-    def result_expr(self, c: dict, m: dict) -> tuple[str, str]:
-        """(Rust return type, expression turning `response` into it)."""
+    def result_expr(self, c: dict, m: dict, static: bool = True) -> tuple[str, str]:
+        """(Rust return type, expression turning `response` into it);."""
         r = m["result"]
         resp = m["response"]
         if r["kind"] == "ack":
@@ -406,10 +432,12 @@ class ClassesMixin:
             field = r.get("handle_field")
             if field and self.d["classes"][cls].get("properties"):
                 # the object's properties read the answer that made it: it keeps it
-                return cls, f"Ok({cls}::opened_with(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?, encode_value(&response)?))"
-            if field:
-                return cls, f"Ok({cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?))"
-            return cls, f"Ok({cls}::opened(crate::runtime::handle_in(&response)?))"
+                made = f"{cls}::opened_with(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?, encode_value(&response)?)"
+            elif field:
+                made = f"{cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?)"
+            else:
+                made = f"{cls}::opened(crate::runtime::handle_in(&response)?)"
+            return cls, f"Ok({made})"
         f = self.member(resp, r["field"])
         s = self.shape(self.T[resp], f)
         return s["ty"], f"Ok(response.{ident(f['name'])})"
@@ -515,7 +543,7 @@ class ClassesMixin:
         call = m["call"]
         request = m["request"]
         static = self.static_method_head(c, m)
-        rt, extract = self.result_expr(c, m)
+        rt, extract = self.result_expr(c, m, static)
         params = m["params"]
         if call["kind"] == "graph_run":
             graph = m["graph"]
@@ -547,7 +575,7 @@ class ClassesMixin:
         extra = [f"{o}: Option<{FUNCTIONS[next(x['signature'] for x in host_opts if ident(x['name']) == o)]['handler']}>" for o in opt_names]
         run_params = ", ".join([p for p in [owned_decl] if p] + ([f"request: {req_ty}"] if request else []) + extra + (["cancel: Option<&Cancellation>", "allow_async: bool"] if cancellable else []))
         wired = request and any(f.get("handle") and f.get("render") != "filled" for f in self.T[request]["fields"])
-        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params)
+        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params) or self.sets_own_members(c, m)
         mut = "mut " if need_mut else ""
         start = (f"        let {mut}payload = request.wire()?;\n" if wired else f"        let {mut}payload = encode_value(&request)?;\n") if request else f"        let {mut}payload = Json::Object(serde_json::Map::new());\n"
         # a required object member of the request that the call is given as a positional parameter: the request's own member is that object.
@@ -627,6 +655,10 @@ class ClassesMixin:
             head = f"{doc(c['doc'])}#[derive(Debug, Clone, Copy)]\npub struct {n};\n\nimpl {n} {{\n"
             return head + self.methods_rs(c).rstrip() + "\n}\n\n"
         out = self.class_struct(c)
+        for member in c.get("members", []):
+            # an object made over handles keeps each handle member in its own field for its whole life
+            if member.get("handle") and f"pub(crate) {ident(member['name'])}:" not in out:
+                raise SystemExit(f"{n} does not hold its handle member {member['name']} in a field")
         out += self.methods_rs(c).rstrip() + "\n}\n\n"
         if c["kind"] == "handle" and c.get("handle_kind"):
             inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in c.get("members", [])] + ["held: Arc::new(Held::unset())"] + (["nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))"] if self.stores_nodes(c) else [])

@@ -277,10 +277,12 @@ impl MockClient {
     }
 
     pub async fn new_session(&self, mcp_servers: Value) -> String {
+        // A folder that exists on every platform: a stdio MCP server is started in it.
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
         let result = self
             .request(
                 "session/new",
-                json!({"cwd": "/tmp", "mcpServers": mcp_servers}),
+                json!({"cwd": cwd, "mcpServers": mcp_servers}),
             )
             .await
             .expect("session/new");
@@ -528,6 +530,29 @@ impl ModelBackend for FailingModel {
         _history: &[crate::types::ChatMessage],
     ) -> Result<crate::types::ModelResponse, String> {
         Err(self.0.to_string())
+    }
+}
+
+/// A model whose every call fails with this typed error.
+pub(crate) struct FailsWith(pub crate::models::ModelError);
+
+#[async_trait::async_trait]
+impl ModelBackend for FailsWith {
+    async fn generate(
+        &self,
+        _history: &[crate::types::ChatMessage],
+    ) -> Result<crate::types::ModelResponse, String> {
+        Err(self.0.to_string())
+    }
+    async fn call(
+        &self,
+        _history: &[crate::types::ChatMessage],
+        _tools: &[serde_json::Value],
+        _schema: Option<&serde_json::Value>,
+        _options: &crate::models::ModelCallOptions,
+        _on_event: &mut (dyn FnMut(crate::models::ModelEvent) + Send),
+    ) -> Result<crate::models::ModelReply, crate::models::ModelError> {
+        Err(self.0.clone())
     }
 }
 

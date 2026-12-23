@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -2887,15 +2886,15 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		searchMetadata = asMap(hits[0])["metadata"]
 	}
 
-	pRead, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
+	pRead, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
-	pExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
+	pExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
-	pWrite, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "write_file", "path": "secret/config"})
+	pWrite, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "write", "path": "secret/config"})
 	if err != nil {
 		return nil, err
 	}
@@ -4518,26 +4517,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	for _, name := range served {
 		tools = append(tools, gen.Tool{Name: name, Function: handlers[name]})
 	}
-	latin1 := func(s string) []byte {
-		out := make([]byte, 0, len(s))
-		for _, r := range s {
-			out = append(out, byte(r))
-		}
-		return out
-	}
-	exchange := func(port int64, raw string) (string, error) {
-		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := conn.Write(latin1(raw)); err != nil {
-			return "", err
-		}
-		data, _ := io.ReadAll(conn)
-		return strings.ToValidUTF8(string(data), "�"), nil
-	}
+	latin1 := socketLatin1
 
 	defaultBind, err := invoke(client, "server.validate_bind", map[string]any{})
 	if err != nil {
@@ -4551,7 +4531,12 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, server)
+	serverClosed := false
+	defer func() {
+		if !serverClosed {
+			closeInto(&closeErr, server)
+		}
+	}()
 	handle, err := server.HttpServerHandle()
 	if err != nil {
 		return nil, err
@@ -4565,12 +4550,18 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return nil, err
 	}
 	port, _ := asInt64(started["port"])
+	held, err := socketHeld(port, spec["held_connections"])
+	if err != nil {
+		return nil, err
+	}
 	exchanges := map[string]any{}
 	for name, raw := range asMap(spec["requests"]) {
-		if exchanges[name], err = exchange(port, asString(raw)); err != nil {
+		if exchanges[name], err = socketExchange(port, asString(raw)); err != nil {
+			socketRelease(held)
 			return nil, fmt.Errorf("exchange %s: %w", name, err)
 		}
 	}
+	socketRelease(held)
 	// A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
 	beforeCancel := cancelledCount()
 	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -4596,7 +4587,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	results := map[string]any{
 		"default_host":                defaultBind["host"],
 		"default_port":                defaultBind["port"],
 		"default_max_body_bytes":      defaultBind["max_body_bytes"],
@@ -4607,7 +4598,30 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		"client_disconnect_cancelled": disconnectCancelled,
 		"stopped":                     stopped["stopped"],
 		"stopped_again":               stoppedAgain["stopped"],
-	}, nil
+	}
+	serverClosed = true
+	if err := server.Close(); err != nil {
+		return nil, err
+	}
+	// refused_options: an HttpServer opened with these options must be refused; Rust's error code and message.
+	if refusedOptions, given := spec["refused_options"]; given && refusedOptions != nil {
+		options, err := viaJSON[gen.HttpServerOptionsInit](refusedOptions)
+		if err != nil {
+			return nil, err
+		}
+		refused := map[string]any{"code": nil, "error": nil}
+		if other, openErr := gen.NewHttpServer(tools, options); openErr != nil {
+			message := openErr.Error()
+			if ishErr, ok := errors.AsType[*isherrors.Error](openErr); ok {
+				message = ishErr.Message()
+			}
+			refused = map[string]any{"code": errorCode(openErr), "error": message}
+		} else if err := other.Close(); err != nil {
+			return nil, err
+		}
+		results["refused"] = refused
+	}
+	return results, nil
 }
 
 // protocolRegistrationErrors reports the error text of each refused MCP or A2A registration: Rust decides every one.

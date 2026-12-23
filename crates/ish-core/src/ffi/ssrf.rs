@@ -1,3 +1,4 @@
+use ish_data_plane::net::is_non_public_ip;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use url::Url;
 
@@ -10,6 +11,17 @@ pub(super) struct ValidatedHttpTarget {
 pub(super) fn validate_target(
     url: Url,
     allow_private_hosts: bool,
+) -> Result<ValidatedHttpTarget, String> {
+    validate_target_with(url, allow_private_hosts, |host, port| {
+        (host, port).to_socket_addrs().map(Iterator::collect)
+    })
+}
+
+/// [`validate_target`] with the name lookup given (`resolve(host, port)`).
+fn validate_target_with(
+    url: Url,
+    allow_private_hosts: bool,
+    resolve: impl Fn(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
 ) -> Result<ValidatedHttpTarget, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("URL must use http or https".into());
@@ -24,10 +36,8 @@ pub(super) fn validate_target(
     let addresses = if let Ok(ip) = host_for_lookup.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
     } else {
-        (host_for_lookup, port)
-            .to_socket_addrs()
+        resolve(host_for_lookup, port)
             .map_err(|error| format!("Could not resolve URL host '{host}': {error}"))?
-            .collect::<Vec<_>>()
     };
     if addresses.is_empty() {
         return Err(format!("URL host '{host}' resolved to no addresses"));
@@ -80,75 +90,6 @@ pub(super) fn pin_builder(
     }
 }
 
-pub(super) fn pin_blocking_builder(
-    builder: reqwest::blocking::ClientBuilder,
-    target: &ValidatedHttpTarget,
-) -> reqwest::blocking::ClientBuilder {
-    let Some(host) = target.url.host_str() else {
-        return builder;
-    };
-    if host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<IpAddr>()
-        .is_ok()
-    {
-        builder
-    } else {
-        builder.resolve_to_addrs(host, &target.addresses)
-    }
-}
-
-fn is_non_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let value = u32::from(ip);
-            ip4_range(value, 0x0000_0000, 8) // this network
-                || ip4_range(value, 0x0a00_0000, 8) // private
-                || ip4_range(value, 0x6440_0000, 10) // shared address space
-                || ip4_range(value, 0x7f00_0000, 8) // loopback
-                || ip4_range(value, 0xa9fe_0000, 16) // link-local
-                || ip4_range(value, 0xac10_0000, 12) // private
-                || ip4_range(value, 0xc000_0000, 24) // IETF protocol assignments
-                || ip4_range(value, 0xc000_0200, 24) // documentation
-                || ip4_range(value, 0xc058_6300, 24) // deprecated 6to4 relay anycast
-                || ip4_range(value, 0xc0a8_0000, 16) // private
-                || ip4_range(value, 0xc612_0000, 15) // benchmarking
-                || ip4_range(value, 0xc633_6400, 24) // documentation
-                || ip4_range(value, 0xcb00_7100, 24) // documentation
-                || ip4_range(value, 0xe000_0000, 4) // multicast
-                || ip4_range(value, 0xf000_0000, 4) // reserved, including broadcast
-        }
-        IpAddr::V6(ip) => {
-            if let Some(mapped) = ip.to_ipv4_mapped() {
-                return is_non_public_ip(IpAddr::V4(mapped));
-            }
-            let value = u128::from(ip);
-            ip.is_unspecified()
-                || ip.is_loopback()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local()
-                || ip.is_multicast()
-                || !ip6_range(value, 0x2000_0000_0000_0000_0000_0000_0000_0000, 3)
-                || ip6_range(value, 0x2001_0000_0000_0000_0000_0000_0000_0000, 23)
-                || ip6_range(value, 0x2001_0db8_0000_0000_0000_0000_0000_0000, 32)
-                || ip6_range(value, 0x2001_0002_0000_0000_0000_0000_0000_0000, 48)
-                || ip6_range(value, 0x2001_0010_0000_0000_0000_0000_0000_0000, 28)
-                || ip6_range(value, 0x2001_0020_0000_0000_0000_0000_0000_0000, 28)
-                || ip6_range(value, 0x2002_0000_0000_0000_0000_0000_0000_0000, 16)
-                || ip6_range(value, 0x3fff_0000_0000_0000_0000_0000_0000_0000, 20)
-        }
-    }
-}
-
-fn ip4_range(address: u32, network: u32, prefix: u8) -> bool {
-    address & (u32::MAX << (32 - prefix)) == network
-}
-
-fn ip6_range(address: u128, network: u128, prefix: u8) -> bool {
-    address & (u128::MAX << (128 - prefix)) == network
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,12 +124,115 @@ mod tests {
         }
     }
 
+    /// A host name is resolved once and the client is pinned to those addresses (`localhost`
+    /// resolves without DNS; private hosts are allowed here so it is accepted). Without the
+    /// allowance the same name is refused for resolving to loopback.
     #[test]
-    fn resolves_and_pins_public_dns_target() {
-        let target = validate_target(Url::parse("https://example.com/").unwrap(), false).unwrap();
+    fn resolves_and_pins_a_named_target() {
+        let target = validate_target(Url::parse("http://localhost:9/").unwrap(), true).unwrap();
         assert!(!target.addresses.is_empty());
+        assert!(target
+            .addresses
+            .iter()
+            .all(|address| address.ip().is_loopback()));
         let builder = pin_builder(reqwest::Client::builder(), &target);
         assert!(builder.build().is_ok());
+        let refused = validate_target(Url::parse("http://localhost:9/").unwrap(), false);
+        assert!(refused.unwrap_err().contains("non-public address"));
+    }
+
+    /// A lookup that knows only the names of `table` (no network).
+    fn table(
+        table: &'static [(&'static str, &'static str)],
+    ) -> impl Fn(&str, u16) -> std::io::Result<Vec<SocketAddr>> {
+        move |host, port| {
+            table
+                .iter()
+                .filter(|(name, _)| *name == host)
+                .map(|(_, ip)| Ok(SocketAddr::new(ip.parse().unwrap(), port)))
+                .collect::<std::io::Result<Vec<_>>>()
+                .and_then(|found| {
+                    if found.is_empty() {
+                        Err(std::io::Error::new(std::io::ErrorKind::NotFound, "unknown"))
+                    } else {
+                        Ok(found)
+                    }
+                })
+        }
+    }
+
+    #[test]
+    fn resolves_and_pins_public_dns_target() {
+        let lookup = table(&[("public.example", "93.184.215.14")]);
+        let target = validate_target_with(
+            Url::parse("https://public.example/").unwrap(),
+            false,
+            lookup,
+        )
+        .unwrap();
+        assert_eq!(target.addresses, ["93.184.215.14:443".parse().unwrap()]);
+        let builder = pin_builder(reqwest::Client::builder(), &target);
+        assert!(builder.build().is_ok());
+        // a name whose lookup gives a private address is refused, trailing dot or not
+        let lookup = table(&[
+            ("inside.example", "10.1.2.3"),
+            ("inside.example.", "10.1.2.3"),
+        ]);
+        for url in ["http://inside.example/", "http://inside.example./"] {
+            let error = validate_target_with(Url::parse(url).unwrap(), false, &lookup).unwrap_err();
+            assert!(error.contains("non-public"), "{url}: {error}");
+        }
+    }
+
+    /// The pin holds for a host name with a trailing dot: the client connects to the validated
+    /// address, never to what its own lookup of the name would give (here: nothing, the name
+    /// exists only in the test's table).
+    #[test]
+    fn the_pin_holds_for_a_host_name_with_a_trailing_dot() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut served = 0;
+            while served < 2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                    head.push(byte[0]);
+                }
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\npinned",
+                    )
+                    .unwrap();
+                served += 1;
+            }
+        });
+        let lookup = table(&[
+            ("pinned.invalid", "127.0.0.1"),
+            ("pinned.invalid.", "127.0.0.1"),
+        ]);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        for host in ["pinned.invalid", "pinned.invalid."] {
+            let url = Url::parse(&format!("http://{host}:{port}/hook")).unwrap();
+            assert_eq!(
+                url.host_str(),
+                Some(host),
+                "the URL keeps the name as written"
+            );
+            let target = validate_target_with(url.clone(), true, &lookup).unwrap();
+            let client = pin_builder(reqwest::Client::builder().no_proxy(), &target)
+                .build()
+                .unwrap();
+            let body = runtime
+                .block_on(async { client.get(url).send().await.unwrap().text().await.unwrap() });
+            assert_eq!(body, "pinned", "{host}");
+        }
+        server.join().unwrap();
     }
 
     #[test]

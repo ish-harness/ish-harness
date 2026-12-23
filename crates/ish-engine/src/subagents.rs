@@ -374,17 +374,25 @@ impl SubagentDispatchTool {
         let mut child_events: Vec<crate::types::StreamEvent> = Vec::new();
         let mut child_sequence = 0u64;
         let parent_call = scope.as_ref().map(|scope| scope.call_id.clone());
+        let mut child_attempts = crate::turn_loop::ChunkAttempts::default();
         let mut on_child_event = |mut event: crate::types::StreamEvent| {
             event.sequence = Some(child_sequence);
             child_sequence += 1;
+            // The session's copy numbers the child's chunks with their attempt, as its own.
+            let numbered = child_attempts.number(event.clone());
             if let Some(parent_call) = parent_call.as_deref() {
-                crate::session::forward_child_event(parent_call, event.clone());
+                crate::session::forward_child_event(parent_call, numbered);
             }
             child_events.push(event);
         };
-        let result = child
-            .runner
-            .run_with_source_data_parented_events(
+        // The child's own depth limit is the one its background jobs are held to.
+        let position = current_delegation().map(|state| DelegationState {
+            max_depth: child.max_depth,
+            ..state
+        });
+        let result = within_delegation(
+            position,
+            Box::pin(child.runner.run_with_source_data_parented_events(
                 trace_id.unwrap_or(&run_id).to_string(),
                 Some(child.instructions.clone()),
                 prompt,
@@ -393,8 +401,9 @@ impl SubagentDispatchTool {
                 trace_id.map(str::to_string),
                 parent_span_id.map(str::to_string),
                 Some(&mut on_child_event),
-            )
-            .await?;
+            )),
+        )
+        .await?;
         if let Some(scope) = scope {
             scope.records.lock().push(SubagentRecord {
                 parent_call_id: scope.call_id.clone(),
@@ -409,7 +418,38 @@ impl SubagentDispatchTool {
             // A cancelled child ends the parent's call too.
             return Err("StreamCancelled: execution cancelled".to_string());
         }
-        Ok(result.content)
+        subagent_answer(&child.name, result.stop_reason, result.content)
+    }
+}
+
+/// The parent's result of a child run: its answer, or a failure that says how the child stopped
+/// when it did not finish (the parent model must not take an empty or partial reply as done).
+fn subagent_answer(
+    name: &str,
+    stop_reason: crate::types::StopReason,
+    content: String,
+) -> Result<String, String> {
+    use crate::types::StopReason;
+    let partial = |content: &str| {
+        if content.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" Its last reply: {content}")
+        }
+    };
+    match stop_reason {
+        StopReason::LengthError => Err(format!(
+            "subagent '{name}' did not finish: its reply was cut off at the length limit.{}",
+            partial(&content)
+        )),
+        StopReason::EmptyFinal => Err(format!(
+            "subagent '{name}' did not finish: it ended with an empty reply."
+        )),
+        StopReason::MaxTurns => Err(format!(
+            "subagent '{name}' did not finish: it reached its turn limit.{}",
+            partial(&content)
+        )),
+        _ => Ok(content),
     }
 }
 
@@ -594,6 +634,8 @@ pub fn build_dispatch_tool(
         let mut config = parent_config.clone();
         config.agent_name = name.to_string();
         config.max_turns = max_turns;
+        // What the resumed parent had used is not the child's.
+        config.spent = None;
         // The child inherits the shared ContextStore, but its publication
         // exclusions must describe its own dispatcher, not its parent's.
         config.context_publish_excluded_tools = definition
@@ -839,6 +881,10 @@ pub struct DelegationState {
     pub max_depth: i64,
     #[serde(default)]
     pub chain: Vec<String>,
+    /// Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's
+    /// totals (an id of [`crate::usage_scopes`], meaningful only in this process).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_scope: Option<String>,
 }
 
 fn default_max_depth() -> i64 {
@@ -855,7 +901,54 @@ impl DelegationState {
             depth: 1,
             max_depth,
             chain: vec![agent_name.to_string()],
+            usage_scope: None,
         }
+    }
+
+    /// State of the run of `agent_name` that a run at this state delegates to.
+    fn child(&self, agent_name: &str) -> Self {
+        let mut chain = self.chain.clone();
+        chain.push(agent_name.to_string());
+        Self {
+            depth: self.depth.saturating_add(1),
+            max_depth: self.max_depth,
+            chain,
+            usage_scope: self.usage_scope.clone(),
+        }
+    }
+}
+
+tokio::task_local! {
+    /// The delegation state of the run this task belongs to.
+    static RUN_DELEGATION: DelegationState;
+}
+
+/// The delegation state of the run whose task (a tool call of it) this is; `None` outside a run.
+pub fn current_delegation() -> Option<DelegationState> {
+    RUN_DELEGATION.try_with(Clone::clone).ok()
+}
+
+/// Run `future` as part of the run at `state`: a run it starts is that run's child.
+pub(crate) async fn within_delegation<F: std::future::Future>(
+    state: Option<DelegationState>,
+    future: F,
+) -> F::Output {
+    match state {
+        Some(state) => RUN_DELEGATION.scope(state, future).await,
+        None => future.await,
+    }
+}
+
+/// The state of a run that starts here: the child of the run whose task this is, else the state
+/// its request gave (`RunnerConfig::delegation`), else a root run. It refuses nothing: whoever
+/// delegates checks the guard before the run starts.
+pub(crate) fn starting_delegation(config: &crate::RunnerConfig) -> DelegationState {
+    match current_delegation() {
+        Some(parent) => parent.child(&config.agent_name),
+        None => config
+            .delegation
+            .clone()
+            .unwrap_or_else(|| DelegationState::root(&config.agent_name, DEFAULT_MAX_DEPTH)),
     }
 }
 
@@ -933,13 +1026,7 @@ pub fn check_run_delegation(
     if let Some(refusal) = delegation_refusal(&guard, incoming.max_depth, agent_name) {
         return Err(refusal);
     }
-    let mut chain = incoming.chain.clone();
-    chain.push(agent_name.to_string());
-    Ok(DelegationState {
-        depth: incoming.depth.saturating_add(1),
-        max_depth: incoming.max_depth,
-        chain,
-    })
+    Ok(incoming.child(agent_name))
 }
 
 /// Resolve the delegation state of a run from its request: the `delegation`
@@ -1134,7 +1221,11 @@ impl HostSubagentDispatchTool {
             subagent_name: request.subagent_name,
             prompt: request.prompt,
             context: request.context,
-            delegation: self.delegation.clone(),
+            // The nested run joins this run's totals and budgets through the scope id.
+            delegation: DelegationState {
+                usage_scope: crate::usage_scopes::current_usage_scope_id(),
+                ..self.delegation.clone()
+            },
         };
         self.invoker.invoke(invocation).await
     }
@@ -1396,7 +1487,8 @@ mod tests {
             DelegationState {
                 depth: 1,
                 max_depth: 3,
-                chain: vec!["lead".into()]
+                chain: vec!["lead".into()],
+                usage_scope: None,
             }
         );
         // A root run is never refused, whatever its limit.
@@ -1420,7 +1512,8 @@ mod tests {
             DelegationState {
                 depth: 2,
                 max_depth: 2,
-                chain: vec!["lead".into(), "reviewer".into()]
+                chain: vec!["lead".into(), "reviewer".into()],
+                usage_scope: None,
             }
         );
         let cycle = run_delegation_state("lead", Some(&forwarded), Some(9)).unwrap_err();
@@ -2033,5 +2126,540 @@ mod tests {
             error,
             "Unknown subagent 'missing'. Available: analyst, reviewer, zebra"
         );
+    }
+
+    mod usage {
+        use crate::models::ModelError;
+        use crate::runner::turn_loop::usage_test_support::{call, dollar_rates, response, Script};
+        use crate::{CoreRunner, RunnerCheckpointOptions, RunnerConfig};
+        use serde_json::json;
+        use std::sync::Arc;
+        use tokio_util::sync::CancellationToken;
+
+        fn task(id: &str, name: &str) -> crate::types::ToolCall {
+            call(id, "task", json!({"subagent_name": name, "prompt": "work"}))
+        }
+
+        fn runner(
+            script: &Arc<Script>,
+            definitions: serde_json::Value,
+            tools: Vec<Arc<dyn crate::ToolBackend>>,
+            config: RunnerConfig,
+        ) -> CoreRunner {
+            let model: Arc<dyn crate::ModelBackend> = script.clone();
+            let dispatch = super::super::build_dispatch_tool(
+                &definitions,
+                &model,
+                &tools,
+                &config,
+                0,
+                Vec::new(),
+                3,
+                false,
+                0,
+            )
+            .unwrap()
+            .unwrap();
+            CoreRunner::with_config(
+                model,
+                vec![dispatch],
+                20,
+                crate::barrier::ArtifactBarrierConfig::default(),
+                config,
+            )
+        }
+
+        /// parent -> analyst -> fact_checker: five model calls, one per depth and return.
+        fn nested_script() -> Arc<Script> {
+            Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "analyst")], 100, 10, 1)),
+                Ok(response(None, vec![task("a1", "fact_checker")], 200, 20, 2)),
+                Ok(response(Some("checked"), Vec::new(), 300, 30, 3)),
+                Ok(response(Some("analysed"), Vec::new(), 400, 40, 4)),
+                Ok(response(Some("final"), Vec::new(), 500, 50, 5)),
+            ]))
+        }
+
+        fn nested_definitions() -> serde_json::Value {
+            json!([{"name":"analyst","subagents":[{"name":"fact_checker"}]}])
+        }
+
+        #[tokio::test]
+        async fn a_nested_subagents_usage_is_in_every_enclosing_runs_totals_once() {
+            let script = nested_script();
+            let result = runner(&script, nested_definitions(), vec![], dollar_rates())
+                .run("nested".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            // the parent's 100 + 500, the analyst's 200 + 400 and the fact checker's 300
+            assert_eq!(result.prompt_tokens, 1_500);
+            assert_eq!(result.completion_tokens, 150);
+            assert_eq!(result.reasoning_tokens, 15);
+            assert_eq!(result.total_tokens, 1_650);
+            assert_eq!(result.total_cost_usd, (1_500 + 2 * 150) as f64);
+            assert!(result.cost_estimate_complete);
+            // `model_usages` stays the parent's own calls, in order: positions are read against
+            // the assistant messages of the parent's history, so no child's call is mixed in
+            let own: Vec<(u64, f64)> = result
+                .model_usages
+                .iter()
+                .map(|usage| (usage.prompt_tokens, usage.estimated_cost_usd.unwrap()))
+                .collect();
+            assert_eq!(own, vec![(100, 120.0), (500, 600.0)]);
+            let assistants = result
+                .history
+                .iter()
+                .filter(|message| message.role == "assistant")
+                .count();
+            assert_eq!(assistants, result.model_usages.len());
+        }
+
+        #[tokio::test]
+        async fn a_checkpoint_saves_and_a_resume_returns_the_totals_with_subagents_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let logger =
+                crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+            let script = nested_script();
+            let mut core = runner(&script, nested_definitions(), vec![], dollar_rates());
+            core.config.wal_logger = Some(logger.clone());
+            let options = |resume| {
+                Some(RunnerCheckpointOptions {
+                    run_id: "nested-run".into(),
+                    resume,
+                    execution_fingerprint: "fixture".into(),
+                })
+            };
+            let first = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(false))
+                .await
+                .unwrap();
+            assert_eq!(first.prompt_tokens, 1_500);
+            let record = logger.get_runner_checkpoint("nested-run").unwrap().unwrap();
+            let state: crate::config::RunnerCheckpointStateV1 =
+                serde_json::from_str(&record.state_json).unwrap();
+            assert_eq!(state.prompt_tokens, 1_500);
+            assert_eq!(state.completion_tokens, 150);
+            assert_eq!(state.reasoning_tokens, 15);
+            assert_eq!(state.total_cost_usd, 1_800.0);
+            assert_eq!(state.model_usages.len(), 2);
+            let resumed = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(true))
+                .await
+                .unwrap();
+            assert_eq!(resumed.prompt_tokens, 1_500);
+            assert_eq!(resumed.total_cost_usd, 1_800.0);
+            assert_eq!(script.request_count(), 5, "no model call was replayed");
+        }
+
+        #[tokio::test]
+        async fn a_subagent_that_reaches_its_turn_limit_is_a_failed_call_for_the_parent() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 10, 1, 0)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "task", json!({}))],
+                    10,
+                    1,
+                    0,
+                )),
+                Ok(response(Some("final"), Vec::new(), 10, 1, 0)),
+            ]));
+            let result = runner(
+                &script,
+                json!([{"name":"worker","max_turns":1}]),
+                vec![],
+                RunnerConfig::default(),
+            )
+            .run("limit".into(), None, "go".into())
+            .await
+            .unwrap();
+            let answer = result
+                .history
+                .iter()
+                .find(|message| message.tool_call_id.as_deref() == Some("p1"))
+                .unwrap()
+                .text();
+            assert!(
+                answer.contains("subagent 'worker' did not finish: it reached its turn limit"),
+                "{answer}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_parent_that_failed_on_an_unpriced_subagent_call_fails_again_on_resume() {
+            let dir = tempfile::tempdir().unwrap();
+            let logger =
+                crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+                Ok(response(Some("final"), Vec::new(), 100, 10, 0)),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                wal_logger: Some(logger),
+                ..dollar_rates()
+            };
+            let core = runner(&script, json!([{"name":"worker"}]), vec![], config);
+            let options = |resume| {
+                Some(RunnerCheckpointOptions {
+                    run_id: "unpriced-run".into(),
+                    resume,
+                    execution_fingerprint: "fixture".into(),
+                })
+            };
+            let error = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(false))
+                .await
+                .expect_err("the cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+            let resumed = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(true))
+                .await
+                .expect_err("a resume fails the same way");
+            assert!(resumed.contains("ModelUsageError"), "{resumed}");
+            assert_eq!(
+                script.request_count(),
+                2,
+                "nothing was asked after the failure"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_subagent_that_fails_still_counts_what_it_used() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                // the worker asks for a tool it does not have and its next call fails
+                Ok(response(
+                    None,
+                    vec![call("w1", "missing_tool", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+                Err(ModelError::Other("the provider is down".into())),
+                Ok(response(Some("final"), Vec::new(), 300, 30, 3)),
+            ]));
+            let result = runner(&script, json!([{"name":"worker"}]), vec![], dollar_rates())
+                .run("failing".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            assert_eq!(result.prompt_tokens, 600);
+            assert_eq!(result.completion_tokens, 60);
+            assert_eq!(result.reasoning_tokens, 6);
+            assert_eq!(result.total_cost_usd, (600 + 2 * 60) as f64);
+            assert_eq!(result.model_usages.len(), 2);
+        }
+
+        /// The parent's first reply uses 600 of its 1,000 tokens; the worker's first reply uses
+        /// 500, within the worker's own 1,000 but over what is left of the parent's.
+        fn budget_script() -> Arc<Script> {
+            Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 550, 50, 0)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "missing_tool", json!({}))],
+                    450,
+                    50,
+                    0,
+                )),
+                Ok(response(Some("worker done"), Vec::new(), 300, 30, 0)),
+                Ok(response(Some("parent done"), Vec::new(), 100, 10, 0)),
+            ]))
+        }
+
+        fn budget_config(on_exceeded: &str) -> RunnerConfig {
+            RunnerConfig {
+                max_total_tokens: Some(1_000),
+                on_budget_exceeded: on_exceeded.into(),
+                ..dollar_rates()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_subagent_stops_at_what_is_left_of_its_parents_token_budget() {
+            let script = budget_script();
+            let error = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("raise"),
+            )
+            .run("budget".into(), None, "go".into())
+            .await
+            .unwrap_err();
+            assert!(error.contains("Token budget of 1000 exceeded"), "{error}");
+            // the parent's reply and the worker's first reply: neither asks again
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_parent_that_summarizes_and_exits_stops_with_its_subagent_over_the_budget() {
+            let script = budget_script();
+            let result = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("summarize_and_exit"),
+            )
+            .run("budget".into(), None, "go".into())
+            .await
+            .unwrap();
+            assert_eq!(
+                result.content,
+                "Budget limit reached. Token budget of 1000 exceeded."
+            );
+            assert_eq!(result.stop_reason, crate::types::StopReason::EndTurn);
+            assert_eq!(result.total_tokens, 1_100);
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_cost_cap_counts_what_subagents_spend() {
+            // $1 a prompt token, $2 a completion token: the parent's first reply costs $650 and
+            // the worker's first $550, over the parent's $1,000 but not over the worker's own.
+            let script = budget_script();
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000.0),
+                on_budget_exceeded: "raise".into(),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let error = runner(&script, json!([{"name":"worker"}]), vec![], config)
+                .run("budget".into(), None, "go".into())
+                .await
+                .unwrap_err();
+            assert!(
+                error.contains("Cost budget of $1000.0000 exceeded"),
+                "{error}"
+            );
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_subagent_whose_call_fails_after_billed_attempts_still_counts_them() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                // every attempt of the worker's call fails; the provider billed one of them
+                Err(
+                    ModelError::Other("the provider is down".into()).after_billed_attempts(vec![
+                        crate::models::AttemptUsage {
+                            attempt: 0,
+                            prompt_tokens: 200,
+                            cached_prompt_tokens: 0,
+                            cache_write_tokens: 0,
+                            completion_tokens: 20,
+                            reasoning_tokens: 2,
+                            estimated_cost_usd: None,
+                            reason: "overloaded".into(),
+                        },
+                    ]),
+                ),
+                Ok(response(Some("final"), Vec::new(), 300, 30, 3)),
+            ]));
+            let result = runner(&script, json!([{"name":"worker"}]), vec![], dollar_rates())
+                .run("failing".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            assert_eq!(result.prompt_tokens, 100 + 200 + 300);
+            assert_eq!(result.completion_tokens, 10 + 20 + 30);
+            assert_eq!(result.reasoning_tokens, 1 + 2 + 3);
+            assert_eq!(result.total_cost_usd, (600 + 2 * 60) as f64);
+            assert!(result.cost_estimate_complete);
+        }
+
+        #[tokio::test]
+        async fn an_unpriced_subagent_call_is_reported_when_the_turn_ends_by_return_direct() {
+            // The worker's reply has cache tokens the run's rates cannot price, under the
+            // parent's cost cap; the worker returns directly, so the parent's turn ends on it.
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let outcome = runner(
+                &script,
+                json!([{"name":"worker","return_direct":true}]),
+                vec![],
+                config,
+            )
+            .run("direct".into(), None, "go".into())
+            .await;
+            let error = outcome.expect_err("the parent's cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_last_turn_subagent_over_the_budget_fails_the_run_instead_of_a_result() {
+            // One allowed turn: the parent's tools run and the loop ends without another check
+            // at a turn's start. The worker's reply takes the parent to 1,100 of its 1,000.
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 550, 50, 0)),
+                Ok(response(Some("worker done"), Vec::new(), 450, 50, 0)),
+            ]));
+            let mut core = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("raise"),
+            );
+            core.config.max_turns = 1;
+            let error = core
+                .run("last".into(), None, "go".into())
+                .await
+                .expect_err("the run spent over its budget");
+            assert!(error.contains("Token budget of 1000 exceeded"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn a_last_turn_unpriced_subagent_call_fails_the_run_instead_of_a_result() {
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let mut core = runner(&script, json!([{"name":"worker"}]), vec![], config);
+            core.config.max_turns = 1;
+            let error = core
+                .run("last".into(), None, "go".into())
+                .await
+                .expect_err("the parent's cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+        }
+
+        struct StopTool(CancellationToken);
+
+        #[async_trait::async_trait]
+        impl crate::ToolBackend for StopTool {
+            fn name(&self) -> &str {
+                "stop"
+            }
+            fn description(&self) -> &str {
+                "cancels the run"
+            }
+            fn schema_json(&self) -> Option<serde_json::Value> {
+                Some(json!({"type":"object","properties":{}}))
+            }
+            async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+                self.0.cancel();
+                Ok("stopped".into())
+            }
+        }
+
+        #[tokio::test]
+        async fn a_subagent_cancelled_with_its_parent_still_counts_what_it_used() {
+            let cancel = CancellationToken::new();
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "stop", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+            ]));
+            let tools: Vec<Arc<dyn crate::ToolBackend>> = vec![Arc::new(StopTool(cancel.clone()))];
+            let result = runner(
+                &script,
+                json!([{"name":"worker","tools":["stop"]}]),
+                tools,
+                dollar_rates(),
+            )
+            .run_with_source_data_cancellable(
+                "cancelled".into(),
+                None,
+                "go".into(),
+                Default::default(),
+                Some(cancel),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.stop_reason, crate::types::StopReason::Cancelled);
+            assert_eq!(result.prompt_tokens, 300);
+            assert_eq!(result.completion_tokens, 30);
+            assert_eq!(result.reasoning_tokens, 3);
+            assert_eq!(result.total_cost_usd, (300 + 2 * 30) as f64);
+            assert_eq!(result.model_usages.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_task_call_cancelled_with_its_parent_gets_a_result_and_the_next_run_goes_on() {
+            let cancel = CancellationToken::new();
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "stop", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+                Ok(response(Some("again"), Vec::new(), 10, 1, 0)),
+            ]));
+            let tools: Vec<Arc<dyn crate::ToolBackend>> = vec![Arc::new(StopTool(cancel.clone()))];
+            let core = runner(
+                &script,
+                json!([{"name":"worker","tools":["stop"]}]),
+                tools,
+                RunnerConfig::default(),
+            );
+            let result = core
+                .run_with_source_data_cancellable(
+                    "cancelled".into(),
+                    None,
+                    "go".into(),
+                    Default::default(),
+                    Some(cancel),
+                )
+                .await
+                .unwrap();
+            assert_eq!(result.stop_reason, crate::types::StopReason::Cancelled);
+            crate::history_shape::check_tool_pairing(&result.history).unwrap();
+            let answer = result.history.last().unwrap();
+            assert_eq!(answer.tool_call_id.as_deref(), Some("p1"));
+            assert_eq!(answer.text(), crate::history_shape::UNFINISHED_CALL_RESULT);
+            // The next run on that history is accepted (the script refuses an unpaired call).
+            let next = core
+                .run_with_history("next".into(), None, "go on".into(), Some(result.history))
+                .await
+                .unwrap();
+            assert_eq!(next.content, "again");
+        }
     }
 }

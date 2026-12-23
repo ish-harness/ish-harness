@@ -22,14 +22,16 @@ fn signature_for<'a>(message: &'a WireMessage, anchor: &str) -> Option<&'a str> 
 
 /// The `contents` array. A model turn is rebuilt with its thought parts and every
 /// `thoughtSignature` exactly where it came; consecutive tool results share one user turn, with a
-/// tool result's images in the function response's parts.
-pub(crate) fn contents_json(messages: &[WireMessage]) -> Vec<Value> {
+/// tool result's images in the function response's parts on the 3 family, which takes multimodal
+/// function responses, and as `inlineData` parts after the function response on earlier models,
+/// which refuse them.
+pub(crate) fn contents_json(messages: &[WireMessage], multimodal_responses: bool) -> Vec<Value> {
     let mut contents: Vec<Value> = Vec::new();
     let mut last_was_tool = false;
     for message in messages.iter().filter(|message| message.role != "system") {
         let is_tool = message.role == "tool";
         if is_tool {
-            let mut response = json!({
+            let response = json!({
                 "functionResponse": {
                     "name": message.name.as_deref().unwrap_or("tool"),
                     "response": {"content": message.text_content()},
@@ -39,8 +41,13 @@ pub(crate) fn contents_json(messages: &[WireMessage]) -> Vec<Value> {
                 .images()
                 .map(|(media_type, data)| inline_data(media_type, data))
                 .collect();
+            let mut new_parts = vec![response];
             if !images.is_empty() {
-                response["functionResponse"]["parts"] = Value::Array(images);
+                if multimodal_responses {
+                    new_parts[0]["functionResponse"]["parts"] = Value::Array(images);
+                } else {
+                    new_parts.extend(images);
+                }
             }
             if last_was_tool {
                 if let Some(parts) = contents
@@ -48,11 +55,11 @@ pub(crate) fn contents_json(messages: &[WireMessage]) -> Vec<Value> {
                     .and_then(|content| content.get_mut("parts"))
                     .and_then(Value::as_array_mut)
                 {
-                    parts.push(response);
+                    parts.extend(new_parts);
                     continue;
                 }
             }
-            contents.push(json!({"role": "user", "parts": [response]}));
+            contents.push(json!({"role": "user", "parts": new_parts}));
             last_was_tool = true;
             continue;
         }
@@ -119,12 +126,23 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
     }
     match input.thinking {
         Thinking::Budget(budget) => {
-            config["thinkingConfig"] = json!({"thinkingBudget": budget, "includeThoughts": true});
+            config["thinkingConfig"] =
+                json!({"thinkingBudget": budget, "includeThoughts": input.show_reasoning});
         }
         Thinking::Level(level) => {
-            config["thinkingConfig"] = json!({"thinkingLevel": level, "includeThoughts": true});
+            config["thinkingConfig"] =
+                json!({"thinkingLevel": level, "includeThoughts": input.show_reasoning});
         }
-        Thinking::None | Thinking::Skipped { .. } => {}
+        Thinking::Disabled => {
+            config["thinkingConfig"] = json!({"thinkingBudget": 0});
+        }
+        Thinking::LowestLevel(level) => {
+            config["thinkingConfig"] = json!({"thinkingLevel": level});
+        }
+        Thinking::None
+        | Thinking::Skipped { .. }
+        | Thinking::Adaptive(_)
+        | Thinking::BetweenTools => {}
     }
     if let Some(schema) = input
         .schema
@@ -133,7 +151,10 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         config["responseMimeType"] = json!("application/json");
         config["responseSchema"] = schema;
     }
-    let mut body = json!({"contents": contents_json(input.messages)});
+    let mut body = json!({"contents": contents_json(
+        input.messages,
+        crate::effort::gemini_has_thinking_levels(input.model),
+    )});
     if config.as_object().is_some_and(|object| !object.is_empty()) {
         body["generationConfig"] = config;
     }
@@ -148,9 +169,11 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
             json!({
                 "name": function.get("name"),
                 "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
-                "parameters": function.get("parameters").cloned()
+                // JSON Schema as written: `parameters` takes only the OpenAPI subset and
+                // refuses common keywords such as `additionalProperties`.
+                "parametersJsonSchema": function.get("parameters").cloned()
                     .map(crate::schema_annotations::strip_provider_annotations)
-                    .unwrap_or(json!({"type": "OBJECT", "properties": {}})),
+                    .unwrap_or(json!({"type": "object", "properties": {}})),
             })
         })
         .collect();
@@ -199,8 +222,14 @@ impl GeminiStream {
         }
         if let Some(call) = part.get("functionCall") {
             let index = self.calls.len();
+            // Gemini may send no id: one is generated when the reply is complete
+            // (`assign_call_ids`).
             self.calls.push(ToolCall {
-                id: format!("call_{index}"),
+                id: call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 name: call
                     .get("name")
                     .and_then(Value::as_str)
@@ -250,15 +279,10 @@ impl StreamParser for GeminiStream {
             return Ok(());
         }
         if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
-            let status = error.get("status").and_then(Value::as_str).unwrap_or("");
-            let text = format!("Provider stream error: {error}");
-            return Err(
-                if matches!(status, "UNAVAILABLE" | "RESOURCE_EXHAUSTED" | "INTERNAL") {
-                    StreamFailure::Retryable(text)
-                } else {
-                    StreamFailure::Fatal(text)
-                },
-            );
+            return Err(crate::proto::stream_error(
+                format!("Provider stream error: {error}"),
+                &[error.get("status"), error.get("code"), error.get("type")],
+            ));
         }
         if let Some(reason) = data
             .pointer("/promptFeedback/blockReason")
@@ -321,6 +345,12 @@ impl StreamParser for GeminiStream {
 
     fn terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// Gemini sends no end marker: the chunk with the finish reason carries the usage, and
+    /// nothing follows it.
+    fn ended(&self) -> bool {
+        self.terminal && self.usage.reported
     }
 
     fn usage(&self) -> Usage {

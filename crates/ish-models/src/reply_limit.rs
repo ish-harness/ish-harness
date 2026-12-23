@@ -80,7 +80,8 @@ pub fn plan_reply_limit(inputs: LimitInputs) -> ReplyLimit {
     ReplyLimit::Send(Some(limit.min(room.min(u32::MAX as i64) as u32)))
 }
 
-/// A summary call's limit Rs = S + b, bounded by W − C of that call.
+/// A summary call's limit Rs = S + b, bounded by W − C of that call when both are known, and by
+/// W when only the window is known: a limit that cannot fit is never sent.
 pub fn summary_reply_limit(
     text_tokens: u32,
     thinking_budget: u32,
@@ -88,19 +89,17 @@ pub fn summary_reply_limit(
     prompt: Option<PromptCount>,
 ) -> ReplyLimit {
     let wanted = text_tokens.saturating_add(thinking_budget);
-    match (window, prompt) {
-        (Some(window), Some(prompt)) => {
-            let room = window as i64 - prompt.tokens as i64;
-            if room < text_tokens as i64 {
-                ReplyLimit::RoomTooSmall {
-                    room,
-                    needed: text_tokens,
-                }
-            } else {
-                ReplyLimit::Send(Some(wanted.min(room.min(u32::MAX as i64) as u32)))
-            }
+    let Some(window) = window else {
+        return ReplyLimit::Send(Some(wanted));
+    };
+    let room = window as i64 - prompt.map_or(0, |prompt| prompt.tokens as i64);
+    if room < text_tokens as i64 {
+        ReplyLimit::RoomTooSmall {
+            room,
+            needed: text_tokens,
         }
-        _ => ReplyLimit::Send(Some(wanted)),
+    } else {
+        ReplyLimit::Send(Some(wanted.min(room.min(u32::MAX as i64) as u32)))
     }
 }
 
@@ -248,6 +247,18 @@ mod tests {
         assert_eq!(
             summary_reply_limit(512, 0, None, None),
             ReplyLimit::Send(Some(512))
+        );
+        // the window alone still bounds the limit
+        assert_eq!(
+            summary_reply_limit(4_096, 4_096, Some(6_000), None),
+            ReplyLimit::Send(Some(6_000))
+        );
+        assert_eq!(
+            summary_reply_limit(4_096, 4_096, Some(2_000), None),
+            ReplyLimit::RoomTooSmall {
+                room: 2_000,
+                needed: 4_096
+            }
         );
     }
 

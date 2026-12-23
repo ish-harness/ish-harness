@@ -21,7 +21,7 @@ from go_tests import TestsMixin
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
-from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, snake_words
+from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, redacting_format, snake_words, with_fmt
 from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
@@ -271,6 +271,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         self.pkg_now = package
         summary = "Package types holds the request, response and data types of the ISH SDK." if public else "Package inner holds the types only the internal layer of the SDK names."
         extra = f'\t"{MODULE}/ish/types"\n' if not public else ""
+        if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
+            extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
         out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
@@ -366,7 +368,16 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
+        lines.append(redacting_format(n, [self.member_name(n, f) for f in t["fields"] if f.get("secret") and f.get("render") != "filled"]))
         unions = self.union_fields(t)
+        # a bytes member is read from the base64 text of its bytes only (runtime.json json_codec): the type's decoder checks the text it was given
+        # (a request type is only written)
+        binary = [f for f in t["fields"] if t.get("direction") != "request" and f.get("key") and f["type"].get("k") == "bytes"]
+        if binary and unions:
+            raise SystemExit(f"{n} holds a bytes member and a union: its decoder does not check the base64 text")
+
+        def canonical(f: dict) -> str:
+            return f"core.CanonicalBytes(raw, {json.dumps(f['key'])}, {'' if self.field_ty(t, f)[0].startswith('*') else '&'}v.{self.member_name(n, f)})"
         if omittable:
             lines.append(f"var {self.lower_first(n)}Omittable = []string{{{', '.join(json.dumps(k) for k in omittable)}}}\n\n")
         keys = ", ".join(json.dumps(f["key"]) for f in t["fields"] if f.get("key"))
@@ -378,12 +389,15 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             lines.append(f"var {self.lower_first(n)}Known = []string{{{keys}}}\n\n")
             lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.{marshal}(plain(v), v.{extra_field})\n}}\n\n"
                          f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tvar decoded plain\n\textra, err := core.UnmarshalOpen(raw, &decoded, {self.lower_first(n)}Known)\n"
-                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn err\n}\n\n")
+                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "")
+                         + ("\tif err != nil {\n\t\treturn err\n\t}\n" if binary else "")
+                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary) + "\treturn err\n}\n\n")
         elif unions:
             lines.append(self.union_member_decode(t, unions, omittable))
-        elif omittable and not t["open"]:
+        elif (omittable or binary) and not t["open"]:
             lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tif err := core.DecodeInto(raw, (*plain)(v)); err != nil {{\n\t\treturn err\n\t}}\n"
-                         f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n\treturn nil\n}}\n\n")
+                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary)
+                         + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn nil\n}\n\n")
         if t.get("string_shorthand"):
             member = self.go_field(t["string_shorthand"])
             ty = next(self.field_ty(t, f)[0] for f in t["fields"] if f["name"] == t["string_shorthand"])
@@ -528,8 +542,8 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/types/types.go": e.types_go(),
         "internal/inner/inner.go": e.types_go(public=False),
         "ish/top.go": e.top_go(),
-        "ish/classes.go": e.classes_go(),
-        "ish/agent.go": e.agent_file_go(),
+        "ish/classes.go": with_fmt(e.classes_go()),
+        "ish/agent.go": with_fmt(e.agent_file_go()),
         "ish/generated_surface_test.go": e.surface_test_go(),
         "README.md": (HERE / "go" / "README.md.txt").read_text(encoding="utf-8")
         .replace("@LIBRARY_LOOKUP@", native_library.markdown("go").rstrip("\n"))

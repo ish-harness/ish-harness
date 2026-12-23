@@ -4,10 +4,10 @@ the persistence connector). Generated from `classes` and `runtime` of the descri
 
 from __future__ import annotations
 
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
 
 AITER = """\
-  /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests. */
+  /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests; cancelling the subscription closes the stream. */
   public Flow.Publisher<EVT> aiter() {
     return subscriber -> subscriber.onSubscribe(new Pulls(subscriber));
   }
@@ -46,14 +46,16 @@ AITER = """\
 
     private void emit(EVT item) {
       Optional.of(this).filter(pulls -> !pulls.stopped).ifPresent(pulls -> subscriber.onNext(item));
-      boolean more = !stopped && demand.decrementAndGet() > 0;
+      demand.decrementAndGet();
       running.set(false);
-      Optional.of(more).filter(again -> again).ifPresent(again -> drain());
+      // Read after clearing `running`: a request that came while this pull was running found it set and left the next pull to this one.
+      Optional.of(this).filter(pulls -> !pulls.stopped && pulls.demand.get() > 0).ifPresent(pulls -> drain());
     }
 
+    /** A pull failed: the stream is closed (its run ends), then the subscriber is told. */
     private void fail(Throwable error) {
       stopped = true;
-      subscriber.onError(error);
+      closeAsync().whenComplete((ignored, closing) -> subscriber.onError(error));
     }
 
     private void finish() {
@@ -148,7 +150,7 @@ class CallsMixin:
         evt = self.jty(res["type"])
         decode_event = self.dec_call(res["type"], "node")
         return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n"
-                + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`.")
+                + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
                 "  private final HandleCell stream;\n\n"
                 f"  private {n}(HandleCell stream) {{\n    this.stream = stream;\n  }}\n\n"
@@ -158,8 +160,10 @@ class CallsMixin:
                 f"    return Wire.field(data, {lit(nxt['result']['field'])}).map(node -> {decode_event});\n  }}\n\n"
                 f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
                 "  /** Stops the stream and releases it (`handle.close`). Idempotent. */\n  @Override\n  public void close() {\n    stream.close();\n  }\n\n"
+                "  /** A pull failed: the local handle is released and the pull's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
+                f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A for loop has no exit hook, so leaving it early does not close the stream: open the stream in try-with-resources, or `close()` stops it early. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::pull).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     def stream_java(self) -> str:
@@ -170,29 +174,30 @@ class CallsMixin:
         if demand not in self.T:
             raise SystemExit("the description has no AgentStreamDemandResponse type")
         return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n"
-                + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull.")
+                + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
                 "  private final HandleCell stream;\n  private final Session session;\n\n"
                 "  AgentStream(HandleCell stream, Session session) {\n    this.stream = stream;\n    this.session = session;\n  }\n\n"
-                "  /** The stream of a session turn: Rust runs it already, so this is the pull side only (no routes serve host functions). */\n  static AgentStream attach(String handle) {\n    return new AgentStream(HandleCell.of(handle, \"AgentStream\", \"stream\"), new Session(new HashMap<>(), null, false, List.of()));\n  }\n\n"
+                "  /** The stream of a session turn: Rust runs it already, so this is the pull side only (no routes serve host functions). */\n  static AgentStream attach(String handle) {\n    return new AgentStream(HandleCell.of(handle, \"AgentStream\", \"stream\"), null);\n  }\n\n"
                 "  private ObjectNode request() {\n    ObjectNode body = Wire.object();\n    body.put(\"stream\", stream.id());\n    return body;\n  }\n\n"
                 f"  /** Takes the next event; empty at the end (`agent.stream.advance`). */\n  public Optional<{evt}> next() {{\n"
                 "    try {\n      JsonNode data = Ish.call(\"agent.stream.advance\", request());\n"
                 f"      return Wire.field(data, \"event\").map(node -> {decode_event});\n"
-                "    } catch (IshError error) {\n      session.withCause(error);\n      throw error;\n    }\n  }\n\n"
+                "    } catch (IshError error) {\n      // A session turn has no host requests (no session): its error has no host cause.\n      Optional.ofNullable(session).ifPresent(calls -> calls.withCause(error));\n      throw error;\n    }\n  }\n\n"
                 f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
                 f"  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public {demand} demand(long n) {{\n    ObjectNode body = request();\n    body.put(\"n\", n);\n    return {self.dec_call({'k': 'type', 'name': demand}, demand_call)};\n  }}\n\n"
                 f"  /** The async counterpart of `demand`. */\n  public CompletableFuture<{demand}> demandAsync(long n) {{\n    return Ish.async(() -> demand(n));\n  }}\n\n"
                 "  /** Waits for the run and returns its response; Rust refuses it (`stream_not_finished`) before the stream ended (`agent.stream.result`). */\n  public AgentRunResponse result() {\n"
                 "    try {\n      JsonNode data = Ish.call(\"agent.stream.result\", request());\n"
                 f"      return {self.dec_call({'k': 'type', 'name': 'AgentRunResponse'}, 'data')};\n"
-                "    } catch (IshError error) {\n      session.withCause(error);\n      throw error;\n    }\n  }\n\n"
+                "    } catch (IshError error) {\n      // A session turn has no host requests (no session): its error has no host cause.\n      Optional.ofNullable(session).ifPresent(calls -> calls.withCause(error));\n      throw error;\n    }\n  }\n\n"
                 "  /** The async counterpart of `result`. */\n  public CompletableFuture<AgentRunResponse> resultAsync() {\n    return Ish.async(this::result);\n  }\n\n"
                 "  /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */\n  @Override\n  public void close() {\n"
                 "    if (!stream.isClosed()) {\n      try {\n        Ish.call(\"agent.stream.close\", request());\n      } catch (RuntimeException error) {\n        releaseAfter(error);\n        throw error;\n      }\n    }\n    stream.close();\n  }\n\n"
                 "  /** Rust's close failed: the local handle is released all the same and Rust's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
+                f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A for loop has no exit hook, so leaving it early does not close the stream: open the stream in try-with-resources, or `close()` stops it early. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::pull).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     # ---- the agent: Host (what serves a run) and compose ----
@@ -301,7 +306,7 @@ class CallsMixin:
                 "  /** Runs the agent on a prompt and returns its response (`agent.run`). */\n  public AgentRunResponse run(String prompt) {\n    return runWith(prompt, null, null, false);\n  }\n\n"
                 "  /** Runs the agent on a prompt with per-run options (any member of this agent can be overridden for the run; `cancellation` stops it). */\n  public AgentRunResponse run(String prompt, AgentRunRequest options) {\n"
                 "    return runWith(prompt, options, options == null ? null : options.getCancellation(), false);\n  }\n\n"
-                "  /** The async counterpart of `run`. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt) {\n    return Ish.async(new Cancellation(), c -> runWith(prompt, null, c, true));\n  }\n\n"
+                "  /** The async counterpart of `run`. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt) {\n    return Ish.async(null, c -> runWith(prompt, null, c, true));\n  }\n\n"
                 "  /** The async counterpart of `run`: cancelling the future cancels the run. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt, AgentRunRequest options) {\n"
                 "    return Ish.async(options == null ? null : options.getCancellation(), c -> runWith(prompt, options, c, true));\n  }\n\n")
         elif name == "stream":
@@ -318,9 +323,9 @@ class CallsMixin:
                 "  /** Starts an agent stream on a prompt (`agent.stream.open`, then the stream entry point with the stream's handle); the run starts with the first pull. */\n  public AgentStream stream(String prompt) {\n    return streamWith(prompt, null, null, false);\n  }\n\n"
                 "  /** Starts an agent stream with per-run options. */\n  public AgentStream stream(String prompt, AgentRunRequest options) {\n"
                 "    return streamWith(prompt, options, options == null ? null : options.getCancellation(), false);\n  }\n\n"
-                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt) {\n    return Ish.async(new Cancellation(), c -> streamWith(prompt, null, c, true));\n  }\n\n"
-                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt, AgentRunRequest options) {\n"
-                "    return Ish.async(options == null ? null : options.getCancellation(), c -> streamWith(prompt, options, c, true));\n  }\n\n")
+                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt) {\n    return Ish.async(() -> streamWith(prompt, null, null, true));\n  }\n\n"
+                "  /** The async counterpart of `stream`: the run is under the options' Cancellation (when given) for as long as the stream is open; closing the stream cancels the run. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt, AgentRunRequest options) {\n"
+                "    return Ish.async(() -> streamWith(prompt, options, options == null ? null : options.getCancellation(), true));\n  }\n\n")
         else:
             out.append(self.agent_validate(c, m))
         return "".join(out)
@@ -362,7 +367,7 @@ class CallsMixin:
     def connector_method(self, c: dict, m: dict) -> str:
         con = self.d["runtime"]["connector"]
         req = m["request"]
-        name = ident(m["name"])
+        name = method_ident(m["name"])
         fn = next(p for p in m["params"] if p["kind"] == "function")
         fvar = ident(fn["name"])
         ty = self.param_ty(fn)

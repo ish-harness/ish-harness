@@ -1,5 +1,8 @@
 //! Rust-native asynchronous subagent delegation tools.
 
+use crate::subagents::{check_run_delegation, current_delegation, within_delegation};
+use crate::turn_loop::{within_run_usage, UsageTotals};
+use crate::usage_scopes::JobUsageScope;
 use crate::{Agent, ToolBackend};
 use async_trait::async_trait;
 use ish_data_plane::protocols::AsyncJobStore;
@@ -11,10 +14,63 @@ use tokio::task::JoinHandle;
 
 /// Runs named Rust agents in the background and exposes durable job controls
 /// through the same six tools as the language SDKs.
+///
+/// Usage: a job launched by a tool call of a run spends from that run while the run is going on.
+/// What it uses before that run returns is in the run's totals (and counts against its
+/// guardrails); what it uses after that is not. [`AsyncDelegationFleet::job_usage`] gives the
+/// job's own usage, all of it, and the part already in the launching run's totals.
 pub struct AsyncDelegationFleet {
     agents: RwLock<HashMap<String, Arc<Agent>>>,
     jobs: AsyncJobStore,
     tasks: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
+    usages: Mutex<HashMap<String, Arc<JobUsageScope>>>,
+}
+
+/// Dropped with the job's task (it finished, failed, panicked or was cancelled): the job's usage
+/// scope is replaced by its numbers, so an ended job holds no run alive.
+struct EndsJobSpend(Arc<JobUsageScope>);
+
+impl Drop for EndsJobSpend {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+/// Token and cost totals of a job's runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct UsageCounts {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub total_tokens: u64,
+    pub cost_usd: f64,
+    /// False when some call had no known price, so `cost_usd` leaves it out.
+    pub cost_estimate_complete: bool,
+}
+
+impl UsageCounts {
+    pub(crate) fn of(totals: UsageTotals) -> Self {
+        Self {
+            prompt_tokens: totals.prompt_tokens,
+            completion_tokens: totals.completion_tokens,
+            reasoning_tokens: totals.reasoning_tokens,
+            total_tokens: totals.total_tokens(),
+            cost_usd: totals.cost_usd,
+            cost_estimate_complete: totals.cost_estimate_complete,
+        }
+    }
+}
+
+/// What a background job has used so far (all of it once the job has ended, also when it failed
+/// or was cancelled).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct JobUsage {
+    /// Everything the job used.
+    pub total: UsageCounts,
+    /// The part of `total` used before the run that launched the job returned: it is in that
+    /// run's totals too. The rest is in no run's totals, except when that run was itself a nested
+    /// run: then the nearest enclosing run that was still going counted it.
+    pub in_launching_run: UsageCounts,
 }
 
 impl AsyncDelegationFleet {
@@ -27,6 +83,7 @@ impl AsyncDelegationFleet {
             agents: RwLock::new(HashMap::new()),
             jobs,
             tasks: Arc::new(Mutex::new(HashMap::new())),
+            usages: Mutex::new(HashMap::new()),
         })
     }
 
@@ -83,6 +140,12 @@ impl AsyncDelegationFleet {
         }
     }
 
+    /// The usage of job `job_id` so far; `None` for a job this fleet did not launch since it was
+    /// opened (usage is not stored with the durable job record).
+    pub fn job_usage(&self, job_id: &str) -> Option<JobUsage> {
+        self.usages.lock().get(job_id).map(|scope| scope.usage())
+    }
+
     fn launch(&self, subagent_name: &str, prompt: &str) -> String {
         let Some(agent) = self.agents.read().get(subagent_name).cloned() else {
             let mut available = self.agents.read().keys().cloned().collect::<Vec<_>>();
@@ -92,6 +155,13 @@ impl AsyncDelegationFleet {
                 available.join(", ")
             );
         };
+        // A job launched by a run is that run's child: the same limits as a `task` call.
+        let parent = current_delegation();
+        if let Some(parent) = &parent {
+            if let Err(refusal) = check_run_delegation(subagent_name, parent) {
+                return format!("Error: {}", refusal.message);
+            }
+        }
         let job = match self.jobs.create(subagent_name, prompt) {
             Ok(job) => job,
             Err(error) => return format!("Error: {error}"),
@@ -102,11 +172,38 @@ impl AsyncDelegationFleet {
         let jobs = self.jobs.clone();
         let task_id_for_cleanup = task_job_id.clone();
         let tasks = Arc::clone(&self.tasks);
+        // The job runs on its own task, off the launching run's task: its usage reaches that
+        // run through this scope, which also keeps the job's own totals.
+        let job_scope = Arc::new(JobUsageScope::launch());
+        let usage = job_scope.scope().expect("a job launched now is live");
+        self.usages
+            .lock()
+            .insert(job_id.clone(), Arc::clone(&job_scope));
+        let ends_spend = EndsJobSpend(job_scope);
+        // So are the jobs its shell calls start: they keep the launching run's owner (its session), which lists
+        // them and ends them at its close.
+        let owner = ish_caps::jobs::current_job_owner();
+        let run = ish_caps::jobs::current_job_run();
         let mut task_map = self.tasks.lock();
         let task = tokio::spawn(async move {
-            match agent
-                .run_with_trace_id(format!("async-subagent-{task_job_id}"), task_prompt)
-                .await
+            let _ends_spend = ends_spend;
+            match ish_caps::jobs::with_job_owner(
+                owner,
+                ish_caps::jobs::with_job_run(
+                    run,
+                    within_run_usage(
+                        usage,
+                        within_delegation(
+                            parent,
+                            Box::pin(agent.run_with_trace_id(
+                                format!("async-subagent-{task_job_id}"),
+                                task_prompt,
+                            )),
+                        ),
+                    ),
+                ),
+            )
+            .await
             {
                 Ok(result) => {
                     let _ = jobs.complete(&task_job_id, &result.content);
@@ -496,6 +593,567 @@ mod tests {
                 == Some("completed")
         }));
         assert!(fleet.tasks.lock().is_empty());
+        fleet.close().await;
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::AsyncDelegationFleet;
+    use crate::runner::turn_loop::usage_test_support::{call, dollar_rates, response, Script};
+    use crate::{Agent, CoreRunner, RunnerConfig, ToolBackend};
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+
+    /// The job's tool: says it was reached, then waits until it is let through.
+    struct Gate {
+        reached: Arc<Notify>,
+        open: Arc<Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl ToolBackend for Gate {
+        fn name(&self) -> &str {
+            "gate"
+        }
+        fn description(&self) -> &str {
+            "waits"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            self.reached.notify_one();
+            self.open.notified().await;
+            Ok("through".into())
+        }
+    }
+
+    /// The parent's tool: returns once the job's first model call has been made.
+    struct WaitForJob(Arc<Notify>);
+
+    #[async_trait::async_trait]
+    impl ToolBackend for WaitForJob {
+        fn name(&self) -> &str {
+            "wait_for_job"
+        }
+        fn description(&self) -> &str {
+            "waits for the job"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            tokio::time::timeout(Duration::from_secs(10), self.0.notified())
+                .await
+                .map_err(|_| "the job never reached its tool".to_string())?;
+            Ok("the job is running".into())
+        }
+    }
+
+    /// The parent's tool: returns once every job has ended.
+    struct WaitForEnd(Arc<AsyncDelegationFleet>);
+
+    #[async_trait::async_trait]
+    impl ToolBackend for WaitForEnd {
+        fn name(&self) -> &str {
+            "wait_for_end"
+        }
+        fn description(&self) -> &str {
+            "waits for every job to end"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            for _ in 0..2_000 {
+                let jobs = self.0.jobs.list().unwrap();
+                if !jobs.is_empty()
+                    && jobs
+                        .iter()
+                        .all(|job| job["status"].as_str() != Some("running"))
+                {
+                    return Ok("ended".into());
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Err("the jobs never ended".into())
+        }
+    }
+
+    fn launch() -> crate::types::ToolCall {
+        call(
+            "p1",
+            "launch_subagent",
+            json!({"subagent_name": "worker", "prompt": "work"}),
+        )
+    }
+
+    fn parent(
+        script: &Arc<Script>,
+        fleet: &Arc<AsyncDelegationFleet>,
+        extra: Arc<dyn ToolBackend>,
+        config: RunnerConfig,
+    ) -> CoreRunner {
+        let mut tools = fleet.tools();
+        tools.push(extra);
+        CoreRunner::with_config(
+            script.clone(),
+            tools,
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            config,
+        )
+    }
+
+    async fn wait_until_ended(fleet: &AsyncDelegationFleet, job_id: &str) {
+        for _ in 0..2_000 {
+            if fleet.jobs.get(job_id).unwrap().unwrap()["status"].as_str() != Some("running") {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("job {job_id} never ended");
+    }
+
+    /// The job's first call (200 + 20 tokens) is made while the parent runs; the parent returns,
+    /// then the job's second call (300 + 30) is made.
+    async fn job_that_outlives_its_parent() -> (
+        Arc<AsyncDelegationFleet>,
+        crate::types::AgentResult,
+        Arc<Notify>,
+    ) {
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let reached = Arc::new(Notify::new());
+        let open = Arc::new(Notify::new());
+        let job_script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("g1", "gate", json!({}))],
+                200,
+                20,
+                2,
+            )),
+            Ok(response(Some("job done"), Vec::new(), 300, 30, 3)),
+        ]));
+        let worker = Agent::builder(job_script)
+            .config(dollar_rates())
+            .name("worker")
+            .tool(Arc::new(Gate {
+                reached: Arc::clone(&reached),
+                open: Arc::clone(&open),
+            }))
+            .build()
+            .unwrap();
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        let parent_script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![launch()], 100, 10, 1)),
+            Ok(response(
+                None,
+                vec![call("p2", "wait_for_job", json!({}))],
+                100,
+                10,
+                1,
+            )),
+            Ok(response(Some("parent done"), Vec::new(), 100, 10, 1)),
+        ]));
+        let result = parent(
+            &parent_script,
+            &fleet,
+            Arc::new(WaitForJob(reached)),
+            dollar_rates(),
+        )
+        .run("parent".into(), None, "go".into())
+        .await
+        .unwrap();
+        (fleet, result, open)
+    }
+
+    #[tokio::test]
+    async fn a_background_jobs_usage_before_its_parent_returns_is_in_the_parents_totals() {
+        let (fleet, result, open) = job_that_outlives_its_parent().await;
+        assert_eq!(result.content, "parent done");
+        // the parent's three calls and the job's first
+        assert_eq!(result.prompt_tokens, 300 + 200);
+        assert_eq!(result.completion_tokens, 30 + 20);
+        assert_eq!(result.reasoning_tokens, 3 + 2);
+        assert_eq!(result.total_cost_usd, (500 + 2 * 50) as f64);
+        assert_eq!(result.model_usages.len(), 3, "the parent's own calls");
+        open.notify_one();
+        let job_id = fleet.jobs.list().unwrap()[0]["job_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        wait_until_ended(&fleet, &job_id).await;
+        assert_eq!(
+            fleet.jobs.get(&job_id).unwrap().unwrap()["result"],
+            json!("job done")
+        );
+        fleet.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_background_job_reports_all_its_usage_and_the_part_its_parent_counted() {
+        let (fleet, result, open) = job_that_outlives_its_parent().await;
+        let job_id = fleet.jobs.list().unwrap()[0]["job_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let running = fleet.job_usage(&job_id).unwrap();
+        assert_eq!(running.total.prompt_tokens, 200);
+        assert_eq!(running.in_launching_run.prompt_tokens, 200);
+        open.notify_one();
+        wait_until_ended(&fleet, &job_id).await;
+        let usage = fleet.job_usage(&job_id).unwrap();
+        assert_eq!(usage.total.prompt_tokens, 500);
+        assert_eq!(usage.total.completion_tokens, 50);
+        assert_eq!(usage.total.reasoning_tokens, 5);
+        assert_eq!(usage.total.total_tokens, 550);
+        assert_eq!(usage.total.cost_usd, (500 + 2 * 50) as f64);
+        assert!(usage.total.cost_estimate_complete);
+        assert_eq!(usage.in_launching_run.prompt_tokens, 200);
+        assert_eq!(usage.in_launching_run.completion_tokens, 20);
+        assert_eq!(usage.in_launching_run.cost_usd, (200 + 2 * 20) as f64);
+        // nothing is counted twice: the parent has its own calls and the part it counted
+        assert_eq!(
+            result.prompt_tokens,
+            300 + usage.in_launching_run.prompt_tokens
+        );
+        assert!(fleet.job_usage("job_unknown").is_none());
+        fleet.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_jobs_unpriced_call_keeps_its_tokens_in_the_totals() {
+        // The worker has a cost cap of its own and a reply with cache tokens its rates cannot
+        // price: the worker fails, and the parent (no cap) keeps going. The call was billed: its
+        // tokens are in both runs' totals, with the cost marked incomplete.
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let mut unpriced = response(Some("job done"), Vec::new(), 200, 20, 2);
+        unpriced.cached_prompt_tokens = 50;
+        let job_script = Arc::new(Script::new(vec![Ok(unpriced)]));
+        let worker = Agent::builder(job_script)
+            .config(RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            })
+            .name("worker")
+            .build()
+            .unwrap();
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        let parent_script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![launch()], 100, 10, 1)),
+            Ok(response(
+                None,
+                vec![call("p2", "wait_for_end", json!({}))],
+                100,
+                10,
+                1,
+            )),
+            Ok(response(Some("parent done"), Vec::new(), 100, 10, 1)),
+        ]));
+        let result = parent(
+            &parent_script,
+            &fleet,
+            Arc::new(WaitForEnd(Arc::clone(&fleet))),
+            dollar_rates(),
+        )
+        .run("parent".into(), None, "go".into())
+        .await
+        .unwrap();
+        assert_eq!(result.content, "parent done");
+        assert_eq!(result.prompt_tokens, 300 + 200);
+        assert_eq!(result.completion_tokens, 30 + 20);
+        assert!(!result.cost_estimate_complete);
+        let job = &fleet.jobs.list().unwrap()[0];
+        assert_eq!(job["status"], json!("failed"));
+        let usage = fleet.job_usage(job["job_id"].as_str().unwrap()).unwrap();
+        assert_eq!(usage.total.prompt_tokens, 200);
+        assert!(!usage.total.cost_estimate_complete);
+        fleet.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_background_job_is_held_to_its_parents_cost_guardrail() {
+        // The parent has a cost cap; the worker's own configuration has none and no rate
+        // provenance. Its call spends from the parent's budget, so it needs one, as the
+        // parent's own call would, and the parent fails with the same error.
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let job_script = Arc::new(Script::new(vec![Ok(response(
+            Some("job done"),
+            Vec::new(),
+            200,
+            20,
+            2,
+        ))]));
+        let worker = Agent::builder(job_script)
+            .config(dollar_rates())
+            .name("worker")
+            .build()
+            .unwrap();
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        let parent_script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![launch()], 100, 10, 1)),
+            Ok(response(
+                None,
+                vec![call("p2", "wait_for_end", json!({}))],
+                100,
+                10,
+                1,
+            )),
+            Ok(response(Some("parent done"), Vec::new(), 100, 10, 1)),
+        ]));
+        let config = RunnerConfig {
+            max_cost_usd: Some(1_000_000.0),
+            cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                source: "test-rate-card".into(),
+                revision: "v1".into(),
+                expires_at_unix: 4_000_000_000.0,
+            }),
+            ..dollar_rates()
+        };
+        let error = parent(
+            &parent_script,
+            &fleet,
+            Arc::new(WaitForEnd(Arc::clone(&fleet))),
+            config,
+        )
+        .run("parent".into(), None, "go".into())
+        .await
+        .unwrap_err();
+        assert!(error.contains("cost budget requires provenance"), "{error}");
+        let job = &fleet.jobs.list().unwrap()[0];
+        assert_eq!(job["status"], json!("failed"));
+        fleet.close().await;
+    }
+
+    /// The job's tool: records the delegation state of the run that calls it.
+    struct Position(tokio::sync::mpsc::UnboundedSender<Option<crate::subagents::DelegationState>>);
+
+    #[async_trait::async_trait]
+    impl ToolBackend for Position {
+        fn name(&self) -> &str {
+            "position"
+        }
+        fn description(&self) -> &str {
+            "records the run's place in the delegation chain"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            let _ = self.0.send(crate::subagents::current_delegation());
+            Ok("recorded".into())
+        }
+    }
+
+    fn limited(name: &str, max_depth: i64) -> RunnerConfig {
+        RunnerConfig {
+            agent_name: name.into(),
+            delegation: Some(crate::subagents::DelegationState::root(name, max_depth)),
+            ..dollar_rates()
+        }
+    }
+
+    async fn launch_from(config: RunnerConfig, fleet: &Arc<AsyncDelegationFleet>) -> String {
+        let script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![launch()], 1, 1, 0)),
+            Ok(response(Some("done"), Vec::new(), 1, 1, 0)),
+        ]));
+        let runner = CoreRunner::with_config(
+            script,
+            fleet.tools(),
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            config,
+        );
+        let result = runner.run("lead".into(), None, "go".into()).await.unwrap();
+        let answer = result.history.iter().find(|m| m.role == "tool").unwrap();
+        crate::types::parts_text(&answer.content)
+    }
+
+    #[tokio::test]
+    async fn a_background_job_runs_one_level_below_the_run_that_launched_it() {
+        let (seen, mut positions) = tokio::sync::mpsc::unbounded_channel();
+        let worker = Agent::builder(Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("c1", "position", json!({}))],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(Some("job done"), Vec::new(), 1, 1, 0)),
+        ])))
+        .name("worker")
+        .tool(Arc::new(Position(seen)))
+        .build()
+        .unwrap();
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        launch_from(limited("lead", 2), &fleet).await;
+        let position = tokio::time::timeout(Duration::from_secs(10), positions.recv())
+            .await
+            .expect("the job reaches its tool")
+            .unwrap()
+            .expect("a job's tool call belongs to a run");
+        assert_eq!(position.depth, 2);
+        assert_eq!(position.max_depth, 2);
+        assert_eq!(position.chain, ["lead", "worker"]);
+        fleet.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_task_child_has_its_own_place_and_depth_limit() {
+        let (seen, mut positions) = tokio::sync::mpsc::unbounded_channel();
+        let script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call(
+                    "p1",
+                    "task",
+                    json!({"subagent_name": "worker", "prompt": "work"}),
+                )],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(
+                None,
+                vec![call("c1", "position", json!({}))],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(Some("child done"), Vec::new(), 1, 1, 0)),
+            Ok(response(Some("done"), Vec::new(), 1, 1, 0)),
+        ]));
+        let model: Arc<dyn crate::ModelBackend> = script;
+        let position: Arc<dyn ToolBackend> = Arc::new(Position(seen));
+        let config = limited("lead", 3);
+        let task = crate::subagents::build_dispatch_tool(
+            &json!([{"name": "worker", "instructions": "work", "max_depth": 7}]),
+            &model,
+            &[Arc::clone(&position)],
+            &config,
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        CoreRunner::with_config(
+            model,
+            vec![position, task],
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            config,
+        )
+        .run("lead".into(), None, "go".into())
+        .await
+        .unwrap();
+        let position = positions.try_recv().unwrap().unwrap();
+        assert_eq!((position.depth, position.max_depth), (2, 7));
+        assert_eq!(position.chain, ["lead", "worker"]);
+    }
+
+    #[tokio::test]
+    async fn a_background_job_is_held_to_the_depth_and_cycle_limits() {
+        let worker = Agent::builder(Arc::new(Script::new(Vec::new())))
+            .name("worker")
+            .build()
+            .unwrap();
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        assert_eq!(
+            launch_from(limited("lead", 1), &fleet).await,
+            "Error: Subagent recursion depth 2 exceeded max_depth=1. Delegation chain: lead -> worker"
+        );
+        assert_eq!(
+            launch_from(limited("worker", 3), &fleet).await,
+            "Error: Circular subagent delegation detected: worker"
+        );
+        assert!(fleet.jobs.list().unwrap().is_empty());
+        fleet.close().await;
+    }
+
+    /// The job's tool: records the owner its shell calls would give their jobs.
+    struct Owner(Arc<parking_lot::Mutex<Option<Option<String>>>>);
+
+    #[async_trait::async_trait]
+    impl ToolBackend for Owner {
+        fn name(&self) -> &str {
+            "owner"
+        }
+        fn description(&self) -> &str {
+            "records the job owner"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            *self.0.lock() = Some(ish_caps::jobs::current_job_owner());
+            Ok("recorded".into())
+        }
+    }
+
+    /// A background subagent's shell calls start jobs owned by the launching run's owner (its session), so the
+    /// session lists them and ends them at its close.
+    #[tokio::test]
+    async fn a_background_jobs_shell_calls_keep_the_launching_runs_job_owner() {
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let seen = Arc::new(parking_lot::Mutex::new(None));
+        let job_script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("o1", "owner", json!({}))],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(Some("job done"), Vec::new(), 1, 1, 0)),
+        ]));
+        let worker = Agent::builder(job_script)
+            .config(dollar_rates())
+            .name("worker")
+            .tool(Arc::new(Owner(Arc::clone(&seen))))
+            .build()
+            .unwrap();
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        let parent_script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![launch()], 1, 1, 0)),
+            Ok(response(
+                None,
+                vec![call("p2", "wait_for_end", json!({}))],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(Some("parent done"), Vec::new(), 1, 1, 0)),
+        ]));
+        let runner = parent(
+            &parent_script,
+            &fleet,
+            Arc::new(WaitForEnd(Arc::clone(&fleet))),
+            dollar_rates(),
+        );
+        let result = ish_caps::jobs::with_job_owner(
+            Some("session-1".into()),
+            runner.run("parent".into(), None, "go".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.content, "parent done");
+        assert_eq!(*seen.lock(), Some(Some("session-1".to_string())));
         fleet.close().await;
     }
 }

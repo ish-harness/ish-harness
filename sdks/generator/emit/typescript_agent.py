@@ -20,20 +20,20 @@ class AgentMixin:
         suffix = "Async" if is_async else ""
         aw = "await " if is_async else ""
         members = [m for m in c["members"] if not m.get("host")]
-        plain = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}]" for m in members if not m.get("handle"))
+        own_rows = [(m["name"], m["key"], None, m) for m in members if not m.get("handle")]
         handles = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}, {'true' if m['handle'].get('list') else 'false'}]" for m in members if m.get("handle"))
         # The per-run options (run and stream options beside the agent's own members), from the description.
         own_names = {m["name"] for m in c["members"]}
-        per_run: dict[str, str] = {}
+        per_run: dict[str, dict] = {}
         for method in c.get("methods", []):
             if method["call"]["kind"] in ("agent_run", "agent_stream"):
                 for m in method["options"]["members"]:
                     if m["name"] not in own_names and not m.get("host") and not m.get("handle"):
-                        per_run[m["name"]] = m["key"]
-        run_only = ", ".join(f"[{lit(n)}, {lit(k)}]" for n, k in per_run.items())
-        over_plain = f"{plain}, {run_only}" if run_only else plain
+                        per_run[m["name"]] = m
+        over_rows = own_rows + [(n, m["key"], None, m) for n, m in per_run.items()]
         allowed = ", ".join(lit(n) for n in [m["name"] for m in c["members"]] + list(per_run) + ["cancellation"])
-        lines = [f"  rejectUnknown(options, [{allowed}]);\n", f"  setGiven(own, agent, [{plain}]);\n", f"  setGiven(over, options, [{over_plain}]);\n",
+        # a member that is not set is in neither layer: one in the options would replace the agent's own (`setGivenText`: plain text left empty)
+        lines = [f"  rejectUnknown(options, [{allowed}]);\n", self.set_given("own", "agent", own_rows, "  "), self.set_given("over", "options", over_rows, "  "),
                  f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n", f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
         prompt_key = (self.agent_run_call(c) or {}).get("prompt_key", "user_prompt")
         head = (f"async function agentWireAsync(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): Promise<JsonObject> {{\n" if is_async
@@ -111,7 +111,7 @@ function listMember(name: string, fact: string, items: {{ [DESCRIPTOR](): JsonOb
 }}
 
 function listEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return LISTS.filter(([name]) => given(name) !== undefined).map(([name, fact]) => [name, listMember(name, fact, itemsOf(given(name) as {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]))]);
+  return LISTS.filter(([name]) => given(name) != null).map(([name, fact]) => [name, listMember(name, fact, itemsOf(given(name) as {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]))]);
 }}
 
 /** The persistence hooks member: served under one reserved callback that picks the hook by the name Rust sends. */
@@ -122,11 +122,11 @@ function hookMember(hooks: {{ [name: string]: (args: JsonObject, cancellation: C
 
 function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
   const hooks = given({lit(hooks['name'])}) as {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }} | undefined;
-  return hooks === undefined ? [] : [[{lit(hooks['name'])}, hookMember(hooks)]];
+  return hooks == null ? [] : [[{lit(hooks['name'])}, hookMember(hooks)]];
 }}
 
 function functionEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return FUNCTIONS.filter(([name]) => given(name) !== undefined).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
+  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
 }}
 
 function functionMember(name: string, callback: string, bit: number, handler: Routable): Carried {{
@@ -300,16 +300,18 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     this.cell = cell;
   }}
 
-  private finish(envelope: string): undefined {{
+  /** The end of the stream; a failed run ends it too (`result()` reports the failure), so the run's envelope is not opened here. */
+  private finish(): undefined {{
     this.ended = true;
-    openEnvelope(envelope, this.call?.session);
+    this.call?.session.forget();
     return undefined;
   }}
 
   private finishPumped(pumped: StreamPump): undefined {{
     this.pumped = undefined;
     try {{
-      return this.finish(pumped.finish());
+      pumped.finish();
+      return this.finish();
     }} finally {{
       pumped.release();
     }}
@@ -317,11 +319,12 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private finishAsync(): undefined {{
     this.ended = true;
+    this.call?.session.forget();
     return undefined;
   }}
 
   private pullPumped(): unknown {{
-    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
+    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }};
     return response.event ?? this.finishPumped(this.pumped!);
   }}
 
@@ -347,7 +350,11 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     if (this.run !== undefined) {{
       const done = this.run;
       this.run = undefined;
-      openEnvelope(await done, this.call?.session);
+      try {{
+        await done;
+      }} finally {{
+        this.call?.session.forget();
+      }}
     }}
     return undefined;
   }}
@@ -369,17 +376,29 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   /** The asynchronous counterpart of `demand`. */
   async demandAsync(n: number): Promise<AgentStreamDemandResponse> {{
-    return (await callOpAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
+    try {{
+      return (await callOpAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
+    }} finally {{
+      keepAlive(this);
+    }}
   }}
 
-  /** The events of the run, until its end. */
+  /** The events of the run, until its end; leaving the loop before the end closes the stream (which cancels its run). */
   *[Symbol.iterator](): Generator<{stream_event}, void> {{
-    for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
+    try {{
+      for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
+    }} finally {{
+      this.ended || this.close();
+    }}
   }}
 
-  /** The events of the run, until its end, without blocking the event loop. */
+  /** The events of the run, until its end, without blocking the event loop; leaving the loop before the end closes the stream (which cancels its run). */
   async *[Symbol.asyncIterator](): AsyncGenerator<{stream_event}, void> {{
-    for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
+    try {{
+      for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
+    }} finally {{
+      this.ended || (await this.closeAsync());
+    }}
   }}
 
   /** The response of the run; Rust fails with `stream_not_finished` before the end of the stream (`agent.stream.result`). */
@@ -388,17 +407,9 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private resultPumped(pumped: StreamPump): AgentRunResponse {{
-    const answered = this.takeResult(pumped);
+    const answered = pumped.take("agent.stream.result", {{ stream: this.cell.id() }}) as AgentRunResponse;
     this.finishPumped(pumped);
     return answered;
-  }}
-
-  private takeResult(pumped: StreamPump): AgentRunResponse {{
-    try {{
-      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}, "trace_id") as AgentRunResponse;
-    }} catch (error) {{
-      throw error;
-    }}
   }}
 
   private resultDirect(): AgentRunResponse {{
@@ -410,11 +421,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   async resultAsync(): Promise<AgentRunResponse> {{
     if (this.pumped !== undefined) return this.result();
     const response = (await callOpAsync("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session)) as AgentRunResponse;
-    if (this.run !== undefined) {{
-      const done = this.run;
-      this.run = undefined;
-      openEnvelope(await done, this.call?.session);
-    }}
+    await this.settled();
     return response;
   }}
 
@@ -442,6 +449,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     this.pumped?.release();
     this.pumped = undefined;
     this.ended = true;
+    this.call?.session.forget();
   }}
 
   /** Disposes the stream synchronously. */
@@ -478,9 +486,7 @@ function streamOfAsync(id: string, composed: {{ request: JsonObject; routes: Han
     const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
     const token = tokenIdOf(cancellation);
     call.session.callToken = token;
-    const run = spawn(core_, call, token);
-    run.catch(() => undefined);
-    return construct<AgentStream>(AgentStream, cell, call, undefined, run);
+    return construct<AgentStream>(AgentStream, cell, call, undefined, spawn(core_, call, token));
   }} catch (error) {{
     releaseOpened(cell);
     throw error;
@@ -538,14 +544,22 @@ function releaseOpened(cell: HandleCell): void {{
     return response.event;
   }}
 
-  /** The events of the session, until it closes. */
+  /** The events of the session, until it closes; leaving the loop before the end closes the stream. */
   *[Symbol.iterator](): Generator<{item}, void> {{
-    for (let event = this.next(); event !== undefined; event = this.next()) yield event;
+    try {{
+      for (let event = this.next(); event !== undefined; event = this.next()) yield event;
+    }} finally {{
+      this.ended || this.close();
+    }}
   }}
 
-  /** The events of the session, until it closes, without blocking the event loop. */
+  /** The events of the session, until it closes, without blocking the event loop; leaving the loop before the end closes the stream. */
   async *[Symbol.asyncIterator](): AsyncGenerator<{item}, void> {{
-    for (let event = await this.nextAsync(); event !== undefined; event = await this.nextAsync()) yield event;
+    try {{
+      for (let event = await this.nextAsync(); event !== undefined; event = await this.nextAsync()) yield event;
+    }} finally {{
+      this.ended || (await this.closeAsync());
+    }}
   }}
 
   /** Releases the stream (`handle.close`). Idempotent. */

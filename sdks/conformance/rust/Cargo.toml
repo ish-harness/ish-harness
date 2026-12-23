@@ -16,6 +16,8 @@ default = ["server", "wasm", "native-tls"]
 server = ["ish-harness/server", "ish-core/server"]
 wasm = ["ish-harness/wasm", "ish-core/wasm"]
 native-tls = ["ish-harness/native-tls", "ish-core/native-tls"]
+# The fault-injection and mutation hooks, for the sweeps only (hooked_library.py).
+abi-mutation-hook = ["ish-core/abi-mutation-hook"]
 
 [dependencies]
 async-trait = "0.1"

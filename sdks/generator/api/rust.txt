@@ -239,8 +239,8 @@ async fn ish.Mailbox::pop_async(&self) -> Result<Option<MailboxMessage>, Error>
 async fn ish.Mailbox::send_async(&self, topic: impl Into<String>, payload_: impl Into<Json>) -> Result<i64, Error>
 async fn ish.Mailbox::send_with_async(&self, topic: impl Into<String>, payload_: impl Into<Json>, request: EventsMailboxSendRequest) -> Result<i64, Error>
 async fn ish.Mailbox::stats_async(&self) -> Result<EventsMailboxStatsResponse, Error>
-async fn ish.McpClient::call_tool_async(&self, name: impl Into<String>) -> Result<String, Error>
-async fn ish.McpClient::call_tool_with_async(&self, name: impl Into<String>, request: McpTransportCallToolRequest) -> Result<String, Error>
+async fn ish.McpClient::call_tool_async(&self, name: impl Into<String>) -> Result<McpTransportCallToolResponse, Error>
+async fn ish.McpClient::call_tool_with_async(&self, name: impl Into<String>, request: McpTransportCallToolRequest) -> Result<McpTransportCallToolResponse, Error>
 async fn ish.McpClient::close_async(&self) -> Result<(), Error>
 async fn ish.McpClient::notify_async(&self, method: impl Into<String>) -> Result<(), Error>
 async fn ish.McpClient::notify_with_async(&self, method: impl Into<String>, request: McpTransportNotifyRequest) -> Result<(), Error>
@@ -294,7 +294,7 @@ async fn ish.OtelExporter::exported_spans_async(&self) -> Result<OtelExporterSpa
 async fn ish.OtelExporter::observer_async(&self) -> Result<LifecycleObserver, Error>
 async fn ish.OtelExporter::observer_with_async(&self, request: OtelExporterObserverRequest) -> Result<LifecycleObserver, Error>
 async fn ish.Permissions::check_async(&self, path: impl Into<String>) -> Result<PermissionsCheckResponse, Error>
-async fn ish.Permissions::check_file_tool_async(&self, tool_name: impl Into<String>, path: impl Into<String>) -> Result<Option<Json>, Error>
+async fn ish.Permissions::check_file_tool_async(&self, tool_name: impl Into<String>, path: impl Into<String>) -> Result<Json, Error>
 async fn ish.Permissions::check_tool_call_async(&self, tool_name: impl Into<String>, input_payload: impl Into<Json>) -> Result<PermissionsCheckToolCallResponse, Error>
 async fn ish.Permissions::check_with_async(&self, path: impl Into<String>, request: PermissionsCheckRequest) -> Result<PermissionsCheckResponse, Error>
 async fn ish.Permissions::close_async(&self) -> Result<(), Error>
@@ -934,6 +934,7 @@ field ish.Agent.skip_rust_deref: bool
 field ish.Agent.sovereign: bool
 field ish.Agent.speculative_draft_model: ModelConfig
 field ish.Agent.speculative_gate: Option<String>
+field ish.Agent.spent: RunSpent
 field ish.Agent.structured_output_retries: Option<i64>
 field ish.Agent.structured_output_schema: Json
 field ish.Agent.subagent_definitions: Vec<SubagentDefinition>
@@ -1021,6 +1022,7 @@ field ish.HttpServerOptionsInit.handler_timeout_ms: Option<i64>
 field ish.HttpServerOptionsInit.host: String
 field ish.HttpServerOptionsInit.keepalive_seconds: Option<f64>
 field ish.HttpServerOptionsInit.max_body_bytes: Option<i64>
+field ish.HttpServerOptionsInit.max_connections: Option<i64>
 field ish.HttpServerOptionsInit.port: Option<i64>
 field ish.HttpServerOptionsInit.public_base_url: String
 field ish.HttpServerOptionsInit.request_timeout_seconds: Option<f64>
@@ -1077,6 +1079,7 @@ field ish.ModelConfig.preserve_thinking: Option<bool>
 field ish.ModelConfig.prompt_cost_per_million_tokens: Option<f64>
 field ish.ModelConfig.provider: Option<ProviderKind>
 field ish.ModelConfig.providers: Option<Vec<ModelProvider>>
+field ish.ModelConfig.reasoning_display: Option<String>
 field ish.ModelConfig.reasoning_effort: Option<String>
 field ish.ModelConfig.retry_attempts: Option<i64>
 field ish.ModelConfig.retry_backoff_base: Option<f64>
@@ -1099,6 +1102,7 @@ field ish.OtelExporterOptions.secret_key: String
 field ish.OtelExporterOptions.service_name: String
 field ish.OtelExporterOptions.trace_export_data: String
 field ish.PermissionsOptions.default_mode: Option<String>
+field ish.PermissionsOptions.root_dir: String
 field ish.PermissionsOptions.rules: Vec<PermissionRule>
 field ish.PersistenceOptions.capacity: Option<i64>
 field ish.PersistenceOptions.connector_methods: Vec<StorageMethod>
@@ -1132,6 +1136,7 @@ field ish.SecretMaskerOptions.known_secrets: Vec<String>
 field ish.SecretMaskerOptions.session_id: String
 field ish.SecretMaskerOptions.tenant_id: Option<String>
 field ish.SideEffect.persistence: Option<Persistence>
+field ish.StreamEvent.attempt: Option<i64>
 field ish.StreamEvent.data: Json
 field ish.StreamEvent.event_id: Option<String>
 field ish.StreamEvent.event_type: String
@@ -1159,6 +1164,7 @@ field ish.Tool.raw_handles: bool
 field ish.Tool.read_only: Option<bool>
 field ish.Tool.requires_approval: bool
 field ish.Tool.requires_skill: String
+field ish.Tool.result_parts_field: String
 field ish.Tool.result_text_field: String
 field ish.Tool.return_direct: bool
 field ish.Tool.schema: Json
@@ -1187,6 +1193,7 @@ field ish.errors.ApprovalRequiredDetails.kind: String
 field ish.errors.ApprovalRequiredDetails.reason: String
 field ish.errors.ApprovalRequiredDetails.snapshot_id: String
 field ish.errors.ApprovalRequiredDetails.source_data: BTreeMap<String, Json>
+field ish.errors.ApprovalRequiredDetails.spent: Option<RunSpent>
 field ish.errors.ApprovalRequiredDetails.state: Json
 field ish.errors.ApprovalRequiredDetails.step_name: String
 field ish.errors.ApprovalRequiredError.details: ApprovalRequiredDetails
@@ -1204,6 +1211,9 @@ field ish.errors.CheckpointDetails.kind: String
 field ish.errors.CheckpointDetails.message: String
 field ish.errors.CheckpointDetails.reason: String
 field ish.errors.CheckpointError.details: CheckpointDetails
+field ish.errors.ChunkRefusedDetails.reason: String
+field ish.errors.ChunkRefusedDetails.status: i64
+field ish.errors.ChunkRefusedError.details: ChunkRefusedDetails
 field ish.errors.CircularDelegationDetails.chain: Vec<Json>
 field ish.errors.CircularDelegationDetails.depth: i64
 field ish.errors.CircularDelegationDetails.max_depth: i64
@@ -1262,6 +1272,8 @@ field ish.errors.InvalidRequestError.details: serde_json::Map<String, Json>
 field ish.errors.InvalidTypeDetails.message: String
 field ish.errors.InvalidTypeError.details: InvalidTypeDetails
 field ish.errors.IshError.details: serde_json::Map<String, Json>
+field ish.errors.JobNotEndedDetails.job_id: String
+field ish.errors.JobNotEndedError.details: JobNotEndedDetails
 field ish.errors.JobNotFoundDetails.job_id: String
 field ish.errors.JobNotFoundError.details: JobNotFoundDetails
 field ish.errors.LifecycleHookFailedDetails.kind: String
@@ -1319,6 +1331,9 @@ field ish.errors.StreamNotOpenError.details: serde_json::Map<String, Json>
 field ish.errors.StructuredOutputConfigurationDetails.kind: String
 field ish.errors.StructuredOutputConfigurationDetails.message: String
 field ish.errors.StructuredOutputConfigurationError.details: StructuredOutputConfigurationDetails
+field ish.errors.StructuredOutputInvalidDetails.kind: String
+field ish.errors.StructuredOutputInvalidDetails.message: String
+field ish.errors.StructuredOutputInvalidError.details: StructuredOutputInvalidDetails
 field ish.errors.ToolDispatchDetails.call_count: i64
 field ish.errors.ToolDispatchDetails.kind: String
 field ish.errors.ToolDispatchDetails.limit: i64
@@ -1332,7 +1347,9 @@ field ish.errors.ToolExecutionError.details: ToolExecutionDetails
 field ish.errors.TraceDetails.kind: String
 field ish.errors.TraceDetails.message: String
 field ish.errors.TraceError.details: TraceDetails
-field ish.errors.UnclassifiedError.details: serde_json::Map<String, Json>
+field ish.errors.UnclassifiedDetails.input_tokens: i64
+field ish.errors.UnclassifiedDetails.output_tokens: i64
+field ish.errors.UnclassifiedError.details: UnclassifiedDetails
 field ish.errors.UnimplementedError.details: serde_json::Map<String, Json>
 field ish.errors.UnknownOptionDetails.options: Vec<Json>
 field ish.errors.UnknownOptionError.details: UnknownOptionDetails
@@ -1449,6 +1466,7 @@ field ish.types.AgentResumePlanResponse.actions: Vec<Json>
 field ish.types.AgentResumePlanResponse.approved: bool
 field ish.types.AgentResumePlanResponse.history: Vec<ChatMessage>
 field ish.types.AgentResumePlanResponse.snapshot_id: String
+field ish.types.AgentResumePlanResponse.spent: Option<RunSpent>
 field ish.types.AgentResumePlanResponse.status: String
 field ish.types.AgentResumePlanResponse.step_index: i64
 field ish.types.AgentResumePlanResponse.trace_id: String
@@ -1535,6 +1553,7 @@ field ish.types.AgentRunRequest.skip_rust_deref: bool
 field ish.types.AgentRunRequest.sovereign: bool
 field ish.types.AgentRunRequest.speculative_draft_model: ModelConfig
 field ish.types.AgentRunRequest.speculative_gate: Option<String>
+field ish.types.AgentRunRequest.spent: RunSpent
 field ish.types.AgentRunRequest.stream_handle: String
 field ish.types.AgentRunRequest.structured_output_retries: Option<i64>
 field ish.types.AgentRunRequest.structured_output_schema: Json
@@ -1689,6 +1708,7 @@ field ish.types.ApprovalResumePersistReapprovalRequest.inherited_source_data: Js
 field ish.types.ApprovalResumePersistReapprovalRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.source_data: Json
+field ish.types.ApprovalResumePersistReapprovalRequest.spent: RunSpent
 field ish.types.ApprovalResumePersistReapprovalRequest.trace_id: String
 field ish.types.ApprovalResumePersistReapprovalResponse.saved: Json
 field ish.types.ApprovalResumePersistReapprovalResponse.snapshot_id: String
@@ -1732,6 +1752,7 @@ field ish.types.ApprovalResumeSessionSettleRequest.next_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSessionSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.source_data: Json
+field ish.types.ApprovalResumeSessionSettleRequest.spent: RunSpent
 field ish.types.ApprovalResumeSessionSettleRequest.trace_id: String
 field ish.types.ApprovalResumeSessionSettleResponse.settled: bool
 field ish.types.ApprovalResumeSessionSettleResponse.snapshot_id: Option<String>
@@ -1752,6 +1773,7 @@ field ish.types.ApprovalResumeSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.source_data: Json
+field ish.types.ApprovalResumeSettleRequest.spent: RunSpent
 field ish.types.ApprovalResumeSettleRequest.trace_id: String
 field ish.types.ApprovalResumeSettleResponse.settled: bool
 field ish.types.ApprovalResumeSettleResponse.snapshot_id: Option<String>
@@ -1796,6 +1818,7 @@ field ish.types.AsyncJob.result: Option<String>
 field ish.types.AsyncJob.started_at: f64
 field ish.types.AsyncJob.status: String
 field ish.types.AsyncJob.subagent_name: String
+field ish.types.AsyncJob.usage: Option<JobUsage>
 field ish.types.AsyncJobFormatRequest.action: String
 field ish.types.AsyncJobFormatRequest.available: Vec<String>
 field ish.types.AsyncJobFormatRequest.extra: BTreeMap<String, Json>
@@ -1838,6 +1861,7 @@ field ish.types.AsyncJobsCompleteResponse.job: Option<AsyncJob>
 field ish.types.AsyncJobsCreateRequest.db_path: String
 field ish.types.AsyncJobsCreateRequest.sqlite_synchronous: String
 field ish.types.AsyncJobsCreateResponse.sqlite_synchronous: Option<String>
+field ish.types.AsyncJobsCreateResponse.warnings: Vec<Warning>
 field ish.types.AsyncJobsFailClaimedRequest.claim_token: String
 field ish.types.AsyncJobsFailClaimedRequest.error: String
 field ish.types.AsyncJobsFailClaimedRequest.job_id: String
@@ -1857,6 +1881,7 @@ field ish.types.AsyncJobsOpenFleetRequest.max_concurrency: Option<i64>
 field ish.types.AsyncJobsOpenFleetRequest.sqlite_synchronous: String
 field ish.types.AsyncJobsOpenFleetRequest.subagents: Vec<String>
 field ish.types.AsyncJobsOpenFleetResponse.max_concurrency: Option<i64>
+field ish.types.AsyncJobsOpenFleetResponse.warnings: Vec<Warning>
 field ish.types.AsyncJobsReconcileRequest.detail: String
 field ish.types.AsyncJobsReconcileRequest.job_id: String
 field ish.types.AsyncJobsReconcileRequest.outcome: TerminalStatus
@@ -2146,6 +2171,7 @@ field ish.types.ControlPlaneStartResult.database_path: String
 field ish.types.ControlPlaneStartResult.host: String
 field ish.types.ControlPlaneStartResult.port: i64
 field ish.types.ControlPlaneStartResult.url: String
+field ish.types.ControlPlaneStartResult.warnings: Vec<Warning>
 field ish.types.ControlPlaneStartResult.workspace: String
 field ish.types.ControlPlaneStatus.address: String
 field ish.types.ControlPlaneStatus.host: String
@@ -2308,6 +2334,7 @@ field ish.types.DecisionQuestion.type: QuestionType
 field ish.types.DelegationState.chain: Vec<String>
 field ish.types.DelegationState.depth: i64
 field ish.types.DelegationState.max_depth: Option<i64>
+field ish.types.DelegationState.usage_scope: Option<String>
 field ish.types.DeliveryGap.first_missing_sequence: i64
 field ish.types.DeliveryGap.gap_count: i64
 field ish.types.DeliveryGap.last_missing_sequence: i64
@@ -2658,6 +2685,7 @@ field ish.types.EventsMailboxCreateRequest.sqlite_synchronous: String
 field ish.types.EventsMailboxCreateRequest.tenant_id: String
 field ish.types.EventsMailboxCreateResponse.quota: MailboxQuota
 field ish.types.EventsMailboxCreateResponse.sqlite_synchronous: Option<String>
+field ish.types.EventsMailboxCreateResponse.warnings: Vec<Warning>
 field ish.types.EventsMailboxDeliveryGapsResponse.delivery_gaps: Vec<DeliveryGap>
 field ish.types.EventsMailboxPopResponse.message: Option<MailboxMessage>
 field ish.types.EventsMailboxSendRequest.message_class: Option<MessageClass>
@@ -2715,6 +2743,7 @@ field ish.types.ExecutorSupport.agent: bool
 field ish.types.ExecutorSupport.execute: bool
 field ish.types.FileEdit.new_string: String
 field ish.types.FileEdit.old_string: String
+field ish.types.FleetSubagentRequest.delegation: DelegationState
 field ish.types.FleetSubagentRequest.job_id: String
 field ish.types.FleetSubagentRequest.prompt: String
 field ish.types.FunctionSignature.doc: String
@@ -2752,6 +2781,8 @@ field ish.types.GuardrailSet.tool_output: Vec<GuardrailRules>
 field ish.types.GuardrailViolation.message: String
 field ish.types.GuardrailViolation.type: GuardrailErrorType
 field ish.types.HandleCloseResponse.closed: bool
+field ish.types.HandleCloseResponse.warnings: Option<Vec<Warning>>
+field ish.types.HandleReleaseResponse.closed: bool
 field ish.types.HostCallbackOpenRequest.handler: String
 field ish.types.HostCallbackOpenRequest.owner: String
 field ish.types.HostCallbackOpenResponse.handler: String
@@ -2870,6 +2901,7 @@ field ish.types.HttpServerOptions.handler_timeout_ms: Option<i64>
 field ish.types.HttpServerOptions.host: String
 field ish.types.HttpServerOptions.keepalive_seconds: Option<f64>
 field ish.types.HttpServerOptions.max_body_bytes: Option<i64>
+field ish.types.HttpServerOptions.max_connections: Option<i64>
 field ish.types.HttpServerOptions.port: Option<i64>
 field ish.types.HttpServerOptions.public_base_url: String
 field ish.types.HttpServerOptions.request_timeout_seconds: Option<f64>
@@ -2902,11 +2934,13 @@ field ish.types.Job.log_path: Option<String>
 field ish.types.Job.pgid: Option<i64>
 field ish.types.Job.pid: i64
 field ish.types.Job.run_id: Option<String>
-field ish.types.Job.signal: Option<i64>
+field ish.types.Job.signal: Option<String>
 field ish.types.Job.started_at: i64
 field ish.types.Job.state: JobState
 field ish.types.Job.tracking: JobTracking
 field ish.types.Job.unattributed: bool
+field ish.types.JobUsage.in_launching_run: UsageCounts
+field ish.types.JobUsage.total: UsageCounts
 field ish.types.JsonlCase.input: String
 field ish.types.LifecycleContext.duration_ms: Option<f64>
 field ish.types.LifecycleContext.ended_at_unix_ms: Option<i64>
@@ -3052,6 +3086,7 @@ field ish.types.McpServerSpec.command: String
 field ish.types.McpServerSpec.env: Vec<NameValue>
 field ish.types.McpServerSpec.headers: Vec<NameValue>
 field ish.types.McpServerSpec.name: String
+field ish.types.McpServerSpec.timeout: Option<f64>
 field ish.types.McpServerSpec.transport: McpTransport
 field ish.types.McpServerSpec.url: String
 field ish.types.McpToolError.kind: Json
@@ -3063,6 +3098,7 @@ field ish.types.McpTransportCallRequest.cancellation: Option<Cancellation>
 field ish.types.McpTransportCallRequest.params: Json
 field ish.types.McpTransportCallToolRequest.arguments: Json
 field ish.types.McpTransportCallToolRequest.name: String
+field ish.types.McpTransportCallToolResponse.parts: Vec<ContentPart>
 field ish.types.McpTransportCallToolResponse.text: String
 field ish.types.McpTransportGetPromptRequest.arguments: BTreeMap<String, String>
 field ish.types.McpTransportGetPromptRequest.name: String
@@ -3169,6 +3205,7 @@ field ish.types.ModelConfig.preserve_thinking: Option<bool>
 field ish.types.ModelConfig.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.ModelConfig.provider: Option<ProviderKind>
 field ish.types.ModelConfig.providers: Option<Vec<ModelProvider>>
+field ish.types.ModelConfig.reasoning_display: Option<String>
 field ish.types.ModelConfig.reasoning_effort: Option<String>
 field ish.types.ModelConfig.retry_attempts: Option<i64>
 field ish.types.ModelConfig.retry_backoff_base: Option<f64>
@@ -3195,6 +3232,7 @@ field ish.types.ModelConfigRequest.model: Option<String>
 field ish.types.ModelConfigRequest.preserve_thinking: Option<bool>
 field ish.types.ModelConfigRequest.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.ModelConfigRequest.provider: Option<ModelProviderKind>
+field ish.types.ModelConfigRequest.reasoning_display: String
 field ish.types.ModelConfigRequest.reasoning_effort: String
 field ish.types.ModelConfigRequest.retry_attempts: Option<i64>
 field ish.types.ModelConfigRequest.retry_backoff_base: Option<f64>
@@ -3230,6 +3268,7 @@ field ish.types.ModelDecideResponse.input_tokens: i64
 field ish.types.ModelDecideResponse.model: String
 field ish.types.ModelDecideResponse.output_tokens: i64
 field ish.types.ModelDecideResponse.provider: String
+field ish.types.ModelDecideResponse.warnings: Vec<Warning>
 field ish.types.ModelGenerateRequest.cancellation: Option<Cancellation>
 field ish.types.ModelGenerateRequest.messages: Vec<ChatMessage>
 field ish.types.ModelGenerateRequest.model: Option<String>
@@ -3261,6 +3300,7 @@ field ish.types.ModelProvider.model: String
 field ish.types.ModelProvider.preserve_thinking: Option<bool>
 field ish.types.ModelProvider.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProvider.provider: Option<ProviderKind>
+field ish.types.ModelProvider.reasoning_display: Option<String>
 field ish.types.ModelProvider.retry_attempts: Option<i64>
 field ish.types.ModelProvider.retry_backoff_base: Option<f64>
 field ish.types.ModelProvider.retry_backoff_max: Option<f64>
@@ -3283,6 +3323,7 @@ field ish.types.ModelProviderNormalizeRequest.model: String
 field ish.types.ModelProviderNormalizeRequest.preserve_thinking: Option<bool>
 field ish.types.ModelProviderNormalizeRequest.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.provider: String
+field ish.types.ModelProviderNormalizeRequest.reasoning_display: String
 field ish.types.ModelProviderNormalizeRequest.retry_attempts: Option<i64>
 field ish.types.ModelProviderNormalizeRequest.retry_backoff_base: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.retry_backoff_max: Option<f64>
@@ -3306,6 +3347,7 @@ field ish.types.ModelProviderNormalizeResponse.model: String
 field ish.types.ModelProviderNormalizeResponse.preserve_thinking: Option<bool>
 field ish.types.ModelProviderNormalizeResponse.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.provider: Option<String>
+field ish.types.ModelProviderNormalizeResponse.reasoning_display: Option<String>
 field ish.types.ModelProviderNormalizeResponse.retry_attempts: Option<i64>
 field ish.types.ModelProviderNormalizeResponse.retry_backoff_base: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.retry_backoff_max: Option<f64>
@@ -3352,13 +3394,17 @@ field ish.types.OperationResultTool.base_payload: Json
 field ish.types.OperationResultTool.extra: BTreeMap<String, Json>
 field ish.types.OperationResultTool.name: String
 field ish.types.OperationResultTool.operation: String
+field ish.types.OperationResultTool.result_parts_field: String
 field ish.types.OperationResultTool.result_text_field: String
 field ish.types.OperationTool.arguments_field: String
 field ish.types.OperationTool.base_payload: Json
 field ish.types.OperationTool.extra: BTreeMap<String, Json>
 field ish.types.OperationTool.name: String
 field ish.types.OperationTool.operation: String
+field ish.types.OperationTool.parameters: String
+field ish.types.OperationTool.result_parts_field: String
 field ish.types.OperationTool.result_text_field: String
+field ish.types.OperationTool.schema: Json
 field ish.types.OperationToolDescriptor.arguments_field: Option<String>
 field ish.types.OperationToolDescriptor.base_payload: Option<Json>
 field ish.types.OperationToolDescriptor.description: String
@@ -3374,6 +3420,7 @@ field ish.types.OperationToolDescriptor.raw_handles: Option<bool>
 field ish.types.OperationToolDescriptor.read_only: Option<bool>
 field ish.types.OperationToolDescriptor.requires_approval: Option<bool>
 field ish.types.OperationToolDescriptor.requires_skill: Option<String>
+field ish.types.OperationToolDescriptor.result_parts_field: Option<String>
 field ish.types.OperationToolDescriptor.result_text_field: Option<String>
 field ish.types.OperationToolDescriptor.return_direct: Option<bool>
 field ish.types.OperationToolDescriptor.schema: Json
@@ -3487,7 +3534,7 @@ field ish.types.PermissionRule.operations: Option<Vec<String>>
 field ish.types.PermissionRule.paths: Option<Vec<String>>
 field ish.types.PermissionsCheckFileToolRequest.path: String
 field ish.types.PermissionsCheckFileToolRequest.tool_name: String
-field ish.types.PermissionsCheckFileToolResponse.decision: Option<Json>
+field ish.types.PermissionsCheckFileToolResponse.decision: Json
 field ish.types.PermissionsCheckRequest.operation: Option<String>
 field ish.types.PermissionsCheckRequest.path: String
 field ish.types.PermissionsCheckResponse.allowed: bool
@@ -3501,8 +3548,10 @@ field ish.types.PermissionsCheckToolCallRequest.extra: BTreeMap<String, Json>
 field ish.types.PermissionsCheckToolCallRequest.input_payload: Json
 field ish.types.PermissionsCheckToolCallRequest.tool_name: String
 field ish.types.PermissionsCreateRequest.default_mode: Option<String>
+field ish.types.PermissionsCreateRequest.root_dir: String
 field ish.types.PermissionsCreateRequest.rules: Vec<PermissionRule>
 field ish.types.PermissionsDescribeResponse.default_mode: String
+field ish.types.PermissionsDescribeResponse.root_dir: Option<String>
 field ish.types.PermissionsDescribeResponse.rules: Vec<PermissionRule>
 field ish.types.PersistenceArgumentCheckRequest.argument: ArgumentSlot
 field ish.types.PersistenceArgumentCheckRequest.kind: ArgumentKind
@@ -3521,6 +3570,7 @@ field ish.types.PersistenceCreateResponse.db_path: Option<String>
 field ish.types.PersistenceCreateResponse.sqlite_busy_timeout_ms: Option<i64>
 field ish.types.PersistenceCreateResponse.sqlite_synchronous: Option<String>
 field ish.types.PersistenceCreateResponse.wal_mode: WalMode
+field ish.types.PersistenceCreateResponse.warnings: Vec<Warning>
 field ish.types.PersistenceFlushResponse.flushed: i64
 field ish.types.PersistenceInfoResponse.wal_mode: WalMode
 field ish.types.PersistenceIntentClaimIrreversibleRequest.intent: SideEffectIntent
@@ -3544,6 +3594,7 @@ field ish.types.PersistenceOpenConnectorRequest.mode: Option<WalMode>
 field ish.types.PersistenceOpenConnectorRequest.overflow_policy: Option<WalOverflowPolicy>
 field ish.types.PersistenceOpenConnectorRequest.scan_mode: bool
 field ish.types.PersistenceOpenConnectorRequest.workflow_adapter: bool
+field ish.types.PersistenceOpenConnectorResponse.warnings: Vec<Warning>
 field ish.types.PersistencePlanRunSpansRequest.extra: BTreeMap<String, Json>
 field ish.types.PersistencePlanRunSpansRequest.history: Vec<ChatMessage>
 field ish.types.PersistencePlanRunSpansRequest.model_usages: Vec<Json>
@@ -3559,6 +3610,7 @@ field ish.types.PersistenceResolveResponse.memory: bool
 field ish.types.PersistenceResolveResponse.sqlite_busy_timeout_ms: Option<i64>
 field ish.types.PersistenceResolveResponse.sqlite_synchronous: Option<String>
 field ish.types.PersistenceResolveResponse.wal_mode: WalMode
+field ish.types.PersistenceResolveResponse.warnings: Vec<Warning>
 field ish.types.PersistenceRingBufferStatsResponse.buffered: i64
 field ish.types.PersistenceRingBufferStatsResponse.capacity: i64
 field ish.types.PersistenceRingBufferStatsResponse.durable_seq: i64
@@ -3745,6 +3797,17 @@ field ish.types.ResumeClaim.updated_at: f64
 field ish.types.RunAssignment.assignment_id: String
 field ish.types.RunAssignment.case: EvalCase
 field ish.types.RunAssignment.index: i64
+field ish.types.RunSpent.completion_tokens: i64
+field ish.types.RunSpent.cost_estimate_complete: bool
+field ish.types.RunSpent.cost_usd: f64
+field ish.types.RunSpent.duration_ms: f64
+field ish.types.RunSpent.max_cost_usd: Option<f64>
+field ish.types.RunSpent.max_total_tokens: Option<i64>
+field ish.types.RunSpent.max_turns: Option<i64>
+field ish.types.RunSpent.prompt_tokens: i64
+field ish.types.RunSpent.reasoning_tokens: i64
+field ish.types.RunSpent.tool_calls: i64
+field ish.types.RunSpent.turns: i64
 field ish.types.RunVerification.expected_artifacts: Vec<String>
 field ish.types.RunVerification.missing_artifacts: Vec<String>
 field ish.types.RunVerification.status: VerificationStatus
@@ -3901,6 +3964,7 @@ field ish.types.SandboxReadRequest.limit: Option<i64>
 field ish.types.SandboxReadRequest.offset: Option<i64>
 field ish.types.SandboxReadRequest.path: String
 field ish.types.SandboxReadResponse.output: String
+field ish.types.SandboxReadResponse.parts: Option<Vec<ContentPart>>
 field ish.types.SandboxResolveRequest.path: String
 field ish.types.SandboxResolveResponse.path: String
 field ish.types.SandboxToolsRequest.tool: String
@@ -4125,12 +4189,18 @@ field ish.types.SessionEventsResponse.stream: String
 field ish.types.SessionHttpAddressResponse.host: String
 field ish.types.SessionHttpAddressResponse.port: i64
 field ish.types.SessionHttpAddressResponse.url: String
+field ish.types.SessionHttpServerOptions.allow_private_mcp_servers: Option<bool>
+field ish.types.SessionHttpServerOptions.allow_session_cwd: Option<bool>
+field ish.types.SessionHttpServerOptions.allow_stdio_mcp_servers: Option<bool>
 field ish.types.SessionHttpServerOptions.auth_token: String
 field ish.types.SessionHttpServerOptions.host: String
 field ish.types.SessionHttpServerOptions.keepalive_seconds: Option<f64>
 field ish.types.SessionHttpServerOptions.max_body_bytes: Option<i64>
+field ish.types.SessionHttpServerOptions.max_connections: Option<i64>
+field ish.types.SessionHttpServerOptions.max_sessions: Option<i64>
 field ish.types.SessionHttpServerOptions.port: Option<i64>
 field ish.types.SessionHttpServerOptions.request_timeout_seconds: Option<f64>
+field ish.types.SessionHttpServerOptions.session_idle_seconds: Option<f64>
 field ish.types.SessionJobsResponse.jobs: Vec<Job>
 field ish.types.SessionLoadRequest.mcp_servers: Option<Vec<McpServerSpec>>
 field ish.types.SessionLoadRequest.session_id: String
@@ -4350,6 +4420,7 @@ field ish.types.StoredSideEffectIntent.tool_name: String
 field ish.types.StoredSideEffectIntent.updated_at: f64
 field ish.types.StreamDemandValidateRequest.demand: i64
 field ish.types.StreamDemandValidateResponse.demand: i64
+field ish.types.StreamEvent.attempt: Option<i64>
 field ish.types.StreamEvent.data: Json
 field ish.types.StreamEvent.event_id: Option<String>
 field ish.types.StreamEvent.event_type: String
@@ -4521,9 +4592,16 @@ field ish.types.TransactionalSideEffectRunRequest.intent_id: String
 field ish.types.TransactionalSideEffectRunRequest.status_lookup: Option<ToolHandler>
 field ish.types.TransactionalSideEffectRunRequest.step_id: String
 field ish.types.TransactionalSideEffectRunRequest.tool_name: String
+field ish.types.UsageCounts.completion_tokens: i64
+field ish.types.UsageCounts.cost_estimate_complete: bool
+field ish.types.UsageCounts.cost_usd: f64
+field ish.types.UsageCounts.prompt_tokens: i64
+field ish.types.UsageCounts.reasoning_tokens: i64
+field ish.types.UsageCounts.total_tokens: i64
 field ish.types.Warning.code: String
 field ish.types.Warning.message: String
 field ish.types.WebFetchPageRequest.allow_private_hosts: bool
+field ish.types.WebFetchPageRequest.cancellation: Option<Cancellation>
 field ish.types.WebFetchPageRequest.max_chars: Option<i64>
 field ish.types.WebFetchPageRequest.max_redirects: Option<i64>
 field ish.types.WebFetchPageRequest.max_response_bytes: Option<i64>
@@ -4791,6 +4869,7 @@ fn ish.Agent::skip_rust_deref(mut self, value: impl Into<bool>) -> Agent
 fn ish.Agent::sovereign(mut self, value: impl Into<bool>) -> Agent
 fn ish.Agent::speculative_draft_model(mut self, value: impl Into<ModelConfig>) -> Agent
 fn ish.Agent::speculative_gate(mut self, value: impl Into<String>) -> Agent
+fn ish.Agent::spent(mut self, value: impl Into<RunSpent>) -> Agent
 fn ish.Agent::start_session(&self) -> Result<AgentSession, Error>
 fn ish.Agent::start_session_with(&self, request: SessionStartRequest) -> Result<AgentSession, Error>
 fn ish.Agent::stream(&self, prompt: impl Into<String>) -> Result<AgentStream, Error>
@@ -4969,6 +5048,7 @@ fn ish.ControlPlaneServer::new(opts: ControlPlaneServerOptions) -> Result<Contro
 fn ish.ControlPlaneServer::status(&self) -> Result<ControlPlaneStatus, Error>
 fn ish.ControlPlaneServer::stop(&self) -> Result<ControlPlaneStopResult, Error>
 fn ish.ControlPlaneServer::stop_with(&self, request: ControlPlaneStopRequest) -> Result<ControlPlaneStopResult, Error>
+fn ish.ControlPlaneServer::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.ControlPlaneServerOptions::admin_api_key(mut self, value: impl Into<String>) -> ControlPlaneServerOptions
 fn ish.ControlPlaneServerOptions::blob_dir(mut self, value: impl Into<String>) -> ControlPlaneServerOptions
 fn ish.ControlPlaneServerOptions::cors_origin(mut self, value: impl Into<String>) -> ControlPlaneServerOptions
@@ -5132,6 +5212,7 @@ fn ish.HttpServerOptionsInit::handler_timeout_ms(mut self, value: impl Into<i64>
 fn ish.HttpServerOptionsInit::host(mut self, value: impl Into<String>) -> HttpServerOptionsInit
 fn ish.HttpServerOptionsInit::keepalive_seconds(mut self, value: impl Into<f64>) -> HttpServerOptionsInit
 fn ish.HttpServerOptionsInit::max_body_bytes(mut self, value: impl Into<i64>) -> HttpServerOptionsInit
+fn ish.HttpServerOptionsInit::max_connections(mut self, value: impl Into<i64>) -> HttpServerOptionsInit
 fn ish.HttpServerOptionsInit::new() -> HttpServerOptionsInit
 fn ish.HttpServerOptionsInit::port(mut self, value: impl Into<i64>) -> HttpServerOptionsInit
 fn ish.HttpServerOptionsInit::public_base_url(mut self, value: impl Into<String>) -> HttpServerOptionsInit
@@ -5150,6 +5231,7 @@ fn ish.Mailbox::pop(&self) -> Result<Option<MailboxMessage>, Error>
 fn ish.Mailbox::send(&self, topic: impl Into<String>, payload_: impl Into<Json>) -> Result<i64, Error>
 fn ish.Mailbox::send_with(&self, topic: impl Into<String>, payload_: impl Into<Json>, request: EventsMailboxSendRequest) -> Result<i64, Error>
 fn ish.Mailbox::stats(&self) -> Result<EventsMailboxStatsResponse, Error>
+fn ish.Mailbox::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.MailboxOptions::max_message_bytes(mut self, value: impl Into<i64>) -> MailboxOptions
 fn ish.MailboxOptions::max_queue_bytes(mut self, value: impl Into<i64>) -> MailboxOptions
 fn ish.MailboxOptions::max_queue_messages(mut self, value: impl Into<i64>) -> MailboxOptions
@@ -5159,8 +5241,8 @@ fn ish.MailboxOptions::overflow_policy(mut self, value: impl Into<OverflowPolicy
 fn ish.MailboxOptions::path(mut self, value: impl Into<String>) -> MailboxOptions
 fn ish.MailboxOptions::sqlite_synchronous(mut self, value: impl Into<String>) -> MailboxOptions
 fn ish.MailboxOptions::tenant_id(mut self, value: impl Into<String>) -> MailboxOptions
-fn ish.McpClient::call_tool(&self, name: impl Into<String>) -> Result<String, Error>
-fn ish.McpClient::call_tool_with(&self, name: impl Into<String>, request: McpTransportCallToolRequest) -> Result<String, Error>
+fn ish.McpClient::call_tool(&self, name: impl Into<String>) -> Result<McpTransportCallToolResponse, Error>
+fn ish.McpClient::call_tool_with(&self, name: impl Into<String>, request: McpTransportCallToolRequest) -> Result<McpTransportCallToolResponse, Error>
 fn ish.McpClient::close(&self) -> Result<(), Error>
 fn ish.McpClient::new(opts: McpClientOptions) -> Result<McpClient, Error>
 fn ish.McpClient::notify(&self, method: impl Into<String>) -> Result<(), Error>
@@ -5251,6 +5333,7 @@ fn ish.ModelConfig::preserve_thinking(mut self, value: impl Into<bool>) -> Model
 fn ish.ModelConfig::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> ModelConfig
 fn ish.ModelConfig::provider(mut self, value: impl Into<ProviderKind>) -> ModelConfig
 fn ish.ModelConfig::providers(mut self, value: impl IntoIterator<Item = impl Into<ModelProvider>>) -> ModelConfig
+fn ish.ModelConfig::reasoning_display(mut self, value: impl Into<String>) -> ModelConfig
 fn ish.ModelConfig::reasoning_effort(mut self, value: impl Into<String>) -> ModelConfig
 fn ish.ModelConfig::retry_attempts(mut self, value: impl Into<i64>) -> ModelConfig
 fn ish.ModelConfig::retry_backoff_base(mut self, value: impl Into<f64>) -> ModelConfig
@@ -5298,7 +5381,7 @@ fn ish.OtelExporterOptions::secret_key(mut self, value: impl Into<String>) -> Ot
 fn ish.OtelExporterOptions::service_name(mut self, value: impl Into<String>) -> OtelExporterOptions
 fn ish.OtelExporterOptions::trace_export_data(mut self, value: impl Into<String>) -> OtelExporterOptions
 fn ish.Permissions::check(&self, path: impl Into<String>) -> Result<PermissionsCheckResponse, Error>
-fn ish.Permissions::check_file_tool(&self, tool_name: impl Into<String>, path: impl Into<String>) -> Result<Option<Json>, Error>
+fn ish.Permissions::check_file_tool(&self, tool_name: impl Into<String>, path: impl Into<String>) -> Result<Json, Error>
 fn ish.Permissions::check_tool_call(&self, tool_name: impl Into<String>, input_payload: impl Into<Json>) -> Result<PermissionsCheckToolCallResponse, Error>
 fn ish.Permissions::check_with(&self, path: impl Into<String>, request: PermissionsCheckRequest) -> Result<PermissionsCheckResponse, Error>
 fn ish.Permissions::close(&self) -> Result<(), Error>
@@ -5306,6 +5389,7 @@ fn ish.Permissions::describe(&self) -> Result<PermissionsDescribeResponse, Error
 fn ish.Permissions::new(opts: PermissionsOptions) -> Result<Permissions, Error>
 fn ish.PermissionsOptions::default_mode(mut self, value: impl Into<String>) -> PermissionsOptions
 fn ish.PermissionsOptions::new() -> PermissionsOptions
+fn ish.PermissionsOptions::root_dir(mut self, value: impl Into<String>) -> PermissionsOptions
 fn ish.PermissionsOptions::rules(mut self, value: impl IntoIterator<Item = impl Into<PermissionRule>>) -> PermissionsOptions
 fn ish.Persistence::await_durable_ack(&self, seq: impl Into<i64>) -> Result<PersistenceAwaitDurableAckResponse, Error>
 fn ish.Persistence::await_durable_ack_with(&self, seq: impl Into<i64>, request: PersistenceAwaitDurableAckRequest) -> Result<PersistenceAwaitDurableAckResponse, Error>
@@ -5343,6 +5427,7 @@ fn ish.Persistence::traces(&self) -> Result<Vec<TraceSummary>, Error>
 fn ish.Persistence::traces_with(&self, request: PersistenceTraceListRequest) -> Result<Vec<TraceSummary>, Error>
 fn ish.Persistence::update_intent_status(&self, intent_id: impl Into<String>, status: impl Into<SideEffectStatus>) -> Result<i64, Error>
 fn ish.Persistence::update_intent_status_with(&self, intent_id: impl Into<String>, status: impl Into<SideEffectStatus>, request: PersistenceIntentUpdateRequest) -> Result<i64, Error>
+fn ish.Persistence::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.Persistence::workflows(&self) -> Result<Vec<WorkflowSummary>, Error>
 fn ish.Persistence::workflows_with(&self, request: PersistenceWorkflowListRequest) -> Result<Vec<WorkflowSummary>, Error>
 fn ish.PersistenceOptions::capacity(mut self, value: impl Into<i64>) -> PersistenceOptions
@@ -5480,6 +5565,7 @@ fn ish.Skills::register(&self, name: impl Into<String>, content: impl Into<Strin
 fn ish.Skills::register_with(&self, name: impl Into<String>, content: impl Into<String>, request: SkillsRegisterRequest) -> Result<(), Error>
 fn ish.Skills::search(&self, query: impl Into<String>) -> Result<SkillsSearchResponse, Error>
 fn ish.Skills::search_with(&self, query: impl Into<String>, request: SkillsSearchRequest) -> Result<SkillsSearchResponse, Error>
+fn ish.StreamEvent::attempt(mut self, value: impl Into<i64>) -> StreamEvent
 fn ish.StreamEvent::data(mut self, value: impl Into<Json>) -> StreamEvent
 fn ish.StreamEvent::event_id(mut self, value: impl Into<String>) -> StreamEvent
 fn ish.StreamEvent::event_type(mut self, value: impl Into<String>) -> StreamEvent
@@ -5514,6 +5600,7 @@ fn ish.Tool::raw_handles(mut self, value: impl Into<bool>) -> Tool
 fn ish.Tool::read_only(mut self, value: impl Into<bool>) -> Tool
 fn ish.Tool::requires_approval(mut self, value: impl Into<bool>) -> Tool
 fn ish.Tool::requires_skill(mut self, value: impl Into<String>) -> Tool
+fn ish.Tool::result_parts_field(mut self, value: impl Into<String>) -> Tool
 fn ish.Tool::result_text_field(mut self, value: impl Into<String>) -> Tool
 fn ish.Tool::return_direct(mut self, value: impl Into<bool>) -> Tool
 fn ish.Tool::schema(mut self, value: impl Into<Json>) -> Tool
@@ -5593,6 +5680,11 @@ fn ish.errors.CheckpointError::code(&self) -> Option<&str>
 fn ish.errors.CheckpointError::message(&self) -> &str
 fn ish.errors.CheckpointError::new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError
 fn ish.errors.CheckpointError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.ChunkRefusedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.ChunkRefusedError::code(&self) -> Option<&str>
+fn ish.errors.ChunkRefusedError::message(&self) -> &str
+fn ish.errors.ChunkRefusedError::new(message: impl Into<String>, details: ChunkRefusedDetails) -> ChunkRefusedError
+fn ish.errors.ChunkRefusedError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.CircularDelegationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.CircularDelegationError::code(&self) -> Option<&str>
 fn ish.errors.CircularDelegationError::message(&self) -> &str
@@ -5708,6 +5800,11 @@ fn ish.errors.IshError::code(&self) -> Option<&str>
 fn ish.errors.IshError::message(&self) -> &str
 fn ish.errors.IshError::new(message: impl Into<String>, code: Option<&str>, details: serde_json::Map<String, Json>, cause: Option<Cause>) -> IshError
 fn ish.errors.IshError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.JobNotEndedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.JobNotEndedError::code(&self) -> Option<&str>
+fn ish.errors.JobNotEndedError::message(&self) -> &str
+fn ish.errors.JobNotEndedError::new(message: impl Into<String>, details: JobNotEndedDetails) -> JobNotEndedError
+fn ish.errors.JobNotEndedError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.JobNotFoundError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.JobNotFoundError::code(&self) -> Option<&str>
 fn ish.errors.JobNotFoundError::message(&self) -> &str
@@ -5818,6 +5915,11 @@ fn ish.errors.StructuredOutputConfigurationError::code(&self) -> Option<&str>
 fn ish.errors.StructuredOutputConfigurationError::message(&self) -> &str
 fn ish.errors.StructuredOutputConfigurationError::new(message: impl Into<String>, details: StructuredOutputConfigurationDetails) -> StructuredOutputConfigurationError
 fn ish.errors.StructuredOutputConfigurationError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.StructuredOutputInvalidError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.StructuredOutputInvalidError::code(&self) -> Option<&str>
+fn ish.errors.StructuredOutputInvalidError::message(&self) -> &str
+fn ish.errors.StructuredOutputInvalidError::new(message: impl Into<String>, details: StructuredOutputInvalidDetails) -> StructuredOutputInvalidError
+fn ish.errors.StructuredOutputInvalidError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.ToolDispatchError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.ToolDispatchError::code(&self) -> Option<&str>
 fn ish.errors.ToolDispatchError::message(&self) -> &str
@@ -5836,7 +5938,7 @@ fn ish.errors.TraceError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.UnclassifiedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.UnclassifiedError::code(&self) -> Option<&str>
 fn ish.errors.UnclassifiedError::message(&self) -> &str
-fn ish.errors.UnclassifiedError::new(message: impl Into<String>) -> UnclassifiedError
+fn ish.errors.UnclassifiedError::new(message: impl Into<String>, details: UnclassifiedDetails) -> UnclassifiedError
 fn ish.errors.UnclassifiedError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.UnimplementedError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.UnimplementedError::code(&self) -> Option<&str>
@@ -6000,6 +6102,7 @@ fn ish.types.AgentResumePlanResponse::approved(mut self, value: impl Into<bool>)
 fn ish.types.AgentResumePlanResponse::history(mut self, value: impl IntoIterator<Item = impl Into<ChatMessage>>) -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::new() -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::snapshot_id(mut self, value: impl Into<String>) -> types.AgentResumePlanResponse
+fn ish.types.AgentResumePlanResponse::spent(mut self, value: impl Into<RunSpent>) -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::status(mut self, value: impl Into<String>) -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::step_index(mut self, value: impl Into<i64>) -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::trace_id(mut self, value: impl Into<String>) -> types.AgentResumePlanResponse
@@ -6086,6 +6189,7 @@ fn ish.types.AgentRunRequest::skip_rust_deref(mut self, value: impl Into<bool>) 
 fn ish.types.AgentRunRequest::sovereign(mut self, value: impl Into<bool>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::speculative_draft_model(mut self, value: impl Into<ModelConfig>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::speculative_gate(mut self, value: impl Into<String>) -> types.AgentRunRequest
+fn ish.types.AgentRunRequest::spent(mut self, value: impl Into<RunSpent>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::stream_handle(mut self, value: impl Into<String>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::structured_output_retries(mut self, value: impl Into<i64>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::structured_output_schema(mut self, value: impl Into<Json>) -> types.AgentRunRequest
@@ -6293,6 +6397,7 @@ fn ish.types.ApprovalResumePersistReapprovalRequest::new() -> types.ApprovalResu
 fn ish.types.ApprovalResumePersistReapprovalRequest::previous_snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumePersistReapprovalRequest
 fn ish.types.ApprovalResumePersistReapprovalRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumePersistReapprovalRequest
 fn ish.types.ApprovalResumePersistReapprovalRequest::source_data(mut self, value: impl Into<Json>) -> types.ApprovalResumePersistReapprovalRequest
+fn ish.types.ApprovalResumePersistReapprovalRequest::spent(mut self, value: impl Into<RunSpent>) -> types.ApprovalResumePersistReapprovalRequest
 fn ish.types.ApprovalResumePersistReapprovalRequest::trace_id(mut self, value: impl Into<String>) -> types.ApprovalResumePersistReapprovalRequest
 fn ish.types.ApprovalResumePersistReapprovalResponse::new() -> types.ApprovalResumePersistReapprovalResponse
 fn ish.types.ApprovalResumePersistReapprovalResponse::saved(mut self, value: impl Into<Json>) -> types.ApprovalResumePersistReapprovalResponse
@@ -6348,6 +6453,7 @@ fn ish.types.ApprovalResumeSessionSettleRequest::next_snapshot_id(mut self, valu
 fn ish.types.ApprovalResumeSessionSettleRequest::outcome(mut self, value: impl Into<ResumeOutcome>) -> types.ApprovalResumeSessionSettleRequest
 fn ish.types.ApprovalResumeSessionSettleRequest::previous_snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionSettleRequest
 fn ish.types.ApprovalResumeSessionSettleRequest::source_data(mut self, value: impl Into<Json>) -> types.ApprovalResumeSessionSettleRequest
+fn ish.types.ApprovalResumeSessionSettleRequest::spent(mut self, value: impl Into<RunSpent>) -> types.ApprovalResumeSessionSettleRequest
 fn ish.types.ApprovalResumeSessionSettleRequest::trace_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionSettleRequest
 fn ish.types.ApprovalResumeSessionSettleResponse::new() -> types.ApprovalResumeSessionSettleResponse
 fn ish.types.ApprovalResumeSessionSettleResponse::settled(mut self, value: impl Into<bool>) -> types.ApprovalResumeSessionSettleResponse
@@ -6371,6 +6477,7 @@ fn ish.types.ApprovalResumeSettleRequest::outcome(mut self, value: impl Into<Res
 fn ish.types.ApprovalResumeSettleRequest::previous_snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSettleRequest
 fn ish.types.ApprovalResumeSettleRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSettleRequest
 fn ish.types.ApprovalResumeSettleRequest::source_data(mut self, value: impl Into<Json>) -> types.ApprovalResumeSettleRequest
+fn ish.types.ApprovalResumeSettleRequest::spent(mut self, value: impl Into<RunSpent>) -> types.ApprovalResumeSettleRequest
 fn ish.types.ApprovalResumeSettleRequest::trace_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSettleRequest
 fn ish.types.ApprovalResumeSettleResponse::new() -> types.ApprovalResumeSettleResponse
 fn ish.types.ApprovalResumeSettleResponse::settled(mut self, value: impl Into<bool>) -> types.ApprovalResumeSettleResponse
@@ -6437,6 +6544,7 @@ fn ish.types.AsyncJob::result(mut self, value: impl Into<String>) -> types.Async
 fn ish.types.AsyncJob::started_at(mut self, value: impl Into<f64>) -> types.AsyncJob
 fn ish.types.AsyncJob::status(mut self, value: impl Into<String>) -> types.AsyncJob
 fn ish.types.AsyncJob::subagent_name(mut self, value: impl Into<String>) -> types.AsyncJob
+fn ish.types.AsyncJob::usage(mut self, value: impl Into<JobUsage>) -> types.AsyncJob
 fn ish.types.AsyncJobFormatRequest::action(mut self, value: impl Into<String>) -> types.AsyncJobFormatRequest
 fn ish.types.AsyncJobFormatRequest::available(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AsyncJobFormatRequest
 fn ish.types.AsyncJobFormatRequest::job(mut self, value: impl Into<Json>) -> types.AsyncJobFormatRequest
@@ -6495,6 +6603,7 @@ fn ish.types.AsyncJobsCreateRequest::new() -> types.AsyncJobsCreateRequest
 fn ish.types.AsyncJobsCreateRequest::sqlite_synchronous(mut self, value: impl Into<String>) -> types.AsyncJobsCreateRequest
 fn ish.types.AsyncJobsCreateResponse::new() -> types.AsyncJobsCreateResponse
 fn ish.types.AsyncJobsCreateResponse::sqlite_synchronous(mut self, value: impl Into<String>) -> types.AsyncJobsCreateResponse
+fn ish.types.AsyncJobsCreateResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.AsyncJobsCreateResponse
 fn ish.types.AsyncJobsFailClaimedRequest::claim_token(mut self, value: impl Into<String>) -> types.AsyncJobsFailClaimedRequest
 fn ish.types.AsyncJobsFailClaimedRequest::error(mut self, value: impl Into<String>) -> types.AsyncJobsFailClaimedRequest
 fn ish.types.AsyncJobsFailClaimedRequest::job_id(mut self, value: impl Into<String>) -> types.AsyncJobsFailClaimedRequest
@@ -6526,6 +6635,7 @@ fn ish.types.AsyncJobsOpenFleetRequest::sqlite_synchronous(mut self, value: impl
 fn ish.types.AsyncJobsOpenFleetRequest::subagents(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AsyncJobsOpenFleetRequest
 fn ish.types.AsyncJobsOpenFleetResponse::max_concurrency(mut self, value: impl Into<i64>) -> types.AsyncJobsOpenFleetResponse
 fn ish.types.AsyncJobsOpenFleetResponse::new() -> types.AsyncJobsOpenFleetResponse
+fn ish.types.AsyncJobsOpenFleetResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.AsyncJobsOpenFleetResponse
 fn ish.types.AsyncJobsReconcileRequest::detail(mut self, value: impl Into<String>) -> types.AsyncJobsReconcileRequest
 fn ish.types.AsyncJobsReconcileRequest::job_id(mut self, value: impl Into<String>) -> types.AsyncJobsReconcileRequest
 fn ish.types.AsyncJobsReconcileRequest::new() -> types.AsyncJobsReconcileRequest
@@ -6940,6 +7050,7 @@ fn ish.types.ControlPlaneStartResult::host(mut self, value: impl Into<String>) -
 fn ish.types.ControlPlaneStartResult::new() -> types.ControlPlaneStartResult
 fn ish.types.ControlPlaneStartResult::port(mut self, value: impl Into<i64>) -> types.ControlPlaneStartResult
 fn ish.types.ControlPlaneStartResult::url(mut self, value: impl Into<String>) -> types.ControlPlaneStartResult
+fn ish.types.ControlPlaneStartResult::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.ControlPlaneStartResult
 fn ish.types.ControlPlaneStartResult::workspace(mut self, value: impl Into<String>) -> types.ControlPlaneStartResult
 fn ish.types.ControlPlaneStatus::address(mut self, value: impl Into<String>) -> types.ControlPlaneStatus
 fn ish.types.ControlPlaneStatus::host(mut self, value: impl Into<String>) -> types.ControlPlaneStatus
@@ -7172,6 +7283,7 @@ fn ish.types.DelegationState::chain(mut self, value: impl IntoIterator<Item = im
 fn ish.types.DelegationState::depth(mut self, value: impl Into<i64>) -> types.DelegationState
 fn ish.types.DelegationState::max_depth(mut self, value: impl Into<i64>) -> types.DelegationState
 fn ish.types.DelegationState::new() -> types.DelegationState
+fn ish.types.DelegationState::usage_scope(mut self, value: impl Into<String>) -> types.DelegationState
 fn ish.types.DeliveryGap::first_missing_sequence(mut self, value: impl Into<i64>) -> types.DeliveryGap
 fn ish.types.DeliveryGap::gap_count(mut self, value: impl Into<i64>) -> types.DeliveryGap
 fn ish.types.DeliveryGap::last_missing_sequence(mut self, value: impl Into<i64>) -> types.DeliveryGap
@@ -7617,6 +7729,7 @@ fn ish.types.EventsMailboxCreateRequest::tenant_id(mut self, value: impl Into<St
 fn ish.types.EventsMailboxCreateResponse::new() -> types.EventsMailboxCreateResponse
 fn ish.types.EventsMailboxCreateResponse::quota(mut self, value: impl Into<MailboxQuota>) -> types.EventsMailboxCreateResponse
 fn ish.types.EventsMailboxCreateResponse::sqlite_synchronous(mut self, value: impl Into<String>) -> types.EventsMailboxCreateResponse
+fn ish.types.EventsMailboxCreateResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.EventsMailboxCreateResponse
 fn ish.types.EventsMailboxDeliveryGapsRequest::new() -> types.EventsMailboxDeliveryGapsRequest
 fn ish.types.EventsMailboxDeliveryGapsResponse::delivery_gaps(mut self, value: impl IntoIterator<Item = impl Into<DeliveryGap>>) -> types.EventsMailboxDeliveryGapsResponse
 fn ish.types.EventsMailboxDeliveryGapsResponse::new() -> types.EventsMailboxDeliveryGapsResponse
@@ -7703,6 +7816,7 @@ fn ish.types.ExecutorSupport::new() -> types.ExecutorSupport
 fn ish.types.FileEdit::new() -> types.FileEdit
 fn ish.types.FileEdit::new_string(mut self, value: impl Into<String>) -> types.FileEdit
 fn ish.types.FileEdit::old_string(mut self, value: impl Into<String>) -> types.FileEdit
+fn ish.types.FleetSubagentRequest::delegation(mut self, value: impl Into<DelegationState>) -> types.FleetSubagentRequest
 fn ish.types.FleetSubagentRequest::job_id(mut self, value: impl Into<String>) -> types.FleetSubagentRequest
 fn ish.types.FleetSubagentRequest::new() -> types.FleetSubagentRequest
 fn ish.types.FleetSubagentRequest::prompt(mut self, value: impl Into<String>) -> types.FleetSubagentRequest
@@ -7758,6 +7872,10 @@ fn ish.types.GuardrailViolation::type(mut self, value: impl Into<GuardrailErrorT
 fn ish.types.HandleCloseRequest::new() -> types.HandleCloseRequest
 fn ish.types.HandleCloseResponse::closed(mut self, value: impl Into<bool>) -> types.HandleCloseResponse
 fn ish.types.HandleCloseResponse::new() -> types.HandleCloseResponse
+fn ish.types.HandleCloseResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.HandleCloseResponse
+fn ish.types.HandleReleaseRequest::new() -> types.HandleReleaseRequest
+fn ish.types.HandleReleaseResponse::closed(mut self, value: impl Into<bool>) -> types.HandleReleaseResponse
+fn ish.types.HandleReleaseResponse::new() -> types.HandleReleaseResponse
 fn ish.types.HandlerOperation::as_str(&self) -> &str
 fn ish.types.HostCallbackOpenRequest::handler(mut self, value: impl Into<String>) -> types.HostCallbackOpenRequest
 fn ish.types.HostCallbackOpenRequest::new() -> types.HostCallbackOpenRequest
@@ -7911,6 +8029,7 @@ fn ish.types.HttpServerOptions::handler_timeout_ms(mut self, value: impl Into<i6
 fn ish.types.HttpServerOptions::host(mut self, value: impl Into<String>) -> types.HttpServerOptions
 fn ish.types.HttpServerOptions::keepalive_seconds(mut self, value: impl Into<f64>) -> types.HttpServerOptions
 fn ish.types.HttpServerOptions::max_body_bytes(mut self, value: impl Into<i64>) -> types.HttpServerOptions
+fn ish.types.HttpServerOptions::max_connections(mut self, value: impl Into<i64>) -> types.HttpServerOptions
 fn ish.types.HttpServerOptions::new() -> types.HttpServerOptions
 fn ish.types.HttpServerOptions::port(mut self, value: impl Into<i64>) -> types.HttpServerOptions
 fn ish.types.HttpServerOptions::public_base_url(mut self, value: impl Into<String>) -> types.HttpServerOptions
@@ -7952,7 +8071,7 @@ fn ish.types.Job::new() -> types.Job
 fn ish.types.Job::pgid(mut self, value: impl Into<i64>) -> types.Job
 fn ish.types.Job::pid(mut self, value: impl Into<i64>) -> types.Job
 fn ish.types.Job::run_id(mut self, value: impl Into<String>) -> types.Job
-fn ish.types.Job::signal(mut self, value: impl Into<i64>) -> types.Job
+fn ish.types.Job::signal(mut self, value: impl Into<String>) -> types.Job
 fn ish.types.Job::started_at(mut self, value: impl Into<i64>) -> types.Job
 fn ish.types.Job::state(mut self, value: impl Into<JobState>) -> types.Job
 fn ish.types.Job::tracking(mut self, value: impl Into<JobTracking>) -> types.Job
@@ -7961,6 +8080,9 @@ fn ish.types.JobAction::as_str(&self) -> &str
 fn ish.types.JobState::as_str(&self) -> &str
 fn ish.types.JobStatus::as_str(&self) -> &str
 fn ish.types.JobTracking::as_str(&self) -> &str
+fn ish.types.JobUsage::in_launching_run(mut self, value: impl Into<UsageCounts>) -> types.JobUsage
+fn ish.types.JobUsage::new() -> types.JobUsage
+fn ish.types.JobUsage::total(mut self, value: impl Into<UsageCounts>) -> types.JobUsage
 fn ish.types.JsonlCase::input(mut self, value: impl Into<String>) -> types.JsonlCase
 fn ish.types.JsonlCase::new() -> types.JsonlCase
 fn ish.types.LifecycleContext::duration_ms(mut self, value: impl Into<f64>) -> types.LifecycleContext
@@ -8154,6 +8276,7 @@ fn ish.types.McpServerSpec::env(mut self, value: impl IntoIterator<Item = impl I
 fn ish.types.McpServerSpec::headers(mut self, value: impl IntoIterator<Item = impl Into<NameValue>>) -> types.McpServerSpec
 fn ish.types.McpServerSpec::name(mut self, value: impl Into<String>) -> types.McpServerSpec
 fn ish.types.McpServerSpec::new() -> types.McpServerSpec
+fn ish.types.McpServerSpec::timeout(mut self, value: impl Into<f64>) -> types.McpServerSpec
 fn ish.types.McpServerSpec::transport(mut self, value: impl Into<McpTransport>) -> types.McpServerSpec
 fn ish.types.McpServerSpec::url(mut self, value: impl Into<String>) -> types.McpServerSpec
 fn ish.types.McpToolError::kind(mut self, value: impl Into<Json>) -> types.McpToolError
@@ -8174,6 +8297,7 @@ fn ish.types.McpTransportCallToolRequest::arguments(mut self, value: impl Into<J
 fn ish.types.McpTransportCallToolRequest::name(mut self, value: impl Into<String>) -> types.McpTransportCallToolRequest
 fn ish.types.McpTransportCallToolRequest::new() -> types.McpTransportCallToolRequest
 fn ish.types.McpTransportCallToolResponse::new() -> types.McpTransportCallToolResponse
+fn ish.types.McpTransportCallToolResponse::parts(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.McpTransportCallToolResponse
 fn ish.types.McpTransportCallToolResponse::text(mut self, value: impl Into<String>) -> types.McpTransportCallToolResponse
 fn ish.types.McpTransportGetPromptRequest::arguments(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> types.McpTransportGetPromptRequest
 fn ish.types.McpTransportGetPromptRequest::name(mut self, value: impl Into<String>) -> types.McpTransportGetPromptRequest
@@ -8339,6 +8463,7 @@ fn ish.types.ModelConfig::preserve_thinking(mut self, value: impl Into<bool>) ->
 fn ish.types.ModelConfig::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelConfig
 fn ish.types.ModelConfig::provider(mut self, value: impl Into<ProviderKind>) -> types.ModelConfig
 fn ish.types.ModelConfig::providers(mut self, value: impl IntoIterator<Item = impl Into<ModelProvider>>) -> types.ModelConfig
+fn ish.types.ModelConfig::reasoning_display(mut self, value: impl Into<String>) -> types.ModelConfig
 fn ish.types.ModelConfig::reasoning_effort(mut self, value: impl Into<String>) -> types.ModelConfig
 fn ish.types.ModelConfig::retry_attempts(mut self, value: impl Into<i64>) -> types.ModelConfig
 fn ish.types.ModelConfig::retry_backoff_base(mut self, value: impl Into<f64>) -> types.ModelConfig
@@ -8366,6 +8491,7 @@ fn ish.types.ModelConfigRequest::new() -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::preserve_thinking(mut self, value: impl Into<bool>) -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::provider(mut self, value: impl Into<ModelProviderKind>) -> types.ModelConfigRequest
+fn ish.types.ModelConfigRequest::reasoning_display(mut self, value: impl Into<String>) -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::reasoning_effort(mut self, value: impl Into<String>) -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::retry_attempts(mut self, value: impl Into<i64>) -> types.ModelConfigRequest
 fn ish.types.ModelConfigRequest::retry_backoff_base(mut self, value: impl Into<f64>) -> types.ModelConfigRequest
@@ -8404,6 +8530,7 @@ fn ish.types.ModelDecideResponse::model(mut self, value: impl Into<String>) -> t
 fn ish.types.ModelDecideResponse::new() -> types.ModelDecideResponse
 fn ish.types.ModelDecideResponse::output_tokens(mut self, value: impl Into<i64>) -> types.ModelDecideResponse
 fn ish.types.ModelDecideResponse::provider(mut self, value: impl Into<String>) -> types.ModelDecideResponse
+fn ish.types.ModelDecideResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.ModelDecideResponse
 fn ish.types.ModelGenerateRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.ModelGenerateRequest
 fn ish.types.ModelGenerateRequest::messages(mut self, value: impl IntoIterator<Item = impl Into<ChatMessage>>) -> types.ModelGenerateRequest
 fn ish.types.ModelGenerateRequest::model(mut self, value: impl Into<String>) -> types.ModelGenerateRequest
@@ -8437,6 +8564,7 @@ fn ish.types.ModelProvider::new() -> types.ModelProvider
 fn ish.types.ModelProvider::preserve_thinking(mut self, value: impl Into<bool>) -> types.ModelProvider
 fn ish.types.ModelProvider::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelProvider
 fn ish.types.ModelProvider::provider(mut self, value: impl Into<ProviderKind>) -> types.ModelProvider
+fn ish.types.ModelProvider::reasoning_display(mut self, value: impl Into<String>) -> types.ModelProvider
 fn ish.types.ModelProvider::retry_attempts(mut self, value: impl Into<i64>) -> types.ModelProvider
 fn ish.types.ModelProvider::retry_backoff_base(mut self, value: impl Into<f64>) -> types.ModelProvider
 fn ish.types.ModelProvider::retry_backoff_max(mut self, value: impl Into<f64>) -> types.ModelProvider
@@ -8461,6 +8589,7 @@ fn ish.types.ModelProviderNormalizeRequest::new() -> types.ModelProviderNormaliz
 fn ish.types.ModelProviderNormalizeRequest::preserve_thinking(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::provider(mut self, value: impl Into<String>) -> types.ModelProviderNormalizeRequest
+fn ish.types.ModelProviderNormalizeRequest::reasoning_display(mut self, value: impl Into<String>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::retry_attempts(mut self, value: impl Into<i64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::retry_backoff_base(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::retry_backoff_max(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
@@ -8485,6 +8614,7 @@ fn ish.types.ModelProviderNormalizeResponse::new() -> types.ModelProviderNormali
 fn ish.types.ModelProviderNormalizeResponse::preserve_thinking(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::provider(mut self, value: impl Into<String>) -> types.ModelProviderNormalizeResponse
+fn ish.types.ModelProviderNormalizeResponse::reasoning_display(mut self, value: impl Into<String>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::retry_attempts(mut self, value: impl Into<i64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::retry_backoff_base(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::retry_backoff_max(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
@@ -8542,13 +8672,17 @@ fn ish.types.OperationResultTool::base_payload(mut self, value: impl Into<Json>)
 fn ish.types.OperationResultTool::name(mut self, value: impl Into<String>) -> types.OperationResultTool
 fn ish.types.OperationResultTool::new() -> types.OperationResultTool
 fn ish.types.OperationResultTool::operation(mut self, value: impl Into<String>) -> types.OperationResultTool
+fn ish.types.OperationResultTool::result_parts_field(mut self, value: impl Into<String>) -> types.OperationResultTool
 fn ish.types.OperationResultTool::result_text_field(mut self, value: impl Into<String>) -> types.OperationResultTool
 fn ish.types.OperationTool::arguments_field(mut self, value: impl Into<String>) -> types.OperationTool
 fn ish.types.OperationTool::base_payload(mut self, value: impl Into<Json>) -> types.OperationTool
 fn ish.types.OperationTool::name(mut self, value: impl Into<String>) -> types.OperationTool
 fn ish.types.OperationTool::new() -> types.OperationTool
 fn ish.types.OperationTool::operation(mut self, value: impl Into<String>) -> types.OperationTool
+fn ish.types.OperationTool::parameters(mut self, value: impl Into<String>) -> types.OperationTool
+fn ish.types.OperationTool::result_parts_field(mut self, value: impl Into<String>) -> types.OperationTool
 fn ish.types.OperationTool::result_text_field(mut self, value: impl Into<String>) -> types.OperationTool
+fn ish.types.OperationTool::schema(mut self, value: impl Into<Json>) -> types.OperationTool
 fn ish.types.OperationToolDescriptor::arguments_field(mut self, value: impl Into<String>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::base_payload(mut self, value: impl Into<Json>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::description(mut self, value: impl Into<String>) -> types.OperationToolDescriptor
@@ -8565,6 +8699,7 @@ fn ish.types.OperationToolDescriptor::raw_handles(mut self, value: impl Into<boo
 fn ish.types.OperationToolDescriptor::read_only(mut self, value: impl Into<bool>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::requires_approval(mut self, value: impl Into<bool>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::requires_skill(mut self, value: impl Into<String>) -> types.OperationToolDescriptor
+fn ish.types.OperationToolDescriptor::result_parts_field(mut self, value: impl Into<String>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::result_text_field(mut self, value: impl Into<String>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::return_direct(mut self, value: impl Into<bool>) -> types.OperationToolDescriptor
 fn ish.types.OperationToolDescriptor::schema(mut self, value: impl Into<Json>) -> types.OperationToolDescriptor
@@ -8724,11 +8859,13 @@ fn ish.types.PermissionsCheckToolCallRequest::tool_name(mut self, value: impl In
 fn ish.types.PermissionsCheckToolCallResponse::new() -> types.PermissionsCheckToolCallResponse
 fn ish.types.PermissionsCreateRequest::default_mode(mut self, value: impl Into<String>) -> types.PermissionsCreateRequest
 fn ish.types.PermissionsCreateRequest::new() -> types.PermissionsCreateRequest
+fn ish.types.PermissionsCreateRequest::root_dir(mut self, value: impl Into<String>) -> types.PermissionsCreateRequest
 fn ish.types.PermissionsCreateRequest::rules(mut self, value: impl IntoIterator<Item = impl Into<PermissionRule>>) -> types.PermissionsCreateRequest
 fn ish.types.PermissionsCreateResponse::new() -> types.PermissionsCreateResponse
 fn ish.types.PermissionsDescribeRequest::new() -> types.PermissionsDescribeRequest
 fn ish.types.PermissionsDescribeResponse::default_mode(mut self, value: impl Into<String>) -> types.PermissionsDescribeResponse
 fn ish.types.PermissionsDescribeResponse::new() -> types.PermissionsDescribeResponse
+fn ish.types.PermissionsDescribeResponse::root_dir(mut self, value: impl Into<String>) -> types.PermissionsDescribeResponse
 fn ish.types.PermissionsDescribeResponse::rules(mut self, value: impl IntoIterator<Item = impl Into<PermissionRule>>) -> types.PermissionsDescribeResponse
 fn ish.types.PersistenceArgumentCheckRequest::argument(mut self, value: impl Into<ArgumentSlot>) -> types.PersistenceArgumentCheckRequest
 fn ish.types.PersistenceArgumentCheckRequest::kind(mut self, value: impl Into<ArgumentKind>) -> types.PersistenceArgumentCheckRequest
@@ -8753,6 +8890,7 @@ fn ish.types.PersistenceCreateResponse::new() -> types.PersistenceCreateResponse
 fn ish.types.PersistenceCreateResponse::sqlite_busy_timeout_ms(mut self, value: impl Into<i64>) -> types.PersistenceCreateResponse
 fn ish.types.PersistenceCreateResponse::sqlite_synchronous(mut self, value: impl Into<String>) -> types.PersistenceCreateResponse
 fn ish.types.PersistenceCreateResponse::wal_mode(mut self, value: impl Into<WalMode>) -> types.PersistenceCreateResponse
+fn ish.types.PersistenceCreateResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.PersistenceCreateResponse
 fn ish.types.PersistenceFlushRequest::new() -> types.PersistenceFlushRequest
 fn ish.types.PersistenceFlushResponse::flushed(mut self, value: impl Into<i64>) -> types.PersistenceFlushResponse
 fn ish.types.PersistenceFlushResponse::new() -> types.PersistenceFlushResponse
@@ -8795,6 +8933,7 @@ fn ish.types.PersistenceOpenConnectorRequest::overflow_policy(mut self, value: i
 fn ish.types.PersistenceOpenConnectorRequest::scan_mode(mut self, value: impl Into<bool>) -> types.PersistenceOpenConnectorRequest
 fn ish.types.PersistenceOpenConnectorRequest::workflow_adapter(mut self, value: impl Into<bool>) -> types.PersistenceOpenConnectorRequest
 fn ish.types.PersistenceOpenConnectorResponse::new() -> types.PersistenceOpenConnectorResponse
+fn ish.types.PersistenceOpenConnectorResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.PersistenceOpenConnectorResponse
 fn ish.types.PersistencePlanRunSpansRequest::history(mut self, value: impl IntoIterator<Item = impl Into<ChatMessage>>) -> types.PersistencePlanRunSpansRequest
 fn ish.types.PersistencePlanRunSpansRequest::model_usages(mut self, value: impl IntoIterator<Item = impl Into<Json>>) -> types.PersistencePlanRunSpansRequest
 fn ish.types.PersistencePlanRunSpansRequest::new() -> types.PersistencePlanRunSpansRequest
@@ -8813,6 +8952,7 @@ fn ish.types.PersistenceResolveResponse::new() -> types.PersistenceResolveRespon
 fn ish.types.PersistenceResolveResponse::sqlite_busy_timeout_ms(mut self, value: impl Into<i64>) -> types.PersistenceResolveResponse
 fn ish.types.PersistenceResolveResponse::sqlite_synchronous(mut self, value: impl Into<String>) -> types.PersistenceResolveResponse
 fn ish.types.PersistenceResolveResponse::wal_mode(mut self, value: impl Into<WalMode>) -> types.PersistenceResolveResponse
+fn ish.types.PersistenceResolveResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.PersistenceResolveResponse
 fn ish.types.PersistenceRingBufferStatsRequest::new() -> types.PersistenceRingBufferStatsRequest
 fn ish.types.PersistenceRingBufferStatsResponse::buffered(mut self, value: impl Into<i64>) -> types.PersistenceRingBufferStatsResponse
 fn ish.types.PersistenceRingBufferStatsResponse::capacity(mut self, value: impl Into<i64>) -> types.PersistenceRingBufferStatsResponse
@@ -9084,6 +9224,18 @@ fn ish.types.RunAssignment::assignment_id(mut self, value: impl Into<String>) ->
 fn ish.types.RunAssignment::case(mut self, value: impl Into<EvalCase>) -> types.RunAssignment
 fn ish.types.RunAssignment::index(mut self, value: impl Into<i64>) -> types.RunAssignment
 fn ish.types.RunAssignment::new() -> types.RunAssignment
+fn ish.types.RunSpent::completion_tokens(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::cost_estimate_complete(mut self, value: impl Into<bool>) -> types.RunSpent
+fn ish.types.RunSpent::cost_usd(mut self, value: impl Into<f64>) -> types.RunSpent
+fn ish.types.RunSpent::duration_ms(mut self, value: impl Into<f64>) -> types.RunSpent
+fn ish.types.RunSpent::max_cost_usd(mut self, value: impl Into<f64>) -> types.RunSpent
+fn ish.types.RunSpent::max_total_tokens(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::max_turns(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::new() -> types.RunSpent
+fn ish.types.RunSpent::prompt_tokens(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::reasoning_tokens(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::tool_calls(mut self, value: impl Into<i64>) -> types.RunSpent
+fn ish.types.RunSpent::turns(mut self, value: impl Into<i64>) -> types.RunSpent
 fn ish.types.RunVerification::expected_artifacts(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RunVerification
 fn ish.types.RunVerification::missing_artifacts(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RunVerification
 fn ish.types.RunVerification::new() -> types.RunVerification
@@ -9301,6 +9453,7 @@ fn ish.types.SandboxReadRequest::offset(mut self, value: impl Into<i64>) -> type
 fn ish.types.SandboxReadRequest::path(mut self, value: impl Into<String>) -> types.SandboxReadRequest
 fn ish.types.SandboxReadResponse::new() -> types.SandboxReadResponse
 fn ish.types.SandboxReadResponse::output(mut self, value: impl Into<String>) -> types.SandboxReadResponse
+fn ish.types.SandboxReadResponse::parts(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.SandboxReadResponse
 fn ish.types.SandboxResolveRequest::new() -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveRequest::path(mut self, value: impl Into<String>) -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveResponse::new() -> types.SandboxResolveResponse
@@ -9603,13 +9756,19 @@ fn ish.types.SessionHttpAddressResponse::host(mut self, value: impl Into<String>
 fn ish.types.SessionHttpAddressResponse::new() -> types.SessionHttpAddressResponse
 fn ish.types.SessionHttpAddressResponse::port(mut self, value: impl Into<i64>) -> types.SessionHttpAddressResponse
 fn ish.types.SessionHttpAddressResponse::url(mut self, value: impl Into<String>) -> types.SessionHttpAddressResponse
+fn ish.types.SessionHttpServerOptions::allow_private_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::allow_session_cwd(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::allow_stdio_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::auth_token(mut self, value: impl Into<String>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::host(mut self, value: impl Into<String>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::keepalive_seconds(mut self, value: impl Into<f64>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::max_body_bytes(mut self, value: impl Into<i64>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::max_connections(mut self, value: impl Into<i64>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::max_sessions(mut self, value: impl Into<i64>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::new() -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::port(mut self, value: impl Into<i64>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::request_timeout_seconds(mut self, value: impl Into<f64>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::session_idle_seconds(mut self, value: impl Into<f64>) -> types.SessionHttpServerOptions
 fn ish.types.SessionJobsRequest::new() -> types.SessionJobsRequest
 fn ish.types.SessionJobsResponse::jobs(mut self, value: impl IntoIterator<Item = impl Into<Job>>) -> types.SessionJobsResponse
 fn ish.types.SessionJobsResponse::new() -> types.SessionJobsResponse
@@ -9931,6 +10090,7 @@ fn ish.types.StreamDemandValidateRequest::demand(mut self, value: impl Into<i64>
 fn ish.types.StreamDemandValidateRequest::new() -> types.StreamDemandValidateRequest
 fn ish.types.StreamDemandValidateResponse::demand(mut self, value: impl Into<i64>) -> types.StreamDemandValidateResponse
 fn ish.types.StreamDemandValidateResponse::new() -> types.StreamDemandValidateResponse
+fn ish.types.StreamEvent::attempt(mut self, value: impl Into<i64>) -> types.StreamEvent
 fn ish.types.StreamEvent::data(mut self, value: impl Into<Json>) -> types.StreamEvent
 fn ish.types.StreamEvent::event_id(mut self, value: impl Into<String>) -> types.StreamEvent
 fn ish.types.StreamEvent::event_type(mut self, value: impl Into<String>) -> types.StreamEvent
@@ -10166,6 +10326,13 @@ fn ish.types.TransactionalSideEffectRunRequest::step_id(mut self, value: impl In
 fn ish.types.TransactionalSideEffectRunRequest::tool_name(mut self, value: impl Into<String>) -> types.TransactionalSideEffectRunRequest
 fn ish.types.UnaryOperator::as_str(&self) -> &str
 fn ish.types.UnfoldStrategy::as_str(&self) -> &str
+fn ish.types.UsageCounts::completion_tokens(mut self, value: impl Into<i64>) -> types.UsageCounts
+fn ish.types.UsageCounts::cost_estimate_complete(mut self, value: impl Into<bool>) -> types.UsageCounts
+fn ish.types.UsageCounts::cost_usd(mut self, value: impl Into<f64>) -> types.UsageCounts
+fn ish.types.UsageCounts::new() -> types.UsageCounts
+fn ish.types.UsageCounts::prompt_tokens(mut self, value: impl Into<i64>) -> types.UsageCounts
+fn ish.types.UsageCounts::reasoning_tokens(mut self, value: impl Into<i64>) -> types.UsageCounts
+fn ish.types.UsageCounts::total_tokens(mut self, value: impl Into<i64>) -> types.UsageCounts
 fn ish.types.VerificationStatus::as_str(&self) -> &str
 fn ish.types.WalMode::as_str(&self) -> &str
 fn ish.types.WalOverflowPolicy::as_str(&self) -> &str
@@ -10173,6 +10340,7 @@ fn ish.types.Warning::code(mut self, value: impl Into<String>) -> types.Warning
 fn ish.types.Warning::message(mut self, value: impl Into<String>) -> types.Warning
 fn ish.types.Warning::new() -> types.Warning
 fn ish.types.WebFetchPageRequest::allow_private_hosts(mut self, value: impl Into<bool>) -> types.WebFetchPageRequest
+fn ish.types.WebFetchPageRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.WebFetchPageRequest
 fn ish.types.WebFetchPageRequest::max_chars(mut self, value: impl Into<i64>) -> types.WebFetchPageRequest
 fn ish.types.WebFetchPageRequest::max_redirects(mut self, value: impl Into<i64>) -> types.WebFetchPageRequest
 fn ish.types.WebFetchPageRequest::max_response_bytes(mut self, value: impl Into<i64>) -> types.WebFetchPageRequest
@@ -10474,6 +10642,7 @@ impl ish.errors.ApprovalRequiredDetails: Default
 impl ish.errors.AuthRequiredDetails: Default
 impl ish.errors.BudgetExceededDetails: Default
 impl ish.errors.CheckpointDetails: Default
+impl ish.errors.ChunkRefusedDetails: Default
 impl ish.errors.CircularDelegationDetails: Default
 impl ish.errors.ContextKeyNotFoundDetails: Default
 impl ish.errors.ContextOverflowDetails: Default
@@ -10488,6 +10657,7 @@ impl ish.errors.InterruptedDetails: Default
 impl ish.errors.InvalidDelegationDetails: Default
 impl ish.errors.InvalidOptionValueDetails: Default
 impl ish.errors.InvalidTypeDetails: Default
+impl ish.errors.JobNotEndedDetails: Default
 impl ish.errors.JobNotFoundDetails: Default
 impl ish.errors.LifecycleHookFailedDetails: Default
 impl ish.errors.MissingHandleDetails: Default
@@ -10500,9 +10670,11 @@ impl ish.errors.RecursionDepthExceededDetails: Default
 impl ish.errors.SecurityPolicyDetails: Default
 impl ish.errors.SessionPersistenceDetails: Default
 impl ish.errors.StructuredOutputConfigurationDetails: Default
+impl ish.errors.StructuredOutputInvalidDetails: Default
 impl ish.errors.ToolDispatchDetails: Default
 impl ish.errors.ToolExecutionDetails: Default
 impl ish.errors.TraceDetails: Default
+impl ish.errors.UnclassifiedDetails: Default
 impl ish.errors.UnknownOptionDetails: Default
 impl ish.errors.UnknownPermissionOptionDetails: Default
 impl ish.types.A2aClearRequest: Default
@@ -11028,6 +11200,8 @@ impl ish.types.GuardrailStage: Default
 impl ish.types.GuardrailViolation: Default
 impl ish.types.HandleCloseRequest: Default
 impl ish.types.HandleCloseResponse: Default
+impl ish.types.HandleReleaseRequest: Default
+impl ish.types.HandleReleaseResponse: Default
 impl ish.types.HandlerOperation: Default
 impl ish.types.HostCallbackOpenRequest: Default
 impl ish.types.HostCallbackOpenResponse: Default
@@ -11077,6 +11251,7 @@ impl ish.types.JobAction: Default
 impl ish.types.JobState: Default
 impl ish.types.JobStatus: Default
 impl ish.types.JobTracking: Default
+impl ish.types.JobUsage: Default
 impl ish.types.JsonlCase: Default
 impl ish.types.LifecycleContext: Default
 impl ish.types.LifecycleEvent: Default
@@ -11373,6 +11548,7 @@ impl ish.types.ResumeOutcome: Default
 impl ish.types.ResumeResolution: Default
 impl ish.types.RouteAction: Default
 impl ish.types.RunAssignment: Default
+impl ish.types.RunSpent: Default
 impl ish.types.RunVerification: Default
 impl ish.types.RunnerCheckpointFingerprintRequest: Default
 impl ish.types.RunnerCheckpointFingerprintResponse: Default
@@ -11696,6 +11872,7 @@ impl ish.types.TraceSummary: Default
 impl ish.types.TransactionalSideEffectRunRequest: Default
 impl ish.types.UnaryOperator: Default
 impl ish.types.UnfoldStrategy: Default
+impl ish.types.UsageCounts: Default
 impl ish.types.VerificationStatus: Default
 impl ish.types.WalMode: Default
 impl ish.types.WalOverflowPolicy: Default
@@ -11851,6 +12028,8 @@ struct ish.errors.BudgetExceededError
 struct ish.errors.CancelledError
 struct ish.errors.CheckpointDetails
 struct ish.errors.CheckpointError
+struct ish.errors.ChunkRefusedDetails
+struct ish.errors.ChunkRefusedError
 struct ish.errors.CircularDelegationDetails
 struct ish.errors.CircularDelegationError
 struct ish.errors.CodecError
@@ -11887,6 +12066,8 @@ struct ish.errors.InvalidRequestError
 struct ish.errors.InvalidTypeDetails
 struct ish.errors.InvalidTypeError
 struct ish.errors.IshError
+struct ish.errors.JobNotEndedDetails
+struct ish.errors.JobNotEndedError
 struct ish.errors.JobNotFoundDetails
 struct ish.errors.JobNotFoundError
 struct ish.errors.LifecycleHookFailedDetails
@@ -11921,12 +12102,15 @@ struct ish.errors.StreamNotFinishedError
 struct ish.errors.StreamNotOpenError
 struct ish.errors.StructuredOutputConfigurationDetails
 struct ish.errors.StructuredOutputConfigurationError
+struct ish.errors.StructuredOutputInvalidDetails
+struct ish.errors.StructuredOutputInvalidError
 struct ish.errors.ToolDispatchDetails
 struct ish.errors.ToolDispatchError
 struct ish.errors.ToolExecutionDetails
 struct ish.errors.ToolExecutionError
 struct ish.errors.TraceDetails
 struct ish.errors.TraceError
+struct ish.errors.UnclassifiedDetails
 struct ish.errors.UnclassifiedError
 struct ish.errors.UnimplementedError
 struct ish.errors.UnknownOptionDetails
@@ -12458,6 +12642,8 @@ struct ish.types.GuardrailStage(Cow<'static, str>)
 struct ish.types.GuardrailViolation
 struct ish.types.HandleCloseRequest
 struct ish.types.HandleCloseResponse
+struct ish.types.HandleReleaseRequest
+struct ish.types.HandleReleaseResponse
 struct ish.types.HandlerOperation(Cow<'static, str>)
 struct ish.types.HostCallbackOpenRequest
 struct ish.types.HostCallbackOpenResponse
@@ -12507,6 +12693,7 @@ struct ish.types.JobAction(Cow<'static, str>)
 struct ish.types.JobState(Cow<'static, str>)
 struct ish.types.JobStatus(Cow<'static, str>)
 struct ish.types.JobTracking(Cow<'static, str>)
+struct ish.types.JobUsage
 struct ish.types.JsonlCase
 struct ish.types.LifecycleContext
 struct ish.types.LifecycleEvent(Cow<'static, str>)
@@ -12803,6 +12990,7 @@ struct ish.types.ResumeOutcome(Cow<'static, str>)
 struct ish.types.ResumeResolution(Cow<'static, str>)
 struct ish.types.RouteAction(Cow<'static, str>)
 struct ish.types.RunAssignment
+struct ish.types.RunSpent
 struct ish.types.RunVerification
 struct ish.types.RunnerCheckpointFingerprintRequest
 struct ish.types.RunnerCheckpointFingerprintResponse
@@ -13126,6 +13314,7 @@ struct ish.types.TraceSummary
 struct ish.types.TransactionalSideEffectRunRequest
 struct ish.types.UnaryOperator(Cow<'static, str>)
 struct ish.types.UnfoldStrategy(Cow<'static, str>)
+struct ish.types.UsageCounts
 struct ish.types.VerificationStatus(Cow<'static, str>)
 struct ish.types.WalMode(Cow<'static, str>)
 struct ish.types.WalOverflowPolicy(Cow<'static, str>)
@@ -13194,6 +13383,7 @@ variant ish.errors.Error::BlobNotFound(Box<BlobNotFoundError>)
 variant ish.errors.Error::BudgetExceeded(Box<BudgetExceededError>)
 variant ish.errors.Error::Cancelled(Box<CancelledError>)
 variant ish.errors.Error::Checkpoint(Box<CheckpointError>)
+variant ish.errors.Error::ChunkRefused(Box<ChunkRefusedError>)
 variant ish.errors.Error::CircularDelegation(Box<CircularDelegationError>)
 variant ish.errors.Error::Codec(Box<CodecError>)
 variant ish.errors.Error::ContextKeyNotFound(Box<ContextKeyNotFoundError>)
@@ -13216,6 +13406,7 @@ variant ish.errors.Error::InvalidOptionValue(Box<InvalidOptionValueError>)
 variant ish.errors.Error::InvalidRequest(Box<InvalidRequestError>)
 variant ish.errors.Error::InvalidType(Box<InvalidTypeError>)
 variant ish.errors.Error::Ish(Box<IshError>)
+variant ish.errors.Error::JobNotEnded(Box<JobNotEndedError>)
 variant ish.errors.Error::JobNotFound(Box<JobNotFoundError>)
 variant ish.errors.Error::LifecycleHookFailed(Box<LifecycleHookFailedError>)
 variant ish.errors.Error::ManualReconciliationRequired(Box<ManualReconciliationRequiredError>)
@@ -13238,6 +13429,7 @@ variant ish.errors.Error::StreamHandlerFailed(Box<StreamHandlerFailedError>)
 variant ish.errors.Error::StreamNotFinished(Box<StreamNotFinishedError>)
 variant ish.errors.Error::StreamNotOpen(Box<StreamNotOpenError>)
 variant ish.errors.Error::StructuredOutputConfiguration(Box<StructuredOutputConfigurationError>)
+variant ish.errors.Error::StructuredOutputInvalid(Box<StructuredOutputInvalidError>)
 variant ish.errors.Error::ToolDispatch(Box<ToolDispatchError>)
 variant ish.errors.Error::ToolExecution(Box<ToolExecutionError>)
 variant ish.errors.Error::Trace(Box<TraceError>)

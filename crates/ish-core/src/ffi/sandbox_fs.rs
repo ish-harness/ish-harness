@@ -2,7 +2,6 @@ use super::{handles::UniversalHandleRegistry, next_handle};
 use crate::caps::coding_tools::{coding_tool_catalog, ToolSelection};
 use crate::sandbox::{LocalSandbox, ProcessLimits};
 use serde_json::{json, Value};
-use std::io::Read;
 use std::time::Duration;
 
 const MAX_PAGE_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
@@ -65,12 +64,40 @@ fn optional_string_list(args: &Value, name: &str) -> Result<Vec<String>, String>
     }
 }
 
+/// Refuses `op` on a sandbox created with `read_only: true`: read-only mode leaves the workspace
+/// unchanged and runs no command, whichever operation is asked (the tools and the direct calls).
+fn refuse_when_read_only(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+    op: &str,
+) -> Result<(), String> {
+    if reg
+        .sandbox_execution
+        .get(handle)
+        .is_some_and(|execution| execution.read_only)
+    {
+        return Err(super::coded_error(
+            "permission_denied",
+            format!("{op} is not available: the sandbox is in read-only mode"),
+        ));
+    }
+    Ok(())
+}
+
 /// Run one of the agent's built-in tools against `sandbox` with the model-facing argument parsing
-/// ish-caps owns: the same code path as a model's call to that tool.
-fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<String, String> {
+/// ish-caps owns: the same code path as a model's call to that tool. The answer is `{output}`; a
+/// `read` of an image also carries `parts` (its text, then the image), which the `read` tool's
+/// descriptor hands to the model (`result_parts_field`).
+fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Value, String> {
     let mut arguments = args.clone();
+    let mut sandbox = sandbox;
     if let Some(object) = arguments.as_object_mut() {
         object.remove("handle");
+        // Set by the run when its output-folder reader is not called `read`: the omission
+        // marker names it.
+        if let Some(Value::String(reader)) = object.remove("output_reader") {
+            sandbox = sandbox.with_output_reader_name(reader);
+        }
         // `sandbox.glob`'s pattern defaults to every file, as in 0.2.0.
         if tool == "glob" && object.get("pattern").is_none_or(Value::is_null) {
             object.insert("pattern".into(), json!("*"));
@@ -89,7 +116,48 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<St
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    super::run_on_shared_ffi_runtime_no_enter(async move { backend.call(arguments).await })?
+    // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts.
+    let owner = crate::caps::jobs::current_job_owner();
+    let run = crate::caps::jobs::current_job_run();
+    if tool == "read" {
+        let output = super::run_on_shared_ffi_runtime_no_enter(async move {
+            let context = ish_data_plane::tool_backend::ToolCallContext {
+                source_data: None,
+                cancellation: None,
+                trace_id: None,
+                parent_span_id: None,
+            };
+            backend.call_parts(arguments, context).await
+        })?
+        .map_err(|error| match error {
+            ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
+            | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+            | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
+        })?;
+        let text = output
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                ish_data_plane::types::MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let has_image = output
+            .parts
+            .iter()
+            .any(|part| matches!(part, ish_data_plane::types::MessagePart::Image { .. }));
+        return Ok(if has_image {
+            json!({"output": text, "parts": output.parts})
+        } else {
+            json!({"output": text})
+        });
+    }
+    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+        owner,
+        crate::caps::jobs::with_job_run(run, async move { backend.call(arguments).await }),
+    ))??;
+    Ok(json!({"output": output}))
 }
 
 fn optional_nonnegative_u64(
@@ -190,24 +258,23 @@ fn decode_html_entities(text: &str) -> String {
     out
 }
 
-fn fetch_page_text(
+/// Dropping the returned future (a cancelled run) ends the connection and the wait for it.
+async fn fetch_page_text(
     url: &str,
     max_chars: usize,
     options: &FetchPageOptions,
 ) -> Result<String, String> {
     let parsed = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
-    let mut response = blocking_get_with_validated_redirects(parsed, options)?;
+    let mut response = get_with_validated_redirects(parsed, options).await?;
     if !response.status().is_success() {
         return Err(format!("HTTP status {}", response.status()));
     }
+    let too_large = || format!("response exceeds {} bytes", options.max_response_bytes);
     if response
         .content_length()
         .is_some_and(|length| length > options.max_response_bytes)
     {
-        return Err(format!(
-            "response exceeds {} bytes",
-            options.max_response_bytes
-        ));
+        return Err(too_large());
     }
     let content_type = response
         .headers()
@@ -216,16 +283,15 @@ fn fetch_page_text(
         .unwrap_or("")
         .to_ascii_lowercase();
     let mut bytes = Vec::new();
-    response
-        .by_ref()
-        .take(options.max_response_bytes + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > options.max_response_bytes {
-        return Err(format!(
-            "response exceeds {} bytes",
-            options.max_response_bytes
-        ));
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| ish_data_plane::http_wire::error_chain_text(&error))?
+    {
+        if (bytes.len() + chunk.len()) as u64 > options.max_response_bytes {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let charset = content_type
         .split(';')
@@ -260,15 +326,36 @@ fn fetch_page_text(
     Ok(output)
 }
 
-fn blocking_get_with_validated_redirects(
+/// [`super::ssrf::validate_target`] with the name lookup, which cannot be stopped, off this task
+/// and waited for at most `timeout`.
+async fn validated_target(
+    url: reqwest::Url,
+    allow_private_hosts: bool,
+    timeout: Duration,
+) -> Result<super::ssrf::ValidatedHttpTarget, String> {
+    let host = url.host_str().unwrap_or("").to_string();
+    let lookup =
+        tokio::task::spawn_blocking(move || super::ssrf::validate_target(url, allow_private_hosts));
+    match tokio::time::timeout(timeout, lookup).await {
+        Ok(Ok(target)) => target,
+        Ok(Err(_)) => Err("the host name lookup failed".into()),
+        Err(_) => Err(format!(
+            "Could not resolve URL host '{host}' within {} s",
+            timeout.as_secs_f64()
+        )),
+    }
+}
+
+async fn get_with_validated_redirects(
     mut url: reqwest::Url,
     options: &FetchPageOptions,
-) -> Result<reqwest::blocking::Response, String> {
+) -> Result<reqwest::Response, String> {
+    let timeout = Duration::from_secs_f64(options.timeout_seconds);
     for redirect_count in 0..=options.max_redirects {
-        let target = super::ssrf::validate_target(url.clone(), options.allow_private_hosts)?;
-        let client = super::ssrf::pin_blocking_builder(
-            reqwest::blocking::Client::builder()
-                .timeout(Duration::from_secs_f64(options.timeout_seconds))
+        let target = validated_target(url, options.allow_private_hosts, timeout).await?;
+        let client = super::ssrf::pin_builder(
+            reqwest::Client::builder()
+                .timeout(timeout)
                 .user_agent(&options.user_agent)
                 // Environment-configured proxies can resolve the destination
                 // themselves and bypass the address pinning below.
@@ -277,11 +364,12 @@ fn blocking_get_with_validated_redirects(
             &target,
         )
         .build()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| ish_data_plane::http_wire::error_chain_text(&error))?;
         let response = client
             .get(target.url.clone())
             .send()
-            .map_err(|error| error.to_string())?;
+            .await
+            .map_err(|error| ish_data_plane::http_wire::error_chain_text(&error))?;
         if !response.status().is_redirection() {
             return Ok(response);
         }
@@ -295,16 +383,11 @@ fn blocking_get_with_validated_redirects(
             ));
         }
         let location = location.to_str().map_err(|error| error.to_string())?;
-        let status = response.status();
-        // Validate scheme and resolve immediately, before the next request.
-        // The next loop creates a client pinned to these newly resolved addresses.
-        let next = super::ssrf::validate_redirect(
-            &target.url,
-            status,
-            location,
-            options.allow_private_hosts,
-        )?;
-        url = next.url;
+        // The next round validates the new target and pins its client to the addresses found.
+        url = target
+            .url
+            .join(location)
+            .map_err(|error| format!("invalid redirect URL: {error}"))?;
     }
     Err("maximum redirect count exceeded".into())
 }
@@ -452,10 +535,6 @@ pub(super) fn dispatch(
                 .get(h)
                 .ok_or("Invalid sandbox handle")?
                 .clone();
-            let read_only = reg
-                .sandbox_execution
-                .get(h)
-                .is_some_and(|execution| execution.read_only);
             let tool = match op {
                 "sandbox.bash" => "bash",
                 "sandbox.read" => "read",
@@ -465,13 +544,10 @@ pub(super) fn dispatch(
                 "sandbox.glob" => "glob",
                 _ => "ls",
             };
-            if read_only && !matches!(tool, "read" | "grep" | "glob") {
-                return Err(super::coded_error(
-                    "permission_denied",
-                    format!("{op} is not available: the sandbox is in read-only mode"),
-                ));
+            if !matches!(tool, "read" | "grep" | "glob") {
+                refuse_when_read_only(reg, h, op)?;
             }
-            Ok(json!({"output": run_coding_tool(sb, tool, args)?}))
+            run_coding_tool(sb, tool, args)
         }
         "sandbox.eval_expression" => {
             let code = args
@@ -657,12 +733,9 @@ pub(super) fn dispatch(
                 allow_private_hosts,
             };
             let requested_url = url.clone();
-            let result = std::thread::Builder::new()
-                .name("ish-fetch-page".to_string())
-                .spawn(move || fetch_page_text(&url, max_chars, &options))
-                .map_err(|error| format!("Could not start page fetch: {error}"))?
-                .join()
-                .map_err(|_| "Page fetch worker panicked".to_string())?;
+            let result = super::run_on_shared_ffi_runtime_no_enter(async move {
+                fetch_page_text(&url, max_chars, &options).await
+            })?;
             let output =
                 result.unwrap_or_else(|error| format!("Error fetching {requested_url}: {error}"));
             Ok(json!({"output": output}))
@@ -679,6 +752,7 @@ pub(super) fn dispatch(
         "sandbox.write_file" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
             let out = sb.write_file(path, content)?;
@@ -687,6 +761,7 @@ pub(super) fn dispatch(
         "sandbox.edit_file" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let target = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
             let repl = args
@@ -699,16 +774,7 @@ pub(super) fn dispatch(
         "sandbox.delete" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
-            if reg
-                .sandbox_execution
-                .get(h)
-                .is_some_and(|execution| execution.read_only)
-            {
-                return Err(super::coded_error(
-                    "permission_denied",
-                    "sandbox.delete is not available: the sandbox is in read-only mode".to_string(),
-                ));
-            }
+            refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let recursive = args
                 .get("recursive")
@@ -719,6 +785,7 @@ pub(super) fn dispatch(
         "sandbox.process.execute" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            refuse_when_read_only(reg, h, op)?;
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
             let sandbox_defaults = sb.command_defaults;
             let timeout_ms = optional_nonnegative_u64(
@@ -781,6 +848,7 @@ pub(super) fn dispatch(
         "sandbox.execute" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            refuse_when_read_only(reg, h, op)?;
             let execution = reg
                 .sandbox_execution
                 .get(h)
@@ -1483,6 +1551,205 @@ mod tests {
         }
     }
 
+    /// The model's call to `fetch_page` cannot carry the host's settings: a member its schema does
+    /// not declare (`allow_private_hosts`, the byte, time and redirect limits, the user agent) is
+    /// refused with an error the model reads, and every private address form is refused before any
+    /// connection is made.
+    #[test]
+    fn fetch_page_tool_call_cannot_reach_a_private_address() {
+        use std::net::TcpListener;
+
+        // A stub server on loopback: the test fails if anything connects to it.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let registry = UniversalHandleRegistry::default();
+        let descriptor = dispatch("web.tools", &json!({}), &registry)
+            .unwrap()
+            .unwrap()["tools"][0]
+            .clone();
+        assert_eq!(descriptor["name"], "fetch_page");
+        let tool = crate::ffi::json_operation_tool(&descriptor, &[]).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let call = |arguments: Value| runtime.block_on(tool.call(arguments));
+        let url = format!("http://127.0.0.1:{port}/");
+        for (member, value) in [
+            ("allow_private_hosts", json!(true)),
+            ("max_response_bytes", json!(u64::MAX)),
+            ("timeout_seconds", json!(1e9)),
+            ("max_redirects", json!(20)),
+            ("user_agent", json!("x")),
+            ("handle", json!("other")),
+        ] {
+            let mut arguments = json!({"url": url});
+            arguments[member] = value;
+            let error = call(arguments).unwrap_err();
+            assert!(
+                error.starts_with("Invalid arguments for 'fetch_page': unknown parameter")
+                    && error.contains(&format!("'{member}'"))
+                    && error.contains("- url (string, required)"),
+                "{member}: {error}"
+            );
+        }
+        // The SDK helper that builds an operation tool's payload applies the same rule.
+        let request: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "tool.operation.request",
+            &json!({"tool": descriptor, "arguments": {"url": url, "allow_private_hosts": true}})
+                .to_string(),
+        ))
+        .unwrap();
+        assert_eq!(request["ok"], false);
+        assert!(
+            request["error"]
+                .as_str()
+                .unwrap()
+                .contains("unknown parameter 'allow_private_hosts'"),
+            "{request}"
+        );
+
+        for target in [
+            format!("http://127.0.0.1:{port}/"),
+            format!("http://localhost:{port}/"),
+            format!("http://2130706433:{port}/"),
+            format!("http://0x7f000001:{port}/"),
+            format!("http://0x7f.0.0.1:{port}/"),
+            format!("http://0177.0.0.1:{port}/"),
+            format!("http://127.1:{port}/"),
+            format!("http://[::ffff:127.0.0.1]:{port}/"),
+            format!("http://[::ffff:7f00:1]:{port}/"),
+            format!("http://[::1]:{port}/"),
+            "http://169.254.169.254/latest/meta-data/".to_string(),
+            "http://2852039166/latest/meta-data/".to_string(),
+            "http://[::ffff:a9fe:a9fe]/latest/meta-data/".to_string(),
+        ] {
+            let output = call(json!({"url": target})).unwrap();
+            assert!(
+                output.contains("non-public address"),
+                "private target was fetched: {target}: {output}"
+            );
+        }
+        match listener.accept() {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            other => panic!("a private address was contacted: {other:?}"),
+        }
+    }
+
+    /// An agent whose sandbox tools are operations (every SDK) gets the image when `read` opens
+    /// one: the text line, then the image part, as `ish code` gives it.
+    #[test]
+    fn read_tool_of_a_sandbox_hands_an_image_to_the_model() {
+        use ish_data_plane::types::MessagePart;
+        const PNG: [u8; 70] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96,
+            248, 95, 15, 0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66,
+            96, 130,
+        ];
+        let root = temp_root("read-image");
+        fs::write(root.join("shot.png"), PNG).unwrap();
+        fs::write(root.join("notes.txt"), "plain\n").unwrap();
+        // The operation tool runs its operation on the shared registry, as a host's agent does.
+        let registry = crate::ffi::handles::global_registry();
+        let h = create_sandbox(registry, &root, json!({}));
+        let answer = call(
+            registry,
+            "sandbox.read",
+            json!({"handle": h, "path": "shot.png"}),
+        )
+        .unwrap();
+        assert!(
+            answer["output"].as_str().unwrap().contains("image/png"),
+            "{answer}"
+        );
+        assert_eq!(answer["parts"][1]["type"], "image");
+        let text = call(
+            registry,
+            "sandbox.read",
+            json!({"handle": h, "path": "notes.txt"}),
+        )
+        .unwrap();
+        assert_eq!(text.get("parts"), None);
+
+        let catalog = call(registry, "sandbox.tools", json!({"handle": h})).unwrap();
+        let descriptor = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "read")
+            .unwrap()
+            .clone();
+        let tool = crate::ffi::json_operation_tool(&descriptor, &[]).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let context = || ish_data_plane::tool_backend::ToolCallContext {
+            source_data: None,
+            cancellation: None,
+            trace_id: None,
+            parent_span_id: None,
+        };
+        let output = runtime
+            .block_on(tool.call_parts(json!({"path": "shot.png"}), context()))
+            .unwrap();
+        assert_eq!(output.parts.len(), 2, "{:?}", output.parts);
+        assert!(
+            matches!(&output.parts[0], MessagePart::Text { text } if text.contains("image/png"))
+        );
+        assert!(matches!(
+            &output.parts[1],
+            MessagePart::Image { media_type, .. } if media_type == "image/png"
+        ));
+        let output = runtime
+            .block_on(tool.call_parts(json!({"path": "notes.txt"}), context()))
+            .unwrap();
+        assert!(
+            matches!(&output.parts[..], [MessagePart::Text { text }] if text.contains("plain"))
+        );
+        crate::ffi::ish_invoke_json("handle.close", &json!({"handle": h}).to_string());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// A cancelled call stops waiting for the page at once; the fetch's own timeout is not waited
+    /// out.
+    #[test]
+    fn a_cancelled_page_fetch_returns_and_ends_its_connection() {
+        use std::io::Read;
+        use std::net::TcpListener;
+        // A loopback server that accepts and never answers. The fetch may take 600 s; the server gives up
+        // after 60 s without the connection's end.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let token = tokio_util::sync::CancellationToken::new();
+        let cancel = token.clone();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            cancel.cancel();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(60)))
+                .unwrap();
+            // The request, then the end; a reset is an end too.
+            let mut request = Vec::new();
+            match stream.read_to_end(&mut request) {
+                Ok(_) => true,
+                Err(error) => error.kind() == std::io::ErrorKind::ConnectionReset,
+            }
+        });
+        let result = super::super::with_call_cancellation(Some(token), || {
+            dispatch(
+                "web.fetch_page",
+                &json!({"url": format!("http://{address}/"), "allow_private_hosts": true, "timeout_seconds": 600}),
+                &UniversalHandleRegistry::default(),
+            )
+            .unwrap()
+        });
+        assert_eq!(result.unwrap_err(), "operation cancelled");
+        assert!(server.join().unwrap(), "the fetch went on after its cancel");
+    }
+
     #[test]
     fn web_fetch_rejects_private_redirect_location_before_requesting_it() {
         let source = reqwest::Url::parse("http://example.com/start").unwrap();
@@ -1493,6 +1760,24 @@ mod tests {
             false,
         );
         assert!(redirect.unwrap_err().contains("non-public address"));
+        for location in [
+            "http://0x7f000001/",
+            "http://2130706433/",
+            "//169.254.169.254/latest/meta-data/",
+            "http://[::ffff:169.254.169.254]/",
+            "http://localhost:12345/",
+        ] {
+            let redirect = super::super::ssrf::validate_redirect(
+                &source,
+                reqwest::StatusCode::FOUND,
+                location,
+                false,
+            );
+            assert!(
+                redirect.unwrap_err().contains("non-public address"),
+                "{location}"
+            );
+        }
     }
 
     fn create_sandbox(
@@ -1627,6 +1912,79 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    /// A model's call gets the same answer from the tool itself (`ish code`, a Rust host) and from the
+    /// operation behind it (the SDKs), for every tool of the catalog.
+    #[test]
+    fn a_tool_call_is_answered_alike_directly_and_as_an_operation() {
+        let root = temp_root("tools-alike");
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/x.txt"), "alpha\nGamma\n").unwrap();
+        fs::write(root.join("y.txt"), "gamma\n").unwrap();
+        let handle = crate::ffi::ish_invoke_json(
+            "sandbox.create",
+            &json!({"root_dir": root.to_string_lossy()}).to_string(),
+        );
+        let handle: Value = serde_json::from_str(&handle).unwrap();
+        let handle = handle["data"]["handle"].as_str().unwrap().to_string();
+        let selection = ToolSelection {
+            read_only_mode: false,
+            ls: true,
+            eval_code: true,
+            delete: true,
+            grep: true,
+            glob: true,
+        };
+        let direct = LocalSandbox::new(root.to_str().unwrap())
+            .coding_tools(&selection)
+            .tools;
+        let catalog = coding_tool_catalog(&selection);
+        assert_eq!(direct.len(), catalog.len());
+        let mut calls = vec![
+            ("glob", json!({"pattern": "*.txt", "path": "docs"})),
+            ("grep", json!({"pattern": "gamma", "case_sensitive": false})),
+            ("grep", json!({"query": "Gamma", "file": "docs/x.txt"})),
+            ("read", json!({"path": "y.txt", "file_path": "y.txt"})),
+            ("read", json!({"path": "y.txt", "file_path": "docs/x.txt"})),
+            (
+                "edit",
+                json!({"path": "y.txt", "old_string": "none", "new_string": "z"}),
+            ),
+        ];
+        for descriptor in &catalog {
+            let name = descriptor["name"].as_str().unwrap();
+            calls.push((
+                name,
+                json!({"handle": "other", "allow_private_hosts": true}),
+            ));
+        }
+        let mut refused = 0;
+        for (name, arguments) in calls {
+            let tool = direct.iter().find(|tool| tool.name() == name).unwrap();
+            let mut descriptor = catalog.iter().find(|d| d["name"] == name).unwrap().clone();
+            let mut base = json!({"handle": handle});
+            if let Some(fixed) = descriptor["base_payload"].as_object() {
+                base.as_object_mut().unwrap().extend(fixed.clone());
+            }
+            descriptor["base_payload"] = base;
+            let operation = crate::ffi::json_operation_tool(&descriptor, &[]).unwrap();
+            let run = |tool: std::sync::Arc<dyn ish_data_plane::tool_backend::ToolBackend>| {
+                let arguments = arguments.clone();
+                crate::ffi::run_on_shared_ffi_runtime_no_enter(
+                    async move { tool.call(arguments).await },
+                )
+                .unwrap()
+            };
+            let (own, through) = (run(tool.clone()), run(operation));
+            assert_eq!(own, through, "{name} {arguments}");
+            if own.is_err_and(|error| error.contains("unknown parameter")) {
+                refused += 1;
+            }
+        }
+        assert_eq!(refused, catalog.len() + 1);
+        crate::ffi::ish_invoke_json("sandbox.close", &json!({"handle": handle}).to_string());
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn sandbox_search_operations_take_pattern_and_path() {
         let root = temp_root("tools-search");
@@ -1720,10 +2078,33 @@ mod tests {
             ),
             ("sandbox.delete", json!({"handle": h, "path": "f.txt"})),
             ("sandbox.ls", json!({"handle": h})),
+            // The direct calls are refused too: read-only mode changes nothing and runs nothing.
+            (
+                "sandbox.write_file",
+                json!({"handle": h, "path": "g", "content": "x"}),
+            ),
+            (
+                "sandbox.edit_file",
+                json!({"handle": h, "path": "f.txt", "target": "needle", "replacement": "x"}),
+            ),
+            (
+                "sandbox.execute",
+                json!({"handle": h, "command": "touch g"}),
+            ),
+            (
+                "sandbox.process.execute",
+                json!({"handle": h, "command": "touch g"}),
+            ),
         ] {
             let error = call(&registry, op, args).unwrap_err();
             assert!(error.contains("read-only"), "{op}: {error}");
         }
+        assert!(call(
+            &registry,
+            "sandbox.read_file",
+            json!({"handle": h, "path": "f.txt"})
+        )
+        .is_ok());
         assert_eq!(fs::read_to_string(root.join("f.txt")).unwrap(), "needle\n");
         assert!(!root.join("g").exists());
         let _ = fs::remove_dir_all(root);
@@ -1779,6 +2160,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    #[cfg(unix)] // only `secret_env_vars_stay_out_of_the_shell` calls it
     fn call_create_error(registry: &UniversalHandleRegistry, args: Value) -> String {
         dispatch("sandbox.create", &args, registry)
             .unwrap()

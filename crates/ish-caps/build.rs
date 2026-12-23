@@ -46,6 +46,12 @@ fn main() {
         "-C",
         "panic=abort",
     ]);
+    // The supervisor reads its tests-only switches only in a build for tests, never in a released library.
+    println!("cargo:rustc-check-cfg=cfg(ish_test_hooks)");
+    if env::var_os("CARGO_FEATURE_TEST_HOOKS").is_some() {
+        println!("cargo:rustc-cfg=ish_test_hooks"); // tests/supervisor_unit.rs compiles the same source
+        cmd.args(["--cfg", "ish_test_hooks"]);
+    }
 
     let portable = env::var("ISH_PORTABLE_SUPERVISOR")
         .map(|v| v == "1")

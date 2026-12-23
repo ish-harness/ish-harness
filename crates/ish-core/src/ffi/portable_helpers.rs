@@ -155,10 +155,17 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let base_payload = tool.get("base_payload").cloned().unwrap_or(Value::Null);
             let arguments_field = optional_str(tool, op, "arguments_field")?;
             let arguments = args.get("arguments").cloned().unwrap_or(Value::Null);
-            Ok(json!({
-                "operation": operation,
-                "payload": super::operation_tool_payload(&base_payload, arguments_field, &arguments),
-            }))
+            let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+            let schema = super::operation_tool_schema(tool)?;
+            let payload = super::operation_tool_payload(
+                name,
+                &schema,
+                &base_payload,
+                arguments_field,
+                &arguments,
+            )
+            .map_err(super::invalid_argument)?;
+            Ok(json!({"operation": operation, "payload": payload}))
         }
         "tool.operation.result" => {
             let tool = required(args, op, "tool")?;
@@ -295,8 +302,11 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             };
             super::ensure_outside_tokio_runtime()?;
             let response = super::run_on_shared_ffi_runtime(async move {
-                backend.generate_with_tools(&history, &tools).await
-            })??;
+                backend
+                    .generate_with_tools_and_schema_model_error(&history, &tools, None)
+                    .await
+            })?
+            .map_err(model_call_error)?;
             serde_json::to_value(response).map_err(|error| error.to_string())
         }
         "schema.minify" => Ok(json!({
@@ -504,4 +514,17 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
         "cpu_features": info.cpu_features,
         "payload_bytes": info.payload_bytes,
     })))
+}
+
+/// A failed `model.generate`: a missing credential has the code and details an agent run gives it.
+pub(super) fn model_call_error(error: crate::models::ModelError) -> String {
+    let missing = matches!(
+        error.cause(),
+        crate::models::ModelError::MissingCredential { .. }
+    );
+    if missing {
+        super::typed_runner_error_text(&error.into())
+    } else {
+        String::from(error)
+    }
 }

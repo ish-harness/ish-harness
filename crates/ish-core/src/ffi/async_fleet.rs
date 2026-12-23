@@ -9,8 +9,10 @@
 //!
 //! The callback is called on Rust-owned threads, possibly several at once:
 //!
-//! * `<subagent name>` with `{"job_id", "prompt"}` runs one job on its own thread and must return
-//!   the subagent output as a JSON string. A failing handler (nonzero status) fails the job; if a
+//! * `<subagent name>` with `{"job_id", "prompt", "delegation"}` runs one job on its own thread and must
+//!   return the subagent output as a JSON string. `delegation` is the job's usage scope: a handler that
+//!   forwards it unchanged as `delegation` on its nested `agent.run` counts that run's usage as the
+//!   job's (`AsyncJob.usage`) and, while the launching run lasts, in that run's totals and budgets. A failing handler (nonzero status) fails the job; if a
 //!   cancel was requested first, the job counts as cancelled instead.
 //! * `__ish_cancel` with `{"job_id"}` asks the host to stop that job's handler; the handler is
 //!   expected to return soon afterwards. The host answers `false` when that job's handler is not
@@ -29,6 +31,11 @@ use super::async_jobs;
 use super::handles::UniversalHandleRegistry;
 use super::host_ops::HostCall;
 use super::next_handle;
+use crate::engine::subagents::{
+    check_recursion_guard, current_delegation, delegation_refusal, DelegationState,
+    DEFAULT_MAX_DEPTH,
+};
+use crate::engine::usage_scopes::JobUsageScope;
 use crate::protocols::AsyncJobStore;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
@@ -48,6 +55,9 @@ const DEFAULT_DRAIN_SECONDS: f64 = 30.0;
 const CANCEL_RETRY_START: Duration = Duration::from_micros(100);
 const CANCEL_RETRY_MAX: Duration = Duration::from_millis(5);
 
+/// The job threads of a fleet, with their ids (a close never joins its own thread).
+type JobThreads = Vec<(ThreadId, JoinHandle<()>)>;
+
 /// One job between `start` and the end of its thread.
 struct RunningJob {
     /// Cancelled once a cancel was requested for the job.
@@ -62,13 +72,15 @@ struct FleetState {
     running: HashMap<String, RunningJob>,
     /// Job threads currently inside the host handler (bounded by `max_concurrency`).
     active: usize,
-    threads: Vec<(ThreadId, JoinHandle<()>)>,
+    threads: JobThreads,
     /// `__ish_cancel` helper threads that have not finished yet. `shutdown` waits for them so the
     /// host callback is never released while one of them can still call it.
     pending_cancels: usize,
     /// The number of jobs the close cancelled, set once the close has finished (`on_close` ran). A close that
     /// finds the fleet closing waits for it and answers the same.
     closed_with: Option<usize>,
+    /// The same number, set when the close starts (a close that does not wait answers it).
+    closing_with: Option<usize>,
 }
 
 thread_local! {
@@ -107,16 +119,21 @@ struct FleetInner {
     max_concurrency: Option<usize>,
     /// Wakes job threads waiting for a free handler slot.
     slots: Condvar,
+    /// The handles the fleet's options name, open while the fleet is.
+    _pins: super::handles::Pins,
+    /// The usage scope of each job this fleet launched, by job id, kept after the job ends.
+    usages: Mutex<HashMap<String, JobUsageScope>>,
 }
 
-/// A delegation fleet. Dropping the last reference shuts it down like `close`.
+/// A delegation fleet. Dropping the last reference closes it like a release of its handle, without
+/// waiting for its handlers.
 pub(crate) struct AsyncFleet {
     inner: Arc<FleetInner>,
 }
 
 impl Drop for AsyncFleet {
     fn drop(&mut self) {
-        self.inner.shutdown();
+        self.inner.close_in_background();
     }
 }
 
@@ -128,6 +145,10 @@ struct JobGuard {
 
 impl Drop for JobGuard {
     fn drop(&mut self) {
+        // The job keeps its numbers; the runs it was launched under are let go.
+        if let Some(usage) = self.inner.usages.lock().get(&self.job_id) {
+            usage.end();
+        }
         let mut state = self.inner.state.lock();
         state.running.remove(&self.job_id);
         if state.running.is_empty() {
@@ -205,6 +226,18 @@ impl FleetInner {
         }
     }
 
+    /// `job` (an `AsyncJob` record) with its `usage` when this fleet launched it.
+    fn with_usage(&self, mut job: Value) -> Value {
+        let usage = job
+            .get("job_id")
+            .and_then(Value::as_str)
+            .and_then(|id| self.usages.lock().get(id).map(JobUsageScope::usage));
+        if let (Some(usage), Some(object)) = (usage, job.as_object_mut()) {
+            object.insert("usage".into(), json!(usage));
+        }
+        job
+    }
+
     /// Run the job's subagent handler on its own thread and record the outcome.
     fn start(self: &Arc<Self>, job: &Value) -> Result<(), String> {
         let job_id = job
@@ -231,6 +264,20 @@ impl FleetInner {
             return Err(CLOSED_ERROR.into());
         }
         state.threads.retain(|(_, thread)| !thread.is_finished());
+        // Created on the launching thread: inside a run's tool call it is that run's scope.
+        let usage = JobUsageScope::launch();
+        let delegation = DelegationState {
+            usage_scope: Some(usage.id().to_owned()),
+            // A job launched by a run is that run's child; one a host launches outside any run
+            // starts a chain.
+            ..current_delegation().unwrap_or(DelegationState {
+                depth: 0,
+                max_depth: DEFAULT_MAX_DEPTH,
+                chain: Vec::new(),
+                usage_scope: None,
+            })
+        };
+        self.usages.lock().insert(job_id.clone(), usage);
         state.running.insert(
             job_id.clone(),
             RunningJob {
@@ -242,7 +289,7 @@ impl FleetInner {
         let thread_job = job_id.clone();
         let spawned = std::thread::Builder::new()
             .name("ish-async-subagent".into())
-            .spawn(move || inner.run_job(thread_job, name, prompt, flag));
+            .spawn(move || inner.run_job(thread_job, name, prompt, delegation, flag));
         match spawned {
             Ok(thread) => {
                 state.threads.push((thread.thread().id(), thread));
@@ -268,6 +315,7 @@ impl FleetInner {
         job_id: String,
         name: String,
         prompt: String,
+        delegation: DelegationState,
         cancel: CancellationToken,
     ) {
         FLEET_THREAD.with(|fleet| fleet.set(Arc::as_ptr(&self) as usize));
@@ -296,7 +344,7 @@ impl FleetInner {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             self.host.call_cancelable_awaited(
                 &name,
-                &json!({"job_id": job_id, "prompt": prompt}),
+                &json!({"job_id": job_id, "prompt": prompt, "delegation": delegation}),
                 &cancel,
             )
         }));
@@ -334,24 +382,73 @@ impl FleetInner {
     /// from its own thread, and a close from one of the fleet's own handler or cancel threads does not wait
     /// for the close that is waiting for that thread (it answers 0).
     fn shutdown(self: &Arc<Self>) -> usize {
-        let (running, threads) = {
-            let mut state = self.state.lock();
-            if state.closed {
+        match self.begin_close() {
+            Some((running, threads)) => self.finish_close(running, threads),
+            None => {
+                let mut state = self.state.lock();
                 if FLEET_THREAD.with(|fleet| fleet.get()) == Arc::as_ptr(self) as usize {
                     return state.closed_with.unwrap_or(0);
                 }
                 while state.closed_with.is_none() {
                     self.close_done.wait(&mut state);
                 }
-                return state.closed_with.unwrap_or(0);
+                state.closed_with.unwrap_or(0)
             }
-            state.closed = true;
-            self.slots.notify_all();
-            (
-                state.running.keys().cloned().collect::<Vec<_>>(),
-                std::mem::take(&mut state.threads),
-            )
+        }
+    }
+
+    /// Close without waiting (the release of the handle: `handle.close`, also from a finalizer or from
+    /// inside one of the fleet's own handlers): the fleet refuses new work and its jobs' tokens fire at
+    /// once; a Rust thread then asks the host to stop the running handlers, joins the job threads and runs
+    /// `on_close` (the host keeps its callback until then, as the entry points require). The number of
+    /// running jobs the close cancelled; a fleet already closing answers what its first close answered.
+    fn close_in_background(self: &Arc<Self>) -> usize {
+        let Some((running, threads)) = self.begin_close() else {
+            let state = self.state.lock();
+            return state.closing_with.or(state.closed_with).unwrap_or(0);
         };
+        let cancelled = running.len();
+        let work = Arc::new(Mutex::new(Some((running, threads))));
+        let handed = work.clone();
+        let inner = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ish-async-fleet-close".into())
+            .spawn(move || {
+                if let Some((running, threads)) = handed.lock().take() {
+                    inner.finish_close(running, threads);
+                }
+            });
+        if spawned.is_err() {
+            // No thread to hand the wait to: finish the close here, as `shutdown` does.
+            if let Some((running, threads)) = work.lock().take() {
+                self.finish_close(running, threads);
+            }
+        }
+        cancelled
+    }
+
+    /// The first close marks the fleet closed and fires every running job's token: the running jobs and
+    /// the job threads it hands to [`Self::finish_close`]. `None` when a close already started.
+    fn begin_close(self: &Arc<Self>) -> Option<(Vec<String>, JobThreads)> {
+        let mut state = self.state.lock();
+        if state.closed {
+            return None;
+        }
+        state.closed = true;
+        state.closing_with = Some(state.running.len());
+        for job in state.running.values() {
+            job.token.cancel();
+        }
+        self.slots.notify_all();
+        Some((
+            state.running.keys().cloned().collect::<Vec<_>>(),
+            std::mem::take(&mut state.threads),
+        ))
+    }
+
+    /// The rest of a close: record the jobs as cancelled, ask the host to stop their handlers, join the
+    /// job threads, wait for the cancel helpers, then run `on_close`.
+    fn finish_close(self: &Arc<Self>, running: Vec<String>, threads: JobThreads) -> usize {
         let cancelled = running.len();
         for job_id in running {
             let _ = self.store.cancel(&job_id);
@@ -398,6 +495,9 @@ impl AsyncFleet {
         arguments: Value,
     ) -> Result<Value, String> {
         self.inner.ensure_open()?;
+        if tool_name == "launch_subagent" {
+            self.refuse_cycle(&arguments)?;
+        }
         let result = async_jobs::dispatch(
             "async_jobs.tool_action",
             &json!({
@@ -425,6 +525,33 @@ impl AsyncFleet {
             _ => {}
         }
         Ok(result)
+    }
+
+    /// Refuse to launch an agent that is already running in the launching run's chain, before a job
+    /// exists (code `subagent_cycle`, as for a host subagent). The depth limit is checked by the
+    /// nested run that receives the job's `delegation`, whose own `max_depth` takes precedence.
+    fn refuse_cycle(&self, arguments: &Value) -> Result<(), String> {
+        let Some(parent) = current_delegation() else {
+            return Ok(());
+        };
+        let name = arguments
+            .get("subagent_name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !self
+            .inner
+            .subagents
+            .lock()
+            .iter()
+            .any(|known| known == name)
+        {
+            return Ok(());
+        }
+        let guard = check_recursion_guard(name, parent.depth, &parent.chain, i64::MAX);
+        match delegation_refusal(&guard, parent.max_depth, name) {
+            Some(refusal) => Err(super::delegation_refusal_error(&refusal)),
+            None => Ok(()),
+        }
     }
 
     /// Wait until no job thread is running. `false` means the timeout elapsed first.
@@ -492,23 +619,41 @@ pub(crate) fn open_fleet(
                 threads: Vec::new(),
                 pending_cancels: 0,
                 closed_with: None,
+                closing_with: None,
             }),
             idle: Condvar::new(),
             cancels_done: Condvar::new(),
             close_done: Condvar::new(),
             max_concurrency,
             slots: Condvar::new(),
+            _pins: super::handles::Pins::of(options),
+            usages: Mutex::new(HashMap::new()),
         }),
     };
+    let warnings = json!(store.warnings());
     reg.async_jobs.insert(store_handle.clone(), store);
     reg.async_fleets.insert(handle.clone(), Arc::new(fleet));
-    Ok(json!({"handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency}))
+    Ok(json!({
+        "handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency,
+        "warnings": warnings,
+    }))
 }
 
-/// Close a fleet handle: cancel its running jobs, wait until every handler has returned, call `on_close`
-/// and release the job store. The number of running jobs it cancelled; `None` when the handle is not an
-/// open fleet (unknown, or whose close has finished). The handle stays registered until the close is over, so
-/// a second close that arrives meanwhile waits for it and answers the same.
+/// `handle.release` of a fleet (its SDK object was collected: a finalizer, Cleaner or destructor runs
+/// this): forget the handle and its job store and close the fleet without waiting for its handlers
+/// ([`FleetInner::close_in_background`]), so a finalizer thread never blocks on a handler. The number of
+/// running jobs the close cancelled; `None` when the handle is not an open fleet.
+pub(super) fn release_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
+    let (_, fleet) = reg.async_fleets.remove(handle)?;
+    reg.async_jobs.remove(fleet.store_handle());
+    Some(fleet.inner.close_in_background())
+}
+
+/// `handle.close` and `async_fleet.close`: cancel the fleet's running jobs, wait until every handler has
+/// returned (a handler that closes its own fleet is not waited for), call `on_close` and release the job
+/// store. The number of running jobs it cancelled; `None` when the handle is not an open fleet (unknown,
+/// or whose close has finished). The handle stays registered until the close is over, so a second close
+/// that arrives meanwhile waits for it and answers the same.
 pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
     let fleet = reg.async_fleets.get(handle)?.value().clone();
     let cancelled = fleet.shutdown();
@@ -595,7 +740,11 @@ pub(super) fn dispatch(
         "async_fleet.tool_action" => {
             let fleet = fleet(reg, args)?;
             let tool_name = required_str(args, "tool_name", op)?;
-            fleet.tool_action(reg, tool_name, tool_arguments(args)?)
+            let mut result = fleet.tool_action(reg, tool_name, tool_arguments(args)?)?;
+            if let Some(job) = result.get_mut("job").filter(|job| job.is_object()) {
+                *job = fleet.inner.with_usage(job.take());
+            }
+            Ok(result)
         }
         "async_fleet.launch" => {
             let fleet = fleet(reg, args)?;
@@ -611,7 +760,7 @@ pub(super) fn dispatch(
             if result.get("action").and_then(Value::as_str) != Some("launch") {
                 return Err(text.as_str().unwrap_or("launch was refused").to_owned());
             }
-            Ok(json!({"job": result["job"], "text": text}))
+            Ok(json!({"job": fleet.inner.with_usage(result["job"].clone()), "text": text}))
         }
         "async_fleet.cancel" => {
             let fleet = fleet(reg, args)?;
@@ -624,11 +773,16 @@ pub(super) fn dispatch(
         "async_fleet.get" => {
             let fleet = fleet(reg, args)?;
             let job_id = required_str(args, "job_id", op)?;
-            Ok(json!({"job": fleet.inner.store.get(job_id)?}))
+            Ok(json!({"job": fleet.inner.with_usage(json!(fleet.inner.store.get(job_id)?))}))
         }
         "async_fleet.list" => {
             let fleet = fleet(reg, args)?;
-            Ok(json!({"jobs": fleet.inner.store.list()?}))
+            let jobs = fleet.inner.store.list()?;
+            let jobs: Vec<Value> = jobs
+                .into_iter()
+                .map(|job| fleet.inner.with_usage(job))
+                .collect();
+            Ok(json!({"jobs": jobs}))
         }
         "async_fleet.drain" => {
             let fleet = fleet(reg, args)?;
@@ -936,11 +1090,18 @@ mod tests {
         let job = fixture.job(&id);
         assert_eq!(job["status"], "completed");
         assert_eq!(job["result"], "did build it");
+        // The job's delegation carries its usage scope, an opaque id (usage_scope_tests covers it).
+        let mut calls = fixture.calls();
+        let scope = calls[0].1["delegation"]
+            .as_object_mut()
+            .and_then(|delegation| delegation.remove("usage_scope"));
+        assert!(scope.is_some_and(|id| id.as_str().is_some_and(|id| id.starts_with("us_"))));
         assert_eq!(
-            fixture.calls(),
+            calls,
             [(
                 "worker".to_string(),
-                json!({"job_id": id, "prompt": "build it"})
+                json!({"job_id": id, "prompt": "build it",
+                       "delegation": {"depth": 0, "max_depth": 3, "chain": []}})
             )]
         );
         let checked = fixture
@@ -1514,6 +1675,17 @@ mod tests {
         assert!(fixture.calls().is_empty());
     }
 
+    /// Waits (bounded) until `on_close` ran once.
+    fn wait_closed(closed: &AtomicUsize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while closed.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "on_close never ran");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn handle_close_closes_the_fleet_and_drop_is_the_fallback() {
         let fixture = blocking_fleet();
@@ -1531,7 +1703,44 @@ mod tests {
         dropped.launch("slow", "a");
         let closed = dropped.closed.clone();
         drop(dropped);
-        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        wait_closed(&closed);
+    }
+
+    #[test]
+    fn releasing_a_fleet_never_waits_for_its_handlers() {
+        // A handler that ignores its cancel and returns only when the test lets it.
+        let (go_tx, go_rx) = mpsc::channel::<()>();
+        let go_rx = Mutex::new(go_rx);
+        let fixture = open(json!({"subagents": ["stuck"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let _ = go_rx.lock().recv_timeout(Duration::from_secs(20));
+            Ok(json!("done"))
+        })
+        .unwrap();
+        let id = fixture.launch("stuck", "x");
+        fixture.wait_started(&id);
+        // `handle.release` from a finalizer thread: it returns while the handler still runs.
+        let (done_tx, done_rx) = mpsc::channel();
+        let reg_handle = fixture.handle.clone();
+        let fixture = Arc::new(fixture);
+        let closer = {
+            let fixture = fixture.clone();
+            std::thread::spawn(move || {
+                let closed = super::super::handles::release_handle(&fixture.reg, &reg_handle);
+                let _ = done_tx.send(closed);
+            })
+        };
+        let closed = done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("closing a fleet waited for a running handler");
+        assert!(closed.unwrap());
+        closer.join().unwrap();
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 0);
+        // New work is refused at once; the host keeps its callback until `on_close`.
+        go_tx.send(()).unwrap();
+        wait_closed(&fixture.closed);
     }
 
     #[test]

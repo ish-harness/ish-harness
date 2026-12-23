@@ -209,14 +209,35 @@
       "The SDK never interrupts a thread."
     ]
   },
+  "event_codes": {
+    "description": "Codes of `error` events that the event payload documentation of the Rust schema does not name. Appended to that documentation in every SDK.",
+    "error": {
+      "mcp_tool_rejected": "a tool of a session's MCP server was left out; the payload also has server, tool and message",
+      "mcp_server_failed": "a session's MCP server did not start and its tools are absent; the payload also has server and message"
+    }
+  },
+  "debug_text": {
+    "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
+    "rules": [
+      "A secret member (`secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+      "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's."
+    ],
+    "placeholder": "<redacted>",
+    "secret_keys": ["admin_api_key", "api_key", "auth_token", "authorization", "claim_token", "env", "extra_body", "extra_headers", "headers", "known_secrets", "lease_token", "provider_api_keys", "secret", "secret_key"],
+    "secret_members": ["NameValue.value"]
+  },
   "json_codec": {
     "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
     "rules": [
       "Output is compact UTF-8 JSON; key order is the order of the typed members (Rust does not depend on order).",
-      "An unset member is not sent; null is never sent for a typed member (Rust treats null as omitted for every typed member).",
-      "Integers are exact up to 64 bits (a number that does not fit is sent as the language's big integer text, never rounded); a number that is not an integer is a 64-bit float written in the shortest form that round-trips.",
+      "An unset member is not sent: a member given as the language's null (None, null, nil, undefined) is left out at any depth of a typed value, including a literal (a dict or object literal) given for a typed member (Rust treats null as omitted for every typed member). The one exception is a required member of any-JSON type (`null_sent` in api.json): it is always sent, and the language's null given for it is sent as JSON null, so scratchpad.set(key, null) stores a JSON null in every SDK. The content of an any-JSON value is sent exactly as given (a null inside it is a JSON null, an empty string an empty string).",
+      "Integers are exact up to 64 bits (a number that does not fit is sent as the language's big integer text, never rounded); a number that is not an integer is a 64-bit float written in the shortest form that round-trips. Where the host's number cannot hold every integer (TypeScript, and an untyped value in Go), Rust names the kind of each number literal it decodes (`ish_ffi_union_variant`: `JsonNumber` for one literal, `JsonNumbers` for all the literals of a text in one answer); the TypeScript SDK asks once per decoded text and not at all for a text without a number.",
       "A non-finite float (NaN, Infinity, -Infinity) is written as the bare token NaN, Infinity or -Infinity so that Rust refuses it with invalid_argument and its own message; the SDK never refuses it itself.",
-      "A value the codec cannot encode (an unserialisable handler result, a cyclic value) fails the call with the encoder's own message as an InvalidArgument error carrying code invalid_argument; nothing is sent.",
+      "A plain text member (`empty_unset` in api.json: a text member whose empty string has no meaning of its own) is not set while it holds the empty string: the empty string given for it is not sent, at any depth of a typed value, in all six SDKs (Go and Rust hold such a member as a plain string whose zero value is left out; the others leave out the empty string like the language's null). So an empty text option of a call never replaces the value the class holds. A text member that can be sent empty is rendered optional, not plain.",
+      "Only JSON values are sent. Bytes are sent as their base64 text (standard alphabet, with padding), in a typed bytes member and inside an any-JSON value alike. A date or time value (datetime, Date, time.Time, DateTime, DateTimeOffset, DateOnly, TimeOnly, java.util.Date, Calendar, java.time values) has no JSON form: giving one fails the call with encode_failed and nothing is sent; the caller sends the text it chose. (The Rust SDK's any-JSON value is a JSON value by type, so neither case arises there.)",
+      "A bytes member is read from the base64 text of its bytes only: the standard alphabet, its padding, no white space or line break, unused bits zero (the text is what encoding the bytes gives). Any other text is decode_failed in all six SDKs.",
+      "A float stays a float and an integer an integer: a typed float member whose value is whole is written with its fraction part (150.0), and so is a float inside an any-JSON value where the language tells a float from an integer (Python, Go, C#, Java, Rust). No SDK turns a whole float into an integer for a member Rust reads as an integer: Rust refuses it with invalid_argument. A TypeScript number does not say which it is, so inside an any-JSON value a whole number is written as an integer; for typed float members the TypeScript SDK asks Rust for the kind of each literal (`ish_ffi_union_variant(\"JsonNumbers\", ..)`), once for all the typed floats of a value.",
+      "A value the codec cannot encode (an unserialisable handler result, a cyclic value, a date) fails the call with encode_failed, the host library's own error as its cause where it has one; nothing is sent.",
       "Decoding is strict about syntax and lenient about members: an unknown member of a response is kept (open structs keep it in `extra`) or ignored, never an error; an unknown enum value is a valid value.",
       "Responses are decoded verbatim; the SDK computes nothing from them.",
       "Enums are open string-backed value types: any string is carried to Rust, which validates."
@@ -236,7 +257,8 @@
     ]
   },
   "finalizers": {
-    "description": "Every class that owns a handle (facade, stream, fleet, server) releases it when it is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.close once and never raises. close() is idempotent and detaches the finalizer. A class that borrows a handle never closes it."
+    "operation": "handle.release",
+    "description": "Every class that owns a handle (facade, stream, fleet, server) tells Rust the SDK no longer refers to it when the object is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.release once and never raises. Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a session, stream, eval run, server, fleet or run in progress still uses until the last of them ends). An explicit close() is handle.close, at once; it is idempotent and detaches the finalizer. A class that borrows a handle never closes or releases it."
   },
   "adapters": {
     "stdio": "serve_stdio-style loops are Rust's (mcp.server.serve_stdio): the SDK passes the host's stdin and stdout as byte streams and max_line_bytes unchanged and flushes stdout after every message Rust writes.",
@@ -489,7 +511,7 @@
         "kind": "function",
         "signature": "model",
         "handler_kind": "model",
-        "mask": 4,
+        "mask": 64,
         "callback": "__ish_model",
         "async_pair": "model_handler",
         "async_function": true,

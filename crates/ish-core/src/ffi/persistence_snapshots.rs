@@ -1,4 +1,5 @@
 use super::handles::{ApprovalSessionState, UniversalHandleRegistry};
+use ish_data_plane::approvals::RunSpent;
 use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -405,6 +406,7 @@ pub(super) fn dispatch(
                 action,
                 source_data,
                 inherited_source_data,
+                spent_member(args)?,
             )?;
             Ok(json!({"saved": true, "snapshot_id": snapshot_id}))
         }
@@ -672,9 +674,9 @@ fn settle_claim(
                     args.get("action").cloned().ok_or("action is required")?,
                 )
                 .map_err(|error| format!("Invalid reapproval action: {error}"))?;
-                Ok::<_, String>((history, action))
+                Ok::<_, String>((history, action, spent_member(args)?))
             })();
-            let (mut history, action) = match parsed {
+            let (mut history, action, spent) = match parsed {
                 Ok(parsed) => parsed,
                 Err(error) => return (Err(error), false),
             };
@@ -696,6 +698,7 @@ fn settle_claim(
                 args.get("inherited_source_data")
                     .cloned()
                     .unwrap_or_else(|| json!({})),
+                spent,
             );
             match result {
                 Ok(next_snapshot_id) => (
@@ -713,6 +716,14 @@ fn settle_claim(
             false,
         ),
     }
+}
+
+/// The request's `spent`: what a run that paused for an approval had used.
+pub(super) fn spent_member(args: &Value) -> Result<Option<RunSpent>, String> {
+    args.get("spent")
+        .filter(|value| !value.is_null())
+        .map(|value| RunSpent::parse(value).map_err(super::invalid_argument))
+        .transpose()
 }
 
 fn approval_session(
@@ -940,11 +951,12 @@ mod tests {
         .unwrap()
         .unwrap()["history"]
             .clone();
+        // The results follow the calls directly, as providers require; the warning comes after.
+        assert_eq!(history[0]["tool_call_id"], "call_1");
         assert_eq!(
-            history[0]["content"],
+            history[1]["content"],
             json!([{"type": "text", "text": "environment changed"}])
         );
-        assert_eq!(history[1]["tool_call_id"], "call_1");
         let stale = dispatch(
             "approval.resume.save_progress",
             &json!({

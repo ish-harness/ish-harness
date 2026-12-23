@@ -8,11 +8,11 @@
   ],
   "abi": {
     "version": {
-      "major": 5,
+      "major": 6,
       "minor": 0,
-      "encoded": 327680
+      "encoded": 393216
     },
-    "operation_count": 498
+    "operation_count": 499
   },
   "agent_request_contract": {
     "type": "agent_request",
@@ -57,6 +57,7 @@
       "invalid_option_value",
       "invalid_request",
       "invalid_type",
+      "job_not_ended",
       "job_not_found",
       "lifecycle_hook_failed",
       "manual_reconciliation_required",
@@ -81,6 +82,7 @@
       "stream_not_finished",
       "stream_not_open",
       "structured_output_configuration",
+      "structured_output_invalid",
       "subagent_cycle",
       "subagent_depth_exceeded",
       "tool_dispatch_error",

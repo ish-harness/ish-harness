@@ -23,4 +23,5 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
 tempfile = "3.10"
