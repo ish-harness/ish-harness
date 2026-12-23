@@ -391,13 +391,19 @@ struct Entry(std::fs::File);
 #[cfg(any(target_os = "linux", target_os = "android"))]
 impl Entry {
     fn open(path: &Path) -> io::Result<Entry> {
-        use std::os::unix::fs::OpenOptionsExt;
-        // An `O_PATH` descriptor names the file itself and takes no part in its locks.
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
-            .open(path)
-            .map(Entry)
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        // An `O_PATH` descriptor names the file itself and takes no part in its locks. `OpenOptions::custom_flags`
+        // would drop the flag with musl, where it is one of the bits of `O_ACCMODE`.
+        let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: `path` is a NUL-terminated string that outlives the call; the descriptor is new and this entry's.
+        unsafe {
+            match libc::open(path.as_ptr(), flags) {
+                fd if fd < 0 => Err(io::Error::last_os_error()),
+                fd => Ok(Entry(std::fs::File::from_raw_fd(fd))),
+            }
+        }
     }
 
     fn metadata(&self) -> io::Result<std::fs::Metadata> {

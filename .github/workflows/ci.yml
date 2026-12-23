@@ -1316,6 +1316,14 @@ jobs:
           set -euo pipefail
           export "CC_${TARGET//-/_}=musl-gcc"
           cargo build -p ish-cli --release --locked --target "$TARGET"
+      # The other Linux tests use glibc; how a file is opened differs in musl.
+      - name: Test the private files and the sandbox with musl
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          export "CC_${TARGET//-/_}=musl-gcc"
+          cargo test --locked --target "$TARGET" -p ish-data-plane --lib private_fs
+          cargo test --locked --target "$TARGET" -p ish-caps --no-default-features --features test-hooks --lib confine
       - name: Test the packager, the install script, the signing script and the release workflows
         run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
       - name: Package the tarball and its sha256

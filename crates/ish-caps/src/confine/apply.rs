@@ -129,6 +129,12 @@ pub fn command(policy: Option<&Policy>, argv: &[OsString]) -> Vec<OsString> {
 }
 
 #[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(super) use linux::name;
+#[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
@@ -242,12 +248,12 @@ mod other {
 mod linux {
     use super::Policy;
     use std::ffi::CString;
-    use std::fs::{self, File, OpenOptions};
+    use std::fs::{self, File};
     use std::io::{Error, ErrorKind};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::raw::c_long;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
 
     extern "C" {
@@ -834,19 +840,32 @@ mod linux {
         }
     }
 
+    /// The file at `path`, or the link there, named without being opened (`O_PATH`): opening it would wait for the
+    /// other end of a named pipe and needs the right to read. Not through `OpenOptions::custom_flags`: that drops
+    /// the bits of `O_ACCMODE`, and in musl `O_PATH` is one of them.
+    pub(crate) fn name(path: &Path) -> std::io::Result<File> {
+        // O_PATH | O_CLOEXEC
+        const FLAGS: usize = 0x20_0000 | 0x8_0000;
+        #[cfg(target_arch = "x86_64")]
+        const O_NOFOLLOW: usize = 0x2_0000;
+        #[cfg(target_arch = "aarch64")]
+        const O_NOFOLLOW: usize = 0x8000;
+        let text = CString::new(path.as_os_str().as_bytes())?;
+        let at = text.as_ptr() as usize;
+        // SAFETY: `text` is a NUL-terminated string that outlives the call; the descriptor is new and this file's.
+        unsafe {
+            let fd = sys(nr::OPENAT, [HERE, at, FLAGS | O_NOFOLLOW, 0, 0]);
+            if fd < 0 {
+                return Err(Error::last_os_error());
+            }
+            Ok(File::from_raw_fd(fd as i32))
+        }
+    }
+
     /// Allows `rights` in `path`. One that is gone by now is skipped unless it is `required`: that allows less.
     fn allow(set: &OwnedFd, path: &Path, rights: u64, required: bool) -> Result<(), String> {
-        const O_PATH: i32 = 0x20_0000;
-        #[cfg(target_arch = "x86_64")]
-        const O_NOFOLLOW: i32 = 0x2_0000;
-        #[cfg(target_arch = "aarch64")]
-        const O_NOFOLLOW: i32 = 0x8000;
         let failed = |e: Error| format!("Landlock: {}: {e}", path.display());
-        let opened = OpenOptions::new()
-            .read(true)
-            .custom_flags(O_PATH | O_NOFOLLOW)
-            .open(path);
-        let file: File = match opened {
+        let file = match name(path) {
             Ok(file) => file,
             Err(_) if !required => return Ok(()),
             Err(e) => return Err(failed(e)),
