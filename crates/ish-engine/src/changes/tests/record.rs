@@ -731,10 +731,32 @@ fn a_replaced_file_git_takes_for_its_own_goes_back_to_the_users_text() {
             set_date(&path);
         }
         assert_eq!(run(&space.root, &["diff-files", "--name-only"]), "");
+        // Another program changes a file's metadata only: a link comes and goes.
+        #[cfg(unix)]
+        {
+            let link = space.store.with_file_name("link.txt");
+            std::fs::hard_link(space.root.join("many/0009.txt"), &link).unwrap();
+            std::fs::remove_file(&link).unwrap();
+        }
+        // The system may touch a file's metadata meanwhile (an indexer does). Such a file is copied too: git
+        // cannot tell it from a replaced one.
+        let strict = ["-c", "core.trustctime=true", "-c", "core.checkStat=default"];
+        let touched = run(
+            &space.root,
+            &[&strict[..], &["diff-files", "--name-only"]].concat(),
+        );
+        let mut copied: std::collections::BTreeSet<&str> = touched.lines().collect();
+        copied.insert("many/0007.txt");
+        let length = |name: &&str| std::fs::metadata(space.root.join(name)).unwrap().len();
+        let expected: u64 = copied.iter().map(length).sum();
         let tracker = space.tracker("s");
         let checkpoint = tracker.turn();
         tracker.command(|| {});
-        assert_eq!(tracker.files_bytes(), 7, "only that file is copied");
+        assert_eq!(
+            tracker.files_bytes(),
+            expected,
+            "only {copied:?} are copied"
+        );
         tracker.command(|| space.write("many/0007.txt", "agent\n"));
         tracker.back(checkpoint, true);
         assert_eq!(space.read("many/0007.txt").unwrap(), text);
