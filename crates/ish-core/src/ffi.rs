@@ -3324,16 +3324,45 @@ pub(crate) fn has_non_finite_token(text: &str) -> bool {
     false
 }
 
+/// The message of a value with a number larger in magnitude than any 64-bit float.
+const OUT_OF_RANGE_NUMBER: &str = "a number is too large for any 64-bit float";
+
+/// Whether `value` holds a number no 64-bit float can hold (`1e400`): some hosts would read it as infinity and others fail, so
+/// Rust refuses it, coming in and going out.
+fn has_out_of_range_number(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => number
+            .to_string()
+            .parse::<f64>()
+            .is_ok_and(f64::is_infinite),
+        Value::Array(items) => items.iter().any(has_out_of_range_number),
+        Value::Object(members) => members.values().any(has_out_of_range_number),
+        _ => false,
+    }
+}
+
 /// Decode a request payload: invalid JSON is code `invalid_argument` (a bare non-finite number
-/// with the message [`NON_FINITE_PAYLOAD`]).
+/// with the message [`NON_FINITE_PAYLOAD`]), and so is a number no 64-bit float can hold.
 pub(crate) fn parse_request_json(text: &str) -> Result<Value, String> {
-    serde_json::from_str(text).map_err(|error| {
+    let value = serde_json::from_str(text).map_err(|error| {
         if has_non_finite_token(text) {
             invalid_argument(NON_FINITE_PAYLOAD)
         } else {
             invalid_argument(format!("Invalid JSON payload: {error}"))
         }
-    })
+    })?;
+    if has_out_of_range_number(&value) {
+        return Err(invalid_argument(OUT_OF_RANGE_NUMBER));
+    }
+    Ok(value)
+}
+
+/// The envelope of an operation's data; data with a number no 64-bit float can hold is `decode_failed` in every host.
+fn success_envelope(data: Value) -> Value {
+    if has_out_of_range_number(&data) {
+        return error_envelope(coded_error("decode_failed", OUT_OF_RANGE_NUMBER));
+    }
+    json!({"ok": true, "data": data})
 }
 
 fn coded_error_envelope(error: String) -> Value {
@@ -7874,7 +7903,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
             if omit_unset {
                 unset_members::omit(op, &mut val);
             }
-            json!({"ok": true, "data": val}).to_string()
+            success_envelope(val).to_string()
         }
         Err(err) => error_envelope(err).to_string(),
     }
@@ -7886,6 +7915,20 @@ pub use c_api::*;
 #[cfg(test)]
 mod error_details_tests {
     use super::*;
+
+    #[test]
+    fn a_number_no_float_can_hold_is_refused_coming_in_and_going_out() {
+        let huge = format!("1{}", "0".repeat(400));
+        for text in ["1e400", "-1e400", huge.as_str()] {
+            let refused = parse_request_json(&format!(r#"{{"k": [{text}]}}"#)).unwrap_err();
+            assert!(refused.contains(OUT_OF_RANGE_NUMBER), "{refused}");
+            let data: Value = serde_json::from_str(&format!("[{text}]")).unwrap();
+            assert_eq!(success_envelope(data)["code"], "decode_failed", "{text}");
+        }
+        for text in ["1e308", "18446744073709551616", "-0.0"] {
+            assert!(parse_request_json(text).is_ok(), "{text}");
+        }
+    }
 
     /// Every failed envelope has `details`, always a JSON object.
     #[test]

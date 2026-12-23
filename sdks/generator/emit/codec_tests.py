@@ -153,6 +153,14 @@ def test_a_whole_float_where_rust_wants_an_integer_is_rusts_refusal():
     assert agent.run("x", max_turns=2).content == "done"
 
 
+def test_a_number_no_float_can_hold_is_refused_by_rust():
+    context = Context()
+    with pytest.raises(IshError) as caught:
+        context.set("k", 10**400)
+    assert caught.value.code == "invalid_argument"
+    context.close()
+
+
 def test_a_non_finite_float_is_refused_by_rust():
     context = Context()
     with pytest.raises(IshError) as caught:
@@ -286,6 +294,12 @@ test("a fraction where Rust wants an integer is Rust's refusal", () => {{
   const agent = new ish.Agent({{ model_handler: model }});
   assert.throws(() => agent.run("x", {{ max_turns: 2.5 }}), coded("invalid_argument"));
   assert.equal(agent.run("x", {{ max_turns: 2 }}).content, "done");
+}});
+
+test("a number no float can hold is refused by Rust", () => {{
+  const context = new ish.Context();
+  assert.throws(() => context.set("k", 10n ** 400n), coded("invalid_argument"));
+  context.close();
 }});
 
 test("a non-finite float is refused by Rust", () => {{
@@ -505,6 +519,13 @@ func TestANarrowerFloatFollowsTheSameRules(t *testing.T) {{
 		if _, err := context.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {{
 			t.Fatalf("set %v = %v", value, err)
 		}}
+    }}
+}}
+
+func TestANumberNoFloatCanHoldIsRefusedByRust(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", json.Number("1e400")); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set 1e400 = %v", err)
 	}}
 }}
 
@@ -663,6 +684,15 @@ public static class GeneratedCodecTests
         Check.Equal("invalid_argument", Code(() => context.Set("k", new Dictionary<string, object> {{ ["a\\ud800"] = 1 }}), "a lone surrogate in a name"), "code");
         context.Set("k", new Dictionary<string, object> {{ ["\\ud83d\\ude00"] = 1 }});
         Check.That(Codec.ToElement(context.Get("k")!.Value).TryGetProperty("\\ud83d\\ude00", out _), "a paired surrogate is an ordinary name");
+        }}
+    }}
+
+    [Test]
+    public static void ANumberNoFloatCanHoldIsRefusedByRust()
+    {{
+        using var context = new Context();
+        using var huge = System.Text.Json.JsonDocument.Parse("1e400");
+        Check.Equal("invalid_argument", Code(() => context.Set("k", huge.RootElement), "1e400"), "code");
     }}
 
     [Test]
@@ -818,6 +848,13 @@ class GeneratedCodecTest {{
   }}
 
   @Test
+  void aNumberNoFloatCanHoldIsRefusedByRust() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      assertEquals("invalid_argument", code(() -> context.set("k", java.math.BigInteger.TEN.pow(400))));
+    }}
+  }}
+
+  @Test
   void aNonFiniteFloatIsRefusedByRust() {{
     try (Context context = new Context(new ContextOptions())) {{
       assertEquals("invalid_argument", code(() -> context.set("k", Double.NaN)));
@@ -918,6 +955,13 @@ fn a_whole_float_keeps_its_fraction_part() {{
     assert!(value["whole"].is_f64(), "{{value}}");
     let typed = serde_json::to_string(&ContextSetRequest::new().timestamp({WHOLE_FLOAT_TEXT})).unwrap();
     assert!(typed.contains(r#""timestamp":{WHOLE_FLOAT_TEXT}"#), "{{typed}}");
+}}
+
+#[test]
+fn a_number_no_float_can_hold_is_refused_by_rust() {{
+    let context = Context::new(ContextOptions::new()).unwrap();
+    let huge: serde_json::Value = serde_json::from_str("1e400").unwrap();
+    assert_eq!(context.set("k", huge).unwrap_err().code(), Some("invalid_argument"));
 }}
 
 #[test]
