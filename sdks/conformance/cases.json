@@ -48733,6 +48733,7 @@
             }
           ],
           "offered": [
+            "ask_user",
             "lookup_order"
           ],
           "tool_results": [
@@ -48914,19 +48915,22 @@
           ],
           "offered": [
             [
+              "ask_user",
               "lookup_order"
             ],
             [
+              "ask_user",
               "check_stock"
             ],
             [
+              "ask_user",
               "lookup_order",
               "ship_order"
             ]
           ],
           "tool_results": [
             "lookup_order handled A1",
-            "Unknown tool 'lookup_order'. Available tools: check_stock.",
+            "Unknown tool 'lookup_order'. Available tools: ask_user, check_stock.",
             "lookup_order handled C3",
             "Permission denied: the user rejected this 'ship_order' call."
           ]
