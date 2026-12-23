@@ -699,7 +699,8 @@ export class Host {
     const node = nodeSide();
     this.notify = node.notify;
     this.shared = native.ish_ffi_pump_create();
-    node.watch(Number(this.shared), () => this.drain());
+    const status = Number(node.watch(Number(this.shared), () => this.drain()));
+    if (status !== 0) throw hostError("spawn_failed", { status });
   }
 
   /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */

@@ -47,7 +47,7 @@ internal static class PublicRuns
         var answering = Js.Str(Js.At(entry, "answers")) is { } argument ? Answering(argument, Js.At(entry, "after") as JsonObject ?? new JsonObject()) : null;
         return new Tool(
             Js.Str(Js.At(entry, "name"))!, Js.Str(Js.At(entry, "description"))!, Js.Str(Js.At(entry, "parameters"))!, (arguments, _) => answering is null ? result! : answering(Host.ToJson(arguments)),
-            readOnly: Js.Bool(Js.At(entry, "read_only")), maxResultChars: Of<long?>(entry!, "max_result_chars"));
+            readOnly: Js.Bool(Js.At(entry, "read_only")), mutates: Js.Bool(Js.At(entry, "mutates")), maxResultChars: Of<long?>(entry!, "max_result_chars"));
     }
 
     /// <summary>The answers of a tool with `answers`: the argument of that name. `after` maps such an argument to the one whose call has to end first, so

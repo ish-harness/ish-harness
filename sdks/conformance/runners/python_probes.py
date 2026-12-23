@@ -1773,7 +1773,7 @@ def public_runs(test_case, storage, mock, wire):
         members = _substitute(entry["agent"], str(root), mock)
         members["tools"] = [
             Tool(tool["name"], tool["description"], tool["parameters"], _tool_function(tool),
-                 **{key: tool[key] for key in ("read_only", "max_result_chars") if key in tool})
+                 **{key: tool[key] for key in ("read_only", "mutates", "max_result_chars") if key in tool})
             for tool in members.get("tools") or []
         ] or None
         clients = [McpClient(**client) for client in members.get("mcp_clients") or []]

@@ -2203,6 +2203,9 @@ impl ToolBackend for HostCallbackTool {
     fn read_only(&self) -> bool {
         self.read_only
     }
+    fn declared_read_only(&self) -> bool {
+        self.declared_read_only
+    }
     fn host_function(&self) -> Option<bool> {
         Some(self.declared_read_only)
     }
@@ -2263,12 +2266,13 @@ impl ToolBackend for HostCallbackTool {
     fn unfold_strategy(&self) -> Option<String> {
         self.unfold_strategy.clone()
     }
-    /// A cancelled run stops waiting for an in-flight read-only host tool (the 0.1.2 rule:
-    /// `read_only && !staged`); the host still receives the cancellation (the run's token, or
-    /// `__ish_cancel` for the pending completion-mode request) and the late result is discarded.
+    /// A cancelled run stops waiting at once only for a host tool the application declared read-only;
+    /// the host still receives the cancellation (the run's token, or `__ish_cancel` for the pending
+    /// completion-mode request) and the late result is discarded. A tool that declares nothing may have
+    /// changed something, so like one that declares a change it gets the grace, and its result is kept.
     /// A staged tool keeps its lifecycle, so its stages always run to completion.
     fn cancellation_interrupts_in_flight(&self) -> bool {
-        self.read_only && !self.staged
+        self.declared_read_only && !self.staged
     }
 
     fn uses_staged_invocation(&self) -> bool {
@@ -2937,23 +2941,24 @@ mod host_tool_callback_tests {
     }
 
     #[test]
-    fn host_tool_cancellation_interrupts_only_read_only_unstaged_tools() {
-        let make = |read_only: bool, staged: bool| HostCallbackTool {
+    fn host_tool_cancellation_interrupts_only_declared_read_only_unstaged_tools() {
+        // `read_only` is also true of a tool that says nothing.
+        let make = |declared_read_only: bool, staged: bool| HostCallbackTool {
             name: "probe".into(),
             description: String::new(),
             schema: json!({"type":"object"}),
             callback: concurrent_tool_callback,
             release: release_concurrent_result,
             user_data: 0,
-            read_only,
-            declared_read_only: false,
+            read_only: true,
+            declared_read_only,
             return_direct: false,
             exposed: true,
             approval_required: false,
             secret_paths: Vec::new(),
             raw_handles: false,
-            parallel_safe: read_only,
-            mutates: !read_only,
+            parallel_safe: true,
+            mutates: false,
             unfoldable: false,
             unfold_strategy: None,
             skill_gate: None,

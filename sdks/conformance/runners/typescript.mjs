@@ -4663,7 +4663,7 @@ const public_member = (value, path) =>
 /** The tool of an entry. It answers `result`; with `answers` the argument of that name. `after` maps such an argument to the one
  *  whose call has to end first, so the calls end only when they run together, in the order it gives. */
 function public_tool(tool) {
-  const options = Object.fromEntries(["read_only", "max_result_chars"].filter((key) => key in tool).map((key) => [key, tool[key]]));
+  const options = Object.fromEntries(["read_only", "mutates", "max_result_chars"].filter((key) => key in tool).map((key) => [key, tool[key]]));
   if (!("answers" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, () => tool.result, options);
   if (!("after" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, (arguments_) => arguments_[tool.answers], options);
   const after = tool.after;

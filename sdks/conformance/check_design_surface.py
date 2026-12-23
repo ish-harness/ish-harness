@@ -62,6 +62,8 @@ BLOBS_020 = {
     "java": "cc28ebe31f2de92d2eddbefc153c330a73e31460",
     "rust": "812588d29a365a850d28566da32294e965e64c6e",
 }
+# The gone lines that only a name with a wildcard covers, one `language: line` each (`--update` writes it): the diff shows what a wildcard takes in.
+WILDCARD_LINES = Path(__file__).with_name("removed_by_wildcard.txt")
 LANGUAGES = {"Python": "python", "TypeScript": "typescript", "Go": "go", "C#": "csharp", "Java": "java", "Rust": "rust"}
 
 
@@ -569,8 +571,24 @@ def glob(pattern: str) -> re.Pattern:
 
 def unnamed_lines(text: str, gone: dict[str, list[str]]) -> list[str]:
     """What is wrong between the document and the lines that are gone: a line no row names, a name of section 7 that names none."""
+    return compare_names(text, gone)[0]
+
+
+def wildcard_lines(text: str, gone: dict[str, list[str]]) -> list[str]:
+    """The gone lines, as `language: line`, that no name without a wildcard names."""
+    return compare_names(text, gone)[1]
+
+
+def wildcard_differences(listed: list[str], lines: list[str]) -> list[str]:
+    """What the committed list of wildcard-covered lines says otherwise than the locks and the document do."""
+    return [f"{line}: gone since 0.2.0 and covered by a wildcard only; name it in the document, or accept it with --update" for line in sorted(set(lines) - set(listed))] + [
+        f"{line}: listed in {WILDCARD_LINES.name}, but not gone or named without a wildcard; run --update" for line in sorted(set(listed) - set(lines))]
+
+
+def compare_names(text: str, gone: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    """The problems of `unnamed_lines` and the lines of `wildcard_lines`."""
     names, handles = document_names(text)
-    problems, named = [], {language: set() for language in gone}
+    problems, named, exact = [], {language: set() for language in gone}, {language: set() for language in gone}
     symbols = {language: [(line, line_symbol(language, line)) for line in lines] for language, lines in gone.items()}
     unused_handles = set(handles)
     for name in names:
@@ -592,10 +610,12 @@ def unnamed_lines(text: str, gone: dict[str, list[str]]) -> list[str]:
             if name.must_match and not found:
                 problems.append(f"before-after:{name.line}: `{name.text}` names no line that is gone from the {language} lock")
             named[language] |= found
+            if "*" not in name.text and "<handle>" not in name.text:
+                exact[language] |= found
     problems += [f"before-after:section 7: `<handle>` stands for {handle}, which no row needs" for handle in sorted(unused_handles)]
     for language, lines in gone.items():
         problems += [f"{language}: gone since 0.2.0 and named by no row of the document: {line}" for line in lines if line not in named[language]]
-    return problems
+    return problems, [f"{language}: {line}" for language, lines in gone.items() for line in lines if line in named[language] - exact[language]]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -603,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock", type=Path, default=LOCK)
     parser.add_argument("--doc", type=Path, default=DOC)
     parser.add_argument("--quiet", action="store_true", help="print only the count")
+    parser.add_argument("--update", action="store_true", help=f"write {WILDCARD_LINES.name}")
     args = parser.parse_args(argv)
     spec = parse_spec(args.doc.read_text(encoding="utf-8"))
     if not any(row.kind != "unparsed" for row in spec.rows):
@@ -610,7 +631,10 @@ def main(argv: list[str] | None = None) -> int:
     outstanding = check(spec, args.lock.read_text(encoding="utf-8"), rules_for(args.doc))
     if args.doc == DOC and args.lock == LOCK:
         now = {language: (LOCKS / f"{language}.txt").read_text(encoding="utf-8") for language in BLOBS_020}
-        outstanding += unnamed_lines(args.doc.read_text(encoding="utf-8"), removed_lines(locks_020(), now))
+        problems, wildcard = compare_names(args.doc.read_text(encoding="utf-8"), removed_lines(locks_020(), now))
+        if args.update:
+            WILDCARD_LINES.write_text("".join(line + "\n" for line in wildcard), encoding="utf-8")
+        outstanding += problems + wildcard_differences(WILDCARD_LINES.read_text(encoding="utf-8").splitlines(), wildcard)
     judged = sum(1 for r in spec.rows if r.kind != "unparsed")
     if not args.quiet:
         for line in outstanding:

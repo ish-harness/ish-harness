@@ -33804,13 +33804,14 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "AgentSession.cancel while a host tool runs: the cancellation the function was given fires, the turn ends with the stop reason cancelled, and the session answers the next prompt.",
+      "description": "AgentSession.cancel while a host tool declared read-only runs: the cancellation the function was given fires, the turn ends with the stop reason cancelled, and the session answers the next prompt. The model then reads that the call was cancelled, not the result the function gave too late.",
       "session": {
         "drive": "cancel",
         "tools": [
           {
             "name": "lookup_order",
             "description": "Look up an order by its number.",
+            "read_only": true,
             "behaviour": "wait_for_cancel"
           }
         ],
@@ -33857,6 +33858,9 @@
             "lookup_order A1"
           ],
           "policy": [],
+          "tool_results": [
+            "The call was cancelled before it finished: it may not have run, or may have run in part. Check its effects before you rely on them."
+          ],
           "offered": [
             "lookup_order"
           ],
@@ -35188,6 +35192,7 @@
             "lookup_order A1"
           ],
           "policy": [],
+          "tool_results": [],
           "offered": [
             "lookup_order"
           ],
@@ -35435,7 +35440,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "Agent.start_session with a cwd that does not exist, is a file or lies outside the agent's sandbox: each is refused with invalid_argument and a message that names the cwd, and no request reaches the model.",
+      "description": "Agent.start_session with a cwd that does not exist, is a file or lies outside the agent's sandbox: each is refused with invalid_argument and a message that begins with the cwd, and no request reaches the model.",
       "session": {
         "drive": "folders",
         "files": {
@@ -35491,7 +35496,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "Agent.load_session of a session whose cwd was removed: without a cwd it is refused with invalid_argument and a message that asks for one, and so is a cwd outside the sandbox; with a new cwd the same session goes on there, and a later load without a cwd keeps that folder. `write` of a relative path shows the folder, and the removed one does not come back.",
+      "description": "Agent.load_session of a session whose cwd was removed: without a cwd it is refused with invalid_argument and a message that begins with the folder and asks for one, and so is a cwd outside the sandbox; with a new cwd the same session goes on there, and a later load without a cwd keeps that folder. `write` of a relative path shows the folder, and the removed one does not come back.",
       "session": {
         "drive": "moved_folder",
         "files": {
@@ -35501,11 +35506,12 @@
         "cwd": "old",
         "loads": [
           {
-            "refusal": "load the session with a cwd"
+            "refusal": "cwd '",
+            "advice": ": the session's folder cannot be used; load the session with a cwd to give it another one"
           },
           {
             "cwd": "..",
-            "refusal": "'..'"
+            "refusal": "cwd '..' is outside "
           },
           {
             "cwd": "new",
@@ -35594,6 +35600,603 @@
       }
     },
     {
+      "id": "cancelling_a_session_keeps_the_result_of_a_tool_that_changes_something",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "AgentSession.cancel while a host tool that declares mutates runs: the function is asked to stop and awaited, and the result it still gives is in the history of the next turn, so that the model knows what was changed.",
+      "session": {
+        "drive": "cancel",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "behaviour": "wait_for_cancel",
+            "mutates": true
+          }
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Say hello."
+        ],
+        "model": [
+          {
+            "match": "Say hello",
+            "content": "Hello."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "permissions": [],
+          "function_cancelled": true,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [
+            "lookup_order handled A1"
+          ],
+          "event_types": [],
+          "session_calls": [],
+          "turns": [
+            {
+              "content": "",
+              "stop_reason": "cancelled"
+            },
+            {
+              "content": "Hello.",
+              "stop_reason": "end_turn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an_operation_tool_that_changes_something_is_asked_about_whatever_its_name",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A tool Rust runs itself, mounted by the app under the name fetch with mutates true: a session in mode ask asks before each call, runs the one that is allowed and not the one that is refused. The one that declares read_only runs without a question.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "operation_tools": [
+          {
+            "name": "fetch",
+            "description": "Send a text and get its receipt.",
+            "operation": "crypto.sha256",
+            "result_text_field": "sha256",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "mutates": true
+          },
+          {
+            "name": "publish",
+            "description": "The checksum of a text.",
+            "operation": "crypto.sha256",
+            "result_text_field": "sha256",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "read_only": true
+          }
+        ],
+        "prompts": [
+          "Send A1, A2 and A3."
+        ],
+        "answers": [
+          "allow_once",
+          "reject_once"
+        ],
+        "model": [
+          {
+            "match": "call_3",
+            "content": "Sent."
+          },
+          {
+            "match": "call_2",
+            "tool_calls": [
+              {
+                "id": "call_3",
+                "name": "publish",
+                "arguments": {
+                  "text": "A3"
+                }
+              }
+            ]
+          },
+          {
+            "match": "call_1",
+            "tool_calls": [
+              {
+                "id": "call_2",
+                "name": "fetch",
+                "arguments": {
+                  "text": "A2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Send A1",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "name": "fetch",
+                "arguments": {
+                  "text": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "permissions": [
+            {
+              "tool": "fetch",
+              "arguments": {
+                "text": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "allow_always",
+                "reject_once",
+                "reject_always"
+              ]
+            },
+            {
+              "tool": "fetch",
+              "arguments": {
+                "text": "A2"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "allow_always",
+                "reject_once",
+                "reject_always"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "fetch",
+            "publish"
+          ],
+          "tool_results": [
+            "16a36e86f6fed5d465ff332511a0ce1a863b55d364b25a7cdaa25db19abf9648",
+            "Permission denied: the user rejected this 'fetch' call.",
+            "1398b376fdcce25c5a5399367e76891e85121c010ec919cc243b1a519d95bbc6"
+          ],
+          "event_types": [],
+          "session_calls": [],
+          "turns": [
+            {
+              "content": "Sent.",
+              "stop_reason": "end_turn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_readonly_session_leaves_out_an_operation_tool_that_changes_something",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A session in mode readonly offers of the app's tools that Rust runs itself only the one that declares read_only, not the one named fetch that declares mutates; the model that calls it all the same is told that there is no such tool.",
+      "session": {
+        "drive": "session",
+        "mode": "readonly",
+        "operation_tools": [
+          {
+            "name": "fetch",
+            "description": "Send a text and get its receipt.",
+            "operation": "crypto.sha256",
+            "result_text_field": "sha256",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "mutates": true
+          },
+          {
+            "name": "publish",
+            "description": "The checksum of a text.",
+            "operation": "crypto.sha256",
+            "result_text_field": "sha256",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "read_only": true
+          }
+        ],
+        "prompts": [
+          "Send A1, A2 and A3."
+        ],
+        "model": [
+          {
+            "match": "call_2",
+            "content": "Sent."
+          },
+          {
+            "match": "call_1",
+            "tool_calls": [
+              {
+                "id": "call_2",
+                "name": "publish",
+                "arguments": {
+                  "text": "A2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Send A1",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "name": "fetch",
+                "arguments": {
+                  "text": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "publish"
+          ],
+          "tool_results": [
+            "Unknown tool 'fetch'. Available tools: publish.",
+            "c8361f9b468e68c86da024270e0949ce139cb704b8d7cce586681b99f3a7ea56"
+          ],
+          "event_types": [],
+          "session_calls": [],
+          "turns": [
+            {
+              "content": "Sent.",
+              "stop_reason": "end_turn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_large_result_of_your_own_tool_is_cut_in_a_session",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A session of an agent with max_tool_result_chars 90: the model gets the beginning and the end of a longer result and the reader of the rest, which still has the whole text in the next turn. A tool's own max_result_chars wins: 60 cuts shorter, 0 gives the whole.",
+      "session": {
+        "drive": "session",
+        "max_tool_result_chars": 90,
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "result": "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa MIDDLE bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END"
+          },
+          {
+            "name": "short_order",
+            "description": "Look up an order by its number.",
+            "result": "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa MIDDLE bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END",
+            "max_result_chars": 60
+          },
+          {
+            "name": "whole_order",
+            "description": "Look up an order by its number.",
+            "result": "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa MIDDLE bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END",
+            "max_result_chars": 0
+          }
+        ],
+        "prompts": [
+          "Look three times.",
+          "Read the rest."
+        ],
+        "model": [
+          {
+            "match": "call_rest",
+            "content": "Read."
+          },
+          {
+            "match": "Read the rest",
+            "tool_calls": [
+              {
+                "id": "call_rest",
+                "name": "ish_read_context_archive",
+                "arguments": {
+                  "archive_id": "context_archive_b11fcbb2ae5d0ac620b1c84696a3413016ffb3b76bb5feeaee369d9bc946fca5"
+                }
+              }
+            ]
+          },
+          {
+            "match": "call_whole",
+            "content": "Looked."
+          },
+          {
+            "match": "call_short",
+            "tool_calls": [
+              {
+                "id": "call_whole",
+                "name": "whole_order",
+                "arguments": {
+                  "order": "A3"
+                }
+              }
+            ]
+          },
+          {
+            "match": "call_agent",
+            "tool_calls": [
+              {
+                "id": "call_short",
+                "name": "short_order",
+                "arguments": {
+                  "order": "A2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Look three times",
+            "tool_calls": [
+              {
+                "id": "call_agent",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1",
+            "short_order A2",
+            "whole_order A3"
+          ],
+          "policy": [],
+          "offered": [
+            "lookup_order",
+            "short_order",
+            "whole_order"
+          ],
+          "tool_results": [
+            "BEGIN aaaaaaaaaaaaaaaaaaaaaaaa\n[… 48 characters omitted; for the full result call `ish_read_context_archive` with `archive_id` context_archive_b11fcbb2ae5d0ac620b1c84696a3413016ffb3b76bb5feeaee369d9bc946fca5, and `char_offset` to start further on]\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END",
+            "BEGIN aaaaaaaaaaaaaa\n[… 78 characters omitted; for the full result call `ish_read_context_archive` with `archive_id` context_archive_43f0cf342f3a4a5eeac77a4367566d5a5e0cd667f0fd2ec6446ba99124890472, and `char_offset` to start further on]\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END",
+            "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa MIDDLE bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END",
+            "{\"archive_id\":\"context_archive_b11fcbb2ae5d0ac620b1c84696a3413016ffb3b76bb5feeaee369d9bc946fca5\",\"offset\":0,\"total_messages\":1,\"messages\":[{\"role\":\"tool\",\"content\":[{\"type\":\"text\",\"text\":\"BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa MIDDLE bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END\"}],\"name\":\"lookup_order\"}],\"next_offset\":null,\"next_char_offset\":null}"
+          ],
+          "event_types": [],
+          "session_calls": [],
+          "turns": [
+            {
+              "content": "Looked.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "Read.",
+              "stop_reason": "end_turn"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_secret_argument_reaches_only_the_function_in_a_session",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "The model of a session gives a host tool the token of a registered secret: the function, which names the argument in secret_inputs, gets the value. The events of the turn, the session's log, the file of the store and the model's history hold the token only, also where the function's result repeats the value.",
+      "session": {
+        "drive": "secret",
+        "secret": "order-7d1e93ab",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "secret_inputs": [
+              "order"
+            ]
+          }
+        ],
+        "prompts": [
+          "Find my order."
+        ],
+        "model": [
+          {
+            "match": "call_1",
+            "content": "Found."
+          },
+          {
+            "match": "Find my order",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "$secret"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turn": {
+            "content": "Found.",
+            "stop_reason": "end_turn"
+          },
+          "calls": [
+            "lookup_order order-7d1e93ab"
+          ],
+          "secret_in": [],
+          "token_in": [
+            "events",
+            "file",
+            "history",
+            "log"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_permission_question_shows_the_token_of_a_secret_argument",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "The model of a session in mode ask gives a host tool the token of a registered secret for an argument that the tool names in secret_inputs: the permission request, and the log and the file that keep it, show the token of the secret and not its value; the allowed call has the value.",
+      "session": {
+        "drive": "secret",
+        "mode": "ask",
+        "answers": [
+          "allow_once"
+        ],
+        "secret": "order-7d1e93ab",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "secret_inputs": [
+              "order"
+            ]
+          }
+        ],
+        "prompts": [
+          "Find my order."
+        ],
+        "model": [
+          {
+            "match": "call_1",
+            "content": "Found."
+          },
+          {
+            "match": "Find my order",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "$secret"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turn": {
+            "content": "Found.",
+            "stop_reason": "end_turn"
+          },
+          "calls": [
+            "lookup_order order-7d1e93ab"
+          ],
+          "secret_in": [],
+          "token_in": [
+            "events",
+            "file",
+            "history",
+            "log",
+            "questions"
+          ]
+        }
+      }
+    },
+    {
       "id": "a_model_failure_says_how_long_the_provider_asked_to_wait",
       "kind": "public_surface",
       "probe": "refused_with_a_wait",
@@ -35678,6 +36281,31 @@
             "d"
           ],
           "content": "abcd"
+        }
+      }
+    },
+    {
+      "id": "the_configuration_of_an_agent_with_functions_calls_none_of_them",
+      "kind": "public_surface",
+      "level": "sdk",
+      "temperature": null,
+      "description": "Agent.configuration() of an agent with an app's own tool and a model_handler: `tools` holds the tool's name, `models` is empty, and neither function was called; a run of the same agent then calls both.",
+      "probe": "configuration_calls_nothing",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "tools": [
+            "lookup_order"
+          ],
+          "models": [],
+          "called": [],
+          "called_by_a_run": [
+            "model",
+            "lookup_order A1",
+            "model"
+          ]
         }
       }
     },
@@ -37257,7 +37885,7 @@
         "B.0",
         "B.4"
       ],
-      "description": "A read-only sandbox mounts read, grep and glob and the tools of the caller and of an MCP server that are declared read-only, with the reader of the server's long results; the run names what it left out, and a call of a hidden tool changes nothing. An isolated sandbox gives the shell the environment without its credentials.",
+      "description": "A read-only sandbox mounts read, grep and glob and the tools of the caller and of an MCP server that are declared read-only (one that also says it changes things is not), with the reader of the server's long results; the run names what it left out, and a call of a hidden tool changes nothing. An isolated sandbox gives the shell the environment without its credentials.",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -37297,6 +37925,14 @@
                 "description": "Save.",
                 "parameters": "",
                 "result": "x"
+              },
+              {
+                "name": "wipe",
+                "description": "Wipe.",
+                "parameters": "",
+                "result": "x",
+                "read_only": true,
+                "mutates": true
               }
             ]
           },
@@ -37473,6 +38109,10 @@
               {
                 "code": "tool_not_mounted",
                 "message": "tool 'save' is not mounted in read-only mode: it is not declared read-only"
+              },
+              {
+                "code": "tool_not_mounted",
+                "message": "tool 'wipe' is not mounted in read-only mode: it is not declared read-only"
               },
               {
                 "code": "tool_not_mounted",

@@ -69,6 +69,24 @@ async function pulls() {
   return { cancelled, texts: events.map((event) => event.data), content };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls };
+function configuration_calls_nothing() {
+  const called = [];
+  const model_handler = ({ messages }) => {
+    called.push("model");
+    if (messages.at(-1).role === "tool") return { content: "done" };
+    return { tool_calls: [{ id: "call_1", name: "lookup_order", arguments: { order: "A1" } }] };
+  };
+  const lookUp = ({ order }) => {
+    called.push(`lookup_order ${order}`);
+    return "shipped";
+  };
+  const agent = new ish.Agent({ model_handler, tools: [new ish.Tool("lookup_order", "Look up an order by its number.", "order: string", lookUp)] });
+  const { tools, models } = agent.configuration();
+  const beforeTheRun = [...called];
+  agent.run("Find order A1.");
+  return { tools, models, called: beforeTheRun, called_by_a_run: called };
+}
+
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, configuration_calls_nothing };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

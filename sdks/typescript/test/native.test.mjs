@@ -1272,6 +1272,28 @@ test("a Node that does not offer what the library's module needs is library_load
   assert.deepEqual([child.status, child.stdout.trim()], [0, "library_load_failed"], child.stderr);
 });
 
+test("a pump nothing can watch is spawn_failed, and the next call tries again", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const source = `
+    (async () => {
+      const load = process.dlopen;
+      process.dlopen = (module, path, ...flags) => {
+        load.call(process, module, path, ...flags);
+        if (path.includes("ish_core")) module.exports = { notify: module.exports.notify, watch: () => 4n };
+      };
+      const ish = await import(process.env.ISH_SDK_URL);
+      const told = (error) => console.log(error.code, error.details.status);
+      const use = async () => new ish.Context().setAsync("k", 1);
+      await use().catch(told);
+      process.dlopen = load;
+      await use().then(() => console.log("works"), told);
+    })();
+  `;
+  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([child.status, child.stdout.trim()], [0, "spawn_failed 4\nworks"], child.stderr);
+});
+
 // Only workers open ish here, one after the other: each ends in its own way, most of them in the middle of a run whose tools and model
 // Rust asks from its own threads, and the next one opens ish again. A thread of Rust left inside an environment that has ended is a crash
 // of the process.

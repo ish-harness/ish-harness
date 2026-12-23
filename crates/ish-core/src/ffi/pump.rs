@@ -538,17 +538,22 @@ pub extern "C" fn ish_ffi_pump_route(
     })
 }
 
+/// The name of the thread of [`watch`].
+#[cfg(any(feature = "node-api", test))]
+pub(super) const WATCHER: &str = "ish-pump-watch";
+
 /// Have `wake` called after items are queued in pump `pump` (once for those queued since the last call),
 /// on a thread of the pump's own, until the pump is released or `wake` answers `false`. A host whose one
 /// thread serves callbacks only while it is free (JavaScript) routes its sessions to one such pump: an
 /// item reaches either the blocked thread (`ish_ffi_pump_next`) or, through `wake`, the free one, which
-/// takes until NULL. Call it once per pump.
+/// takes until NULL. Call it once per pump. Returns 0, or as `ish_ffi_spawn_completion` 4 when no thread could
+/// be started, and 5 for an unknown or released pump; `wake` is then never called.
 #[cfg(any(feature = "node-api", test))]
-pub(super) fn watch(pump_id: u64, wake: impl Fn() -> bool + Send + 'static) {
+pub(super) fn watch(pump_id: u64, wake: impl Fn() -> bool + Send + 'static) -> i32 {
     let Some(pump) = pump(pump_id) else {
-        return;
+        return 5;
     };
-    std::thread::spawn(move || loop {
+    let watcher = super::spawn_thread(WATCHER, move || loop {
         {
             let mut queue = pump.queue.lock();
             // A thread blocked on this pump takes what arrives: the host is told only of what none will take.
@@ -566,6 +571,7 @@ pub(super) fn watch(pump_id: u64, wake: impl Fn() -> bool + Send + 'static) {
             return;
         }
     });
+    watcher.map_or(4, |_| 0)
 }
 
 /// The `notify` of the sessions of a host that only takes from its pump (`node_api`). They are routed to
@@ -717,10 +723,11 @@ mod tests {
     fn the_watcher_is_silent_about_what_a_blocked_thread_takes() {
         static TOLD: AtomicUsize = AtomicUsize::new(0);
         let (own, shared) = (ish_ffi_pump_create(), ish_ffi_pump_create());
-        watch(shared, || {
+        let watched = watch(shared, || {
             TOLD.fetch_add(1, Ordering::SeqCst);
             true
         });
+        assert_eq!(watched, 0);
         let target = pump(shared).expect("pump");
         let taker = std::thread::spawn(move || {
             let raw = ish_ffi_pump_next(own, shared);
@@ -870,7 +877,7 @@ mod tests {
     fn the_watcher_ends_with_its_host() {
         let shared = ish_ffi_pump_create();
         let (told, wakes) = std::sync::mpsc::channel();
-        watch(shared, move || told.send(()).is_err());
+        assert_eq!(watch(shared, move || told.send(()).is_err()), 0);
         let target = pump(shared).unwrap();
         assert!(target.push_open((json!({"name": "a"}), None)));
         let wait = std::time::Duration::from_secs(20);
@@ -889,10 +896,11 @@ mod tests {
     fn a_thread_takes_from_its_own_pump_and_a_shared_one() {
         let shared = ish_ffi_pump_create();
         let wakes: &'static AtomicU64 = Box::leak(Box::new(AtomicU64::new(0)));
-        watch(shared, || {
+        let watched = watch(shared, || {
             wakes.fetch_add(1, Ordering::SeqCst);
             true
         });
+        assert_eq!(watched, 0);
         assert!(ish_ffi_pump_next(0, shared).is_null());
         assert_eq!(
             ish_ffi_pump_route(shared, Some(never), 5_001 as *mut c_void),

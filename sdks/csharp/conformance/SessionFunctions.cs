@@ -34,6 +34,9 @@ internal sealed class ObservedAgent
     public JsonArray Policy { get; } = new();
     public JsonArray SessionCalls { get; } = new();
 
+    /// <summary>What stands for the case's `secret` wherever the model can see it.</summary>
+    public string Token { get; set; } = "";
+
     /// <summary>The session the function of `call_session` calls.</summary>
     public AgentSession? Session { get; set; }
 
@@ -84,10 +87,11 @@ internal sealed class ObservedAgent
                 lock (_gate) SessionCalls.Add((JsonNode)answer);
             }
         }
-        return $"{name} handled {given}";
+        return Js.Str(item["result"]) ?? $"{name} handled {given}";
     }
 
-    /// <summary>The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers.</summary>
+    /// <summary>The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers; an argument
+    /// `$secret` is the token of the case's secret.</summary>
     private ModelResponse Model(HostModelRequest request, ModelChunks chunks)
     {
         var text = Js.Dump(Host.ToJson(request.Messages));
@@ -100,9 +104,18 @@ internal sealed class ObservedAgent
             Content = Js.Str(reply["content"]),
             ToolCalls = SessionCases.Items(reply["tool_calls"]).Select(call => new ToolCall
             {
-                Id = Js.Str(call!["id"])!, Name = Js.Str(call["name"])!, Arguments = (JsonObject)call["arguments"]!.DeepClone(),
+                Id = Js.Str(call!["id"])!, Name = Js.Str(call["name"])!, Arguments = Given((JsonObject)call["arguments"]!),
             }).ToList(),
         };
+    }
+
+    private JsonObject Given(JsonObject arguments) => new(arguments.Select(argument =>
+        KeyValuePair.Create(argument.Key, Js.Str(argument.Value) == "$secret" ? JsonValue.Create(Token) : argument.Value?.DeepClone())));
+
+    /// <summary>The messages of each model request.</summary>
+    public List<string> History()
+    {
+        lock (_gate) return _requests.Select(request => Js.Dump(Host.ToJson(request.Messages))).ToList();
     }
 
     private object Decide(object? request)
@@ -129,7 +142,9 @@ internal sealed class ObservedAgent
 
     private List<Tool> Tools(JsonNode? items) => SessionCases.Items(items).Select(item => new Tool(Js.Str(item!["name"])!, Js.Str(item["description"])!,
         "order: string", Function(item), readOnly: item["read_only"]?.GetValue<bool>(),
-        requiresApproval: item["requires_approval"]?.GetValue<bool>())).ToList();
+        requiresApproval: item["requires_approval"]?.GetValue<bool>(), mutates: item["mutates"]?.GetValue<bool>(),
+        secretInputs: item["secret_inputs"] is { } paths ? SessionCases.Items(paths).Select(path => Js.Str(path)!).ToList() : null,
+        maxResultChars: item["max_result_chars"]?.GetValue<long>())).ToList();
 
     /// <summary>The agent of the case, built from public values only.</summary>
     public Agent Agent(Persistence? store, JsonNode? tools)
@@ -159,6 +174,9 @@ internal sealed class ObservedAgent
             agent.SanitizeLiteralArguments = true;
         }
         if (_spec["on_event"] is not null) agent.OnEvent = Event;
+        agent.MaxToolResultChars = _spec["max_tool_result_chars"]?.GetValue<long>();
+        // tools Rust runs itself, as descriptors
+        if (_spec["operation_tools"] is { } descriptors) agent.ContextTools = SessionCases.Items(descriptors).Select(item => (object)item!).ToList();
         if (_spec["persistence_hooks"] is not null)
         {
             agent.PersistenceHooks = new Dictionary<string, Func<JsonObject, Cancellation, object>> { ["start_trace"] = (_, _) => null! };
@@ -395,12 +413,51 @@ internal static class SessionCases
         var cancelled = observed.AwaitCancellation();
         if (!closes) session.Close();
         var output = observed.Report();
-        // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-        output.Remove("tool_results");
         output["turns"] = turns;
         output["permissions"] = new JsonArray();
         output["function_cancelled"] = cancelled;
         return output;
+    }
+
+    /// <summary>One turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that
+    /// show the secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the
+    /// model's history.</summary>
+    private static JsonObject DriveSecret(JsonNode spec, string folder)
+    {
+        var observed = new ObservedAgent(spec);
+        var (events, questions, log) = (new List<string>(), new List<string>(), new List<string>());
+        var answers = new Queue<string>(Items(spec["answers"]).Select(answer => Js.Str(answer)!));
+        var path = Path.Combine(folder, "sessions.db");
+        JsonObject answered;
+        using (var store = new Persistence(path: path))
+        using (var masker = new SecretMasker())
+        {
+            observed.Token = masker.Register(Js.Str(spec["secret"])!);
+            var agent = observed.Agent(store, spec["tools"]);
+            agent.SecretMasker = masker;
+            using var session = StartSession(agent, spec);
+            var stream = session.Prompt(Js.Str(spec["prompts"]![0])!);
+            foreach (var item in stream)
+            {
+                var (data, asked) = (Host.ToJson(item.Data), item.EventType == "permission_requested");
+                (asked ? questions : events).Add(Js.Dump(data));
+                if (asked) session.AnswerPermission(Js.Str(data!["request_id"])!, new PermissionOptionId(answers.Dequeue()));
+            }
+            answered = Outcome(stream.Result);
+            using var stored = session.Events();
+            foreach (var entry in stored)
+            {
+                log.Add(Js.Dump(entry.Payload));
+                if (entry.Kind.Value == "turn_end") break;
+            }
+        }
+        var places = new (string Name, List<string> Texts)[]
+        {
+            ("events", events), ("file", [File.ReadAllText(path, Encoding.Latin1)]), ("history", observed.History()), ("log", log), ("questions", questions),
+        };
+        JsonArray Shown(string text) => Js.Arr(places.Where(place => place.Texts.Any(item => item.Contains(text, StringComparison.Ordinal)))
+            .Select(place => (object?)place.Name).ToArray());
+        return Js.Obj(("turn", answered), ("calls", observed.Calls()), ("secret_in", Shown(Js.Str(spec["secret"])!)), ("token_in", Shown(observed.Token)));
     }
 
     /// <summary>One agent, one session per prompt, both turns at once.</summary>
@@ -490,7 +547,8 @@ internal static class SessionCases
                 }
                 catch (IshException error)
                 {
-                    var saysWhy = Js.Str(load!["refusal"]) is { } refusal && error.Message.Contains(refusal, StringComparison.Ordinal);
+                    var saysWhy = error.Message.StartsWith(Js.Str(load!["refusal"])!, StringComparison.Ordinal)
+                        && error.Message.EndsWith(Js.Str(load["advice"]) ?? "", StringComparison.Ordinal);
                     loads.Add((JsonNode)Js.Obj(("refused", error.Code), ("says_why", saysWhy)));
                     continue;
                 }
@@ -523,7 +581,7 @@ internal static class SessionCases
                 }
                 catch (IshException error)
                 {
-                    sessions.Add((JsonNode)Js.Obj(("refused", error.Code), ("names_the_cwd", error.Message.Contains($"'{cwd}'", StringComparison.Ordinal))));
+                    sessions.Add((JsonNode)Js.Obj(("refused", error.Code), ("names_the_cwd", error.Message.StartsWith($"cwd '{cwd}' ", StringComparison.Ordinal))));
                     continue;
                 }
                 using (session) sessions.Add((JsonNode)Turn(observed, session, spec["prompts"]![0]));
@@ -595,6 +653,7 @@ internal static class SessionCases
         if (name == "acp") return DriveAcp(spec, folder);
         if (name == "load") return DriveLoad(spec, path);
         if (name == "folders") return DriveFolders(spec, folder);
+        if (name == "secret") return DriveSecret(spec, folder);
         if (name == "moved_folder") return DriveMovedFolder(spec, folder);
         Func<JsonNode, Persistence, JsonObject> drive = name switch
         {

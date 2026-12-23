@@ -264,6 +264,27 @@ def test_main_fails_on_a_removal_the_document_does_not_name(tmp_path, monkeypatc
     assert "go: gone since 0.2.0" in out and "Recall" in out, out
 
 
+def test_a_removal_that_only_a_wildcard_covers_is_reported_until_it_is_listed(tmp_path, monkeypatch, capsys):
+    # `OtelExporter.*` of section 7 covers any member of it in the Rust lock
+    for language in cds.BLOBS_020:
+        lines = (cds.LOCKS / f"{language}.txt").read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if not (language == "rust" and line.startswith("fn ish.OtelExporter::exported_spans("))]
+        assert language != "rust" or len(kept) == len(lines) - 1
+        (tmp_path / f"{language}.txt").write_text("".join(kept), encoding="utf-8")
+    copy = tmp_path / "wildcard"
+    copy.write_text(cds.WILDCARD_LINES.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(cds, "LOCKS", tmp_path)
+    monkeypatch.setattr(cds, "WILDCARD_LINES", copy)
+    assert cds.main([]) == 1
+    out = capsys.readouterr().out
+    assert "rust: fn ish.OtelExporter::exported_spans(" in out and "covered by a wildcard only" in out, out
+    assert cds.main(["--update"]) == 0 and cds.main([]) == 0
+    monkeypatch.undo()  # the member is back: the longer list is reported too
+    monkeypatch.setattr(cds, "WILDCARD_LINES", copy)
+    assert cds.main([]) == 1
+    assert "but not gone" in capsys.readouterr().out
+
+
 def test_a_row_names_a_member_in_the_spelling_of_every_language():
     gone = {
         "python": ["ish.facades: @property def Box.root_dir(self) -> str | None", "ish.facades: async def Box.root_dir_async(self) -> str"],

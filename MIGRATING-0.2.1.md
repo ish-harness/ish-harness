@@ -208,6 +208,10 @@ The summary lists every change. Section 2 shows the construction call of each la
   for comes with the next pull. Pulls made at once each get an event of their own, in order. A pull ended by a timeout (`asyncio.wait_for`, `tokio::time::timeout`) loses none either.
 - **A cancelled run says so.** A run cancelled while its model answers ends as `cancelled`, with the usage of that answer. A tool that waits when its run is cancelled is always told; under
   load the notice could get lost, and the tool then waited without an end.
+- **A tool counts as read-only only when it says so.** In 0.2.0 a tool that declared nothing was taken for read-only: a cancel dropped its call at once, and the model read that it might not have
+  run although it did. Now only a tool with `read_only=True` (and not `mutates=True`) is dropped at once. A cancelled run or session waits up to 10 seconds for any other and keeps its
+  result; after that the run ends without it. The same declaration decides whether the draft model of `speculative_draft_model` may call a tool in advance, and whether two calls in one reply that
+  name the same `path` may run at once. Other calls of tools that declare nothing still run side by side, as in 0.2.0; declare `mutates=True` or `parallel_safe=False` when yours must not.
 - **`Fleet.drain` takes a cancellation.** A cancelled drain fails with `stream_cancelled`; the jobs go on, and a later drain waits for them.
 - **A message without content** (left out or null) is accepted only for an assistant message that has tool calls. Any other is refused with `invalid_argument` before a model is called.
   `context.compact_messages` takes each message's `content` as a list of parts (`[{"type": "text", "text": "..."}]`), as every other message does: a plain string is refused.
@@ -272,6 +276,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `persistence_hooks` in a session | — | Refused with `invalid_argument` (was `invalid_request` in earlier builds of 0.2.1) |
 | Tool with `requires_approval` in a session | — | Asked for in every mode at every call; no "always" answer |
 | Permission requests nobody answers | — | `AgentSessionOptions.interactive=False`: refused with a result |
+| Permission request for a call with a secret | — | Shows the secret's token, as the other events and the stored log do; the tool gets the value |
 | Session `cwd` and an agent's `Sandbox` | Ignored: the sandbox's root | Base of relative paths and start of `bash`; refused when missing or outside the root |
 | Stored session whose folder is gone | Loaded | Refused with `invalid_argument`; `load_session(id, cwd=...)` gives it another folder |
 | Tool parameter with `x-mcp-header` (HTTP, 2026-07-28) | In the body only | Also in `Mcp-Param-<Name>`; a tool with an invalid annotation is not offered |
@@ -299,7 +304,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   that run in the host. A tool that is also declared to change things (`mutates=True`; `destructiveHint` for MCP) is not read-only. A read-only sandbox counts however the agent got it: as its `sandbox`, or through the sandbox's own tools.
   The declaration is your promise. The warning `tool_not_mounted` names what was left out.
 - **Jobs of an isolated sandbox** outlive the session that started them: end one with `end_job` before closing the session if you do not want that.
-- **`Agent.configuration()`** returns every setting a run will use, with the defaults filled in. It sends no request and starts no program, so the tools of MCP servers are not listed.
+- **`Agent.configuration()`** returns every setting a run will use, with the defaults filled in. It sends no request and starts no program, so the tools of MCP servers are not listed. The agent's own functions are named among its tools and not
+  called; an agent with a `model_handler` shows no model.
 - **`Trace.trajectory(run)` and `AgentSession.trajectory()`** give a run or a session as an ATIF v1.7 trajectory, and write it to `path` when given one. A run's trajectory is built from its
   result: tool results as the model saw them and no times. A session's comes from its stored log and has times and subagents.
 - **The `compaction` event** carries `context_used_before` and `context_used`, ish's own estimates in tokens, and `archive_id`.
@@ -778,3 +784,17 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | Rust | `fn ish.<handle>::*(mut self, *) -> <handle>`, `fn ish.<handle>::new(*) -> <handle>`, `field ish.<handle>.*` | `<handle>::new(required..., options)` returns a `Result`; the setters and the public fields are on the options type |
 | Rust | `AgentsMd.path`, `OtelExporter.*`, `Sandbox.root_dir`, `Scratchpad.node_id` | the readers `get_path`, `get_disabled`, `get_endpoint`, `get_export_to_memory`, `get_preset`, `get_service_name`, `get_trace_export_data`, `get_root_dir` and `get_node_id` are named without `get_`, now that the setters have left the handle |
 | Rust | `EvalRun()` | removed: `Evaluation::prepare_run` returns an `EvalRun` |
+
+The workspace crates below the SDKs are not in the API locks. None of these items was in 0.2.0; the table is for code that was built against 0.2.1
+before its release.
+
+| Rust item | Earlier | In 0.2.1 |
+|---|---|---|
+| `ish_engine::atif` | `ish_code::atif` | the trajectory writer, moved |
+| `ish_caps::coding_tools::read_only_foreign_tools`, `ish_caps::coding_tools::declares_read_only` | public functions | removed: `ToolBackend::declared_read_only` |
+| `ish_engine::presets::DeclaredTool`, `ish_engine::presets::read_only_external_tools` | a public struct and function | removed: `ToolBackend::declared_read_only` |
+| `ish_engine::presets::Preset::parse` | returned a `Preset` | returns `Result<Preset, String>`: an unknown name is refused |
+| `ish_models::images::omitted_note` | `(media_type, data_base64)` | a third parameter, `path: Option<&str>` |
+| `ish_engine::session::SessionFactory::admit` | `(agent, mcp_servers)` | also takes the session's `cwd` and answers it resolved |
+| `ish_engine::session::TurnAgent`, `ish_engine::session::TurnBuild`, `ish_engine::session::FnSessionFactory` | public structs | new public fields: `host`; `cancel`; `functions` and `folder` |
+| `ish_engine::session::SessionHost::load_session_held`, `ish_engine::session::SessionHost::load_session_for_client` | no `cwd` | take the `cwd` to move the session to, or `None` |
