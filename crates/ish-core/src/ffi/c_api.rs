@@ -1299,7 +1299,7 @@ impl Drop for CStorageConnector {
         let user_data = self.user_data;
         // The wait for the host is made off the worker (when this is one): the worker's queued
         // tasks move to another thread first, so none of them waits behind the host.
-        super::off_runtime_worker(|| {
+        super::off_the_worker(|| {
             match std::thread::Builder::new()
                 .name("ish-storage-close-callback".into())
                 .spawn(move || unsafe { callback(user_data as *mut c_void) })
@@ -1319,7 +1319,7 @@ impl CStorageConnector {
         let release_result = self.release_result;
         let user_data = self.user_data;
         // As in `drop`: a store written from a runtime worker waits for the host off the worker.
-        super::off_runtime_worker(move || {
+        super::off_the_worker(move || {
             std::thread::Builder::new()
                 .name("ish-storage-callback".into())
                 .spawn(move || {
@@ -4498,17 +4498,13 @@ pub unsafe extern "C" fn ish_ffi_callback_fail(id: u64, error_text: *const c_cha
 /// awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers
 /// synchronously on the calling thread, so such a handler can never complete there; the host calls
 /// this instead of completing the request, and Rust ends the call with code
-/// `async_handler_in_sync_call` and its own message, the same in every SDK. Same return codes as
-/// `ish_ffi_callback_complete` (3 never occurs).
+/// `async_handler_in_sync_call` and its own message, the same in every SDK. The function may run
+/// already, so Rust also sends the request's `__ish_cancel` notice: the host keeps the function's
+/// cancellation until its work ends. Same return codes as `ish_ffi_callback_complete` (3 never occurs).
 #[no_mangle]
 pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
-    catch_unwind(|| {
-        super::completion::fail(
-            id,
-            ish_data_plane::host_error::async_handler_in_sync_call_report(),
-        )
-    })
-    .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+    catch_unwind(|| super::completion::refuse(id))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
 /// Tells Rust which event loop the calling thread runs, until it is told another: `event_loop` is a
@@ -4531,7 +4527,9 @@ pub extern "C" fn ish_ffi_thread_loop(event_loop: u64) {
 /// calls it before it starts its function on the loop. Same return codes as `ish_ffi_callback_complete` (3 never
 /// occurs); 2 also when the callback was refused now. After any nonzero answer the host does not start
 /// the function; one that runs already keeps its cancellation until it ends, because the
-/// `__ish_cancel` notice of the callback may still be on its way.
+/// `__ish_cancel` notice of the callback may still be on its way. A host that starts its functions on
+/// threads of its own asks with `event_loop` 0 right before the start: 2 says that Rust gave the
+/// callback up while the thread was starting.
 #[no_mangle]
 pub extern "C" fn ish_ffi_callback_on_loop(id: u64, event_loop: u64) -> i32 {
     catch_unwind(|| super::loops::place(id, event_loop))

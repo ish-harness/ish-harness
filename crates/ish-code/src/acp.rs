@@ -233,7 +233,7 @@ impl SessionFactory for CodingSessionFactory {
             }
         };
         // a second session that opens meanwhile waits for the same answer
-        crate::credentials::unblocked(|| self.asked.get_or_init(ask));
+        ish_engine::blocking::off_the_worker(|| self.asked.get_or_init(ask));
         let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
         let turn_key = self
             .turn_key

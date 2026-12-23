@@ -22,6 +22,7 @@ PLAIN = {
     "ish_ffi_callback_complete": "CallbackComplete",
     "ish_ffi_callback_fail": "CallbackFail",
     "ish_ffi_callback_reject_async": "CallbackRejectAsync",
+    "ish_ffi_callback_on_loop": "CallbackOnLoop",
     "ish_ffi_callback_chunk": "CallbackChunk",
     "ish_ffi_cancellation_token_create": "TokenCreate",
     "ish_ffi_cancellation_token_cancel_id": "TokenCancelID",
@@ -83,6 +84,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_callback_complete": ("int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char *result)", "return lib->ish_ffi_callback_complete(id, result);"),
         "ish_ffi_callback_fail": ("int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_fail(id, text);"),
         "ish_ffi_callback_reject_async": ("int32_t ish_go_callback_reject_async(IshLib *lib, uint64_t id)", "return lib->ish_ffi_callback_reject_async(id);"),
+        "ish_ffi_callback_on_loop": ("int32_t ish_go_callback_on_loop(IshLib *lib, uint64_t id, uint64_t event_loop)", "return lib->ish_ffi_callback_on_loop(id, event_loop);"),
         "ish_ffi_callback_chunk": ("int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_chunk(id, text);"),
         "ish_ffi_cancellation_token_create": ("uint64_t ish_go_cancellation_token_create(IshLib *lib)", "return lib->ish_ffi_cancellation_token_create();"),
         "ish_ffi_cancellation_token_cancel_id": ("int32_t ish_go_cancellation_token_cancel_id(IshLib *lib, uint64_t id)", "return lib->ish_ffi_cancellation_token_cancel_id(id);"),
@@ -96,7 +98,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         _ret, params = funcs[name]
         # the wrapper bodies above must agree with ish.h: the arity of every bound function is checked
         expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_host_error": 2,
-                                   "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1,
+                                   "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1, "ish_ffi_callback_on_loop": 2,
                   "ish_ffi_callback_chunk": 2, "ish_ffi_cancellation_token_create": 0, "ish_ffi_cancellation_token_cancel_id": 1,
                   "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8}[name]
         if len(params) != expect:
@@ -292,6 +294,8 @@ void ish_go_free(IshLib *lib, char *response) {{
                               f"\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id), cText))\n}}\n\n")
         elif name == "ish_ffi_callback_reject_async":
             go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id uint64) int32 {{\n\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id)))\n}}\n\n")
+        elif name == "ish_ffi_callback_on_loop":
+            go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id, eventLoop uint64) int32 {{\n\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id), C.uint64_t(eventLoop)))\n}}\n\n")
         elif name in ("ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_live_count"):
             go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}() uint64 {{\n\treturn uint64(C.ish_go_{short}(l.p))\n}}\n\n")
         elif name in ("ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_cancellation_token_is_cancelled_id"):

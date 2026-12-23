@@ -161,3 +161,12 @@ def test_one_sdk_that_drops_a_read_only_member_is_named(tmp_path, monkeypatch):
     assert lost == {False: {"java": [("Pad", "path", "a read-only member", "not rendered")]}, True: {}}
     source = "public sealed class Pad\n{\n    public string? Path => _created?.Path;\n}\n"
     assert cmo.csharp_read_only(source) == {("Pad", "path")}
+
+
+def test_a_list_whose_empty_value_means_something_is_optional_where_unset_is_empty():
+    marked = {"key": "names", "render": "plain", "empty_is_a_value": True}
+    api = {"types": {"T": {"fields": [marked, {"key": "other", "render": "plain"}]}}, "classes": {"C": {"members": [marked]}}}
+    assert cmo.empty_values(api) == {("T", "names"), ("C", "names")}
+    assert {sdk: cmo.wanted("plain", sdk, True) for sdk in ("go", "rust", "python")} == {"go": "plain", "rust": "optional", "python": "optional"}
+    assert cmo.wanted("plain", "rust", False) == "plain"
+    assert cmo.wanted("required", "rust", True) == "required"

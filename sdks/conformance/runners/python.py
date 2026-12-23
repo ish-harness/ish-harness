@@ -4020,6 +4020,7 @@ def run_case():
         "agent_stream_forms_results": leftover_result("agent_stream_forms"),
         "agent_policy_forms_results": leftover_result("agent_policy_forms"),
         "host_handler_forms_results": leftover_result("host_handler_forms"),
+        "refused_handler_notice_results": leftover_result("refused_handler_notice"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
         "required_member_missing_results": leftover_result("required_member_missing"),

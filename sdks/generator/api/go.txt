@@ -4559,12 +4559,12 @@ field types.SessionListRequest.Cwd string `json:"cwd,omitzero"`
 field types.SessionListRequest.Limit *int `json:"limit,omitzero"`
 field types.SessionListResponse.NextCursor *string `json:"next_cursor,omitzero"`
 field types.SessionListResponse.Sessions []ListedSession `json:"sessions"`
-field types.SessionLoadRequest.AdditionalFolders *[]string `json:"additional_folders,omitzero"`
+field types.SessionLoadRequest.AdditionalFolders []string `json:"additional_folders,omitzero"`
 field types.SessionLoadRequest.AnswerTimeoutSeconds *float64 `json:"answer_timeout_seconds,omitzero"`
 field types.SessionLoadRequest.Commands *bool `json:"commands,omitzero"`
 field types.SessionLoadRequest.Cwd string `json:"cwd,omitzero"`
 field types.SessionLoadRequest.Interactive *bool `json:"interactive,omitzero"`
-field types.SessionLoadRequest.McpServers *[]McpServerSpec `json:"mcp_servers,omitzero"`
+field types.SessionLoadRequest.McpServers []McpServerSpec `json:"mcp_servers,omitzero"`
 field types.SessionLoadRequest.Sandbox *SandboxMode `json:"sandbox,omitzero"`
 field types.SessionLoadRequest.SessionID string `json:"session_id"`
 field types.SessionLoadRequest.SettingsFiles *bool `json:"settings_files,omitzero"`
@@ -4584,7 +4584,7 @@ field types.SessionPlan.State PlanState `json:"state"`
 field types.SessionPlan.Text string `json:"text"`
 field types.SessionPlan.UpdatedAt string `json:"updated_at"`
 field types.SessionPreviewCheckpointRequest.CheckpointID string `json:"checkpoint_id"`
-field types.SessionPreviewCheckpointRequest.Paths *[]string `json:"paths,omitzero"`
+field types.SessionPreviewCheckpointRequest.Paths []string `json:"paths,omitzero"`
 field types.SessionPreviewCheckpointRequest.Restore RestoreScope `json:"restore"`
 field types.SessionPreviewCheckpointResponse.CheckpointID string `json:"checkpoint_id"`
 field types.SessionPreviewCheckpointResponse.Conversation *PreviewedConversation `json:"conversation,omitzero"`
@@ -4606,7 +4606,7 @@ field types.SessionRemoveQueuedRequest.MessageID string `json:"message_id"`
 field types.SessionRemoveRuleRequest.RuleID string `json:"rule_id"`
 field types.SessionRestoreCheckpointRequest.CheckpointID string `json:"checkpoint_id"`
 field types.SessionRestoreCheckpointRequest.IncludeCommandChanges bool `json:"include_command_changes,omitzero"`
-field types.SessionRestoreCheckpointRequest.Paths *[]string `json:"paths,omitzero"`
+field types.SessionRestoreCheckpointRequest.Paths []string `json:"paths,omitzero"`
 field types.SessionRestoreCheckpointRequest.Restore RestoreScope `json:"restore"`
 field types.SessionResumeQueueResponse.Held bool `json:"held"`
 field types.SessionResumeQueueResponse.TurnID *string `json:"turn_id,omitzero"`
@@ -4672,7 +4672,7 @@ field types.SessionTrajectoryResponse.Trajectory any `json:"trajectory"`
 field types.SessionTrustResponse.Folders []FolderTrust `json:"folders"`
 field types.SessionUpdateQueuedRequest.Delivery *MessageDelivery `json:"delivery,omitzero"`
 field types.SessionUpdateQueuedRequest.MessageID string `json:"message_id"`
-field types.SessionUpdateQueuedRequest.Parts *[]ContentPart `json:"parts,omitzero"`
+field types.SessionUpdateQueuedRequest.Parts []ContentPart `json:"parts,omitzero"`
 field types.SessionUpdateQueuedRequest.Position *int `json:"position,omitzero"`
 field types.SessionUpdateQueuedResponse.CreatedAt string `json:"created_at"`
 field types.SessionUpdateQueuedResponse.Delivery MessageDelivery `json:"delivery"`
@@ -4921,7 +4921,7 @@ field types.SubagentDefinition.Name string `json:"name"`
 field types.SubagentDefinition.PassByReference bool `json:"pass_by_reference,omitzero"`
 field types.SubagentDefinition.ReturnDirect bool `json:"return_direct,omitzero"`
 field types.SubagentDefinition.Subagents []any `json:"subagents,omitzero"`
-field types.SubagentDefinition.Tools *[]string `json:"tools,omitzero"`
+field types.SubagentDefinition.Tools []string `json:"tools,omitzero"`
 field types.SubagentDefinitionNormalizeRequest.Definition any `json:"definition"`
 field types.SubagentDefinitionNormalizeResponse.Definition any `json:"definition"`
 field types.SubagentGuardCheckRequest.Chain []string `json:"chain"`

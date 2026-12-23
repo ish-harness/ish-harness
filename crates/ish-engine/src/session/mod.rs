@@ -4096,6 +4096,8 @@ mod refused_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]
+mod store_wait_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod turn_order_tests;

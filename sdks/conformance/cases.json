@@ -16540,6 +16540,21 @@
       }
     },
     {
+      "id": "a_running_function_refused_by_a_blocking_call_is_told_once_in_every_sdk",
+      "kind": "refused_handler_notice",
+      "level": "sdk",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "refused_handler_notice_results": {
+          "code": "async_handler_in_sync_call",
+          "told": 1
+        }
+      }
+    },
+    {
       "id": "canonical_agent_request_is_composed_in_rust",
       "kind": "basic",
       "level": "sdk",
@@ -48733,6 +48748,7 @@
             }
           ],
           "offered": [
+            "ask_user",
             "lookup_order"
           ],
           "tool_results": [
@@ -48914,19 +48930,22 @@
           ],
           "offered": [
             [
+              "ask_user",
               "lookup_order"
             ],
             [
+              "ask_user",
               "check_stock"
             ],
             [
+              "ask_user",
               "lookup_order",
               "ship_order"
             ]
           ],
           "tool_results": [
             "lookup_order handled A1",
-            "Unknown tool 'lookup_order'. Available tools: check_stock.",
+            "Unknown tool 'lookup_order'. Available tools: ask_user, check_stock.",
             "lookup_order handled C3",
             "Permission denied: the user rejected this 'ship_order' call."
           ]

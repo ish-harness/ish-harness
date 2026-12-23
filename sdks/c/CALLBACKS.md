@@ -33,6 +33,8 @@ SDKs.
      the host rejects the request instead of waiting, and Rust ends the call
      with code `async_handler_in_sync_call` and its own message. Every SDK
      applies this rule; the asynchronous form of a call awaits such handlers.
+     The function may run already, so Rust also sends the request's
+     `__ish_cancel` notice: keep the function's cancellation until its work ends.
    - `ish_ffi_callback_on_loop(id, event_loop)` is for a host that serves the
      request on an event loop. The host also says which loop a thread runs
      (`ish_ffi_thread_loop(event_loop)`). When a blocking operation on that
@@ -41,7 +43,10 @@ SDKs.
      notice, whichever of the two came first. A nonzero answer means that the
      request is over: do not start the function. If it runs already (it returned
      a promise or a future), keep its cancellation until it ends: the request's
-     `__ish_cancel` notice may still be on its way.
+     `__ish_cancel` notice may still be on its way. A host that starts its
+     functions on threads of its own calls it with `event_loop` 0 right before
+     the start: `2` says that Rust gave the request up while the thread was
+     starting.
 5. Any number of requests of one call can be outstanding at once, so async
    handlers run concurrently and one handler can wait on another.
 
@@ -59,7 +64,7 @@ timed out or abandoned), `3` a NULL or non-UTF-8 string.
   is the default. A missed deadline fails the request with
   `HandlerTimeout: ...` (error code `handler_timeout`), and `server.handle_request`
   answers its existing `handler_timeout` response.
-- When Rust abandons a pending id (cancelled or timed out) it calls
+- When Rust abandons a pending id (cancelled or timed out) or refuses it, it calls
   `notify(0, "__ish_cancel", {"id": N, "reason": "cancelled"|"timeout"}, ...)`
   so the host can stop the work. Id 0 expects no completion. A later completion
   of the abandoned id returns `2`.

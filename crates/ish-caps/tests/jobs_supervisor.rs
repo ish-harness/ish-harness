@@ -43,6 +43,9 @@ fn have_python() -> bool {
     found
 }
 
+/// The exit code of a job ish ended: 128 + `SIGKILL`; on Windows the code its processes are terminated with.
+const KILLED: i32 = if cfg!(windows) { 1 } else { 137 };
+
 struct Env {
     dir: tempfile::TempDir,
     cfg: JobsConfig,
@@ -417,19 +420,13 @@ async fn job_events_started_and_ended_with_signal() {
     let ended = c.end_job(&job.id).await.unwrap();
     assert_eq!(ended.state, JobState::Exited);
     assert_eq!(ended.signal, Some(9));
-    if cfg!(target_os = "linux") {
-        assert_eq!(
-            ended.exit_code,
-            Some(137),
-            "128 + signal where the supervisor reaps it"
-        );
-    }
+    assert_eq!(ended.exit_code, Some(KILLED), "the code of the kill");
     let evs = log.lock().unwrap().clone();
     assert!(evs
         .iter()
         .any(|e| matches!(e, JobEvent::Started(j) if j.id == job.id)));
     assert!(evs.iter().any(
-        |e| matches!(e, JobEvent::Ended { job_id, signal: Some(9), .. } if *job_id == job.id)
+        |e| matches!(e, JobEvent::Ended { job_id, exit_code: Some(KILLED), signal: Some(9), .. } if *job_id == job.id)
     ));
     assert!(stops_growing(&hb).await, "the server is gone");
     // Unknown id: an error, no state change.
@@ -2443,6 +2440,76 @@ async fn jobs_started_through_gits_bash_wrapper_are_each_their_own_job() {
         assert_eq!(other.state, JobState::Running, "{id}: {other:?}");
     }
     c.end_all().await;
+}
+
+/// A job ish ended has the code of the kill, whether the job's first process still ran or had exited (with 0
+/// here), and whether the supervisor, a kill of the whole call or the processes' identities (no supervisor)
+/// ended it; its event says the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_was_ended_has_the_code_of_the_kill() {
+    if !have_shell() {
+        return;
+    }
+    for supervised in [true, false] {
+        for all in [false, true] {
+            for first_exits in [false, true] {
+                let what = format!("supervised {supervised}, all {all}, first {first_exits}");
+                let mut e = env(false);
+                e.cfg.test_hooks.supervisor_unexecutable = !supervised;
+                e.cfg.test_hooks.no_memfd = !supervised;
+                let c = JobController::new(e.cfg.clone());
+                let log = events(&c);
+                // The call returns while the job's first process runs, so the process it leaves is its job's.
+                let command = if first_exits {
+                    "(sleep 300 & sleep 1; exit 0) > /dev/null 2>&1 & sleep 0.3"
+                } else {
+                    "sleep 300 > /dev/null 2>&1 & sleep 0.3"
+                };
+                let out = c.run_call(req(&e, "c1", command, 20.0)).await.unwrap();
+                let _cleanup = KillOnDrop(call_procs(&out));
+                assert_eq!(
+                    out.tracking == Tracking::ProcessGroup,
+                    !supervised,
+                    "{what}"
+                );
+                assert_eq!(out.jobs.len(), 1, "{what}: {:?}", out.jobs);
+                let id = out.jobs[0].id.clone();
+                if first_exits {
+                    let first = out.jobs[0].pid;
+                    wait_until("the first process exits", || {
+                        ish_caps::jobs::procid::info(first).is_none_or(|p| p.zombie)
+                    })
+                    .await;
+                }
+                if all {
+                    c.end_all().await;
+                } else {
+                    let ended = c.end_job(&id).await.unwrap();
+                    assert_eq!(
+                        (ended.state, ended.exit_code, ended.signal),
+                        (JobState::Exited, Some(KILLED), Some(9)),
+                        "{what}"
+                    );
+                }
+                let told: Vec<_> = log
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|e| match e {
+                        JobEvent::Ended {
+                            job_id,
+                            exit_code,
+                            signal,
+                            ..
+                        } if *job_id == id => Some((*exit_code, *signal)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(told, [(Some(KILLED), Some(9))], "{what}");
+            }
+        }
+    }
 }
 
 /// Ending one job waits for that job's processes only, not for the call's other jobs that keep running.
