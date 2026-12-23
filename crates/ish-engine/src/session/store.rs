@@ -83,7 +83,7 @@ pub struct SessionState {
     #[serde(default)]
     pub context_archives: BTreeMap<String, String>,
     /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
-    /// prunes only its own agent's sessions.
+    /// lists only its own agent's sessions to an ACP client.
     #[serde(default)]
     pub agent_name: Option<String>,
     /// The config options the client set at run time (`set_config`): their values outlive a load
@@ -671,18 +671,8 @@ impl SessionStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// The sessions agent `owner` made, the most recently used first: `(id, updated_ms)`.
-    pub fn owned_by(&self, owner: &str) -> Result<Vec<(String, i64)>, StoreError> {
-        let conn = self.conn.lock();
-        let mut statement = conn.prepare(
-            "SELECT id, updated_ms FROM ui_sessions WHERE json_extract(state_json, '$.agent_name') = ?1 ORDER BY updated_ms DESC, id",
-        )?;
-        let rows = statement.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    }
-
-    /// The sessions agent `owner` made that have a working folder, the most recently used first
-    /// (the order of [`Self::owned_by`]): `(id, updated_ms, folder, title)`.
+    /// The sessions agent `owner` made that have a working folder, the most recently used first:
+    /// `(id, updated_ms, folder, title)`.
     pub(crate) fn listed(&self, owner: &str) -> Result<Vec<ListedSession>, StoreError> {
         let conn = self.conn.lock();
         let mut statement = conn.prepare(

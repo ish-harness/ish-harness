@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 /// The name a run offers the reader of stored MCP results under, unless another tool has it.
 pub const MCP_OUTPUT_READER: &str = "read_mcp_output";
@@ -27,26 +26,8 @@ pub const MCP_STORED_OUTPUT_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
 /// The file in a folder of stored results whose lock its owner holds while it lives.
 const OWNER_MARKER: &str = ".mcp-owner";
 
-/// The marker of a session's folder of stored results, which is kept when its owner is gone.
-const SESSION_MARKER: &str = ".mcp-session";
-
-/// How long a session's stored results are kept after the last one was stored, while no process
-/// holds them.
-pub const MCP_STORED_OUTPUT_KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-
-/// Whether nothing in `folder` changed for [`MCP_STORED_OUTPUT_KEEP`].
-fn is_old(folder: &Path) -> bool {
-    let changed = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.metadata().ok()?.modified().ok())
-        .max();
-    changed.is_some_and(|at| at.elapsed().is_ok_and(|age| age > MCP_STORED_OUTPUT_KEEP))
-}
-
-/// Removes the folders of stored MCP results under `root` that no process holds any more: a
-/// client's (its process died before it could), and a session's once it is old.
+/// Removes the folders of stored MCP results under `root` whose client is gone (its process died
+/// before it could). A session's folder has no owner marker: it stays until the session is deleted.
 fn remove_abandoned(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -55,15 +36,11 @@ fn remove_abandoned(root: &Path) {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
-        let open = |name: &str| {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(entry.path().join(name))
-        };
-        let marker = match (open(OWNER_MARKER), open(SESSION_MARKER)) {
-            (Ok(marker), _) => marker,
-            (_, Ok(marker)) if is_old(&entry.path()) => marker,
-            _ => continue,
+        let marker = std::fs::OpenOptions::new()
+            .write(true)
+            .open(entry.path().join(OWNER_MARKER));
+        let Ok(marker) = marker else {
+            continue;
         };
         if marker.try_lock().is_ok() {
             // closed first: Windows does not remove a folder with an open file
@@ -80,14 +57,16 @@ fn session_output_id(id: &str) -> String {
 }
 
 /// Where the whole text of cut results is kept: a private folder, made by the first result that
-/// is cut. A session's ([`McpOutputStore::for_session`]) stays until the session is deleted or
-/// is old; any other is removed with the store. A client has one of its own; clients that are given the
+/// is cut. A session's ([`McpOutputStore::for_session`]) stays until the session is deleted;
+/// any other is removed with the store. A client has one of its own; clients that are given the
 /// same one ([`NativeMcpClient::share_output_store`]) read each other's results, and a result
 /// stays readable after the client that stored it is gone.
 pub struct McpOutputStore {
-    /// The locked marker of the folder: says that its owner is alive. Declared before the
-    /// sandbox, so that it is closed before the folder is removed.
+    /// The locked marker of the folder: says that its owner is alive. A session's folder has
+    /// none. Declared before the sandbox, so that it is closed before the folder is removed.
     owner: Mutex<Option<std::fs::File>>,
+    /// Set once the folders beside this one were looked at.
+    swept: std::sync::atomic::AtomicBool,
     sandbox: LocalSandbox,
     /// The stored files, oldest first, each with its size; `None` until the folder, which a
     /// session's earlier run may have filled, was looked at.
@@ -107,6 +86,7 @@ impl McpOutputStore {
     pub fn with_limit(limit: u64) -> Self {
         Self {
             owner: Mutex::new(None),
+            swept: Default::default(),
             sandbox: LocalSandbox::new(&std::env::temp_dir().to_string_lossy()),
             files: Mutex::new(None),
             limit,
@@ -130,11 +110,6 @@ impl McpOutputStore {
         let Some(id) = &self.session else {
             return Ok(false);
         };
-        // closed first: Windows does not remove a folder with an open file
-        self.owner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
         LocalSandbox::remove_session_output_dir(&session_output_id(id))
     }
 
@@ -162,32 +137,39 @@ impl McpOutputStore {
             .collect()
     }
 
-    /// Marks `folder` as this process's, once, and removes the folders of MCP results beside it
-    /// whose owner is gone. Neither is needed to store a result, so a failure of either is left.
+    /// Marks `folder` as this process's (not a session's, which outlives it), and removes, once,
+    /// the folders of MCP results beside it whose owner is gone. Neither is needed to store a
+    /// result, so a failure of either is left.
     fn claim(&self, folder: &Path) {
+        if self.session.is_none() && !self.mark(folder) {
+            return;
+        }
+        if !self.swept.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            if let Some(root) = folder.parent() {
+                remove_abandoned(root);
+            }
+        }
+    }
+
+    /// Whether `folder` holds this process's locked marker.
+    fn mark(&self, folder: &Path) -> bool {
         let mut owner = self
             .owner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if owner.is_some() {
-            return;
+            return true;
         }
-        let name = match self.session {
-            Some(_) => SESSION_MARKER,
-            None => OWNER_MARKER,
-        };
         // locked before it has the name a sweep looks for
-        let new = folder.join(format!("{name}.new"));
+        let new = folder.join(format!("{OWNER_MARKER}.new"));
         let Ok(marker) = std::fs::File::create(&new) else {
-            return;
+            return false;
         };
-        if marker.try_lock().is_err() || std::fs::rename(&new, folder.join(name)).is_err() {
-            return;
+        if marker.try_lock().is_err() || std::fs::rename(&new, folder.join(OWNER_MARKER)).is_err() {
+            return false;
         }
         *owner = Some(marker);
-        if let Some(root) = folder.parent() {
-            remove_abandoned(root);
-        }
+        true
     }
 
     fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {

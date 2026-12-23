@@ -1705,6 +1705,7 @@ dependencies = [
  "ish-storage",
  "libc",
  "rpassword",
+ "rusqlite",
  "secret-service",
  "security-framework",
  "serde",

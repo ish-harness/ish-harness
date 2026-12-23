@@ -9,22 +9,13 @@ use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig, SignIn};
 use ish_engine::session::{
-    PrunePolicy, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SupervisedJobs,
-    TurnAgent, TurnBuild,
+    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent,
+    TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
-
-/// Which of the sessions `serve-acp` made a starting server deletes (log, state and stored tool
-/// outputs): those last used more than 30 days ago, and those not among the 200 most recently
-/// used. A session open in any process is kept, and so are the sessions other programs keep in
-/// the same store.
-pub const SESSION_PRUNING: PrunePolicy = PrunePolicy {
-    max_age: std::time::Duration::from_secs(30 * 24 * 60 * 60),
-    keep: 200,
-};
 
 /// How the process environment is read (a test passes its own).
 pub type EnvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -321,8 +312,8 @@ const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Serves ACP until the client disconnects, then closes every session it opened: their background
 /// jobs end (unless the sandbox is isolated, where they outlive the session) and their MCP servers
-/// stop. The logs stay, so a later `session/load` opens them again, until [`SESSION_PRUNING`]
-/// deletes them: old sessions are pruned while the server starts serving.
+/// stop. The logs stay, so a later `session/load` opens them again, until the user deletes the
+/// session: ish deletes none on its own.
 async fn serve_on<R, W>(
     reader: R,
     writer: W,
@@ -359,19 +350,7 @@ where
     let mut config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
     config.sign_in = sign_in;
-    let pruning = tokio::spawn({
-        let host = host.clone();
-        async move {
-            if let Err(error) = host.prune_sessions(SESSION_PRUNING).await {
-                eprintln!(
-                    "ish code: stored sessions were not pruned: {}",
-                    error.message
-                );
-            }
-        }
-    });
     let served = serve_acp(reader, writer, config).await;
-    pruning.abort();
     if tokio::time::timeout(close_deadline, host.shutdown())
         .await
         .is_err()

@@ -34,6 +34,9 @@ url.workspace = true
 # Reads the key at a terminal without echo (Apache-2.0).
 rpassword = "7"
 
+[dev-dependencies]
+rusqlite.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

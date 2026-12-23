@@ -38,6 +38,11 @@ Each session has a `model` option (category `model`): the model of `--model` and
 `session/set_config_option` changes it from the next turn, the history stays, and `session/load` restores it while the
 model is still configured.
 
+### Stored sessions
+
+A session stays until the client deletes it with `session/delete`, which also removes its stored tool outputs. ish
+deletes none on its own, so the storage grows until then. A session closed for being idle can be loaded again.
+
 ## Serve ACP from your own program
 
 `Agent.serve_acp()` serves the same protocol from an agent you define: Rust reads JSON-RPC from the process's standard

@@ -12,7 +12,7 @@ mod support;
 
 use ish_caps::jobs::procid;
 use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient};
-use ish_caps::mcp::{McpOutputStore, MCP_STORED_OUTPUT_KEEP};
+use ish_caps::mcp::McpOutputStore;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1388,10 +1388,10 @@ async fn asking_for_the_folder_of_stored_results_does_not_make_it() {
     client.close().await;
 }
 
-/// The results a session stored outlive its store; a sweep removes them only once nothing in
-/// their folder changed for [`MCP_STORED_OUTPUT_KEEP`].
+/// The results a session stored outlive its store and every sweep, however old they are, until
+/// the session is deleted.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sessions_stored_results_are_swept_only_once_old() {
+async fn a_sessions_stored_results_stay_until_it_is_deleted() {
     let Some(server) = server() else { return };
     let id = format!("sweep-{}", std::process::id());
     let store_one = |store: Arc<McpOutputStore>| async {
@@ -1414,9 +1414,9 @@ async fn a_sessions_stored_results_are_swept_only_once_old() {
     assert!(kept.exists(), "a session's results went with its store");
 
     store_one(Default::default()).await;
-    assert!(kept.exists(), "a recent session's results were swept");
+    assert!(kept.exists(), "a session's results were swept");
 
-    let old = std::time::SystemTime::now() - MCP_STORED_OUTPUT_KEEP - Duration::from_secs(60);
+    let old = std::time::SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60);
     for entry in std::fs::read_dir(kept.parent().unwrap()).unwrap() {
         std::fs::File::options()
             .write(true)
@@ -1426,6 +1426,8 @@ async fn a_sessions_stored_results_are_swept_only_once_old() {
             .unwrap();
     }
     store_one(Default::default()).await;
+    assert!(kept.exists(), "an old session's results were swept");
+    assert!(McpOutputStore::for_session(&id).remove().unwrap());
     assert!(!kept.exists(), "{} is left", kept.display());
 }
 
