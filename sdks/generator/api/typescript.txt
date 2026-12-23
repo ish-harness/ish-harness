@@ -4115,6 +4115,7 @@ index.types: SessionHttpAddressResponse.url: string
 index.types: SessionHttpServerOptions.allow_private_mcp_servers?: boolean
 index.types: SessionHttpServerOptions.allow_private_webhooks?: boolean
 index.types: SessionHttpServerOptions.allow_session_cwd?: boolean
+index.types: SessionHttpServerOptions.allow_session_delete?: boolean
 index.types: SessionHttpServerOptions.allow_stdio_mcp_servers?: boolean
 index.types: SessionHttpServerOptions.allow_unconfined?: boolean
 index.types: SessionHttpServerOptions.auth_token?: string

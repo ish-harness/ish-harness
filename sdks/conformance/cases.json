@@ -44634,6 +44634,135 @@
           }
         }
       }
+    },
+    {
+      "id": "session_http_api_deletes_a_stored_session_only_where_the_host_allows_it",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "DELETE /api/sessions/{id}?stored=true is refused with 403 forbidden (details.option allow_session_delete) unless serve_http was given allow_session_delete; with it the request reaches the store.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "off",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "off_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off_delete",
+          "socket_exchange": {
+            "port": "$ref:off_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "off_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "allow_session_delete": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "on_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on_delete",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "on_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "off_delete": {
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 210\r\nConnection: close\r\n\r\n{\"code\":\"forbidden\",\"error\":\"the clients of this server do not delete stored sessions; the host of this server allows it with the server option allow_session_delete\",\"details\":{\"option\":\"allow_session_delete\"}}"
+          },
+          "on_delete": {
+            "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 61\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session 'nope'\"}"
+          }
+        }
+      }
     }
   ]
 }
