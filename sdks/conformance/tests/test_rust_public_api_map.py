@@ -307,6 +307,44 @@ def test_a_moved_line_is_no_difference_and_a_changed_declaration_is_named():
     assert len(problems) == 2 and problems[0].startswith("classified differently: ") and "public_item_count" in problems[1]
 
 
+def rustdoc(*impls, line=1, first=10):
+    """rustdoc JSON of a crate with the struct X and the given trait impls, numbered from `first`."""
+    numbered = {str(first + n): impl for n, impl in enumerate(impls)}
+    struct = {"kind": {"plain": {"fields": [], "has_stripped_fields": False}}, "impls": [int(n) for n in numbered], "generics": {"params": [], "where_predicates": []}}
+    item = {"name": "X", "visibility": "public", "docs": None, "span": {"filename": "crates/ish-demo/src/lib.rs", "begin": [line, 1]}, "inner": {"struct": struct}}
+    root = {"name": "ish_demo", "visibility": "public", "docs": None, "span": None, "inner": {"module": {"items": [1]}}}
+    return {"root": 0, "index": {"0": root, "1": item, **{n: {"visibility": "default", "inner": {"impl": impl}} for n, impl in numbered.items()}}}
+
+
+def trait_impl(trait, *arguments, blanket=None):
+    args = {"angle_bracketed": {"args": [{"type": {"resolved_path": {"path": a, "id": 7, "args": None}}} for a in arguments], "constraints": []}} if arguments else None
+    return {"trait": {"path": trait, "id": 3, "args": args}, "for": {"resolved_path": {"path": "X", "id": 1, "args": None}},
+            "generics": {"params": [], "where_predicates": []}, "is_negative": False, "is_synthetic": False, "blanket_impl": blanket, "items": [99]}
+
+
+def test_an_added_a_removed_and_a_swapped_trait_impl_are_seen_and_a_moved_line_is_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(inventory, "DOCS", tmp_path)
+
+    def files(document):
+        (tmp_path / "ish_demo.json").write_text(json.dumps(document))
+        rows, _ = inventory.extract_rows()
+        return {"items": rows}, {"items": {}}, {"rust_public_api_inventory": {}}
+
+    clone, from_a, from_b, any_type = trait_impl("Clone"), trait_impl("From", "A"), trait_impl("From", "B"), trait_impl("Any", blanket={"generic": "T"})
+    base = files(rustdoc(clone, from_a, any_type))
+    assert inventory.differences(base, files(rustdoc(clone, from_a, any_type, line=9, first=50))) == []
+
+    said = lambda *impls: [p for p in inventory.differences(base, files(rustdoc(*impls))) if ": impl " in p]  # noqa: E731
+    added = said(clone, from_a, any_type, trait_impl("Copy"))
+    assert len(added) == 1 and added[0].startswith("in the crates, but not committed: impl Copy for ish_demo::X")
+    removed = said(from_a, any_type)
+    assert len(removed) == 1 and removed[0].startswith("committed, but not in the crates: impl Clone for ish_demo::X")
+    swapped = said(clone, from_b, any_type)
+    assert len(swapped) == 2 and '"A"' in swapped[0] and '"B"' in swapped[1]
+    # One of the impls every type has: only the number of impls tells.
+    assert inventory.differences(base, files(rustdoc(clone, from_a)))
+
+
 def test_files_the_run_did_not_regenerate_are_refused(tmp_path, capsys):
     stamp = tmp_path / "started"
     stamp.touch()

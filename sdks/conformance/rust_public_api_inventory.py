@@ -58,6 +58,32 @@ def normalize(value):
     return value
 
 
+def without_item_numbers(value):
+    """A signature with 0 for each number rustdoc gives the items it lists (fields, variants, impls): any added item renumbers them, so only
+    how many there are is kept. A null member is left out: rustdoc versions differ in which ones they write."""
+    if isinstance(value, list):
+        return [0 if type(item) is int else without_item_numbers(item) for item in value]
+    if isinstance(value, dict):
+        return {key: without_item_numbers(item) for key, item in value.items() if item is not None}
+    return value
+
+
+def trait_impls(details: dict, index: dict) -> list[str]:
+    """The trait impls of a type, each as its trait and, where it has any, the trait's arguments, the type's own arguments and the impl's
+    parameters and bounds. Impls a crate gives to every type (`impl<T> Any for T`) are left out: they say nothing about this one."""
+    found = []
+    for impl_id in details.get("impls", []):
+        impl = index.get(str(impl_id), {}).get("inner", {}).get("impl", {})
+        if not impl.get("trait") or impl.get("blanket_impl"):
+            continue
+        said = {"arguments": impl["trait"].get("args"), "for": (impl["for"].get("resolved_path") or {}).get("args"),
+                "generics": impl["generics"] if any(impl["generics"].values()) else None}
+        said = without_item_numbers(normalize({key: value for key, value in said.items() if value}))
+        text = ("!" if impl.get("is_negative") else "") + impl["trait"]["path"]
+        found.append(text + (" " + json.dumps(said, sort_keys=True, separators=(",", ":")) if said else ""))
+    return sorted(found)
+
+
 def reachable_public_items(document):
     """Return rustdoc items reachable from the public crate root.
 
@@ -138,6 +164,7 @@ def extract_rows() -> tuple[list[dict], list[str]]:
     packages = []
     for path in sorted(DOCS.glob("ish_*.json")):
         document = json.loads(path.read_text())
+        index = {str(item_id): item for item_id, item in document.get("index", {}).items()}
         package = path.stem
         packages.append(package)
         for item, parent in reachable_public_items(document):
@@ -164,6 +191,8 @@ def extract_rows() -> tuple[list[dict], list[str]]:
                 "signature": signature,
                 "documentation_present": bool(item.get("docs")),
             })
+            if kind in ("struct", "union", "enum"):
+                rows[-1]["trait_impls"] = trait_impls(item["inner"][kind], index)
     rows.sort(key=lambda row: (row["crate"], row["source"], row["kind"], row["name"] or "", row["id"]))
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
@@ -313,24 +342,17 @@ def check() -> int:
     return 0
 
 
-def without_item_numbers(value):
-    """A signature without the numbers rustdoc gives the items it lists (fields, variants, impls): any added item renumbers them.
-    A null member is left out too: rustdoc versions differ in which ones they write."""
-    if isinstance(value, list):
-        return [without_item_numbers(item) for item in value if type(item) is not int]
-    if isinstance(value, dict):
-        return {key: without_item_numbers(item) for key, item in value.items() if item is not None}
-    return value
-
-
 def declarations(surface: dict, mapping: dict) -> dict[tuple, list[str]]:
-    """What a surface and its map say, apart from line and item numbers: each declaration with its classifications."""
+    """What a surface and its map say, apart from line and item numbers: each declaration with its classifications, and each trait impl of a
+    type."""
     found: dict[tuple, list[str]] = {}
     for row in surface["items"]:
         signature = json.dumps(without_item_numbers(row["signature"]), sort_keys=True)
         name = row["name"] or (row["signature"].get("name") if row["kind"] == "use" else None) or ""
         key = (row["crate"], row["source"], row["kind"], row["parent"] or "", name, signature)
         found.setdefault(key, []).append(json.dumps(mapping["items"].get(row["id"]), sort_keys=True))
+        for impl in row.get("trait_impls", []):
+            found.setdefault((row["crate"], row["source"], f"impl {impl} for", row["parent"] or "", name, ""), []).append("impl")
     return {key: sorted(entries) for key, entries in found.items()}
 
 
