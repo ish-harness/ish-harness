@@ -122,10 +122,10 @@ strict run must complete all 1,924 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 502
+The strict gate also runs a generated ABI validation sweep over all 529
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 502 published request schemas. The 2026-12-04 historical full report
+request property in the 529 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -333,6 +333,34 @@ A per-repository, per-language PASS/FAIL table is printed and the exit status is
 is kept under `<work>/logs`. Needs `uv`, `npm`, `go`, `dotnet`, `mvn`, JDK 25 (`JAVA_HOME`) and `cargo`; pyright and tsc are
 installed (pinned) into the scratch directory.
 
+## The job supervisor of installed packages
+
+`check_packaged_supervisor.py` (Linux) builds each SDK's package, installs it into an empty consumer and has a session start a background
+job. The job must run under the supervisor the package carries, and end when the session closes.
+
+| Run | How | What must hold |
+|---|---|---|
+| A | as installed | the supervisor runs from its memory file |
+| B | a seccomp filter refuses `memfd_create` | the supervisor runs from the verified file in the cache folder |
+| `--break supervisor` | `ISH_JOB_SUPERVISOR` names a program that is none | every cell fails, exit status 1 |
+
+```bash
+python3 sdks/conformance/check_packaged_supervisor.py --library target/release/libish_core.so
+```
+
+The CI job `packaged-supervisor` runs it on x86-64 and arm64 with the library that job `native-c-abi` built, then once more with
+`--break supervisor`.
+
+## Sessions through their three entry points
+
+A case of the kind `session_entries` runs each of its `rows` in a session of its own through the SDK's session, `serve_http` and
+`serve_acp`. `session_entries.py` is the client of all three; the runners only start the entry point. The three event logs must be
+gapless and equal, and so must the number of model requests; `expected.rows` holds the one result. The module's docstring describes the
+members of a row and its steps. A case with `tools` gives the agent functions of its own; its rows also hold the calls that reached a
+function and the tools the model was offered. This module is the only HTTP and ACP client of session cases: the kind `session_functions` drives the
+SDK's session alone. A new event kind or control is one more row, and `tests/test_session_entries.py` fails while an event
+kind of the core has none.
+
 ## Rust acceptance cases and wall-clock members
 
 A case of kind `rust_tests` (level `rust`) names Rust tests, not SDK calls: `package`, an optional `target` (a file under `tests/`; none means
@@ -358,10 +386,24 @@ A behaviour both families have is one test that runs everywhere, written portabl
 same job another way (a Job Object instead of a process group), the Windows counterpart is a test of its own in a suite for `windows`.
 
 `mock_script` entries answer a streaming request as the provider's own stream frames (chat, responses, anthropic, gemini) and a non-streaming
-one as JSON, so a case writes its reply once. `trace_subsequence` lists operations that must appear, in that order, in the operation trace
+one as JSON, so a case writes its reply once. An entry with `match` answers the requests that contain its text; with
+`times` it answers that many of them, and the next one goes to the entries after it. `trace_subsequence` lists operations that must appear, in that order, in the operation trace
 Rust wrote (`ISH_ABI_TRACE_FILE`): it asserts what Rust itself saw (eager construction), not what the SDK says it did. In an
+`operation_sequence` step, `payload_on.<system>` holds the payload members that differ on that system (a command for `cmd.exe`). In an
 `operation_sequence` answer, a `latency_ms` member that is a non-negative number is compared as `"<non-negative number>"`; a missing, null or
 negative one still fails. `tool_error_code` asserts the catalogue type of a tool error through its error code.
+
+A `socket_exchange` step sends a raw HTTP request. `request` is a text, or a list of parts that are joined, so that a part can be a `$ref`
+or `$env`. `body` is a list of parts too: the runner adds its `Content-Length`. With `contains`, the answer holds those of the listed texts
+that are in the response, in place of the whole response.
+
+A step with `poll_seconds` is tried every 20 ms until it has the expected kind of outcome (a success or an error). The runner writes the
+rows `~poll` and `~polled` into the trace around the tries, and the request comparison counts them as one call: at least one try, all of
+them the same request, the last one answered as expected. Marks around any other step fail, and a call outside a poll keeps its exact count.
+
+`expected.minimum_seconds_between_requests` is the least time between two model requests, measured at the mock model. It is a lower bound
+only, because a retry adds jitter and a slow machine adds more. `expected_on.<system>` replaces values that differ on one system by design;
+a path names members and, in a list, the number of an item (`rows/end_job/shown/0/1/signal`).
 
 ## Comparison rule
 
@@ -461,6 +503,7 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | Whole surface inventoried | `public_api_inventory.py`, `check_conformance_coverage.py` | `public-api-surface.json` inventories all six SDKs (Go, C#, Java and Rust from the API locks, Python and TypeScript also in detail), and the inventory must match the locks. |
 | Reachability | `check_operation_coverage.py` | Every ABI operation is named by every SDK (by a generated typed method in Go, C# and Java), or is `rust_internal` with a written reason. |
 | One name per thing | `check_no_deprecated_names.py` | No public name of the Rust crates, the C header or an SDK is marked deprecated or exported under a second name, and no source, schema or manifest under `crates/` or `sdks/`, tests included, holds a deprecation marker. It has no allowlist and leaves out no file. |
+| Operations not built yet | `check_pending_items.py` | `pending_items.json` lists the operations that answer `unavailable` with `details.reason` `not_built`. Each one must exist in `operations.json`; the list exempts nothing from any other gate. |
 | Call paths | `check_source_ownership.py` | Each public Python/TypeScript callable traces to a Rust path. |
 | Conformance suite | `check_conformance_coverage.py` | Every `sdk` case runs in all six SDKs and only a `rust_tests` case runs in Rust alone, every error code of `error-codes.json` is asserted by an `sdk` level case (the `codes` of a `rust_tests` case do not count), every capability family declares its `scope` and `differential_status` and a `covered` one names existing cases, `operation_exposure.json` has no `untested`/exception entries and its `rust_internal` reasons name functions, not line numbers, the committed matrix shows all six SDKs reaching every non-internal operation, and `operation-differential.json` is empty. The suite itself (`run.py --sdk all --require-surface-complete`) runs in `parity.yml` only, not in `ci.yml` or `release-all.yml`. |
 | Dynamic reach | `run.py` + `operation_exercise.py` | The Rust dispatcher's own trace (`ISH_ABI_TRACE_FILE`) shows each SDK reached each operation in a conformance case. An SDK's own unit-test traces do not count. Every SDK must send Rust the same requests for a case (same keys, same masked values, same number of calls), and the cross-SDK comparison of a case includes `error_message`. |

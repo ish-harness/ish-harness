@@ -29,6 +29,7 @@ import hooked_library
 import operation_exercise
 import rust_api_links
 import rust_test_platforms
+import session_entries
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,12 @@ class FastThreadingHTTPServer(ThreadingHTTPServer):
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        """A client that went away before its answer (a cancelled turn) is no error of the server."""
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
 
 def _resolve_tool(args):
     """Windows installs npm, npx and mvn as .cmd files, which CreateProcess finds only by full path."""
@@ -194,6 +201,7 @@ class MockState:
         self.otel_event = threading.Event()
         self.lock = threading.Lock()
         self.signals = {}
+        self.answered = {}  # how many requests each entry of the case's mock_script answered
 
     def signal(self, name):
         with self.lock:
@@ -207,7 +215,7 @@ class MockHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         sent = self.rfile.read(length)
         body = json.loads(sent)
-        if self.path in ("/v1/mcp", "/v1/mcp-annotated"):
+        if self.path in ("/v1/mcp", "/v1/mcp-annotated", "/v1/mcp-read-only"):
             method = body.get("method")
             if "id" not in body:
                 with self.state.lock:
@@ -237,6 +245,8 @@ class MockHandler(BaseHTTPRequestHandler):
                         {"name": name, "description": name, "inputSchema": {"type": "object", "properties": {
                             "argument": {"type": kind, "x-mcp-header": "Argument"}}}}
                         for name, kind in (("annotated", "string"), ("invalid", "number"))]}
+                elif self.path == "/v1/mcp-read-only":
+                    result["tools"][0]["annotations"] = {"readOnlyHint": True}
             elif method == "tools/call":
                 value = body.get("params", {}).get("arguments", {}).get("value")
                 result = {"content": [{"type": "text", "text": f"http:{value}"}]}
@@ -276,6 +286,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self.state.requests.append(body)
             self.state.request_bodies.append(sent.decode())
             self.state.request_meta.append({
+                "received_at": time.monotonic(),
                 "path": self.path,
                 "headers": {
                     name.lower(): value
@@ -292,7 +303,13 @@ class MockHandler(BaseHTTPRequestHandler):
             # (so the answer does not depend on how many calls came before); otherwise the `call`-th POST gets script[call - 1] (the last entry repeats)
             if any("match" in entry for entry in script):
                 text = json.dumps(body)
-                step = next((entry for entry in script if entry.get("match") and entry["match"] in text), None)
+                # `times`: the entry answers that many requests, the next one falls through to the entries after it
+                with self.state.lock:
+                    step = next((entry for index, entry in enumerate(script) if entry.get("match") and entry["match"] in text
+                                 and self.state.answered.get(index, 0) < entry.get("times", float("inf"))), None)
+                    if step is not None:
+                        index = next(index for index, entry in enumerate(script) if entry is step)
+                        self.state.answered[index] = self.state.answered.get(index, 0) + 1
             else:
                 step = script[min(call, len(script)) - 1]
         if step is not None:
@@ -311,6 +328,10 @@ class MockHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(response)
                 return
+            if "repeats" in step:
+                # `repeats`: `$repeated` in the body is the first text of the request that matches (the model names something ish made up)
+                found = re.search(step["repeats"], text)
+                step = {**step, "body": json.loads(json.dumps(step["body"]).replace("$repeated", found.group() if found else ""))}
             provider = step.get("provider") or case.get("provider", "openai_chat")  # a step may answer for another provider than the case's
             streamed = stream_frames(provider, step["body"]) if wants_stream(provider, self.path, body) and status == 200 else None
             response = streamed if streamed is not None else json.dumps(step["body"]).encode()
@@ -1159,6 +1180,34 @@ def mask_wall_clock(value):
             mask_wall_clock(item)
 
 
+def mask_case_folder(value, folder):
+    """Puts `<case folder>` in place of the case's own folder where a string of an operation_sequence answer begins with it, and `/` between the
+    names below it, so a case can state the paths an operation answers with: `$case:storage_path` of a payload, the other way round."""
+    if isinstance(value, dict):
+        return {key: mask_case_folder(item, folder) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_case_folder(item, folder) for item in value]
+    if isinstance(value, str):
+        # ish answers with the real path: a system's temporary folder may be a link
+        for spelling in (os.path.realpath(folder), str(folder)):
+            if value == spelling or value.startswith((spelling + os.sep, spelling + "/")):
+                return "<case folder>" + value[len(spelling):].replace(os.sep, "/")
+    return value
+
+
+UNKNOWN_SESSION = re.compile(r"(unknown session ')[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(')")
+
+
+def mask_unknown_session(value):
+    """Puts `<session id>` where a string of an operation_sequence answer says that a session ish made is unknown: its id
+    differs from run to run."""
+    if isinstance(value, dict):
+        return {key: mask_unknown_session(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_unknown_session(item) for item in value]
+    return UNKNOWN_SESSION.sub(r"\1<session id>\2", value) if isinstance(value, str) else value
+
+
 TRACES = {}
 CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 
@@ -1295,9 +1344,17 @@ def this_system():
     return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 
 
+def path_key(node, name):
+    """The key of one segment of an `expected_on` path in `node`: a list takes the number of its item. None where `node` has no such member."""
+    if isinstance(node, list):
+        return int(name) if name.isdecimal() and int(name) < len(node) else None
+    return name if isinstance(node, dict) and name in node else None
+
+
 def expected_on_this_system(case):
-    """The case's `expected` with `expected_on.<system>` applied: each entry is a path of member names separated by `/`
-    (a value that differs by system by design, such as the name of the signal that ended a job) and its value here."""
+    """The case's `expected` with `expected_on.<system>` applied: each entry is a path of member names (or of the numbers of list
+    items) separated by `/` (a value that differs by system by design, such as the name of the signal that ended a job) and its value
+    here."""
     expected = case["expected"]
     overrides = (case.get("expected_on") or {}).get(this_system())
     if not overrides:
@@ -1307,8 +1364,8 @@ def expected_on_this_system(case):
         *parents, last = path.split("/")
         node = expected
         for name in parents:
-            node = node[name]
-        node[last] = value
+            node = node[path_key(node, name)]
+        node[path_key(node, last) if isinstance(node, list) else last] = value
     return expected
 
 
@@ -1334,10 +1391,12 @@ def platform_independent(observation, case):
         *parents, last = path.split("/")
         node, wanted = observation, expected
         for name in parents:
-            node = node.get(name) if isinstance(node, dict) else None
-            wanted = wanted.get(name) if isinstance(wanted, dict) else None
-        if isinstance(node, dict) and isinstance(wanted, dict) and last in node and last in wanted and node[last] == wanted[last]:
-            node[last] = EXPECTED_ON_THIS_SYSTEM
+            key, wanted_key = path_key(node, name), path_key(wanted, name)
+            node = None if key is None else node[key]
+            wanted = None if wanted_key is None else wanted[wanted_key]
+        key, wanted_key = path_key(node, last), path_key(wanted, last)
+        if key is not None and wanted_key is not None and node[key] == wanted[wanted_key]:
+            node[key] = EXPECTED_ON_THIS_SYSTEM
     return observation
 
 
@@ -1415,10 +1474,26 @@ def expand_requests(case):
     return case if expanded == requests else {**case, "socket": {**case["socket"], "requests": expanded}}
 
 
+def for_this_system(case):
+    """The case with each step's `payload_on.<system>` members laid over its `payload`: a shell command that `cmd.exe` and `sh` spell differently."""
+    steps = [{**{name: value for name, value in step.items() if name != "payload_on"},
+              "payload": {**step["payload"], **step["payload_on"].get(this_system(), {})}} if "payload_on" in step else step
+             for step in case.get("operation_sequence", [])]
+    return {**case, "operation_sequence": steps} if steps else case
+
+
 def run_one(sdk, case):
     if case["kind"] == "rust_tests":
         return run_rust_tests(sdk, case)
-    case = expand_requests(case)
+    if case["kind"] == "session_entries":
+        rows = session_entries.run_session_entries(sdk, case, sys.modules[__name__])
+        expected = expected_on_this_system(case)["rows"]
+        if rows != expected:
+            wrong = {name: seen for name, seen in rows.items() if seen != expected.get(name)}
+            raise AssertionError(f"{sdk}/{case['id']}: rows that differ from expected.rows (or are missing there): {json.dumps(wrong)}; "
+                                 f"rows only expected: {sorted(set(expected) - set(rows))}")
+        return {"rows": rows}
+    case = for_this_system(expand_requests(case))
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
@@ -1498,6 +1573,10 @@ def run_one(sdk, case):
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         output = json.loads(lines[-1])
         mask_wall_clock(output.get("operation_sequence_results"))
+        if "operation_sequence_results" in output:
+            output["operation_sequence_results"] = mask_unknown_session(output["operation_sequence_results"])
+        if case.get("storage_path") and "operation_sequence_results" in output:
+            output["operation_sequence_results"] = mask_case_folder(output["operation_sequence_results"], case["storage_path"])
         requests = state.requests
         abi = output["abi"]
         abi_schemas = abi["operations"]
@@ -1566,6 +1645,7 @@ def run_one(sdk, case):
             "workflow_run_graph_results": output.get("workflow_run_graph_results"),
             "stream_result_early_results": output.get("stream_result_early_results"),
             "optional_function_option_results": output.get("optional_function_option_results"),
+            "sandbox_call_of_a_host_tool_results": output.get("sandbox_call_of_a_host_tool_results"),
             "first_use_error_results": output.get("first_use_error_results"),
             "filled_members_results": output.get("filled_members_results"),
             "side_effect_idempotency_results": output.get("side_effect_idempotency_results"),
@@ -1763,6 +1843,12 @@ def run_one(sdk, case):
                 for field in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens", "total_cost_usd", "verification"):
                     if field in actual and field in expected and actual[field] != expected[field]:
                         raise AssertionError(f"stream terminal {field} differs: {actual[field]!r}")
+        if "minimum_seconds_between_requests" in expected:
+            # A lower bound only: the retry adds its own jitter, and a slow machine may add more.
+            received = [item["received_at"] for item in state.request_meta]
+            gaps = [later - earlier for earlier, later in zip(received, received[1:])]
+            if not gaps or min(gaps) < expected["minimum_seconds_between_requests"]:
+                raise AssertionError(f"requests at least {expected['minimum_seconds_between_requests']} s apart expected, got {gaps}")
         if actual["model_calls"] != expected["model_calls"]:
             # Each request's last message (role and its first 80 characters), so a changed call count shows which calls changed.
             last = [(messages[-1].get("role"), str(messages[-1].get("content"))[:80]) if messages else None
@@ -1949,7 +2035,7 @@ def run_one(sdk, case):
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
-                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
+                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -2339,8 +2425,21 @@ def newest_rust_input_mtime():
     return max((path.stat().st_mtime for path in inputs if path.is_file()), default=0.0)
 
 
+def stale_typescript_build():
+    """Why the built TypeScript SDK, which its runner imports, is not the one of the sources; None when it is."""
+    package = ROOT / "sdks" / "typescript"
+    built = package / "dist" / "index.js"
+    remedy = "run `npm run build` in sdks/typescript"
+    if not built.is_file():
+        return f"{built} is missing: {remedy}"
+    sources = [*package.joinpath("src").rglob("*.ts"), package / "tsconfig.json"]
+    if built.stat().st_mtime < max(path.stat().st_mtime for path in sources):
+        return f"{built} is older than the TypeScript sources: {remedy}"
+    return None
+
+
 def ensure_native_artifacts_current(sdks):
-    """Refuse to run SDK cases against native artifacts older than the Rust sources.
+    """Refuse to run SDK cases against native artifacts older than the Rust sources, or a TypeScript build older than its own.
 
     A stale library silently runs old behavior, so a "pass" would say nothing
     about the current tree. The shared C library, which every SDK loads, is rebuilt
@@ -2360,8 +2459,10 @@ def ensure_native_artifacts_current(sdks):
             print(f"native library {SDK_LIB.name} is older than the Rust sources; rebuilding", flush=True)
             _tool_run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
     # Every SDK reaches Rust through the same shared C library (SDK_LIB), checked above.
+    if "typescript" in sdks and (reason := stale_typescript_build()):
+        stale.append(reason)
     if stale:
-        raise SystemExit("stale native artifacts would make these results meaningless:\n  - "
+        raise SystemExit("stale build artifacts would make these results meaningless:\n  - "
                          + "\n  - ".join(stale)
                          + "\nRebuild them, or set ISH_CONFORMANCE_ALLOW_STALE=1 to run anyway.")
 

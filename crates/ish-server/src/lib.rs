@@ -78,6 +78,23 @@ pub struct AuthIdentity {
     pub role: UserRole,
 }
 
+impl AuthIdentity {
+    /// What a session keeps with a message of this caller: what the server's rules for its turn
+    /// ask for. (Not the key: the rules hold for whoever has the role.)
+    pub(crate) fn origin(&self) -> Value {
+        json!({"tenant": self.tenant, "role": self.role})
+    }
+
+    /// The caller [`Self::origin`] was made from, as far as the rules ask for it.
+    pub(crate) fn from_origin(origin: &Value) -> Option<Self> {
+        Some(Self {
+            key_prefix: String::new(),
+            tenant: origin["tenant"].as_str()?.to_string(),
+            role: serde_json::from_value(origin["role"].clone()).ok()?,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct RateLimiter {
     pub requests: HashMap<String, Vec<f64>>,
@@ -323,8 +340,9 @@ pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
 /// | `blob_dir` | `ISH_BLOB_DIR` | none |
 /// | `provider_api_keys[provider]` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` then `GOOGLE_API_KEY`, `TYPESAFE_API_KEY` then `JEV_API_KEY` | none |
 ///
-/// Three operator policies are read from the environment only (see [`ResolvedSettings`]):
-/// `ISH_ALLOW_STDIO_MCP`, `ISH_ALLOW_PRIVATE_MCP_URLS` and `ISH_ALLOWED_BASE_URLS`. So are the
+/// Four operator policies are read from the environment only (see [`ResolvedSettings`]):
+/// `ISH_ALLOW_STDIO_MCP`, `ISH_ALLOW_PRIVATE_MCP_URLS`, `ISH_ALLOW_UNCONFINED`, `ISH_ALLOW_SESSION_DELETE` and
+/// `ISH_ALLOWED_BASE_URLS`. So are the
 /// limits on sessions: `ISH_MAX_SESSIONS` and `ISH_SESSION_IDLE_SECONDS`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlPlaneSettings {
@@ -352,13 +370,21 @@ pub struct ResolvedSettings {
     /// Request body limit in bytes.
     pub max_body_bytes: usize,
     /// Whether a session request (`POST /api/sessions`, `POST /api/sessions/{id}/load`) may name
-    /// MCP servers with the `stdio` transport, which run a command on this host.
+    /// MCP servers with the `stdio` transport, which run a command on this host, and may change
+    /// which folders are trusted (`PUT /api/sessions/{id}/trust`), whose settings can do the same.
     /// `ISH_ALLOW_STDIO_MCP` (`1` or `true`); off by default.
     pub allow_stdio_mcp: bool,
     /// Whether a session's MCP server over HTTP may be at a non-public address (loopback,
     /// private, link-local, ...). `ISH_ALLOW_PRIVATE_MCP_URLS` (`1` or `true`); off by default,
     /// so the server connects only to public addresses, as the webhook sender does.
     pub allow_private_mcp_urls: bool,
+    /// Whether a session request may turn the sandbox off or let a command run outside it.
+    /// `ISH_ALLOW_UNCONFINED` (`1` or `true`); off by default.
+    pub allow_unconfined: bool,
+    /// Whether a session request may delete a stored session (`DELETE
+    /// /api/sessions/{id}?stored=true`). `ISH_ALLOW_SESSION_DELETE` (`1` or `true`); off by
+    /// default.
+    pub allow_session_delete: bool,
     /// The model endpoints a request may name as `base_url` while it uses a server-side provider
     /// key. `ISH_ALLOWED_BASE_URLS`, comma-separated; empty by default, so a request that uses a
     /// server-side key keeps the provider's own endpoint.
@@ -385,6 +411,9 @@ impl ResolvedSettings {
             allow_stdio_mcp_servers: true,
             allow_private_mcp_servers: self.allow_private_mcp_urls,
             allow_cwd: true,
+            allow_trust: self.allow_stdio_mcp,
+            allow_unconfined: self.allow_unconfined,
+            allow_session_delete: self.allow_session_delete,
         }
     }
 }
@@ -460,6 +489,12 @@ impl ControlPlaneSettings {
                 value.trim() == "1" || value.trim().eq_ignore_ascii_case("true")
             }),
             allow_private_mcp_urls: text("ISH_ALLOW_PRIVATE_MCP_URLS").is_some_and(|value| {
+                value.trim() == "1" || value.trim().eq_ignore_ascii_case("true")
+            }),
+            allow_unconfined: text("ISH_ALLOW_UNCONFINED").is_some_and(|value| {
+                value.trim() == "1" || value.trim().eq_ignore_ascii_case("true")
+            }),
+            allow_session_delete: text("ISH_ALLOW_SESSION_DELETE").is_some_and(|value| {
                 value.trim() == "1" || value.trim().eq_ignore_ascii_case("true")
             }),
             allowed_base_urls: text("ISH_ALLOWED_BASE_URLS")
@@ -564,6 +599,8 @@ impl ResolvedSettings {
 pub(crate) struct WorkspaceTool {
     pub(crate) name: &'static str,
     pub(crate) sandbox: ish_caps::os_sandbox::LocalSandbox,
+    /// Every folder a session works in lies in it.
+    pub(crate) workspace: PathBuf,
 }
 
 #[async_trait::async_trait]
@@ -592,14 +629,20 @@ impl ish_engine::ToolBackend for WorkspaceTool {
     }
     async fn call(&self, args: Value) -> Result<String, String> {
         let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        let mut reach = ish_caps::session_reach::current();
+        reach
+            .folders
+            .retain(|folder| sessions::in_workspace(&self.workspace, folder));
+        let (sandbox, path) = reach.sandbox_of(&self.sandbox, path)?;
+        let path = path.as_str();
         match self.name {
-            "read_file" => self.sandbox.read_file(
+            "read_file" => sandbox.read_file(
                 path,
                 args.get("offset").and_then(Value::as_u64).unwrap_or(1) as usize,
                 args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize,
             ),
-            "list_dir" => self.sandbox.ls(path),
-            _ => self.sandbox.grep(
+            "list_dir" => sandbox.ls(path),
+            _ => sandbox.grep(
                 args.get("query").and_then(Value::as_str).unwrap_or(""),
                 path,
                 args.get("case_sensitive")
@@ -4531,6 +4574,7 @@ async fn chat(
                 Arc::new(WorkspaceTool {
                     name,
                     sandbox: sandbox.clone(),
+                    workspace: state.workspace.clone(),
                 }) as Arc<dyn ish_engine::ToolBackend>
             })
             .collect();
@@ -4812,7 +4856,6 @@ pub(crate) fn start_control_plane_resolved(
             host,
             ish_engine::http_api::ApiPolicy {
                 allow_agent_options: true,
-                legacy_session_routes: true,
             },
             settings.session_limits(),
         ),

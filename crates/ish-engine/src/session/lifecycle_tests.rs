@@ -164,6 +164,7 @@ async fn a_close_during_a_turn_waiting_on_a_permission_ends_the_turn_cancelled_b
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await
@@ -369,7 +370,12 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     }
     assert_eq!(
         kinds,
-        ["session_closed", "mode_changed", "session_closed"],
+        [
+            "sandbox_state",
+            "session_closed",
+            "mode_changed",
+            "session_closed"
+        ],
         "{kinds:?}"
     );
     // a cursor of the earlier open ends with its own close
@@ -378,7 +384,7 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     while let Some(event) = old.next().await {
         old_kinds.push(event.kind);
     }
-    assert_eq!(old_kinds, ["session_closed"]);
+    assert_eq!(old_kinds, ["sandbox_state", "session_closed"]);
 }
 
 /// A waiter on a session's turns is told when one is over, and by then no turn is running.
@@ -433,7 +439,7 @@ async fn a_closed_session_refuses_changes_and_writes_nothing_into_the_log_of_its
         "{events:?}"
     );
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["session_closed", "mode_changed"]);
+    assert_eq!(kinds, ["sandbox_state", "session_closed", "mode_changed"]);
     assert_eq!(store.load_state(&id).unwrap().unwrap().mode, "ask");
     loaded.session.close().await;
 }
@@ -514,7 +520,7 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // chunks of a first attempt end right at a page of the store; their retry starts the next
-    let before = STORED_PAGE - 3;
+    let before = STORED_PAGE - 4; // after `sandbox_state`
     for n in 0..before {
         session.emit(kind::WARNING, json!({"message": n}));
     }
@@ -543,4 +549,466 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
         .stored_events(&id, STORED_PAGE as u64 + 3)
         .unwrap()
         .is_empty());
+}
+
+// ----- deletes -----
+
+fn host_over(db: &std::path::Path) -> SessionHost {
+    SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(db).unwrap()),
+        factory: quiet_factory(),
+        jobs: Arc::new(NoJobs),
+    })
+}
+
+/// A stored output of session `id` in the folder of the results of its store.
+fn stored_result(db: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let mut folder = db.as_os_str().to_owned();
+    folder.push(".mcp");
+    let folder = std::path::Path::new(&folder).join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("tool-1.out"), "whole").unwrap();
+    folder
+}
+
+/// The folder of the full tool outputs of session `id` of the store at `db`, with one in it.
+fn stored_output(db: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let mut folder = db.as_os_str().to_owned();
+    folder.push(".outputs");
+    let folder = std::path::Path::new(&folder).join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("grep-1.out"), "found").unwrap();
+    folder
+}
+
+/// Copy the store at `from` to `to`, its owners being of a process that is gone.
+fn copy_as_crashed(from: &std::path::Path, to: &std::path::Path) {
+    let open = |path| rusqlite::Connection::open(path).unwrap();
+    open(from)
+        .execute("VACUUM INTO ?1", [to.to_str().unwrap()])
+        .unwrap();
+    open(to)
+        .execute(
+            "UPDATE ui_session_owners SET host='gone', start_token='0'",
+            [],
+        )
+        .unwrap();
+}
+
+/// The process ends at each step of a delete: before the rows go, before the files go, and while a
+/// reader still has the log. The next host that opens the store removes the rest, and that alone.
+#[tokio::test]
+async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
+    for step in 0..3 {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, copy) = (dir.path().join("a.db"), dir.path().join("b.db"));
+        let host = host_over(&db);
+        let kept = host.start_session(SessionOptions::default()).await.unwrap();
+        kept.set_mode("ask").unwrap();
+        kept.close().await;
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        session.set_mode("ask").unwrap();
+        let (kept, id) = (kept.id().to_string(), session.id().to_string());
+        let reader = (step == 2).then(|| session.events(None));
+        if step < 2 {
+            *host.store().on_delete.lock() = Some(Box::new({
+                let (db, copy) = (db.clone(), copy.clone());
+                move || copy_as_crashed(&db, &copy)
+            }));
+        }
+        host.delete_session(&id).await.unwrap();
+        if step == 2 {
+            copy_as_crashed(&db, &copy);
+        }
+        drop((reader, session, host));
+
+        let store = SessionStore::open(&copy).unwrap();
+        if step == 1 {
+            store.delete_record(&id, "gone").unwrap();
+        }
+        // the files went first; the rows still tell of a delete to end, to nobody else
+        assert!(!store.exists(&id).unwrap());
+        assert_eq!(store.load_deleted(&id).unwrap().is_some(), step == 0);
+        assert!(!store.all_events(&id).unwrap().is_empty());
+        assert_eq!(
+            store.unfinished_deletes().unwrap(),
+            std::slice::from_ref(&id)
+        );
+        let gone = [stored_result(&copy, &id), stored_output(&copy, &id)];
+        // a folder nobody asked to delete stays, also when this store has no such session
+        let left = [
+            stored_result(&copy, &kept),
+            stored_output(&copy, &kept),
+            stored_result(&copy, "of-another-store"),
+        ];
+
+        let host = host_over(&copy);
+        let error = host.load_session(&id, None).await.err().unwrap();
+        assert_eq!(error.code, UiErrorCode::SessionNotFound, "{step}");
+        assert!(!store.exists(&id).unwrap());
+        // removed in the background, from when the host is made
+        super::delete_tests::settle(|| store.unfinished_deletes().unwrap().is_empty()).await;
+        assert!(store.all_events(&id).unwrap().is_empty(), "{step}");
+        super::delete_tests::settle(|| store.holder(&id).unwrap().is_none()).await;
+        assert!(gone.iter().all(|folder| !folder.exists()), "{step}");
+        assert!(left.iter().all(|folder| folder.exists()), "{step}");
+        assert_eq!(store.all_events(&kept).unwrap().len(), 3);
+        host.load_session(&kept, None).await.unwrap();
+        host.delete_session(&kept).await.unwrap();
+        assert!(!left[0].exists() && !left[1].exists() && left[2].exists());
+    }
+}
+
+/// A delete that still runs in a living host is left to it.
+#[tokio::test]
+async fn a_delete_that_still_runs_is_not_taken_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("a.db");
+    let host = host_over(&db);
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        session.set_mode("ask").unwrap();
+        ids.push(session.id().to_string());
+    }
+    // one still has its rows, of the other only the log is left, for a reader
+    host.store().execute_batch(&format!(
+        "UPDATE ui_sessions SET closed_reason='deleted' WHERE id='{}'",
+        ids[0]
+    ));
+    let owner = &host.inner.owner.host;
+    host.store().delete_record(&ids[1], owner).unwrap();
+    let other = host_over(&db);
+    assert_eq!(other.store().unfinished_deletes().unwrap().len(), 2);
+    assert!(host.store().load_deleted(&ids[0]).unwrap().is_some());
+    for id in &ids {
+        assert_eq!(host.store().all_events(id).unwrap().len(), 2);
+        assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
+    }
+}
+
+/// A session whose delete another process did not end, while this host has the store open: it
+/// cannot be loaded, and the delete can be asked for again.
+#[tokio::test]
+async fn a_session_marked_deleted_is_not_loaded_and_can_be_deleted() {
+    let (host, _jobs) = host_with(quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    host.store().execute_batch(
+        "UPDATE ui_sessions SET closed_reason='deleted', \
+         state_json=json_set(state_json, '$.closed_reason', 'deleted')",
+    );
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+    assert_eq!(host.store().holder(&id).unwrap(), None);
+    host.delete_session(&id).await.unwrap();
+    assert!(!host.store().exists(&id).unwrap());
+    assert!(host.store().unfinished_deletes().unwrap().is_empty());
+}
+
+/// An agent whose policy has come to refuse every stored session, and whose jobs outlive a close.
+struct Refusing(AtomicBool);
+
+impl SessionFactory for Refusing {
+    fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        Err(UiError::invalid_request("no turn runs in this test"))
+    }
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        _servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
+        if self.0.load(Ordering::SeqCst) {
+            return Err(UiError::invalid_request("not under this policy"));
+        }
+        Ok(cwd.map(str::to_string))
+    }
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        // a folder with `refused` in it is one the policy does not have
+        match std::path::Path::new(path).join("refused").exists() {
+            true => Err(UiError::invalid_argument(format!("'{path}' is refused"))),
+            false => Ok(()),
+        }
+    }
+    fn end_jobs_on_close(&self) -> bool {
+        false
+    }
+}
+
+/// A process that is left and of no job.
+const NO_JOBS_PROCESS: u32 = 4_242;
+
+/// Jobs none of which can be ended.
+struct Stubborn;
+
+impl JobHost for Stubborn {
+    fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
+        broadcast::channel(1).1
+    }
+    fn list(&self, _session_id: &str) -> Vec<JobInfo> {
+        Vec::new()
+    }
+    fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        Err(jobs::job_not_found(job_id))
+    }
+    fn end_all(&self, _session_id: &str) -> JobsEnded {
+        JobsEnded {
+            ended: Vec::new(),
+            left: vec![std::process::id(), NO_JOBS_PROCESS],
+        }
+    }
+    fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
+        recorded.to_vec()
+    }
+}
+
+/// The folders added to a session are checked at each load, as its working folder is, unless the load names others.
+#[tokio::test]
+async fn a_load_checks_the_stored_folders_again() {
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(Refusing(AtomicBool::new(false))),
+        jobs: Arc::new(NoJobs),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let there = std::fs::canonicalize(dir.path()).unwrap();
+    let there = there.to_str().unwrap().to_owned();
+    let refused = tempfile::tempdir().unwrap();
+    let refused = std::fs::canonicalize(refused.path())
+        .map(|path| (path, refused))
+        .unwrap();
+    let folders = |path: &str| SettingsChange {
+        additional_folders: Some(vec![path.into()]),
+        ..SettingsChange::default()
+    };
+    let options = SessionOptions {
+        settings: folders(&there),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    std::fs::write(refused.0.join("refused"), "").unwrap();
+    let gone = refused.0.to_str().unwrap().to_owned();
+    session.state.lock().folders.push("/no/such/folder".into());
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    session.state.lock().folders.push(gone.clone());
+    session.close().await;
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::InvalidArgument);
+    assert!(error.message.contains(&gone) && error.message.contains("additional_folders"));
+    assert_eq!(host.store().holder(&id).unwrap(), None);
+    let options = LoadOptions {
+        settings: folders(&there),
+        ..LoadOptions::default()
+    };
+    host.load_session_with(&id, options).await.unwrap();
+    host.session(&id).unwrap().close().await;
+    host.load_session(&id, None).await.unwrap();
+    host.delete_session(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
+    let factory = Arc::new(Refusing(AtomicBool::new(false)));
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: factory.clone(),
+        jobs: Arc::new(Stubborn),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let pid = std::process::id();
+    let start = ish_caps::jobs::procid::start_time(pid).unwrap();
+    let job = |name: &str, start| JobRecord {
+        job_id: name.into(),
+        pid: i64::from(pid),
+        command: "serve".into(),
+        started_at: 1,
+        start_token: None,
+        state: "orphaned".into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: vec![(pid, start)],
+        log_path: None,
+    };
+    session.state.lock().jobs = vec![job("runs", start), job("gone", start + 1)];
+    session.close().await;
+    factory.0.store(true, Ordering::SeqCst);
+    assert!(host.load_session(&id, None).await.is_err());
+    let deleted = host.delete_session(&id).await.unwrap();
+    let left: Vec<&str> = deleted
+        .jobs_not_ended
+        .iter()
+        .map(|job| job.job_id.as_str())
+        .collect();
+    assert_eq!(left, ["runs"]);
+    // the process of the job that runs is told with it, the other by a warning
+    assert_eq!(
+        deleted.warnings,
+        [format!("processes could not be ended: [{NO_JOBS_PROCESS}]")]
+    );
+    assert!(!host.store().exists(&id).unwrap());
+}
+
+// ----- sessions of other builds -----
+
+/// The tables as a build before `user_version` made them, with a session that had a turn.
+fn store_of_an_earlier_build(db: &std::path::Path) {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE ui_sessions(id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, \
+           updated_ms INTEGER NOT NULL, title TEXT, closed_reason TEXT, state_json TEXT NOT NULL);
+         CREATE TABLE ui_events(session_id TEXT NOT NULL, sequence INTEGER NOT NULL, \
+           event_id TEXT NOT NULL, kind TEXT NOT NULL, payload_json TEXT NOT NULL, \
+           time_ms INTEGER NOT NULL, parent_tool_call_id TEXT, child_sequence INTEGER, \
+           PRIMARY KEY(session_id, sequence)) WITHOUT ROWID;
+         CREATE TABLE ui_session_owners(session_id TEXT PRIMARY KEY, host TEXT NOT NULL, \
+           pid INTEGER NOT NULL, start_token TEXT, claimed_ms INTEGER NOT NULL) WITHOUT ROWID;
+         INSERT INTO ui_events VALUES
+           ('old', 1, 'old:1', 'turn_start', '{\"turn_id\":\"t1\",\"prompt\":[]}', 5, NULL, NULL),
+           ('old', 2, 'old:2', 'turn_end',
+            '{\"turn_id\":\"t1\",\"stop_reason\":\"end_turn\"}', 6, NULL, NULL);",
+    )
+    .unwrap();
+    let state = json!({
+        "mode": "ask", "config": {}, "always": {"bash": "allow"}, "mcp_servers": [],
+        "history": [{"role": "user", "content": [{"type": "text", "text": "the word is swordfish"}]},
+                    {"role": "assistant", "content": [{"type": "text", "text": "noted"}]}],
+        "jobs": [], "title": "Old", "closed_reason": "closed",
+    });
+    conn.execute(
+        "INSERT INTO ui_sessions VALUES ('old', 1, 2, 'Old', 'closed', ?1)",
+        [state.to_string()],
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_session_of_an_earlier_build_goes_on_and_its_cost_is_not_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    store_of_an_earlier_build(&db);
+    let model = ScriptModel::new(vec![]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        factory: TestFactory::new(model.clone(), vec![]),
+        jobs: Arc::new(NoJobs),
+    });
+    let usage = host.info("old").unwrap().usage;
+    assert_eq!(usage.session_cost_usd, None);
+    assert_eq!((usage.input_tokens, usage.output_tokens), (None, None));
+    let session = host.load_session("old", None).await.unwrap().session;
+    let mut turn = session.prompt(text("which word?")).await.unwrap();
+    while turn.next().await.is_some() {}
+    assert!(model.seen.lock()[0].history.contains("swordfish"));
+    session.close().await;
+    // and that it is not known stays so
+    let state = host.store().load_state("old").unwrap().unwrap();
+    assert!(!state.cost.complete);
+    assert_eq!(state.history_epoch, 1, "the system prompt came first");
+    assert!(state.history.len() >= 4);
+}
+
+/// An older build that opens a store of this one begins without the conversation and saves what
+/// it adds in the state: both parts are there afterwards.
+#[tokio::test]
+async fn turns_an_older_build_added_later_follow_the_stored_conversation() {
+    let (host, _jobs) = host_with(quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let said =
+        |role: &str, text: &str| json!({"role": role, "content": [{"type": "text", "text": text}]});
+    session.state.lock().history = vec![said("system", "s"), said("user", "first")];
+    session.close().await;
+    let texts = || -> Vec<String> {
+        let history = host.store().load_state(&id).unwrap().unwrap().history;
+        let text = |m: &Value| m["content"][0]["text"].as_str().unwrap().to_string();
+        history.iter().map(text).collect()
+    };
+    let older = |history: Value| {
+        host.store().execute_batch(&format!(
+            "UPDATE ui_sessions SET state_json=json_remove(json_set(state_json, '$.history', \
+             json('{history}')), '$.history_epoch', '$.cost')"
+        ));
+    };
+    // opened and closed there, without a turn
+    older(json!([]));
+    assert_eq!(texts(), ["s", "first"]);
+    older(json!([said("system", "s"), said("user", "second")]));
+    assert_eq!(texts(), ["s", "first", "second"]);
+    assert_eq!(
+        texts(),
+        ["s", "first", "second"],
+        "every read gives the same"
+    );
+    let loaded = host.load_session(&id, None).await.unwrap().session;
+    loaded.close().await;
+    assert_eq!(texts(), ["s", "first", "second"], "and it is added once");
+}
+
+/// Of three calls two had ended when the process did: the model reads their results.
+#[tokio::test]
+async fn calls_that_ended_before_a_crash_keep_their_results() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let over = |store: &Arc<SessionStore>| {
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: quiet_factory(),
+            jobs: Arc::new(NoJobs),
+        })
+    };
+    let first = over(&store);
+    let session = first
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap();
+    let id = session.id().to_string();
+    let calls: Vec<Value> = ["c1", "c2", "c3"]
+        .map(|id| json!({"id": id, "name": "write", "arguments": {}}))
+        .to_vec();
+    session.state.lock().history = vec![
+        json!({"role": "user", "content": [{"type": "text", "text": "go"}]}),
+        json!({"role": "assistant", "content": null, "tool_calls": calls}),
+    ];
+    session.save_state();
+    let ended = |id: &str, result: &str| {
+        session.emit(
+            kind::TOOL_END,
+            json!({"id": id, "name": "write", "status": "completed", "result": result}),
+        );
+    };
+    // an earlier turn's call had the same id
+    ended("c3", "of another turn");
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    for id in ["c1", "c2", "c3"] {
+        session.emit(
+            kind::TOOL_START,
+            json!({"id": id, "name": "write", "kind": "edit"}),
+        );
+    }
+    ended("c1", "wrote a");
+    ended("c2", "wrote b");
+    drop((session, first));
+
+    let loaded = over(&store).load_session(&id, None).await.unwrap().session;
+    let results: Vec<(String, String)> = loaded.history()[2..]
+        .iter()
+        .map(|message| serde_json::from_value(message.clone()).unwrap())
+        .map(|m: crate::types::ChatMessage| (m.tool_call_id.clone().unwrap(), m.text()))
+        .collect();
+    let pair = |id: &str, text: &str| (id.to_string(), text.to_string());
+    let expected = [
+        pair("c1", "wrote a"),
+        pair("c2", "wrote b"),
+        pair("c3", &interrupted_call()),
+    ];
+    assert_eq!(results, expected);
 }

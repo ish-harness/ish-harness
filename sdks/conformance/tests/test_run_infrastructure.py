@@ -66,6 +66,30 @@ def test_a_real_rust_source_makes_the_library_look_stale(tree):
         touch(tree / relative, base)
 
 
+def test_a_typescript_build_that_is_missing_or_older_than_its_sources_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(run, "SDK_LIB", tmp_path / "none")
+    monkeypatch.setattr(run, "newest_rust_input_mtime", lambda: 0.0)
+    monkeypatch.delenv("ISH_CONFORMANCE_ALLOW_STALE", raising=False)
+    package = tmp_path / "sdks" / "typescript"
+    source, built = package / "src" / "classes.ts", package / "dist" / "index.js"
+    for path in (source, built, package / "tsconfig.json"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+    base = time.time() - 1000
+    for path, moment in ((source, base), (package / "tsconfig.json", base), (built, base + 1)):
+        touch(path, moment)
+    run.ensure_native_artifacts_current({"typescript"})
+    touch(source, base + 2)
+    with pytest.raises(SystemExit, match="npm run build"):
+        run.ensure_native_artifacts_current({"typescript"})
+    run.ensure_native_artifacts_current({"python"})
+    touch(source, base)
+    built.unlink()
+    with pytest.raises(SystemExit, match="npm run build"):
+        run.ensure_native_artifacts_current({"typescript"})
+
+
 def test_a_without_server_library_older_than_the_main_one_is_rebuilt(tmp_path, monkeypatch):
     main = tmp_path / "libish_core.dylib"
     main.write_text("main", encoding="utf-8")
@@ -79,7 +103,7 @@ def test_a_without_server_library_older_than_the_main_one_is_rebuilt(tmp_path, m
     monkeypatch.delenv("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY", raising=False)
     assert run.case_library({"id": "x", "library": "without_server"}) == cached
     assert built and "--no-default-features" in built[0]
-    assert built[0][built[0].index("--features") + 1] == "wasm,native-tls,node-api"  # no `server`, but the TLS stack of a default build
+    assert built[0][built[0].index("--features") + 1] == "wasm,native-tls,node-api"  # no `server`, but the TLS stack and the Node addon of a default build
     built.clear()
     assert run.case_library({"id": "x", "library": "without_server"}) == cached  # negative: now newer than the main library, kept
     assert built == []

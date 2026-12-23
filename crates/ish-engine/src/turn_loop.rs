@@ -6,7 +6,7 @@ use crate::data_plane::{
 use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
-use crate::batch::{call_tool_parts_with_cancellation, ToolPartsCompletion};
+use crate::batch::ToolPartsCompletion;
 use crate::compaction::CompactionError;
 use crate::model_adapter::{classify_failure, reply_meta, FailureKind, ModelSummarizer};
 use crate::replies::{ReplyDecision, ReplyFacts, ReplyState};
@@ -138,6 +138,9 @@ pub(crate) struct UsageTotals {
     pub(crate) cost_usd: f64,
     /// False when some call had no known price, so `cost_usd` leaves it out.
     pub(crate) cost_estimate_complete: bool,
+    /// Some call's part of `cost_usd` is a guess: nobody gave the rates, or the provider reported
+    /// no usage. Only the session's meter asks; no result, event or checkpoint carries it.
+    pub(crate) guessed_price: bool,
 }
 
 impl Default for UsageTotals {
@@ -148,6 +151,7 @@ impl Default for UsageTotals {
             reasoning_tokens: 0,
             cost_usd: 0.0,
             cost_estimate_complete: true,
+            guessed_price: false,
         }
     }
 }
@@ -173,6 +177,7 @@ impl UsageTotals {
         self.reasoning_tokens = self.reasoning_tokens.saturating_add(delta.reasoning_tokens);
         self.cost_usd += delta.cost_usd;
         self.cost_estimate_complete &= delta.cost_estimate_complete;
+        self.guessed_price |= delta.guessed_price;
     }
 }
 
@@ -230,6 +235,9 @@ struct UsageState {
 pub(crate) struct RunUsage {
     state: parking_lot::Mutex<UsageState>,
     parent: Option<Arc<RunUsage>>,
+    /// Totals kept beside the chain of enclosing runs, for a scope between two of them: what
+    /// reaches this scope is added there too (a session's cost, [`crate::meter`]).
+    tally: Option<Arc<RunUsage>>,
     limits: BudgetLimits,
 }
 
@@ -245,8 +253,18 @@ impl RunUsage {
                 summary_calls: Vec::new(),
             }),
             parent,
+            tally: None,
             limits,
         })
+    }
+
+    /// A scope under the run [`Self::begin`] would start under, that also adds to `tally`.
+    pub(crate) fn tallied(usage_scope: Option<&str>, tally: Arc<RunUsage>) -> Arc<Self> {
+        let mut scope = Self::begin(BudgetLimits::default(), usage_scope);
+        if let Some(scope) = Arc::get_mut(&mut scope) {
+            scope.tally = Some(tally);
+        }
+        scope
     }
 
     /// The totals of a run that starts now: a child of the run being executed on this task, if
@@ -292,6 +310,9 @@ impl RunUsage {
             // The sum can only overflow after the nested run's own check passed; the error
             // belongs to this run's next own addition.
             state.totals.add(delta);
+        }
+        if let Some(tally) = &self.tally {
+            tally.add_nested(delta);
         }
         self.forward(delta);
         true
@@ -341,7 +362,7 @@ impl RunUsage {
     }
 
     /// Resume: the totals the checkpoint saved (nested runs included).
-    fn restore(&self, totals: UsageTotals) {
+    pub(crate) fn restore(&self, totals: UsageTotals) {
         self.state.lock().totals = totals;
     }
 
@@ -510,13 +531,19 @@ impl UsageLedger {
     /// A priced model call of this run: its tokens and cost go to the totals and the call to
     /// `model_usages`, in one step. A call without a price (`estimated_cost_usd` is `None`)
     /// marks the cost incomplete.
-    pub(crate) fn record(&mut self, usage: ModelUsage) -> Result<(), ModelUsageError> {
+    /// `guessed`: that price is a guess.
+    pub(crate) fn record(
+        &mut self,
+        usage: ModelUsage,
+        guessed: bool,
+    ) -> Result<(), ModelUsageError> {
         self.run.add(&UsageTotals {
             prompt_tokens: usage.prompt_tokens,
             completion_tokens: usage.completion_tokens,
             reasoning_tokens: usage.reasoning_tokens,
             cost_usd: usage.estimated_cost_usd.unwrap_or(0.0),
             cost_estimate_complete: usage.estimated_cost_usd.is_some(),
+            guessed_price: guessed,
         })?;
         self.model_usages.push(usage);
         Ok(())
@@ -529,6 +556,7 @@ impl UsageLedger {
         completion_tokens: u64,
         reasoning_tokens: u64,
         cost: Option<f64>,
+        guessed: bool,
     ) {
         let _ = self.run.add(&UsageTotals {
             prompt_tokens,
@@ -536,6 +564,7 @@ impl UsageLedger {
             reasoning_tokens,
             cost_usd: cost.unwrap_or(0.0),
             cost_estimate_complete: cost.is_some(),
+            guessed_price: guessed,
         });
     }
 
@@ -546,6 +575,7 @@ impl UsageLedger {
             reasoning_tokens: state.reasoning_tokens,
             cost_usd: state.total_cost_usd,
             cost_estimate_complete: state.cost_estimate_complete,
+            guessed_price: false,
         });
         self.model_usages = state.model_usages.clone();
     }
@@ -798,19 +828,23 @@ impl CoreRunner {
                 // starts below this run.
                 crate::subagents::within_delegation(
                     Some(crate::subagents::starting_delegation(&self.config)),
-                    // Boxed: a run's state is large, and every nesting would copy it.
-                    Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
-                        trace_id: trace_id.clone(),
-                        system_prompt,
-                        user_prompt,
-                        existing_history,
-                        on_event: event_callback,
-                        cancellation,
-                        checkpoint: checkpoint_request,
-                        run_span_id: run_span_id.clone(),
-                        run_usage: run_usage.clone(),
-                        archives: archives.clone(),
-                    })),
+                    // What its calls leave in files is masked as their results are.
+                    ish_caps::jobs::with_output_masker(
+                        self.config.secret_masker.clone().map(Arc::new),
+                        // Boxed: a run's state is large, and every nesting would copy it.
+                        Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
+                            trace_id: trace_id.clone(),
+                            system_prompt,
+                            user_prompt,
+                            existing_history,
+                            on_event: event_callback,
+                            cancellation,
+                            checkpoint: checkpoint_request,
+                            run_span_id: run_span_id.clone(),
+                            run_usage: run_usage.clone(),
+                            archives: archives.clone(),
+                        })),
+                    ),
                 ),
             )
             .await;
@@ -1032,10 +1066,13 @@ impl CoreRunner {
         } = args;
         let start = Instant::now();
         self.validate_run_configuration()?;
-        self.config
-            .guardrails
-            .check_typed("input", &parts_text(&user_prompt))
-            .map_err(CoreRunnerError::GuardrailViolation)?;
+        // (The prompt of a session's turn was checked before its turn started.)
+        if self.config.safe_points.is_none() {
+            self.config
+                .guardrails
+                .check_typed("input", &parts_text(&user_prompt))
+                .map_err(CoreRunnerError::GuardrailViolation)?;
+        }
         // Mutable register state belongs to one run. CoreRunner instances are
         // cached and can serve concurrent runs, including the same worker ID.
         let mut source_data = self.config.initial_source_data.clone();
@@ -1056,10 +1093,8 @@ impl CoreRunner {
                 "the history given to the run breaks the tool-call pairing: {error}"
             ))
         })?;
-        if let Some(sp) = system_prompt {
-            if !sp.is_empty() && (history.is_empty() || history[0].role != "system") {
-                history.insert(0, ChatMessage::system(sp));
-            }
+        if crate::history_shape::lacks_system(history.first(), system_prompt.as_deref()) {
+            history.insert(0, ChatMessage::system(system_prompt.unwrap_or_default()));
         }
         // The task is this invocation's prompt: a resumed checkpoint's history can end with a
         // summary or a nudge, which are user messages too. Without a prompt it is the last user
@@ -1095,6 +1130,7 @@ impl CoreRunner {
                 reasoning_tokens: spent.reasoning_tokens,
                 cost_usd: spent.cost_usd,
                 cost_estimate_complete: spent.cost_estimate_complete,
+                guessed_price: false,
             });
         }
         let mut checkpoint_runtime = if let Some(request) = checkpoint {
@@ -1269,6 +1305,9 @@ impl CoreRunner {
             resolved_reply_limit.map(u64::from),
             resolved_model_limits,
         );
+        if let Some(meter) = &self.config.meter {
+            meter.window_known(resolved_window);
+        }
         let mut warnings: Vec<Warning> = Vec::new();
         // A store whose files others can read still opens: the run says so.
         for warning in self.config.wal_logger.iter().flat_map(|l| l.warnings()) {
@@ -1362,6 +1401,26 @@ impl CoreRunner {
         // tools of a turn: subagents and background jobs): `raise` ends the run with the error,
         // `summarize_and_exit` ends it with the budget message and no further model call. A
         // reply's own usage is checked where the reply is handled.
+        // What the run has used by now, `$turns` turns taken.
+        macro_rules! spent {
+            ($turns:expr) => {{
+                let usage = ledger.totals();
+                ish_data_plane::approvals::RunSpent {
+                    turns: $turns,
+                    tool_calls: total_tool_calls as u64,
+                    prompt_tokens: usage.prompt_tokens,
+                    completion_tokens: usage.completion_tokens,
+                    reasoning_tokens: usage.reasoning_tokens,
+                    cost_usd: usage.cost_usd,
+                    cost_estimate_complete: usage.cost_estimate_complete,
+                    duration_ms: accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0,
+                    // A run without a turn cap records none.
+                    max_turns: u32::try_from(self.config.max_turns).ok().map(u64::from),
+                    max_total_tokens: self.config.max_total_tokens.map(|cap| cap as u64),
+                    max_cost_usd: self.config.max_cost_usd,
+                }
+            }};
+        }
         macro_rules! budget_check {
             ($turns:lifetime) => {
                 if let Some(error) = ledger.take_pricing_error() {
@@ -1394,7 +1453,26 @@ impl CoreRunner {
             }
             // What the last turn's tools spent (a subagent, a background job) counts against the
             // guardrails before the next request: the run stops as it would after its own reply.
+            if ledger.exceeded().is_some() {
+                // The last step is done, whatever the budget makes of the run.
+                let spent = spent!(turn as u64);
+                self.safe_point(&mut history, spent, false, false).await;
+            }
             budget_check!('turns);
+            // The last allowed turn tells the model to stop using tools and
+            // summarise its work (A.11); no tool is run from its reply.
+            let final_turn = self.config.max_turns != usize::MAX
+                && self.config.max_turns >= 2
+                && turn + 1 == self.config.max_turns;
+            // Every call of the last step has its result here.
+            let spent = spent!(turn as u64);
+            if self
+                .safe_point(&mut history, spent, !final_turn, false)
+                .await
+                == crate::steering::AfterPoint::Rebuild
+            {
+                stop_result!(StopReason::Cancelled);
+            }
             if !started_window {
                 started_window = true;
                 window.set_tools_bytes(tools_bytes);
@@ -1422,6 +1500,7 @@ impl CoreRunner {
                     cancelled_result!();
                 };
                 history = new_history;
+                self.history_rewritten();
                 if let Some((key, serialized)) = archive {
                     keep_context_archive(&archives, &mut source_data, key, serialized);
                 }
@@ -1449,7 +1528,7 @@ impl CoreRunner {
             let mut tool_schemas: Vec<serde_json::Value> = self
                 .tools
                 .values()
-                .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+                .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
                 .filter(|tool| !(suppress_blackboard_reads && is_blackboard_read_tool(tool.name())))
                 .filter_map(|tool| tool.openai_schema_json())
                 .collect();
@@ -1462,14 +1541,7 @@ impl CoreRunner {
             if archive_reader_available {
                 tool_schemas.push(context_archive_tool_schema());
             }
-            tool_schemas.sort_by(|a, b| {
-                a.pointer("/function/name")
-                    .and_then(serde_json::Value::as_str)
-                    .cmp(
-                        &b.pointer("/function/name")
-                            .and_then(serde_json::Value::as_str),
-                    )
-            });
+            sort_schemas(&mut tool_schemas);
             tools_bytes = serde_json::to_string(&tool_schemas).map_or(0, |s| s.len() as i64);
             summarizer.tools.clone_from(&tool_schemas);
             window.set_tools_bytes(tools_bytes);
@@ -1503,16 +1575,14 @@ impl CoreRunner {
                             "the history a before-model hook returned breaks the tool-call pairing: {error}"
                         ))
                     })?;
-                    history = messages;
+                    if messages != history {
+                        history = messages;
+                        self.history_rewritten();
+                    }
                 }
             }
             let buffer_guarded_tokens = !self.config.guardrails.output.is_empty();
             let mut guarded_tokens: Vec<(u32, String)> = Vec::new();
-            // The last allowed turn tells the model to stop using tools and
-            // summarise its work (A.11); no tool is run from its reply.
-            let final_turn = self.config.max_turns != usize::MAX
-                && self.config.max_turns >= 2
-                && turn + 1 == self.config.max_turns;
             let mut overflow_recoveries = 0usize;
             let mut guard_iterations = 0usize;
             let model_result = loop {
@@ -1551,6 +1621,7 @@ impl CoreRunner {
                                 cancelled_result!();
                             };
                             history = new_history;
+                            self.history_rewritten();
                             if let Some((key, serialized)) = archive {
                                 keep_context_archive(&archives, &mut source_data, key, serialized);
                             }
@@ -1565,6 +1636,7 @@ impl CoreRunner {
                                     "no room is left for a reply after compaction, even with no recent turns kept",
                                 ));
                             }
+                            self.history_rewritten();
                             // Each drop makes the history shorter, so it ends by itself.
                             guard_iterations -= 1;
                             continue;
@@ -1731,6 +1803,7 @@ impl CoreRunner {
                                     "no room is left for a reply after compaction, even with no recent turns kept",
                                 ));
                             }
+                            self.history_rewritten();
                         } else {
                             if !window.has_compactable(&history) {
                                 return Err(window.overflow(
@@ -1755,6 +1828,7 @@ impl CoreRunner {
                                 cancelled_result!();
                             };
                             history = new_history;
+                            self.history_rewritten();
                             if let Some((key, serialized)) = archive {
                                 keep_context_archive(&archives, &mut source_data, key, serialized);
                             }
@@ -1799,6 +1873,7 @@ impl CoreRunner {
                             cancelled_result!();
                         };
                         history = new_history;
+                        self.history_rewritten();
                         if let Some((key, serialized)) = archive {
                             keep_context_archive(&archives, &mut source_data, key, serialized);
                         }
@@ -1945,6 +2020,9 @@ impl CoreRunner {
                     .chain(malformed_calls.iter())
                     .map(|call| call.id.clone()),
             );
+            if let Some(meter) = &self.config.meter {
+                meter.replied(resp.prompt_tokens, resp.completion_tokens);
+            }
             if let Some(warning) = window.observe(&history, resp.prompt_tokens) {
                 emit_warning(&mut on_event, &mut warnings, warning);
             }
@@ -2126,16 +2204,25 @@ impl CoreRunner {
                     history.push(ChatMessage::user(crate::replies::FINISH_GATE_PROMPT));
                     continue;
                 }
-                stop_reason = if final_turn {
-                    StopReason::MaxTurns
-                } else {
-                    StopReason::EndTurn
-                };
                 final_content = resp.content.unwrap_or_default();
                 history.push(crate::replies::assistant_message(
                     &reasoning_parts,
                     &final_content,
                 ));
+                // The user said something while the answer was written: the run goes on with it.
+                if !budget_exit && turn + 1 < self.config.max_turns {
+                    let spent = spent!(turn as u64 + 1);
+                    if self.safe_point(&mut history, spent, true, true).await
+                        != crate::steering::AfterPoint::Same
+                    {
+                        continue;
+                    }
+                }
+                stop_reason = if final_turn {
+                    StopReason::MaxTurns
+                } else {
+                    StopReason::EndTurn
+                };
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
                     runtime.state.history = history.clone();
                     runtime.state.source_data = source_data.clone();
@@ -2215,6 +2302,9 @@ impl CoreRunner {
                 }
             }
 
+            if let Some(points) = &self.config.safe_points {
+                points.calling(&mut history);
+            }
             if let Some(runtime) = checkpoint_runtime.as_mut() {
                 runtime.state.history = history.clone();
                 runtime.state.source_data = source_data.clone();
@@ -2232,6 +2322,7 @@ impl CoreRunner {
                     .await?;
             }
 
+            let step_calls = resp.tool_calls.len();
             let mut sequential_tool_calls = resp.tool_calls;
             let mut executed_in_parallel = false;
             if let Some(prepared) = self.prepare_batch(&sequential_tool_calls)? {
@@ -2277,7 +2368,11 @@ impl CoreRunner {
                 // answered in the call's tool result (A.2); argument-name
                 // variants are rewritten to the schema's own names.
                 let tc = match self.precheck_call(&tc) {
-                    crate::runner::batch::Precheck::Reject(mut message) => {
+                    crate::runner::batch::Precheck::Reject { by, mut message } => {
+                        if let Some(callback) = on_event.as_deref_mut() {
+                            crate::runner::batch::emit_start(callback, &tc, &tc.arguments);
+                            crate::runner::batch::emit_refused_end(callback, &tc, by, &message);
+                        }
                         if self.config.enable_circuit_breaker {
                             stuck_guard.answer(&tc.name, &tc.arguments, &mut message);
                         }
@@ -2293,7 +2388,7 @@ impl CoreRunner {
                 let mut image_parts: Vec<crate::types::MessagePart> = Vec::new();
                 let mut raw_output = crate::runner::batch::RawOutput::default();
                 let mut tool_warnings: Vec<ish_data_plane::tool_backend::ToolWarning> = Vec::new();
-                let call_scope = crate::subagents::CallScope::new(tc.id.clone())
+                let call_scope = crate::subagents::CallScope::among(tc.id.clone(), step_calls)
                     .with_masker(self.config.secret_masker.clone());
 
                 // Canonical tool identity resolution and anti-spoofing verification
@@ -2311,12 +2406,12 @@ impl CoreRunner {
                     )
                 } else {
                     match self.tools.get(&tc.name) {
-                        Some(t) if t.available_to_model() => {
+                        Some(t) if crate::access::offered(&**t) => {
                             (t.name().to_string(), Some(t.clone()))
                         }
                         None => {
                             let found = self.tools.iter().find(|(k, tool)| {
-                                k.eq_ignore_ascii_case(&tc.name) && tool.available_to_model()
+                                k.eq_ignore_ascii_case(&tc.name) && crate::access::offered(&***tool)
                             });
                             match found {
                                 Some((_, t)) => (t.name().to_string(), Some(t.clone())),
@@ -2369,7 +2464,11 @@ impl CoreRunner {
                     (&empty_registers, &empty_registers)
                 };
                 let mut tool_call_arguments = tc.arguments.clone();
-                if self.config.sanitize_literal_arguments {
+                let ask_policy = self.config.sanitize_literal_arguments
+                    && target_tool_instance
+                        .before_policy(&tc.id, &tool_call_arguments)
+                        .await;
+                if ask_policy {
                     if let Some(control) = self.config.async_data_plane_access_control.as_deref() {
                         let sanitized = or_cancel!(
                             await_with_run_cancellation(
@@ -2383,7 +2482,14 @@ impl CoreRunner {
                             )
                             .await
                         );
-                        tool_call_arguments = sanitized.map_err(CoreRunnerError::DataPlane)?;
+                        tool_call_arguments = sanitized.map_err(|error| {
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
+                        })?;
                     } else if let Some(control) = self.config.data_plane_access_control.as_deref() {
                         tool_call_arguments = sanitize_literal_tool_arguments(
                             &tool_call_arguments,
@@ -2391,7 +2497,14 @@ impl CoreRunner {
                             &self.config.agent_name,
                             &canonical_target_tool,
                         )
-                        .map_err(CoreRunnerError::DataPlane)?;
+                        .map_err(|error| {
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
+                        })?;
                     }
                 }
                 let handle_resolution_mode = target_tool_instance.handle_resolution_mode();
@@ -2627,7 +2740,7 @@ impl CoreRunner {
                     ) {
                         Ok(resolved) => {
                             args = resolved;
-                            if self.config.sanitize_literal_arguments {
+                            if ask_policy {
                                 if let Some(control) =
                                     self.config.async_data_plane_access_control.as_deref()
                                 {
@@ -2644,7 +2757,14 @@ impl CoreRunner {
                                         )
                                         .await
                                     );
-                                    args = sanitized.map_err(CoreRunnerError::DataPlane)?;
+                                    args = sanitized.map_err(|error| {
+                                        crate::runner::batch::refused_by_policy(
+                                            &mut on_event,
+                                            self.config.secret_masker.as_ref(),
+                                            &tc,
+                                            error,
+                                        )
+                                    })?;
                                 } else if let Some(control) =
                                     self.config.data_plane_access_control.as_deref()
                                 {
@@ -2655,7 +2775,14 @@ impl CoreRunner {
                                         &self.config.agent_name,
                                         &canonical_target_tool,
                                     )
-                                    .map_err(CoreRunnerError::DataPlane)?;
+                                    .map_err(|error| {
+                                        crate::runner::batch::refused_by_policy(
+                                            &mut on_event,
+                                            self.config.secret_masker.as_ref(),
+                                            &tc,
+                                            error,
+                                        )
+                                    })?;
                                 }
                             }
                         }
@@ -2771,22 +2898,7 @@ impl CoreRunner {
                     && !target_tool_instance.approval_granted_for(&args)
                 {
                     let snapshot_id = format!("snap_{}", uuid::Uuid::new_v4().simple());
-                    let usage = ledger.totals();
-                    let spent = ish_data_plane::approvals::RunSpent {
-                        turns: turn as u64 + 1,
-                        tool_calls: total_tool_calls as u64,
-                        prompt_tokens: usage.prompt_tokens,
-                        completion_tokens: usage.completion_tokens,
-                        reasoning_tokens: usage.reasoning_tokens,
-                        cost_usd: usage.cost_usd,
-                        cost_estimate_complete: usage.cost_estimate_complete,
-                        duration_ms: accumulated_duration_ms
-                            + start.elapsed().as_secs_f64() * 1000.0,
-                        // A run without a turn cap records none.
-                        max_turns: u32::try_from(self.config.max_turns).ok().map(u64::from),
-                        max_total_tokens: self.config.max_total_tokens.map(|cap| cap as u64),
-                        max_cost_usd: self.config.max_cost_usd,
-                    };
+                    let spent = spent!(turn as u64 + 1);
                     // Persist the pause so a host can load it by id and resume it.
                     if let Some(logger) = self.config.wal_logger.clone() {
                         let snapshot_id = snapshot_id.clone();
@@ -3018,7 +3130,7 @@ impl CoreRunner {
                         match crate::subagents::CURRENT_CALL
                             .scope(
                                 call_scope.clone(),
-                                call_tool_parts_with_cancellation(
+                                crate::runner::batch::call_tool_parts_live(
                                     target_tool_instance.clone(),
                                     args,
                                     Some(&source_data),
@@ -3254,6 +3366,7 @@ impl CoreRunner {
             if let Some(content) = direct_result {
                 stop_reason = StopReason::EndTurn;
                 final_content = content;
+                // The tool's answer stands: no message of the user is taken here any more.
                 history.push(ChatMessage::assistant(final_content.clone()));
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
                     runtime.state.history = history.clone();
@@ -3402,6 +3515,14 @@ impl CoreRunner {
         }
         Ok(result)
     }
+}
+
+/// Tool definitions in the order every request sends them in: by name.
+fn sort_schemas(schemas: &mut [serde_json::Value]) {
+    fn name(schema: &serde_json::Value) -> Option<&str> {
+        schema.pointer("/function/name")?.as_str()
+    }
+    schemas.sort_by(|a, b| name(a).cmp(&name(b)));
 }
 
 /// Keep a compaction's archive where the reader tool finds it: in this run's source data, and in
@@ -3563,7 +3684,191 @@ async fn compact_until_cancelled(
     (outcome, finished)
 }
 
+/// A compaction asked for between runs.
+#[derive(Debug, Clone, Default)]
+pub struct CompactRequest {
+    /// The system prompt of the conversation's runs, put in front of a history that has none.
+    pub system_prompt: Option<String>,
+    pub history: Vec<ChatMessage>,
+    /// What the user wants of the summary.
+    pub instructions: Option<String>,
+    /// What the provider counted for the history: the prompt of its last request and the reply.
+    pub reported_tokens: Option<u64>,
+}
+
+/// What a compaction asked for did.
+#[derive(Debug, Clone, Default)]
+pub struct CompactReport {
+    /// False when the conversation is too short for a summary to make it shorter: no model was
+    /// called and the history is as it was.
+    pub compacted: bool,
+    pub messages_before: usize,
+    pub messages_after: usize,
+    pub removed_messages: usize,
+    pub kept_messages: usize,
+    pub summary_calls: usize,
+    /// An estimate, in tokens, of the next request without its prompt, before the compaction and
+    /// after it. It starts from the provider's count of the last request when there is one.
+    pub context_used_before: u64,
+    pub context_used: u64,
+    /// What the summary calls used, and cost when all of them have a price.
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cost_usd: Option<f64>,
+    pub summary: Option<String>,
+    pub history: Vec<ChatMessage>,
+    /// The removed messages, under the key the summary names. It is also put in the runner's
+    /// `context_archives`, where the next run finds it.
+    pub archive: Option<(String, String)>,
+    pub warnings: Vec<Warning>,
+}
+
+/// The longest instructions a compaction takes, in characters.
+pub const MAX_COMPACT_INSTRUCTIONS: usize =
+    ish_data_plane::events::limits::COMPACT_INSTRUCTIONS_CHARS;
+
 impl CoreRunner {
+    /// Compact a conversation on request, as a run compacts its own (the summary call with the
+    /// run's model and tools, the same history afterwards), whatever its size and also where
+    /// automatic compaction is off. The summary calls are in the events, as `usage`, before the
+    /// `compaction` that ends them.
+    ///
+    /// The history is replaced only by a usable summary: an error, a cancel included
+    /// ([`CoreRunnerError::is_cancelled`]), leaves the conversation as it was.
+    pub async fn compact_on_request(
+        &self,
+        request: CompactRequest,
+        on_event: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<CompactReport, CoreRunnerError> {
+        let instructions = request.instructions.as_deref().map(str::trim);
+        if instructions.is_some_and(|text| text.chars().count() > MAX_COMPACT_INSTRUCTIONS) {
+            return Err(CoreRunnerError::Other(format!(
+                "the instructions of a compaction have at most {MAX_COMPACT_INSTRUCTIONS} characters"
+            )));
+        }
+        if let Some(text) = instructions {
+            self.config
+                .guardrails
+                .check_typed("input", text)
+                .map_err(CoreRunnerError::GuardrailViolation)?;
+        }
+        let mut history = request.history;
+        let messages_before = history.len();
+        let archives = self.config.context_archives.clone().unwrap_or_default();
+        let mut on_event = Some(on_event);
+        let mut warnings = Vec::new();
+        let (resolved_window, resolved_reply_limit, limits) =
+            crate::model_adapter::resolve_limits(&self.config, &self.model.resolved_limits());
+        let mut window = WindowRuntime::with_limits(
+            &self.config,
+            resolved_window,
+            resolved_reply_limit.map(u64::from),
+            limits,
+        );
+        let mut summarizer = ModelSummarizer::new(self.model.clone());
+        summarizer.tools = self.schemas_between_runs(!archives.lock().is_empty());
+        window.set_tools_bytes(
+            serde_json::to_string(&summarizer.tools).map_or(0, |text| text.len() as i64),
+        );
+        // on a copy: a conversation with nothing to compact goes back as it came
+        let mut sealed = history.clone();
+        seal_history(&mut sealed);
+        if let Some(prompt) = request.system_prompt.filter(|prompt| !prompt.is_empty()) {
+            if sealed.first().is_some_and(|first| first.role != "system") {
+                sealed.insert(0, ChatMessage::system(prompt));
+            }
+        }
+        let worth_it = window.begin_request(&sealed, request.reported_tokens, instructions);
+        let tokens = |window: &WindowRuntime, history: &[ChatMessage]| {
+            u64::try_from(window.count(history).tokens).unwrap_or(0)
+        };
+        let context_used_before = tokens(&window, &sealed);
+        if !worth_it {
+            return Ok(CompactReport {
+                messages_before,
+                messages_after: messages_before,
+                kept_messages: messages_before,
+                context_used_before,
+                context_used: context_used_before,
+                history,
+                ..Default::default()
+            });
+        }
+        let mut ledger = UsageLedger::new(RunUsage::begin(BudgetLimits::of(&self.config), None));
+        let mut data = None;
+        let outcome = {
+            // the numbers of the compaction are those of its event
+            let mut watch = |event: crate::types::StreamEvent| {
+                if event.event_type == "compaction" {
+                    data = Some(event.data.clone());
+                }
+                if let Some(on_event) = on_event.as_deref_mut() {
+                    on_event(event);
+                }
+            };
+            let mut watch: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)> =
+                Some(&mut watch);
+            self.compact_history(
+                &mut window,
+                &sealed,
+                &summarizer,
+                None,
+                false,
+                &mut ledger,
+                &mut watch,
+                &mut warnings,
+                cancellation,
+            )
+            .await?
+        };
+        let Some((compacted, archive)) = outcome else {
+            return Err(CoreRunnerError::HostHandleAccess(
+                crate::HostHandleAccessError::Cancelled,
+            ));
+        };
+        history = compacted;
+        if let Some((key, archive)) = &archive {
+            archives.lock().insert(key.clone(), archive.clone());
+        }
+        let data = data.unwrap_or_default();
+        let number = |key: &str| data[key].as_u64().unwrap_or(0) as usize;
+        let usage = ledger.final_totals();
+        Ok(CompactReport {
+            compacted: true,
+            messages_before,
+            messages_after: history.len(),
+            removed_messages: number("removed_messages"),
+            kept_messages: number("kept_messages"),
+            summary_calls: number("summary_calls"),
+            context_used_before,
+            context_used: tokens(&window, &history),
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            cost_usd: usage.cost_estimate_complete.then_some(usage.cost_usd),
+            summary: data["summary"].as_str().map(str::to_string),
+            history,
+            archive,
+            warnings,
+        })
+    }
+
+    /// The tool definitions the conversation's next run would send.
+    fn schemas_between_runs(&self, archives: bool) -> Vec<serde_json::Value> {
+        let mut schemas: Vec<serde_json::Value> = self
+            .tools
+            .values()
+            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .filter_map(|tool| tool.openai_schema_json())
+            .collect();
+        let named = |name: &String| name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME);
+        if archives && !self.tools.keys().any(named) {
+            schemas.push(context_archive_tool_schema());
+        }
+        sort_schemas(&mut schemas);
+        schemas
+    }
+
     /// A call's result as the model gets it. A result over the tool's limit, or the run's
     /// (`max_tool_result_chars`), is cut and kept whole in the run's archive, which the archive
     /// reader pages through. It is left whole when that reader is not there: its name is taken by
@@ -3582,6 +3887,11 @@ impl CoreRunner {
             ResultLimit::Run => self.config.max_tool_result_chars,
             ResultLimit::Chars(limit) => limit,
         };
+        // A session hides its secrets before the cut, which could divide one.
+        let text = match crate::session::current_scope() {
+            Some(scope) => scope.session().redactor().mask(&text),
+            None => text,
+        };
         let reader_taken = self
             .tools
             .keys()
@@ -3598,38 +3908,16 @@ impl CoreRunner {
         }
     }
 
-    /// One compaction (A.8): the summary call(s) with the run's own model, the
-    /// ledger rebuilt for the new prefix, and the events that say so. Returns
-    /// the new history and the archive to store under its `source_data` key.
-    #[allow(clippy::too_many_arguments)]
-    async fn compact_history(
+    /// Record the summary calls of a compaction that finished. Every one was billed, whether the
+    /// compaction ends, fails or is cancelled: it is recorded like a call of the loop, with the
+    /// same price and checks, and each before the first error among them is returned.
+    fn record_summary_calls(
         &self,
-        window: &mut WindowRuntime,
-        history: &[ChatMessage],
         summarizer: &ModelSummarizer,
-        failed_count: Option<i64>,
-        deterministic_only: bool,
+        finished: SummaryBilling,
         ledger: &mut UsageLedger,
         on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
-        warnings: &mut Vec<Warning>,
-        cancellation: Option<&CancellationToken>,
-    ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
-        let before = history.len();
-        // What the request held, as the trigger or the failed request counted it. Both `context_used` members are ish's
-        // own estimates; a name that ends in `_tokens` is a count the provider reported.
-        let context_used_before = failed_count.unwrap_or_else(|| window.count(history).tokens);
-        let (outcome, finished) = compact_until_cancelled(
-            window,
-            history.to_vec(),
-            summarizer,
-            failed_count,
-            deterministic_only,
-            cancellation,
-        )
-        .await;
-        // Every summary call that finished was billed, whether the compaction ends, fails or is
-        // cancelled: it is recorded like a call of the loop, with the same price and checks.
-        // Each finished call is recorded before the first error among them is returned.
+    ) -> Result<(), CoreRunnerError> {
         let mut pricing_error = None;
         for call in summarizer.take_dropped_calls() {
             if let Err(error) = self.record_dropped_call(ledger, &call, on_event) {
@@ -3653,42 +3941,89 @@ impl CoreRunner {
                 }
             }
         }
-        if let Some(error) = pricing_error {
-            return Err(error);
+        pricing_error.map_or(Ok(()), Err)
+    }
+}
+
+impl CoreRunner {
+    /// One compaction (A.8): the summary call(s) with the run's own model, the
+    /// ledger rebuilt for the new prefix, and the events that say so. Returns
+    /// the new history and the archive to store under its `source_data` key.
+    #[allow(clippy::too_many_arguments)]
+    async fn compact_history(
+        &self,
+        window: &mut WindowRuntime,
+        history: &[ChatMessage],
+        summarizer: &ModelSummarizer,
+        failed_count: Option<i64>,
+        deterministic_only: bool,
+        ledger: &mut UsageLedger,
+        on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+        warnings: &mut Vec<Warning>,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
+        let before = history.len();
+        // What the request held, as the trigger or the failed request counted it. Both `context_used` members are ish's
+        // own estimates; a name that ends in `_tokens` is a count the provider reported.
+        let context_used_before = failed_count.unwrap_or_else(|| window.count(history).tokens);
+        // Only the run of a session says that one begins.
+        if let (Some(_), Some(callback)) = (&self.config.meter, on_event.as_deref_mut()) {
+            callback(crate::types::StreamEvent {
+                event_type: "compaction_started".to_string(),
+                data: serde_json::json!({ "context_used_before": context_used_before }),
+                ..Default::default()
+            });
         }
+        let (outcome, finished) = compact_until_cancelled(
+            window,
+            history.to_vec(),
+            summarizer,
+            failed_count,
+            deterministic_only,
+            cancellation,
+        )
+        .await;
+        self.record_summary_calls(summarizer, finished, ledger, on_event)?;
         let Some(outcome) = outcome else {
             return Ok(None);
         };
         let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
             CompactionError::ContextOverflow(message) => window.overflow(history, &message),
             CompactionError::Model(error) => CoreRunnerError::ModelFailure(error),
+            CompactionError::NoSummary(message) => {
+                CoreRunnerError::ModelFailure(crate::models::ModelError::Other(message))
+            }
         })?;
         ledger.run.note_compaction();
+        if let Some(meter) = &self.config.meter {
+            meter.compacted(window.count(&new_history).tokens);
+        }
         for warning in new_warnings {
             emit_warning(on_event, warnings, warning);
         }
         if let Some(callback) = on_event.as_deref_mut() {
+            let data = serde_json::json!({
+                "kind": match outcome.kind {
+                    crate::compaction::CompactionKind::Summary => "summary",
+                    crate::compaction::CompactionKind::Chunked => "chunked",
+                    crate::compaction::CompactionKind::Deterministic => "deterministic",
+                },
+                "messages_before": before,
+                "messages_after": new_history.len(),
+                "context_used_before": context_used_before,
+                "context_used": window.count(&new_history).tokens,
+                "removed_messages": outcome.removed_messages,
+                "kept_messages": outcome.kept_messages,
+                "summary_calls": outcome.summary_calls,
+                "archive_id": outcome.archive.as_ref().map(|(key, _)| key),
+                "summary": window
+                    .layout
+                    .and_then(|layout| new_history.get(layout.task_index + 1))
+                    .map(|message| message.text()),
+            });
             callback(crate::types::StreamEvent {
                 event_type: "compaction".to_string(),
-                data: serde_json::json!({
-                    "kind": match outcome.kind {
-                        crate::compaction::CompactionKind::Summary => "summary",
-                        crate::compaction::CompactionKind::Chunked => "chunked",
-                        crate::compaction::CompactionKind::Deterministic => "deterministic",
-                    },
-                    "messages_before": before,
-                    "messages_after": new_history.len(),
-                    "context_used_before": context_used_before,
-                    "context_used": window.count(&new_history).tokens,
-                    "removed_messages": outcome.removed_messages,
-                    "kept_messages": outcome.kept_messages,
-                    "summary_calls": outcome.summary_calls,
-                    "archive_id": outcome.archive.as_ref().map(|(key, _)| key),
-                    "summary": window
-                        .layout
-                        .and_then(|layout| new_history.get(layout.task_index + 1))
-                        .map(|message| message.text()),
-                }),
+                data,
                 ..Default::default()
             });
         }
@@ -3726,13 +4061,15 @@ impl CoreRunner {
         ledger: &mut UsageLedger,
         mut usage: ModelUsage,
     ) -> Result<ModelUsage, CoreRunnerError> {
+        let provider_priced = usage.estimated_cost_usd.is_some();
         match self.price_call(ledger, &usage) {
             Ok((cost, provenance)) => {
+                let guessed = self.guesses_price(provider_priced, usage.prompt_tokens, cost);
                 usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
                 usage.estimated_cost_usd = cost;
                 usage.cost_rate_provenance = provenance;
                 ledger
-                    .record(usage.clone())
+                    .record(usage.clone(), guessed)
                     .map_err(CoreRunnerError::ModelUsage)?;
                 Ok(usage)
             }
@@ -3744,6 +4081,7 @@ impl CoreRunner {
                     usage.completion_tokens,
                     usage.reasoning_tokens,
                     None,
+                    false,
                 );
                 // The cost is unknown (no price, or an invalid one): each enclosing run with a
                 // cost guardrail cannot enforce it and fails with the same error.
@@ -3812,7 +4150,7 @@ impl CoreRunner {
         on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     ) -> Result<(), CoreRunnerError> {
         if call.attempt_under_way() && self.prices_calls() {
-            ledger.add_unlisted(0, 0, 0, None);
+            ledger.add_unlisted(0, 0, 0, None, false);
         }
         let provider_priced = self.provider_prices_calls();
         let mut pricing_error = None;
@@ -3882,12 +4220,26 @@ impl CoreRunner {
             attempt.completion_tokens,
             attempt.reasoning_tokens,
             priced,
+            self.guesses_price(
+                attempt.estimated_cost_usd.is_some(),
+                attempt.prompt_tokens,
+                priced,
+            ),
         );
         if let Some(error) = unpriced.filter(|_| ledger.run.cost_guardrail_in_force()) {
             ledger.run.report_pricing_error(&error);
             return (data, Err(CoreRunnerError::ModelUsage(error)));
         }
         (data, Ok(()))
+    }
+
+    /// Whether `cost`, the price of a call, is a guess: from rates nobody gave, or of a call
+    /// whose usage the provider did not report.
+    fn guesses_price(&self, provider_priced: bool, prompt_tokens: u64, cost: Option<f64>) -> bool {
+        cost.is_some_and(|cost| {
+            (!provider_priced && !crate::session::meter::rates_known(&self.config))
+                || (prompt_tokens == 0 && cost == 0.0)
+        })
     }
 
     /// Cost of a request at the run's configured per-million-token rates;

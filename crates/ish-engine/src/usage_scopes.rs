@@ -115,7 +115,13 @@ mod tests {
             launching.upgrade().is_some(),
             "a running job adds to its launching run"
         );
-        crate::turn_loop::UsageLedger::new(job.scope().unwrap()).add_unlisted(7, 2, 0, Some(1.0));
+        crate::turn_loop::UsageLedger::new(job.scope().unwrap()).add_unlisted(
+            7,
+            2,
+            0,
+            Some(1.0),
+            false,
+        );
         job.end();
         assert!(launching.upgrade().is_none(), "an ended job holds no run");
         assert_eq!(job.usage().total.prompt_tokens, 7);

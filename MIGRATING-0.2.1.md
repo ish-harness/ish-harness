@@ -17,6 +17,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 
 ## Summary
 
+- **The `bash` of a session is confined by default.** Agents gain sessions, and in every session `bash` runs under the OS sandbox of Linux (5.19 or later) and macOS:
+  it writes only in the session's folders and the sandbox's root, and has no network, `localhost` included. `sandbox` at start or load, or the config option `sandbox`,
+  changes that (`workspace`, `workspace_network`, `off`); a client of `serve_http` or `ish-server` may choose `off` only where the host allows it. Where the system has no
+  sandbox (Windows, older Linux) commands run unconfined, and `sandbox_state`, `info().sandbox` and `tool_start.confinement` say so. `Agent.run` is unchanged.
+  The sandbox limits what commands can do by accident or by simple means.
+  It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
 - **Handles are built eagerly.** The constructor of every handle a caller constructs directly (`Context`, `DocumentIndex`, `Sandbox`, `Memory`, ...) runs the
   Rust creator and raises the Rust error at construction. There is no lazy first-use creation and no `open` step; the first call after construction runs no create
   operation. Handles that a call returns (`AgentStream`, `AgentSession`, `AgentHttpServer`, `SessionEventStream`) keep their factories. `close()` is idempotent, and every
@@ -37,8 +43,9 @@ The summary lists every change. Section 2 shows the construction call of each la
   `stop_reason` is one of `end_turn`, `empty_final`, `max_turns`, `length_error`, `refusal`, `cancelled`; `background_jobs` lists the job id, pid, command, started_at, state and exit code of the jobs a run left.
   `ApprovalRequiredDetails.history` is `list<ChatMessage>`.
 - **A cancelled agent run returns a result** with `stop_reason` `cancelled` instead of raising (`Agent.run`, `Agent.stream`, `AgentSession.prompt`); `stream_cancelled` stays for every other cancellable operation. New error codes: `context_overflow`, `job_not_found`.
-- **Tool calls in a history must be answered.** A cancelled run's `history` now holds a result for every tool call (a synthetic "The call was cancelled before it finished ..." for a call that did not). A `history` passed to a run
+- **Tool calls in a history must be answered.** A cancelled run's `history` now holds a result for every tool call (a synthetic "The call was cancelled before it finished ..." for a call that did not). A call that only reads always gets that text; a call that may change something is waited for up to 10 seconds, and what it answers in that time is kept. A `history` passed to a run
   whose calls and results do not pair up is refused before the first request with `invalid_argument` (`details.kind` `invalid_history`); in 0.2.0 the provider refused it.
+- **A session asks before an app's operation tool unless it is declared `read_only`.** Its name (`fetch`, `read`) does not count, and in `readonly` mode an undeclared one is not offered.
 - **Several tool calls in one reply** follow the rules of a single call: a cancel ends the running ones, tools get the run's registers and trace context.
 - **Approval resume history**: the tool results follow their calls directly and the drift warning comes after them (it came before).
 - **Approval resume budgets**: the `approval_required` details and the resume plan carry `spent`; pass it as the resumed run's `spent` and that run counts on from what the paused run used, held to the original caps. In 0.2.0 a
@@ -73,6 +80,13 @@ The summary lists every change. Section 2 shows the construction call of each la
   session, stream, eval run, fleet, server or call uses it (the internal operation `handle.release`). `close()` is unchanged.
 - **New error codes:** `job_not_ended` (HTTP 409, JSON-RPC -32603) and `chunk_refused` (a host model
   function's stream chunk was refused: `reason` `unknown_request`, `request_finished` or `invalid_text`).
+- **Kept sessions can be managed** through the SDKs, HTTP and ACP alike ([session-manage.md](../session-manage.md)). New: `AgentSession.set_title`, `history`, `fork`, `compact` and
+  `job_output`, `Agent.search_sessions` and `Agent.delete_session`, the HTTP routes and `_ish/session/...` requests of the same names, and ACP's `session/resume`, which attaches to a
+  session without a replay. The first prompt gives a session its title. In 0.2.0 only a route of `ish-server` could copy a session, and only a whole one.
+- **A client over HTTP can delete a stored session only when the server allows it:** `DELETE /api/sessions/{id}?stored=true` is refused (403, `forbidden`) without
+  `Agent.serve_http(allow_session_delete=True)`, or `ISH_ALLOW_SESSION_DELETE=1` for `ish-server`. Closing a session needs no option.
+- **`SessionFactory::build_turn` has no side effects** (Rust hosts that write their own factory): it may be called without a turn that follows. The first message of
+  a sender the session does not know builds an agent once, only to learn which secrets to hide in the message, and an approved plan builds the turn's agent again.
 - **Session errors have twelve codes:** `session_not_found` (JSON-RPC -32002, HTTP 404), `job_not_found` (404), `unknown_option`, `invalid_option_value`,
   `unknown_permission_option` and `invalid_argument` (-32602, HTTP 400; `invalid_argument` is a value that cannot be used, such as a prompt image), `invalid_request`
   (-32600, HTTP 400, or the status of the refusal: see the next item), `auth_required` (-32000, HTTP 401), `context_overflow` (-32603, HTTP 422), `job_not_ended` and `interrupted` (-32603, HTTP 409) and
@@ -250,6 +264,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `Context.storage_directory` | Property (Python, TypeScript) | Method in all six SDKs |
 | Context management options | Seven separate options | `compaction`, `compaction_ceiling` |
 | Cancelled agent run | Raises `stream_cancelled` | Returns a result with `stop_reason` `cancelled` |
+| `bash` in a session | — | Runs under the OS sandbox where the system has one (`sandbox`: `workspace`, `workspace_network`, `off`); `Agent.run` is unchanged |
 | ACP | `AcpServer` | `Agent.serve_acp()`, `AgentSession` |
 | `McpClient.call_tool` | Returns `str` | Returns `McpTransportCallToolResponse` (`text`, `parts`) |
 | `stream_retry` event | — | `attempt` counted from 1: the first retry is 2 |
@@ -297,7 +312,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Unknown `preset` | Ignored | `invalid_argument` |
 | Misspelled choice (mailbox `overflow_policy` and `message_class`, event bus `grammar`, exporter `preset`, `trace_export_data` and `mode`, permission and data-policy `mode`) | A default was used | `invalid_argument` that lists the accepted names |
 | `context_overflow` error | Names the failure | Also names the size of the request, its fixed part, the window and the reply limit |
-| Permission request of a `serve_http` turn that a client started | — | Posted to `webhook_url`, when set, whether or not a client is connected |
+| Permission, question or plan that waits for the user in a session a `serve_http` client uses | — | Posted to `webhook_url`, when set, however the turn began (a prompt or the queue) and whether or not a client is connected |
 
 - **`preset: "coding"`** gives every SDK what `ish code` gets: its prompt, the workspace's instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`), its tools, shell settings and
   no turn cap of its own. Without a sandbox the agent works in the current folder: it can run commands and change files there, so pass a `Sandbox` to choose another.
@@ -344,6 +359,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **`fetch_page` limits the host name lookup** to its `timeout_seconds` too.
 - **A read-only sandbox refuses its direct calls as well**: `Sandbox.write_file`, `edit_file`, `delete`, `execute` and process execution fail with `permission_denied`
   when the sandbox was created with `read_only`, like the tools.
+- **`Sandbox.execute` leaves nothing running behind a closed sandbox.** Its command runs under the job supervisor, as `Sandbox.bash`'s does. It returns when the
+  command ends; before, a background process that kept the output open held the call until its timeout. `Sandbox.close()` ends what a command left running (a
+  process in a session of its own too, and on Windows), names what it could not end in `close_warnings()`, and ends a command that still runs, whose call then
+  returns its exit code (`-9` on Unix). With `isolated`, background processes outlive the sandbox, as those of `bash` do. The form of the output is unchanged.
+  On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close.
+  On Windows `execute` now needs the job supervisor and fails where that cannot start.
 - **`sandbox.read` of an image** also returns `parts` (the description line and the image), which an agent's `read` call gives to the model. An image over
   20 MiB is refused.
 - **`Sandbox.grep`** searches a file you name even when it is a dotfile, searches dotfiles in folders, skips binary files and `.git`, `.hg` and `.svn` folders, and stops at 20,000 files, 256 MiB or
@@ -400,13 +421,23 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Stopping `ish-server` takes longer:** Ctrl-C or `SIGTERM` (0.2.0 did not handle `SIGTERM`) lets open requests finish for up to 10 s, then closes the live
   sessions, for up to 25 s more. 0.2.0 dropped open connections at once. Give the service manager a stop timeout of at least 45 s.
 - **The `ish` command has `ish code`** (0.2.0's had none). `--trajectory FILE` writes an ATIF v1.7 trajectory; each finished subagent also gets its own file,
-  `FILE.subagents/<n>-<name>.json`, which the call's result refers to, and the finished trajectory embeds them all. `/undo` puts back the files as they were before
-  the last prompt from a checkpoint under the private Git ref `refs/ish/undo/<session>`: the branch, the stash and the commits a turn made stay as they are, and the
-  ref is deleted when the session ends.
+  `FILE.subagents/<n>-<name>.json`, which the call's result refers to, and the finished trajectory embeds them all. `/undo` restores the session's checkpoint of
+  the latest turn, files and conversation, with and without a git repository and after `--resume`; the branch, the stash and the commits a turn made stay as they are.
+  0.2.0 kept its checkpoints under the private Git ref `refs/ish/undo/<session>`, which ish no longer reads or removes. To delete what is left of them in a repository:
+  `git for-each-ref --format='delete %(refname)' refs/ish/undo/ | git update-ref --stdin`, and remove the `ish-undo-*` files in its Git folder.
 - **ACP auth methods:** the `env_var:NAME` methods no longer send `type: "env_var"` or `vars`, which the protocol does not define: they are of the protocol's `agent` kind, with the
   variable in `_meta.ish.env`. `ish code` also offers a `terminal` method (to a client with `clientCapabilities.auth.terminal`), `auth/status`, `auth/status_update` and `logout`.
 - **`ish code` sign-in and model choice:** new `ish code login`, `logout` and `status`; a stored key is used when no variable is set. ACP sessions have a `model` option
   (`--models` / `ISH_MODELS`).
+- **The interactive session of `ish code`** is a client of a stored session, like an editor over ACP:
+  - The conversation is stored (`sessions.db`, in `--config-dir` when it is given) and `ish code --resume ID` goes on with it; before, it ended with the process. Delete it with `session/delete` over ACP.
+  - `/clear` starts a new session and leaves the old one stored; before, the messages were gone.
+  - In `ask` mode the answer is read from the input also when that is not a terminal: the next piped line answers. Before, such a call was always refused. A call that has no preview is shown by its arguments; before, it was refused unseen.
+  - The agent can ask a question and, with the new `--mode plan`, present a plan; both are answered at the prompt.
+  - A turn that failed or was cancelled stays in the conversation as far as it came; before, a failed one was left out. `/undo` still takes it out.
+  - A command refuses words after it that it does not take (`/status now`); before, they were ignored. `/clear`, `/help` and `/history` still ignore them.
+  - Each turn starts with a new context store and `--planner` plan, so `/context` shows what a turn starts with.
+  - The log of a background job is in ish's temporary folder for jobs, not beside the `--db` database.
 - **A failed ACP `session/prompt`** has the turn's events that no update carried in `data.details.ext` of its error, as an answer has them in `_meta.ish.ext`.
 - **ACP config options:** a free-text option of an agent, such as `model`, is a `select` of its suggested values and the current one with `_meta.ish.freeText`; `session/set_config_option`
   takes any other text for it too.
@@ -436,6 +467,10 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Trusted roots of the `ish` binary:** it trusts the system's root certificates beside its built-in ones, or those `SSL_CERT_FILE` / `SSL_CERT_DIR` name, so calls work behind a proxy with
   a private root. A model call with root certificates that cannot be used fails with a configuration error that names the variable. In Rust, `http_client_for`,
   `shared_http_client` and `TransportOptions::client` return a `Result`.
+- **A session asks only when it is `interactive`** (off by default for an SDK or HTTP session, on for an ACP client): otherwise a call that would ask is refused, with `refused` `not_interactive` on its `tool_end`.
+  The answers `allow_always` and `reject_always` are gone; a stored decision about an MCP tool becomes a rule of its session, any other is dropped, so such a call is asked about again.
+- **Every call has one `tool_start` and one `tool_end`**, also one that did not run: `status` is then `failed` and `refused` says who or what refused it. `permission_resolved` has `outcome`, the option
+  that was chosen or the reason, and names the call; it has a `request_id` only when someone was asked.
 - **ish deletes no stored session on its own:** a session stays until it is deleted, over ACP with `session/delete` or over HTTP with `DELETE /api/sessions/{id}`, and the storage grows until then.
   A session closed for being idle can be loaded again.
 
@@ -447,6 +482,9 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `Agent.stream(prompt: str, *, cancellation=None, **overrides) -> AgentStream` | `Agent.stream(prompt: str, *, cancellation=None, **overrides) -> AgentStream` (the final result carries the same three fields) |
 | — | `Agent.start_session(**options: Unpack[types.AgentSessionOptions]) -> AgentSession` |
 | — | `Agent.load_session(session_id: str, *, cwd: str = "", mcp_servers: list[types.McpServerSpec] \| None = None) -> AgentSession` |
+| — | `Agent.sessions(**options: Unpack[types._SessionListRequestOptions]) -> types.SessionListResponse` |
+| — | `Agent.search_sessions(query: str, /, **options: Unpack[types._SessionSearchRequestOptions]) -> types.SessionSearchResponse` |
+| — | `Agent.delete_session(session_id: str, /) -> types.SessionDeleteResponse` |
 | — | `Agent.serve_acp(*, auth_env_names: list[str] \| None = None) -> None` (replaces `AcpServer`) |
 | — | `Agent.serve_http(**options: Unpack[types.SessionHttpServerOptions]) -> AgentHttpServer` |
 | `Agent(compaction_turn_threshold=..., context_compaction=..., auto_virtualize=..., virtualize_threshold=..., tombstone_observations=..., tombstone_threshold=..., context_offload=...)` | removed: `Agent(compaction=True, compaction_ceiling=...)` |
@@ -699,6 +737,30 @@ The summary lists every change. Section 2 shows the construction call of each la
 | — | `AgentSession.jobs` | new: the background jobs of the session (`list[Job]`) |
 | — | `AgentSession.end_job` | new: `end_job(job_id)` returns a `SessionEndJobResponse` (`job_id`, `exit_code`, `signal`) or raises `job_not_found` |
 | — | `AgentSession.events` | new: `events(after_sequence=None)` returns a `SessionEventStream` |
+| — | `AgentSession.answer_plan(request_id: str, decision: types.PlanDecision, /, **options: Unpack[types._SessionAnswerPlanRequestOptions]) -> types.PlanOutcome` | new: answer a presented plan: `approved`, `rejected` or `changes_requested` |
+| — | `AgentSession.answer_question(request_id: str, /, **options: Unpack[types._SessionAnswerQuestionRequestOptions]) -> types.QuestionOutcome` | new: answer a question of the model with selected options, a text, or `declined` |
+| — | `AgentSession.changes(**options: Unpack[types._SessionChangesRequestOptions]) -> types.SessionChangesResponse` | new: the files the session changed, all or since a checkpoint, with their diffs when `diff` is set |
+| — | `AgentSession.checkpoints() -> types.SessionCheckpointsResponse` | new: the points of the conversation that can be gone back to |
+| — | `AgentSession.clear_checkpoint_files(**options: Unpack[types._SessionClearCheckpointFilesRequestOptions]) -> types.SessionClearCheckpointFilesResponse` | new: delete the kept file contents of the checkpoints; the conversation stays |
+| — | `AgentSession.compact(**options: Unpack[types._SessionCompactRequestOptions]) -> types.SessionCompactResponse` | new: shorten the conversation now, with optional instructions |
+| — | `AgentSession.delete_queued(message_id: str, /) -> None` | new: take a waiting message out of the queue |
+| — | `AgentSession.delete_rule(rule_id: str, /) -> None` | new: remove a permission rule by its id |
+| — | `AgentSession.enqueue(parts: list[types.ContentPart], /, **options: Unpack[types._SessionEnqueueRequestOptions]) -> types.SessionEnqueueResponse` | new: send a message while a turn runs: `steer` at the next safe point, `queue` as the next turn |
+| — | `AgentSession.fork(**options: Unpack[types._SessionForkRequestOptions]) -> AgentSession` | new: a new session with a copy of this one, whole or up to a checkpoint; files stay as they are |
+| — | `AgentSession.history(**options: Unpack[types._SessionHistoryRequestOptions]) -> types.SessionHistoryResponse` | new: a page of the stored conversation, the newest first |
+| — | `AgentSession.info() -> types.SessionInfoResponse` | new: title, mode, options, folders, usage, queue length and open requests of the session |
+| — | `AgentSession.job_output(job_id: str, /, **options: Unpack[types._SessionJobOutputRequestOptions]) -> types.SessionJobOutputResponse` | new: a part of a background job's output |
+| — | `AgentSession.preview_checkpoint(checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionPreviewCheckpointRequestOptions]) -> types.SessionPreviewCheckpointResponse` | new: what a restore of a checkpoint would do to each file |
+| — | `AgentSession.queue() -> types.SessionQueueResponse` | new: the waiting messages, and whether the queue is held |
+| — | `AgentSession.register_folder(path: str, /) -> types.SessionAddFolderResponse` | new: let the session work in one more folder |
+| — | `AgentSession.restore_checkpoint(checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionRestoreCheckpointRequestOptions]) -> types.CheckpointRestored` | new: go back to a checkpoint: files, conversation, or both |
+| — | `AgentSession.resume_queue() -> types.SessionResumeQueueResponse` | new: go on with a queue that is held |
+| — | `AgentSession.rules() -> list[types.SessionRule]` | new: the permission rules that apply to the session |
+| — | `AgentSession.set_title(title: str, /) -> str` | new: set the session's title |
+| — | `AgentSession.set_trust(path: str, decision: types.TrustDecision, content_hash: str, /) -> types.SessionSetTrustResponse` | new: trust a folder's settings, or decline; `content_hash` is the one of what was shown |
+| — | `AgentSession.trust() -> list[types.FolderTrust]` | new: each folder's trust and what its settings ask for |
+| — | `AgentSession.unregister_folder(path: str, /) -> types.SessionRemoveFolderResponse` | new: take an added folder away again |
+| — | `AgentSession.update_queued(message_id: str, /, **options: Unpack[types._SessionUpdateQueuedRequestOptions]) -> types.SessionUpdateQueuedResponse` | new: change the text, the delivery or the position of a waiting message |
 | — | `AgentSession.trajectory` | new: `trajectory(path=None)` returns the session as an ATIF v1.7 trajectory and writes it to `path` when given |
 | — | `AgentSession.close` | new: idempotent; a later call raises `handle_closed` |
 

@@ -593,7 +593,7 @@ impl CoreRunnerError {
 
 impl CoreRunnerError {
     /// The run was cancelled rather than failed.
-    pub(crate) fn is_cancelled(&self) -> bool {
+    pub fn is_cancelled(&self) -> bool {
         matches!(
             self,
             Self::HostHandleAccess(HostHandleAccessError::Cancelled)

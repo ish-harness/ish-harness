@@ -27,9 +27,9 @@ Agent.g/Agent: public IReadOnlyList<string>? KnownSecrets { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? McpServers { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? RegisteredTools { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? SkillPaths { get; set; }
-Agent.g/Agent: public Ish.Harness.AgentHttpServer ServeHttp(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default, long? maxSessions = default, double? sessionIdleSeconds = default, bool? allowStdioMcpServers = default, bool? allowPrivateMcpServers = default, bool? allowSessionCwd = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? allowPrivateWebhooks = default)
-Agent.g/Agent: public Ish.Harness.AgentSession LoadSession(string sessionId, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
-Agent.g/Agent: public Ish.Harness.AgentSession StartSession(Ish.Harness.Types.SessionMode? mode = default, bool? interactive = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
+Agent.g/Agent: public Ish.Harness.AgentHttpServer ServeHttp(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default, long? maxSessions = default, double? sessionIdleSeconds = default, bool? allowStdioMcpServers = default, bool? allowPrivateMcpServers = default, bool? allowSessionCwd = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? allowPrivateWebhooks = default, bool? allowUnconfined = default, bool? allowSessionDelete = default)
+Agent.g/Agent: public Ish.Harness.AgentSession LoadSession(string sessionId, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default, bool? interactive = default, double? answerTimeoutSeconds = default, bool? commands = default, bool? settingsFiles = default, IReadOnlyList<string>? additionalFolders = default, Ish.Harness.Types.SandboxMode? sandbox = default)
+Agent.g/Agent: public Ish.Harness.AgentSession StartSession(Ish.Harness.Types.SessionMode? mode = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default, bool? interactive = default, double? answerTimeoutSeconds = default, bool? commands = default, bool? settingsFiles = default, IReadOnlyList<string>? additionalFolders = default, Ish.Harness.Types.SandboxMode? sandbox = default)
 Agent.g/Agent: public Ish.Harness.BlobTable? BlobTable { get; set; }
 Agent.g/Agent: public Ish.Harness.Context? Context { get; set; }
 Agent.g/Agent: public Ish.Harness.DataPolicy? DataPolicy { get; set; }
@@ -47,16 +47,22 @@ Agent.g/Agent: public Ish.Harness.Types.BudgetExitPolicy? OnBudgetExceeded { get
 Agent.g/Agent: public Ish.Harness.Types.CostRateProvenance? CostRateProvenance { get; set; }
 Agent.g/Agent: public Ish.Harness.Types.GuardrailSet? Guardrails { get; set; }
 Agent.g/Agent: public Ish.Harness.Types.RunSpent? Spent { get; set; }
+Agent.g/Agent: public Ish.Harness.Types.SessionDeleteResponse DeleteSession(string sessionId)
+Agent.g/Agent: public Ish.Harness.Types.SessionListResponse Sessions(string? cwd = default, string? cursor = default, long? limit = default)
+Agent.g/Agent: public Ish.Harness.Types.SessionSearchResponse SearchSessions(string query, string? cwd = default, long? sinceMs = default, long? untilMs = default, long? limit = default, string? cursor = default)
 Agent.g/Agent: public Ish.Harness.Types.ToolErrorPolicy? ToolErrors { get; set; }
 Agent.g/Agent: public Ish.Harness.Types.ToolToggles? ToolToggles { get; set; }
 Agent.g/Agent: public Task ServeAcpAsync(IReadOnlyList<string>? authEnvNames = default)
 Agent.g/Agent: public Task ValidateAsync()
 Agent.g/Agent: public Task<AgentRunResponse> RunAsync(string prompt, Cancellation? cancellation = default, string? name = default, string? model = default, object? modelConfig = default, string? instructions = default, IReadOnlyList<Ish.Harness.Tool>? tools = default, IReadOnlyList<Ish.Harness.Subagent>? subagents = default, IReadOnlyList<Ish.Harness.Types.SubagentDefinition>? subagentDefinitions = default, IReadOnlyList<Ish.Harness.Tool>? workflows = default, long? circuitBreakerThreshold = default, IReadOnlyList<Ish.Harness.Types.LifecycleObserver>? lifecycleObservers = default, string? reasoningEffort = default, long? maxTurns = default, string? preset = default, bool? sovereign = default, Ish.Harness.ModelConfig? speculativeDraftModel = default, string? speculativeGate = default, long? maxDepth = default, bool? passByReference = default, Ish.Harness.Types.RunSpent? spent = default, double? timeout = default, double? maxCostUsd = default, Ish.Harness.Types.CostRateProvenance? costRateProvenance = default, double? promptCostPerMillionTokens = default, double? completionCostPerMillionTokens = default, double? cachedPromptCostPerMillionTokens = default, double? cacheWriteCostPerMillionTokens = default, long? maxTotalTokens = default, object? structuredOutputSchema = default, long? structuredOutputRetries = default, Ish.Harness.Types.BudgetExitPolicy? onBudgetExceeded = default, Ish.Harness.Types.ToolErrorPolicy? toolErrors = default, bool? enableCircuitBreaker = default, bool? skipRustDeref = default, bool? resolveSourceDataInRust = default, bool? sanitizeLiteralArguments = default, long? maxUnfoldedCalls = default, IReadOnlyList<string>? knownSecrets = default, IReadOnlyList<string>? expectedArtifacts = default, bool? artifactBarrier = default, long? maxArtifactRetries = default, IReadOnlyDictionary<string, string>? initialSourceData = default, IReadOnlyDictionary<string, string>? inheritedSourceData = default, long? workerId = default, Ish.Harness.Types.GuardrailSet? guardrails = default, Ish.Harness.BlobTable? blobTable = default, Ish.Harness.ObjectTable? objectTable = default, Ish.Harness.Persistence? persistence = default, string? sessionId = default, Ish.Harness.DataPolicy? dataPolicy = default, Ish.Harness.SecretMasker? secretMasker = default, object? dataPlanePolicy = default, string? executionFingerprint = default, long? contextWindowTokens = default, bool? compaction = default, long? compactionCeiling = default, Ish.Harness.Types.ToolToggles? toolToggles = default, bool? finishGate = default, long? maxToolResultChars = default, Ish.Harness.Skills? skills = default, IReadOnlyList<string>? registeredTools = default, object? delegation = default, Ish.Harness.Context? context = default, IReadOnlyList<string>? contextKeys = default, string? contextStorageDir = default, string? contextDefaultKey = default, long? maxActiveSkills = default, long? maxSkillPromptItems = default, string? catalogFormat = default, IReadOnlyList<object>? contextTools = default, IReadOnlyList<object>? contextHostEntries = default, IReadOnlyList<Ish.Harness.Types.ContextBinding>? contextProjections = default, string? contextPrompt = default, string? skillPrompt = default, IReadOnlyList<string>? hostWarnings = default, Ish.Harness.Memory? memory = default, Ish.Harness.Sandbox? sandbox = default, Ish.Harness.Plan? plan = default, Ish.Harness.EventBus? eventBus = default, IReadOnlyList<Ish.Harness.McpClient>? mcpClients = default, IReadOnlyList<string>? mcpServers = default, IReadOnlyList<string>? skillPaths = default, bool? web = default, IReadOnlyDictionary<string, Func<JsonObject, Cancellation, object>>? persistenceHooks = default, Action<Ish.Harness.StreamEvent>? onEvent = default, Func<Ish.Harness.Types.LifecycleRequest, object>? onLifecycle = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? modelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Task<Ish.Harness.Types.ModelResponse>>? asyncModelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? draftModelHandler = default, Func<object?, object>? policyHandler = default, Func<JsonObject, Cancellation, object>? onToolStage = default, string? traceId = default, IReadOnlyList<Ish.Harness.Types.ChatMessage>? history = default, IReadOnlyList<Ish.Harness.Types.ToolInvocation>? approvedActions = default, string? checkpointRunId = default, bool? resumeCheckpoint = default, Ish.Harness.Types.TraceContext? traceContext = default, string? streamHandle = default, CancellationToken cancellationToken = default)
 Agent.g/Agent: public Task<AgentStream> StreamAsync(string prompt, Cancellation? cancellation = default, string? name = default, string? model = default, object? modelConfig = default, string? instructions = default, IReadOnlyList<Ish.Harness.Tool>? tools = default, IReadOnlyList<Ish.Harness.Subagent>? subagents = default, IReadOnlyList<Ish.Harness.Types.SubagentDefinition>? subagentDefinitions = default, IReadOnlyList<Ish.Harness.Tool>? workflows = default, long? circuitBreakerThreshold = default, IReadOnlyList<Ish.Harness.Types.LifecycleObserver>? lifecycleObservers = default, string? reasoningEffort = default, long? maxTurns = default, string? preset = default, bool? sovereign = default, Ish.Harness.ModelConfig? speculativeDraftModel = default, string? speculativeGate = default, long? maxDepth = default, bool? passByReference = default, Ish.Harness.Types.RunSpent? spent = default, double? timeout = default, double? maxCostUsd = default, Ish.Harness.Types.CostRateProvenance? costRateProvenance = default, double? promptCostPerMillionTokens = default, double? completionCostPerMillionTokens = default, double? cachedPromptCostPerMillionTokens = default, double? cacheWriteCostPerMillionTokens = default, long? maxTotalTokens = default, object? structuredOutputSchema = default, long? structuredOutputRetries = default, Ish.Harness.Types.BudgetExitPolicy? onBudgetExceeded = default, Ish.Harness.Types.ToolErrorPolicy? toolErrors = default, bool? enableCircuitBreaker = default, bool? skipRustDeref = default, bool? resolveSourceDataInRust = default, bool? sanitizeLiteralArguments = default, long? maxUnfoldedCalls = default, IReadOnlyList<string>? knownSecrets = default, IReadOnlyList<string>? expectedArtifacts = default, bool? artifactBarrier = default, long? maxArtifactRetries = default, IReadOnlyDictionary<string, string>? initialSourceData = default, IReadOnlyDictionary<string, string>? inheritedSourceData = default, long? workerId = default, Ish.Harness.Types.GuardrailSet? guardrails = default, Ish.Harness.BlobTable? blobTable = default, Ish.Harness.ObjectTable? objectTable = default, Ish.Harness.Persistence? persistence = default, string? sessionId = default, Ish.Harness.DataPolicy? dataPolicy = default, Ish.Harness.SecretMasker? secretMasker = default, object? dataPlanePolicy = default, string? executionFingerprint = default, long? contextWindowTokens = default, bool? compaction = default, long? compactionCeiling = default, Ish.Harness.Types.ToolToggles? toolToggles = default, bool? finishGate = default, long? maxToolResultChars = default, Ish.Harness.Skills? skills = default, IReadOnlyList<string>? registeredTools = default, object? delegation = default, Ish.Harness.Context? context = default, IReadOnlyList<string>? contextKeys = default, string? contextStorageDir = default, string? contextDefaultKey = default, long? maxActiveSkills = default, long? maxSkillPromptItems = default, string? catalogFormat = default, IReadOnlyList<object>? contextTools = default, IReadOnlyList<object>? contextHostEntries = default, IReadOnlyList<Ish.Harness.Types.ContextBinding>? contextProjections = default, string? contextPrompt = default, string? skillPrompt = default, IReadOnlyList<string>? hostWarnings = default, Ish.Harness.Memory? memory = default, Ish.Harness.Sandbox? sandbox = default, Ish.Harness.Plan? plan = default, Ish.Harness.EventBus? eventBus = default, IReadOnlyList<Ish.Harness.McpClient>? mcpClients = default, IReadOnlyList<string>? mcpServers = default, IReadOnlyList<string>? skillPaths = default, bool? web = default, IReadOnlyDictionary<string, Func<JsonObject, Cancellation, object>>? persistenceHooks = default, Action<Ish.Harness.StreamEvent>? onEvent = default, Func<Ish.Harness.Types.LifecycleRequest, object>? onLifecycle = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? modelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Task<Ish.Harness.Types.ModelResponse>>? asyncModelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? draftModelHandler = default, Func<object?, object>? policyHandler = default, Func<JsonObject, Cancellation, object>? onToolStage = default, string? traceId = default, IReadOnlyList<Ish.Harness.Types.ChatMessage>? history = default, IReadOnlyList<Ish.Harness.Types.ToolInvocation>? approvedActions = default, string? checkpointRunId = default, bool? resumeCheckpoint = default, Ish.Harness.Types.TraceContext? traceContext = default, string? streamHandle = default, CancellationToken cancellationToken = default)
-Agent.g/Agent: public Task<Ish.Harness.AgentHttpServer> ServeHttpAsync(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default, long? maxSessions = default, double? sessionIdleSeconds = default, bool? allowStdioMcpServers = default, bool? allowPrivateMcpServers = default, bool? allowSessionCwd = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? allowPrivateWebhooks = default)
-Agent.g/Agent: public Task<Ish.Harness.AgentSession> LoadSessionAsync(string sessionId, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
-Agent.g/Agent: public Task<Ish.Harness.AgentSession> StartSessionAsync(Ish.Harness.Types.SessionMode? mode = default, bool? interactive = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
+Agent.g/Agent: public Task<Ish.Harness.AgentHttpServer> ServeHttpAsync(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default, long? maxSessions = default, double? sessionIdleSeconds = default, bool? allowStdioMcpServers = default, bool? allowPrivateMcpServers = default, bool? allowSessionCwd = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? allowPrivateWebhooks = default, bool? allowUnconfined = default, bool? allowSessionDelete = default)
+Agent.g/Agent: public Task<Ish.Harness.AgentSession> LoadSessionAsync(string sessionId, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default, bool? interactive = default, double? answerTimeoutSeconds = default, bool? commands = default, bool? settingsFiles = default, IReadOnlyList<string>? additionalFolders = default, Ish.Harness.Types.SandboxMode? sandbox = default)
+Agent.g/Agent: public Task<Ish.Harness.AgentSession> StartSessionAsync(Ish.Harness.Types.SessionMode? mode = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default, bool? interactive = default, double? answerTimeoutSeconds = default, bool? commands = default, bool? settingsFiles = default, IReadOnlyList<string>? additionalFolders = default, Ish.Harness.Types.SandboxMode? sandbox = default)
 Agent.g/Agent: public Task<Ish.Harness.Types.AgentConfigurationResponse> ConfigurationAsync()
+Agent.g/Agent: public Task<Ish.Harness.Types.SessionDeleteResponse> DeleteSessionAsync(string sessionId)
+Agent.g/Agent: public Task<Ish.Harness.Types.SessionListResponse> SessionsAsync(string? cwd = default, string? cursor = default, long? limit = default)
+Agent.g/Agent: public Task<Ish.Harness.Types.SessionSearchResponse> SearchSessionsAsync(string query, string? cwd = default, long? sinceMs = default, long? untilMs = default, long? limit = default, string? cursor = default)
 Agent.g/Agent: public bool? ArtifactBarrier { get; set; }
 Agent.g/Agent: public bool? Compaction { get; set; }
 Agent.g/Agent: public bool? EnableCircuitBreaker { get; set; }
@@ -188,31 +194,79 @@ Classes.g/AgentHttpServer: public ValueTask DisposeAsync()
 Classes.g/AgentHttpServer: public void Close()
 Classes.g/AgentHttpServer: public void Dispose()
 Classes.g/AgentSession: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Config()
-Classes.g/AgentSession: public IReadOnlyList<Ish.Harness.Types.Job> Jobs()
+Classes.g/AgentSession: public IReadOnlyList<Ish.Harness.Types.FolderTrust> Trust()
+Classes.g/AgentSession: public IReadOnlyList<Ish.Harness.Types.JobInfo> Jobs()
+Classes.g/AgentSession: public IReadOnlyList<Ish.Harness.Types.SessionRule> Rules()
+Classes.g/AgentSession: public Ish.Harness.AgentSession Fork(string? checkpointId = default)
 Classes.g/AgentSession: public Ish.Harness.AgentStream Prompt(string text)
 Classes.g/AgentSession: public Ish.Harness.AgentStream PromptParts(IReadOnlyList<Ish.Harness.Types.ContentPart> parts)
 Classes.g/AgentSession: public Ish.Harness.SessionEventStream Events(long? afterSequence = default)
+Classes.g/AgentSession: public Ish.Harness.Types.CheckpointRestored RestoreCheckpoint(string checkpointId, Ish.Harness.Types.RestoreScope restore, bool? includeCommandChanges = default, IReadOnlyList<string>? paths = default)
 Classes.g/AgentSession: public Ish.Harness.Types.ConfigOption SetConfig(string key, object value)
+Classes.g/AgentSession: public Ish.Harness.Types.PlanOutcome AnswerPlan(string requestId, Ish.Harness.Types.PlanDecision decision, Ish.Harness.Types.ApprovedPlanMode? mode = default, string? text = default)
+Classes.g/AgentSession: public Ish.Harness.Types.QuestionOutcome AnswerQuestion(string requestId, IReadOnlyList<string>? selected = default, string? text = default, bool? declined = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionAddFolderResponse RegisterFolder(string path)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionChangesResponse Changes(string? checkpointId = default, bool? diff = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionCheckpointsResponse Checkpoints()
+Classes.g/AgentSession: public Ish.Harness.Types.SessionClearCheckpointFilesResponse ClearCheckpointFiles(string? throughCheckpointId = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionCompactResponse Compact(string? instructions = default)
 Classes.g/AgentSession: public Ish.Harness.Types.SessionEndJobResponse EndJob(string jobId)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionEnqueueResponse Enqueue(IReadOnlyList<Ish.Harness.Types.ContentPart> parts, Ish.Harness.Types.MessageDelivery? delivery = default, string? messageId = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionHistoryResponse History(long? before = default, long? limit = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionInfoResponse Info()
+Classes.g/AgentSession: public Ish.Harness.Types.SessionJobOutputResponse JobOutput(string jobId, long? position = default, long? maxBytes = default)
 Classes.g/AgentSession: public Ish.Harness.Types.SessionMode SetMode(Ish.Harness.Types.SessionMode mode)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionPreviewCheckpointResponse PreviewCheckpoint(string checkpointId, Ish.Harness.Types.RestoreScope restore, IReadOnlyList<string>? paths = default)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionQueueResponse Queue()
+Classes.g/AgentSession: public Ish.Harness.Types.SessionRemoveFolderResponse UnregisterFolder(string path)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionResumeQueueResponse ResumeQueue()
+Classes.g/AgentSession: public Ish.Harness.Types.SessionSetTrustResponse SetTrust(string path, Ish.Harness.Types.TrustDecision decision, string contentHash)
+Classes.g/AgentSession: public Ish.Harness.Types.SessionUpdateQueuedResponse UpdateQueued(string messageId, IReadOnlyList<Ish.Harness.Types.ContentPart>? parts = default, Ish.Harness.Types.MessageDelivery? delivery = default, long? position = default)
 Classes.g/AgentSession: public Task AnswerPermissionAsync(string requestId, Ish.Harness.Types.PermissionOptionId optionId)
 Classes.g/AgentSession: public Task CancelAsync()
 Classes.g/AgentSession: public Task CloseAsync()
+Classes.g/AgentSession: public Task DeleteQueuedAsync(string messageId)
+Classes.g/AgentSession: public Task DeleteRuleAsync(string ruleId)
 Classes.g/AgentSession: public Task<IReadOnlyList<Ish.Harness.Types.ConfigOption>> ConfigAsync()
-Classes.g/AgentSession: public Task<IReadOnlyList<Ish.Harness.Types.Job>> JobsAsync()
+Classes.g/AgentSession: public Task<IReadOnlyList<Ish.Harness.Types.FolderTrust>> TrustAsync()
+Classes.g/AgentSession: public Task<IReadOnlyList<Ish.Harness.Types.JobInfo>> JobsAsync()
+Classes.g/AgentSession: public Task<IReadOnlyList<Ish.Harness.Types.SessionRule>> RulesAsync()
+Classes.g/AgentSession: public Task<Ish.Harness.AgentSession> ForkAsync(string? checkpointId = default)
 Classes.g/AgentSession: public Task<Ish.Harness.AgentStream> PromptAsync(string text)
 Classes.g/AgentSession: public Task<Ish.Harness.AgentStream> PromptPartsAsync(IReadOnlyList<Ish.Harness.Types.ContentPart> parts)
 Classes.g/AgentSession: public Task<Ish.Harness.SessionEventStream> EventsAsync(long? afterSequence = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.CheckpointRestored> RestoreCheckpointAsync(string checkpointId, Ish.Harness.Types.RestoreScope restore, bool? includeCommandChanges = default, IReadOnlyList<string>? paths = default)
 Classes.g/AgentSession: public Task<Ish.Harness.Types.ConfigOption> SetConfigAsync(string key, object value)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.PlanOutcome> AnswerPlanAsync(string requestId, Ish.Harness.Types.PlanDecision decision, Ish.Harness.Types.ApprovedPlanMode? mode = default, string? text = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.QuestionOutcome> AnswerQuestionAsync(string requestId, IReadOnlyList<string>? selected = default, string? text = default, bool? declined = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionAddFolderResponse> RegisterFolderAsync(string path)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionChangesResponse> ChangesAsync(string? checkpointId = default, bool? diff = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionCheckpointsResponse> CheckpointsAsync()
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionClearCheckpointFilesResponse> ClearCheckpointFilesAsync(string? throughCheckpointId = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionCompactResponse> CompactAsync(string? instructions = default)
 Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionEndJobResponse> EndJobAsync(string jobId)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionEnqueueResponse> EnqueueAsync(IReadOnlyList<Ish.Harness.Types.ContentPart> parts, Ish.Harness.Types.MessageDelivery? delivery = default, string? messageId = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionHistoryResponse> HistoryAsync(long? before = default, long? limit = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionInfoResponse> InfoAsync()
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionJobOutputResponse> JobOutputAsync(string jobId, long? position = default, long? maxBytes = default)
 Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionMode> SetModeAsync(Ish.Harness.Types.SessionMode mode)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionPreviewCheckpointResponse> PreviewCheckpointAsync(string checkpointId, Ish.Harness.Types.RestoreScope restore, IReadOnlyList<string>? paths = default)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionQueueResponse> QueueAsync()
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionRemoveFolderResponse> UnregisterFolderAsync(string path)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionResumeQueueResponse> ResumeQueueAsync()
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionSetTrustResponse> SetTrustAsync(string path, Ish.Harness.Types.TrustDecision decision, string contentHash)
+Classes.g/AgentSession: public Task<Ish.Harness.Types.SessionUpdateQueuedResponse> UpdateQueuedAsync(string messageId, IReadOnlyList<Ish.Harness.Types.ContentPart>? parts = default, Ish.Harness.Types.MessageDelivery? delivery = default, long? position = default)
 Classes.g/AgentSession: public Task<object> TrajectoryAsync(string? path = default)
+Classes.g/AgentSession: public Task<string> SetTitleAsync(string title)
 Classes.g/AgentSession: public ValueTask DisposeAsync()
 Classes.g/AgentSession: public object Trajectory(string? path = default)
+Classes.g/AgentSession: public string SetTitle(string title)
 Classes.g/AgentSession: public string? Id()
 Classes.g/AgentSession: public void AnswerPermission(string requestId, Ish.Harness.Types.PermissionOptionId optionId)
 Classes.g/AgentSession: public void Cancel()
 Classes.g/AgentSession: public void Close()
+Classes.g/AgentSession: public void DeleteQueued(string messageId)
+Classes.g/AgentSession: public void DeleteRule(string ruleId)
 Classes.g/AgentSession: public void Dispose()
 Classes.g/AgentsMd: public AgentsMd(string? path = default, string? filePath = default)
 Classes.g/AgentsMd: public Task AppendAsync(string content)
@@ -1142,6 +1196,11 @@ Errors.g/CircularDelegationError: public new CircularDelegationDetails? Details
 Errors.g/CircularDelegationError: public override string Type
 Errors.g/CodecError: public CodecError(string message)
 Errors.g/CodecError: public override string Type
+Errors.g/ConflictDetails: public long? OwnerPid { get; set; }
+Errors.g/ConflictDetails: public string? SessionId { get; set; }
+Errors.g/ConflictError: public ConflictError(string message, ConflictDetails details)
+Errors.g/ConflictError: public new ConflictDetails? Details
+Errors.g/ConflictError: public override string Type
 Errors.g/ContextKeyNotFoundDetails: public string? Message { get; set; }
 Errors.g/ContextKeyNotFoundError: public ContextKeyNotFoundError(string message, ContextKeyNotFoundDetails details)
 Errors.g/ContextKeyNotFoundError: public new ContextKeyNotFoundDetails? Details
@@ -1182,6 +1241,12 @@ Errors.g/FileNotFoundDetails: public string? Message { get; set; }
 Errors.g/FileNotFoundError: public FileNotFoundError(string message, FileNotFoundDetails details)
 Errors.g/FileNotFoundError: public new FileNotFoundDetails? Details
 Errors.g/FileNotFoundError: public override string Type
+Errors.g/ForbiddenDetails: public bool? Stored { get; set; }
+Errors.g/ForbiddenDetails: public string? Field { get; set; }
+Errors.g/ForbiddenDetails: public string? Option { get; set; }
+Errors.g/ForbiddenError: public ForbiddenError(string message, ForbiddenDetails details)
+Errors.g/ForbiddenError: public new ForbiddenDetails? Details
+Errors.g/ForbiddenError: public override string Type
 Errors.g/GuardrailConfigurationDetails: public string? Kind { get; set; }
 Errors.g/GuardrailConfigurationDetails: public string? Message { get; set; }
 Errors.g/GuardrailConfigurationError: public GuardrailConfigurationError(string message, GuardrailConfigurationDetails details)
@@ -1210,12 +1275,15 @@ Errors.g/InterruptedDetails: public string? StopReason { get; set; }
 Errors.g/InterruptedError: public InterruptedError(string message, InterruptedDetails details)
 Errors.g/InterruptedError: public new InterruptedDetails? Details
 Errors.g/InterruptedError: public override string Type
+Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Allowed { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Event { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyList<JsonElement>? Ext { get; set; }
 Errors.g/InvalidArgumentDetails: public long? Index { get; set; }
+Errors.g/InvalidArgumentDetails: public long? MaxCharacters { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Kind { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Message { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Reason { get; set; }
+Errors.g/InvalidArgumentDetails: public string? RequestId { get; set; }
 Errors.g/InvalidArgumentDetails: public string? StopReason { get; set; }
 Errors.g/InvalidArgumentError: public InvalidArgumentError(string message, InvalidArgumentDetails details)
 Errors.g/InvalidArgumentError: public new InvalidArgumentDetails? Details
@@ -1236,11 +1304,8 @@ Errors.g/InvalidRequestDetails: public IReadOnlyList<JsonElement>? Ext { get; se
 Errors.g/InvalidRequestDetails: public bool? Stored { get; set; }
 Errors.g/InvalidRequestDetails: public long? MaxMcpServers { get; set; }
 Errors.g/InvalidRequestDetails: public long? MaxSessions { get; set; }
-Errors.g/InvalidRequestDetails: public long? OwnerPid { get; set; }
 Errors.g/InvalidRequestDetails: public string? Field { get; set; }
 Errors.g/InvalidRequestDetails: public string? Kind { get; set; }
-Errors.g/InvalidRequestDetails: public string? Option { get; set; }
-Errors.g/InvalidRequestDetails: public string? SessionId { get; set; }
 Errors.g/InvalidRequestDetails: public string? StopReason { get; set; }
 Errors.g/InvalidRequestError: public InvalidRequestError(string message, InvalidRequestDetails details)
 Errors.g/InvalidRequestError: public new InvalidRequestDetails? Details
@@ -1254,6 +1319,11 @@ Errors.g/IshException: public IshException(string message, string? code, IReadOn
 Errors.g/IshException: public override string ToString()
 Errors.g/IshException: public string? Code { get; }
 Errors.g/IshException: public virtual string Type
+Errors.g/ItemNotFoundDetails: public string? Id { get; set; }
+Errors.g/ItemNotFoundDetails: public string? Kind { get; set; }
+Errors.g/ItemNotFoundError: public ItemNotFoundError(string message, ItemNotFoundDetails details)
+Errors.g/ItemNotFoundError: public new ItemNotFoundDetails? Details
+Errors.g/ItemNotFoundError: public override string Type
 Errors.g/JobNotEndedDetails: public string? JobId { get; set; }
 Errors.g/JobNotEndedError: public JobNotEndedError(string message, JobNotEndedDetails details)
 Errors.g/JobNotEndedError: public new JobNotEndedDetails? Details
@@ -1377,6 +1447,12 @@ Errors.g/TraceDetails: public string? Message { get; set; }
 Errors.g/TraceError: public TraceError(string message, TraceDetails details)
 Errors.g/TraceError: public new TraceDetails? Details
 Errors.g/TraceError: public override string Type
+Errors.g/TurnRunningError: public TurnRunningError(string message)
+Errors.g/TurnRunningError: public override string Type
+Errors.g/UnavailableDetails: public string? Reason { get; set; }
+Errors.g/UnavailableError: public UnavailableError(string message, UnavailableDetails details)
+Errors.g/UnavailableError: public new UnavailableDetails? Details
+Errors.g/UnavailableError: public override string Type
 Errors.g/UnclassifiedDetails: public long? InputTokens { get; set; }
 Errors.g/UnclassifiedDetails: public long? OutputTokens { get; set; }
 Errors.g/UnclassifiedDetails: public string? Kind { get; set; }
@@ -1407,6 +1483,7 @@ Errors.g: public sealed class CheckpointError : IshException
 Errors.g: public sealed class ChunkRefusedError : IshException
 Errors.g: public sealed class CircularDelegationError : IshException
 Errors.g: public sealed class CodecError : IshException
+Errors.g: public sealed class ConflictError : IshException
 Errors.g: public sealed class ContextKeyNotFoundError : IshException
 Errors.g: public sealed class ContextOverflowError : IshException
 Errors.g: public sealed class CostConfigurationError : IshException
@@ -1414,6 +1491,7 @@ Errors.g: public sealed class DataPlanePolicyError : IshException
 Errors.g: public sealed class DataPlanePolicyViolationError : IshException
 Errors.g: public sealed class FeatureDisabledError : IshException
 Errors.g: public sealed class FileNotFoundError : IshException
+Errors.g: public sealed class ForbiddenError : IshException
 Errors.g: public sealed class GuardrailConfigurationError : IshException
 Errors.g: public sealed class GuardrailViolationError : IshException
 Errors.g: public sealed class HandleClosedError : IshException
@@ -1426,6 +1504,7 @@ Errors.g: public sealed class InvalidDelegationError : IshException
 Errors.g: public sealed class InvalidOptionValueError : IshException
 Errors.g: public sealed class InvalidRequestError : IshException
 Errors.g: public sealed class InvalidTypeError : IshException
+Errors.g: public sealed class ItemNotFoundError : IshException
 Errors.g: public sealed class JobNotEndedError : IshException
 Errors.g: public sealed class JobNotFoundError : IshException
 Errors.g: public sealed class LifecycleHookFailedError : IshException
@@ -1453,6 +1532,8 @@ Errors.g: public sealed class StructuredOutputInvalidError : IshException
 Errors.g: public sealed class ToolDispatchError : IshException
 Errors.g: public sealed class ToolExecutionError : IshException
 Errors.g: public sealed class TraceError : IshException
+Errors.g: public sealed class TurnRunningError : IshException
+Errors.g: public sealed class UnavailableError : IshException
 Errors.g: public sealed class UnclassifiedError : IshException
 Errors.g: public sealed class UnimplementedError : IshException
 Errors.g: public sealed class UnknownOptionError : IshException
@@ -1465,12 +1546,14 @@ Errors.g: public sealed record CancelledDetails
 Errors.g: public sealed record CheckpointDetails
 Errors.g: public sealed record ChunkRefusedDetails
 Errors.g: public sealed record CircularDelegationDetails
+Errors.g: public sealed record ConflictDetails
 Errors.g: public sealed record ContextKeyNotFoundDetails
 Errors.g: public sealed record ContextOverflowDetails
 Errors.g: public sealed record CostConfigurationDetails
 Errors.g: public sealed record DataPlanePolicyDetails
 Errors.g: public sealed record DataPlanePolicyViolationDetails
 Errors.g: public sealed record FileNotFoundDetails
+Errors.g: public sealed record ForbiddenDetails
 Errors.g: public sealed record GuardrailConfigurationDetails
 Errors.g: public sealed record GuardrailViolationDetails
 Errors.g: public sealed record HostCallbackFailedDetails
@@ -1480,6 +1563,7 @@ Errors.g: public sealed record InvalidDelegationDetails
 Errors.g: public sealed record InvalidOptionValueDetails
 Errors.g: public sealed record InvalidRequestDetails
 Errors.g: public sealed record InvalidTypeDetails
+Errors.g: public sealed record ItemNotFoundDetails
 Errors.g: public sealed record JobNotEndedDetails
 Errors.g: public sealed record JobNotFoundDetails
 Errors.g: public sealed record LifecycleHookFailedDetails
@@ -1497,6 +1581,7 @@ Errors.g: public sealed record StructuredOutputInvalidDetails
 Errors.g: public sealed record ToolDispatchDetails
 Errors.g: public sealed record ToolExecutionDetails
 Errors.g: public sealed record TraceDetails
+Errors.g: public sealed record UnavailableDetails
 Errors.g: public sealed record UnclassifiedDetails
 Errors.g: public sealed record UnknownOptionDetails
 Errors.g: public sealed record UnknownPermissionOptionDetails
@@ -1846,8 +1931,13 @@ Types.g/AgentRunRequest: public string? StreamHandle { get; set; }
 Types.g/AgentRunRequest: public string? TraceId { get; set; }
 Types.g/AgentRunRequest: public string? UserPrompt { get; set; }
 Types.g/AgentSessionOptions: public IReadOnlyList<Ish.Harness.Types.McpServerSpec>? McpServers { get; set; }
+Types.g/AgentSessionOptions: public IReadOnlyList<string>? AdditionalFolders { get; set; }
+Types.g/AgentSessionOptions: public Ish.Harness.Types.SandboxMode? Sandbox { get; set; }
 Types.g/AgentSessionOptions: public Ish.Harness.Types.SessionMode? Mode { get; set; }
+Types.g/AgentSessionOptions: public bool? Commands { get; set; }
 Types.g/AgentSessionOptions: public bool? Interactive { get; set; }
+Types.g/AgentSessionOptions: public bool? SettingsFiles { get; set; }
+Types.g/AgentSessionOptions: public double? AnswerTimeoutSeconds { get; set; }
 Types.g/AgentSessionOptions: public string? Cwd { get; set; }
 Types.g/AgentStreamAdvanceRequest: public Cancellation? Cancellation { get; set; }
 Types.g/AgentStreamAdvanceRequest: public bool? Demanded { get; set; }
@@ -2082,6 +2172,17 @@ Types.g/ApprovalSnapshotPrepareRequest: public Dictionary<string, JsonElement>? 
 Types.g/ApprovalSnapshotPrepareRequest: public IReadOnlyList<Ish.Harness.Types.ChatMessage>? History { get; set; }
 Types.g/ApprovalSnapshotPrepareRequest: public Ish.Harness.Types.ToolInvocation? Action { get; set; }
 Types.g/ApprovalSnapshotPrepareRequest: public string? SnapshotId { get; set; }
+Types.g/ApprovedPlanMode: public ApprovedPlanMode(string value)
+Types.g/ApprovedPlanMode: public bool Equals(ApprovedPlanMode other)
+Types.g/ApprovedPlanMode: public override bool Equals(object? obj)
+Types.g/ApprovedPlanMode: public override int GetHashCode()
+Types.g/ApprovedPlanMode: public override string ToString()
+Types.g/ApprovedPlanMode: public static bool operator !=(ApprovedPlanMode left, ApprovedPlanMode right)
+Types.g/ApprovedPlanMode: public static bool operator ==(ApprovedPlanMode left, ApprovedPlanMode right)
+Types.g/ApprovedPlanMode: public static implicit operator ApprovedPlanMode(string value)
+Types.g/ApprovedPlanMode: public static readonly ApprovedPlanMode Ask
+Types.g/ApprovedPlanMode: public static readonly ApprovedPlanMode Auto
+Types.g/ApprovedPlanMode: public string Value { get; }
 Types.g/ArgumentKind: public ArgumentKind(string value)
 Types.g/ArgumentKind: public bool Equals(ArgumentKind other)
 Types.g/ArgumentKind: public override bool Equals(object? obj)
@@ -2109,6 +2210,31 @@ Types.g/ArgumentSlot: public static readonly ArgumentSlot PersistenceHandle
 Types.g/ArgumentSlot: public static readonly ArgumentSlot Resolve
 Types.g/ArgumentSlot: public static readonly ArgumentSlot Store
 Types.g/ArgumentSlot: public string Value { get; }
+Types.g/AskedFile: public bool Covered { get; set; }
+Types.g/AskedFile: public string Path { get; set; } = default!
+Types.g/AskedHook: public IReadOnlyList<string> Command { get; set; } = default!
+Types.g/AskedHook: public IReadOnlyList<string>? Tools { get; set; }
+Types.g/AskedHook: public Ish.Harness.Types.HookEvent Event { get; set; } = default!
+Types.g/AskedMcpServer: public IReadOnlyList<string> EnvFrom { get; set; } = default!
+Types.g/AskedMcpServer: public IReadOnlyList<string> HeadersFrom { get; set; } = default!
+Types.g/AskedMcpServer: public IReadOnlyList<string>? Command { get; set; }
+Types.g/AskedMcpServer: public Ish.Harness.Types.AskedMcpTransport Transport { get; set; } = default!
+Types.g/AskedMcpServer: public string Name { get; set; } = default!
+Types.g/AskedMcpServer: public string? Url { get; set; }
+Types.g/AskedMcpTransport: public AskedMcpTransport(string value)
+Types.g/AskedMcpTransport: public bool Equals(AskedMcpTransport other)
+Types.g/AskedMcpTransport: public override bool Equals(object? obj)
+Types.g/AskedMcpTransport: public override int GetHashCode()
+Types.g/AskedMcpTransport: public override string ToString()
+Types.g/AskedMcpTransport: public static bool operator !=(AskedMcpTransport left, AskedMcpTransport right)
+Types.g/AskedMcpTransport: public static bool operator ==(AskedMcpTransport left, AskedMcpTransport right)
+Types.g/AskedMcpTransport: public static implicit operator AskedMcpTransport(string value)
+Types.g/AskedMcpTransport: public static readonly AskedMcpTransport Http
+Types.g/AskedMcpTransport: public static readonly AskedMcpTransport Sse
+Types.g/AskedMcpTransport: public static readonly AskedMcpTransport Stdio
+Types.g/AskedMcpTransport: public string Value { get; }
+Types.g/AskedSandbox: public Ish.Harness.Types.SandboxMode? Ask { get; set; }
+Types.g/AskedSandbox: public Ish.Harness.Types.SandboxMode? Auto { get; set; }
 Types.g/AsyncFleetCancelRequest: public string JobId { get; set; } = default!
 Types.g/AsyncFleetCancelResponse: public Ish.Harness.Types.JobAction Action { get; set; } = default!
 Types.g/AsyncFleetCancelResponse: public bool? CancelCallback { get; set; }
@@ -2247,6 +2373,7 @@ Types.g/AttemptSettings: public double BackoffBase { get; set; }
 Types.g/AttemptSettings: public double BackoffMax { get; set; }
 Types.g/AttemptSettings: public double JitterFraction { get; set; }
 Types.g/AttemptSettings: public long Attempts { get; set; }
+Types.g/AvailableCommands: public IReadOnlyList<Ish.Harness.Types.SessionCommand> Commands { get; set; } = default!
 Types.g/BlackboardAction: public BlackboardAction(string value)
 Types.g/BlackboardAction: public bool Equals(BlackboardAction other)
 Types.g/BlackboardAction: public override bool Equals(object? obj)
@@ -2361,11 +2488,137 @@ Types.g/CatalogKind: public static readonly CatalogKind Prompts
 Types.g/CatalogKind: public static readonly CatalogKind Resources
 Types.g/CatalogKind: public static readonly CatalogKind Tools
 Types.g/CatalogKind: public string Value { get; }
+Types.g/ChangeAttribution: public ChangeAttribution(string value)
+Types.g/ChangeAttribution: public bool Equals(ChangeAttribution other)
+Types.g/ChangeAttribution: public override bool Equals(object? obj)
+Types.g/ChangeAttribution: public override int GetHashCode()
+Types.g/ChangeAttribution: public override string ToString()
+Types.g/ChangeAttribution: public static bool operator !=(ChangeAttribution left, ChangeAttribution right)
+Types.g/ChangeAttribution: public static bool operator ==(ChangeAttribution left, ChangeAttribution right)
+Types.g/ChangeAttribution: public static implicit operator ChangeAttribution(string value)
+Types.g/ChangeAttribution: public static readonly ChangeAttribution Command
+Types.g/ChangeAttribution: public static readonly ChangeAttribution Mixed
+Types.g/ChangeAttribution: public static readonly ChangeAttribution Tool
+Types.g/ChangeAttribution: public string Value { get; }
+Types.g/ChangeStatus: public ChangeStatus(string value)
+Types.g/ChangeStatus: public bool Equals(ChangeStatus other)
+Types.g/ChangeStatus: public override bool Equals(object? obj)
+Types.g/ChangeStatus: public override int GetHashCode()
+Types.g/ChangeStatus: public override string ToString()
+Types.g/ChangeStatus: public static bool operator !=(ChangeStatus left, ChangeStatus right)
+Types.g/ChangeStatus: public static bool operator ==(ChangeStatus left, ChangeStatus right)
+Types.g/ChangeStatus: public static implicit operator ChangeStatus(string value)
+Types.g/ChangeStatus: public static readonly ChangeStatus Added
+Types.g/ChangeStatus: public static readonly ChangeStatus Deleted
+Types.g/ChangeStatus: public static readonly ChangeStatus Modified
+Types.g/ChangeStatus: public string Value { get; }
+Types.g/ChangedFile: public Ish.Harness.Types.ChangeAttribution Attribution { get; set; } = default!
+Types.g/ChangedFile: public Ish.Harness.Types.ChangeStatus Status { get; set; } = default!
+Types.g/ChangedFile: public Ish.Harness.Types.DiffOmitted? DiffOmitted { get; set; }
+Types.g/ChangedFile: public bool Binary { get; set; }
+Types.g/ChangedFile: public bool Certain { get; set; }
+Types.g/ChangedFile: public bool Current { get; set; }
+Types.g/ChangedFile: public bool Masked { get; set; }
+Types.g/ChangedFile: public long? Additions { get; set; }
+Types.g/ChangedFile: public long? Deletions { get; set; }
+Types.g/ChangedFile: public string Folder { get; set; } = default!
+Types.g/ChangedFile: public string Path { get; set; } = default!
+Types.g/ChangedFile: public string? Diff { get; set; }
+Types.g/ChangesSince: public string CreatedAt { get; set; } = default!
+Types.g/ChangesSince: public string? CheckpointId { get; set; }
 Types.g/ChatMessage: public IReadOnlyList<Ish.Harness.Types.ContentPart>? Content { get; set; }
 Types.g/ChatMessage: public IReadOnlyList<Ish.Harness.Types.ToolCall>? ToolCalls { get; set; }
 Types.g/ChatMessage: public string Role { get; set; } = default!
 Types.g/ChatMessage: public string? Name { get; set; }
 Types.g/ChatMessage: public string? ToolCallId { get; set; }
+Types.g/CheckpointCreated: public IReadOnlyList<Ish.Harness.Types.PathReason> NotRecorded { get; set; } = default!
+Types.g/CheckpointCreated: public Ish.Harness.Types.CheckpointSource Source { get; set; } = default!
+Types.g/CheckpointCreated: public Ish.Harness.Types.RecordReason? Reason { get; set; }
+Types.g/CheckpointCreated: public Ish.Harness.Types.RecordedFiles Files { get; set; } = default!
+Types.g/CheckpointCreated: public long Number { get; set; }
+Types.g/CheckpointCreated: public string CheckpointId { get; set; } = default!
+Types.g/CheckpointCreated: public string? TurnId { get; set; }
+Types.g/CheckpointRestored: public IReadOnlyList<string> Notes { get; set; } = default!
+Types.g/CheckpointRestored: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
+Types.g/CheckpointRestored: public Ish.Harness.Types.RestoredConversation? Conversation { get; set; }
+Types.g/CheckpointRestored: public Ish.Harness.Types.RestoredFiles? Files { get; set; }
+Types.g/CheckpointRestored: public bool HeadMoved { get; set; }
+Types.g/CheckpointRestored: public string CheckpointId { get; set; } = default!
+Types.g/CheckpointRestored: public string UndoCheckpointId { get; set; } = default!
+Types.g/CheckpointSource: public CheckpointSource(string value)
+Types.g/CheckpointSource: public bool Equals(CheckpointSource other)
+Types.g/CheckpointSource: public override bool Equals(object? obj)
+Types.g/CheckpointSource: public override int GetHashCode()
+Types.g/CheckpointSource: public override string ToString()
+Types.g/CheckpointSource: public static bool operator !=(CheckpointSource left, CheckpointSource right)
+Types.g/CheckpointSource: public static bool operator ==(CheckpointSource left, CheckpointSource right)
+Types.g/CheckpointSource: public static implicit operator CheckpointSource(string value)
+Types.g/CheckpointSource: public static readonly CheckpointSource Restore
+Types.g/CheckpointSource: public static readonly CheckpointSource Turn
+Types.g/CheckpointSource: public string Value { get; }
+Types.g/CheckpointsChanged: public long ClearedThrough { get; set; }
+Types.g/CheckpointsChanged: public long FreedBytes { get; set; }
+Types.g/CommandRules: public CommandRules(string value)
+Types.g/CommandRules: public bool Equals(CommandRules other)
+Types.g/CommandRules: public override bool Equals(object? obj)
+Types.g/CommandRules: public override int GetHashCode()
+Types.g/CommandRules: public override string ToString()
+Types.g/CommandRules: public static bool operator !=(CommandRules left, CommandRules right)
+Types.g/CommandRules: public static bool operator ==(CommandRules left, CommandRules right)
+Types.g/CommandRules: public static implicit operator CommandRules(string value)
+Types.g/CommandRules: public static readonly CommandRules Asked
+Types.g/CommandRules: public static readonly CommandRules Matched
+Types.g/CommandRules: public string Value { get; }
+Types.g/CompactStatus: public CompactStatus(string value)
+Types.g/CompactStatus: public bool Equals(CompactStatus other)
+Types.g/CompactStatus: public override bool Equals(object? obj)
+Types.g/CompactStatus: public override int GetHashCode()
+Types.g/CompactStatus: public override string ToString()
+Types.g/CompactStatus: public static bool operator !=(CompactStatus left, CompactStatus right)
+Types.g/CompactStatus: public static bool operator ==(CompactStatus left, CompactStatus right)
+Types.g/CompactStatus: public static implicit operator CompactStatus(string value)
+Types.g/CompactStatus: public static readonly CompactStatus Cancelled
+Types.g/CompactStatus: public static readonly CompactStatus Completed
+Types.g/CompactStatus: public static readonly CompactStatus Failed
+Types.g/CompactStatus: public string Value { get; }
+Types.g/CompactionEnded: public Ish.Harness.Types.CompactStatus Status { get; set; } = default!
+Types.g/CompactionEnded: public Ish.Harness.Types.CompactionKind? Kind { get; set; }
+Types.g/CompactionEnded: public long? ContextUsed { get; set; }
+Types.g/CompactionEnded: public long? ContextUsedBefore { get; set; }
+Types.g/CompactionEnded: public long? KeptMessages { get; set; }
+Types.g/CompactionEnded: public long? MessagesAfter { get; set; }
+Types.g/CompactionEnded: public long? MessagesBefore { get; set; }
+Types.g/CompactionEnded: public long? RemovedMessages { get; set; }
+Types.g/CompactionEnded: public long? SummaryCalls { get; set; }
+Types.g/CompactionEnded: public string CompactionId { get; set; } = default!
+Types.g/CompactionEnded: public string? Archive { get; set; }
+Types.g/CompactionEnded: public string? Error { get; set; }
+Types.g/CompactionEnded: public string? Summary { get; set; }
+Types.g/CompactionKind: public CompactionKind(string value)
+Types.g/CompactionKind: public bool Equals(CompactionKind other)
+Types.g/CompactionKind: public override bool Equals(object? obj)
+Types.g/CompactionKind: public override int GetHashCode()
+Types.g/CompactionKind: public override string ToString()
+Types.g/CompactionKind: public static bool operator !=(CompactionKind left, CompactionKind right)
+Types.g/CompactionKind: public static bool operator ==(CompactionKind left, CompactionKind right)
+Types.g/CompactionKind: public static implicit operator CompactionKind(string value)
+Types.g/CompactionKind: public static readonly CompactionKind Chunked
+Types.g/CompactionKind: public static readonly CompactionKind Deterministic
+Types.g/CompactionKind: public static readonly CompactionKind Summary
+Types.g/CompactionKind: public string Value { get; }
+Types.g/CompactionStarted: public Ish.Harness.Types.CompactionTrigger Trigger { get; set; } = default!
+Types.g/CompactionStarted: public string CompactionId { get; set; } = default!
+Types.g/CompactionTrigger: public CompactionTrigger(string value)
+Types.g/CompactionTrigger: public bool Equals(CompactionTrigger other)
+Types.g/CompactionTrigger: public override bool Equals(object? obj)
+Types.g/CompactionTrigger: public override int GetHashCode()
+Types.g/CompactionTrigger: public override string ToString()
+Types.g/CompactionTrigger: public static bool operator !=(CompactionTrigger left, CompactionTrigger right)
+Types.g/CompactionTrigger: public static bool operator ==(CompactionTrigger left, CompactionTrigger right)
+Types.g/CompactionTrigger: public static implicit operator CompactionTrigger(string value)
+Types.g/CompactionTrigger: public static readonly CompactionTrigger Automatic
+Types.g/CompactionTrigger: public static readonly CompactionTrigger Requested
+Types.g/CompactionTrigger: public string Value { get; }
 Types.g/CompareOperator: public CompareOperator(string value)
 Types.g/CompareOperator: public bool Equals(CompareOperator other)
 Types.g/CompareOperator: public override bool Equals(object? obj)
@@ -2421,6 +2674,9 @@ Types.g/ConditionalBranch: public Ish.Harness.Types.Condition When { get; set; }
 Types.g/ConditionalBranch: public string To { get; set; } = default!
 Types.g/ConditionalEdges: public IReadOnlyList<Ish.Harness.Types.ConditionalBranch> Branches { get; set; } = default!
 Types.g/ConditionalEdges: public string Default { get; set; } = default!
+Types.g/ConfigChanged: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Options { get; set; } = default!
+Types.g/ConfigChanged: public object Value { get; set; } = default!
+Types.g/ConfigChanged: public string Key { get; set; } = default!
 Types.g/ConfigOption: public IReadOnlyList<object>? AllowedValues { get; set; }
 Types.g/ConfigOption: public Ish.Harness.Types.ConfigValueType ValueType { get; set; } = default!
 Types.g/ConfigOption: public object Value { get; set; } = default!
@@ -2440,6 +2696,18 @@ Types.g/ConfigValueType: public static readonly ConfigValueType Bool
 Types.g/ConfigValueType: public static readonly ConfigValueType Enum
 Types.g/ConfigValueType: public static readonly ConfigValueType String
 Types.g/ConfigValueType: public string Value { get; }
+Types.g/ConfinementBackend: public ConfinementBackend(string value)
+Types.g/ConfinementBackend: public bool Equals(ConfinementBackend other)
+Types.g/ConfinementBackend: public override bool Equals(object? obj)
+Types.g/ConfinementBackend: public override int GetHashCode()
+Types.g/ConfinementBackend: public override string ToString()
+Types.g/ConfinementBackend: public static bool operator !=(ConfinementBackend left, ConfinementBackend right)
+Types.g/ConfinementBackend: public static bool operator ==(ConfinementBackend left, ConfinementBackend right)
+Types.g/ConfinementBackend: public static implicit operator ConfinementBackend(string value)
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Landlock
+Types.g/ConfinementBackend: public static readonly ConfinementBackend None
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Seatbelt
+Types.g/ConfinementBackend: public string Value { get; }
 Types.g/ConnectionMode: public ConnectionMode(string value)
 Types.g/ConnectionMode: public bool Equals(ConnectionMode other)
 Types.g/ConnectionMode: public override bool Equals(object? obj)
@@ -2681,20 +2949,37 @@ Types.g/CoreEventKind: public static implicit operator CoreEventKind(string valu
 Types.g/CoreEventKind: public static readonly CoreEventKind AvailableCommands
 Types.g/CoreEventKind: public static readonly CoreEventKind BackgroundJobEnded
 Types.g/CoreEventKind: public static readonly CoreEventKind BackgroundJobStarted
+Types.g/CoreEventKind: public static readonly CoreEventKind CheckpointCreated
+Types.g/CoreEventKind: public static readonly CoreEventKind CheckpointRestored
+Types.g/CoreEventKind: public static readonly CoreEventKind CheckpointsChanged
 Types.g/CoreEventKind: public static readonly CoreEventKind Compaction
+Types.g/CoreEventKind: public static readonly CoreEventKind CompactionStarted
 Types.g/CoreEventKind: public static readonly CoreEventKind ConfigChanged
 Types.g/CoreEventKind: public static readonly CoreEventKind Error
+Types.g/CoreEventKind: public static readonly CoreEventKind FilesChanged
+Types.g/CoreEventKind: public static readonly CoreEventKind FoldersChanged
+Types.g/CoreEventKind: public static readonly CoreEventKind HookRun
 Types.g/CoreEventKind: public static readonly CoreEventKind ModeChanged
 Types.g/CoreEventKind: public static readonly CoreEventKind PermissionRequested
 Types.g/CoreEventKind: public static readonly CoreEventKind PermissionResolved
 Types.g/CoreEventKind: public static readonly CoreEventKind Plan
+Types.g/CoreEventKind: public static readonly CoreEventKind PlanPresented
+Types.g/CoreEventKind: public static readonly CoreEventKind PlanResolved
+Types.g/CoreEventKind: public static readonly CoreEventKind QuestionRequested
+Types.g/CoreEventKind: public static readonly CoreEventKind QuestionResolved
+Types.g/CoreEventKind: public static readonly CoreEventKind QueueChanged
+Types.g/CoreEventKind: public static readonly CoreEventKind RulesChanged
+Types.g/CoreEventKind: public static readonly CoreEventKind SandboxState
 Types.g/CoreEventKind: public static readonly CoreEventKind SessionClosed
+Types.g/CoreEventKind: public static readonly CoreEventKind SessionForked
+Types.g/CoreEventKind: public static readonly CoreEventKind SessionInfoChanged
 Types.g/CoreEventKind: public static readonly CoreEventKind StreamRetry
 Types.g/CoreEventKind: public static readonly CoreEventKind Thought
 Types.g/CoreEventKind: public static readonly CoreEventKind Token
 Types.g/CoreEventKind: public static readonly CoreEventKind ToolEnd
 Types.g/CoreEventKind: public static readonly CoreEventKind ToolStart
 Types.g/CoreEventKind: public static readonly CoreEventKind ToolUpdate
+Types.g/CoreEventKind: public static readonly CoreEventKind TrustChanged
 Types.g/CoreEventKind: public static readonly CoreEventKind TurnEnd
 Types.g/CoreEventKind: public static readonly CoreEventKind TurnStart
 Types.g/CoreEventKind: public static readonly CoreEventKind Usage
@@ -2851,6 +3136,17 @@ Types.g/DelegationState: public IReadOnlyList<string> Chain { get; set; } = defa
 Types.g/DelegationState: public long Depth { get; set; }
 Types.g/DelegationState: public long? MaxDepth { get; set; }
 Types.g/DelegationState: public string? UsageScope { get; set; }
+Types.g/DeliveredAs: public DeliveredAs(string value)
+Types.g/DeliveredAs: public bool Equals(DeliveredAs other)
+Types.g/DeliveredAs: public override bool Equals(object? obj)
+Types.g/DeliveredAs: public override int GetHashCode()
+Types.g/DeliveredAs: public override string ToString()
+Types.g/DeliveredAs: public static bool operator !=(DeliveredAs left, DeliveredAs right)
+Types.g/DeliveredAs: public static bool operator ==(DeliveredAs left, DeliveredAs right)
+Types.g/DeliveredAs: public static implicit operator DeliveredAs(string value)
+Types.g/DeliveredAs: public static readonly DeliveredAs Prompt
+Types.g/DeliveredAs: public static readonly DeliveredAs Steer
+Types.g/DeliveredAs: public string Value { get; }
 Types.g/DeliveryGap: public double? Timestamp { get; set; }
 Types.g/DeliveryGap: public long FirstMissingSequence { get; set; }
 Types.g/DeliveryGap: public long GapCount { get; set; }
@@ -2860,6 +3156,22 @@ Types.g/Diagnostic: public double Timestamp { get; set; }
 Types.g/Diagnostic: public string ErrorType { get; set; } = default!
 Types.g/Diagnostic: public string Message { get; set; } = default!
 Types.g/Diagnostic: public string Operation { get; set; } = default!
+Types.g/DiffOmitted: public DiffOmitted(string value)
+Types.g/DiffOmitted: public bool Equals(DiffOmitted other)
+Types.g/DiffOmitted: public override bool Equals(object? obj)
+Types.g/DiffOmitted: public override int GetHashCode()
+Types.g/DiffOmitted: public override string ToString()
+Types.g/DiffOmitted: public static bool operator !=(DiffOmitted left, DiffOmitted right)
+Types.g/DiffOmitted: public static bool operator ==(DiffOmitted left, DiffOmitted right)
+Types.g/DiffOmitted: public static implicit operator DiffOmitted(string value)
+Types.g/DiffOmitted: public static readonly DiffOmitted Binary
+Types.g/DiffOmitted: public static readonly DiffOmitted Cleared
+Types.g/DiffOmitted: public static readonly DiffOmitted Damaged
+Types.g/DiffOmitted: public static readonly DiffOmitted DiskFull
+Types.g/DiffOmitted: public static readonly DiffOmitted Secret
+Types.g/DiffOmitted: public static readonly DiffOmitted TooLarge
+Types.g/DiffOmitted: public static readonly DiffOmitted Unreadable
+Types.g/DiffOmitted: public string Value { get; }
 Types.g/DocumentIndexCompareRequest: public IReadOnlyList<Ish.Harness.Types.DocumentQuery> Queries { get; set; } = default!
 Types.g/DocumentIndexCompareRequest: public long? LimitEach { get; set; }
 Types.g/DocumentIndexCompareResponse: public string Output { get; set; } = default!
@@ -2914,6 +3226,17 @@ Types.g/DurableStepOptions: public object? Input { get; set; }
 Types.g/DurableStepOptions: public string Operation { get; set; } = default!
 Types.g/DurableStepOptions: public string StepName { get; set; } = default!
 Types.g/DurableStepOptions: public string? StepKey { get; set; }
+Types.g/EnqueuedState: public EnqueuedState(string value)
+Types.g/EnqueuedState: public bool Equals(EnqueuedState other)
+Types.g/EnqueuedState: public override bool Equals(object? obj)
+Types.g/EnqueuedState: public override int GetHashCode()
+Types.g/EnqueuedState: public override string ToString()
+Types.g/EnqueuedState: public static bool operator !=(EnqueuedState left, EnqueuedState right)
+Types.g/EnqueuedState: public static bool operator ==(EnqueuedState left, EnqueuedState right)
+Types.g/EnqueuedState: public static implicit operator EnqueuedState(string value)
+Types.g/EnqueuedState: public static readonly EnqueuedState Started
+Types.g/EnqueuedState: public static readonly EnqueuedState Waiting
+Types.g/EnqueuedState: public string Value { get; }
 Types.g/EntityType: public EntityType(string value)
 Types.g/EntityType: public bool Equals(EntityType other)
 Types.g/EntityType: public override bool Equals(object? obj)
@@ -2935,6 +3258,11 @@ Types.g/EnvVerifyRequest: public string? BaseDir { get; set; }
 Types.g/EnvVerifyResponse: public object Drift { get; set; } = default!
 Types.g/EnvironmentFingerprint: public IReadOnlyDictionary<string, string> FileHashes { get; set; } = default!
 Types.g/EnvironmentFingerprint: public double Timestamp { get; set; }
+Types.g/ErrorReport: public object? Details { get; set; }
+Types.g/ErrorReport: public string Code { get; set; } = default!
+Types.g/ErrorReport: public string Message { get; set; } = default!
+Types.g/ErrorReport: public string? Server { get; set; }
+Types.g/ErrorReport: public string? Tool { get; set; }
 Types.g/EvalAggregate: public double AccuracyPct { get; set; }
 Types.g/EvalAggregate: public double AvgDurationMs { get; set; }
 Types.g/EvalAggregate: public double TotalCostUsd { get; set; }
@@ -3284,11 +3612,52 @@ Types.g/ExecutionClaim: public string? Error { get; set; }
 Types.g/ExecutorSupport: public bool Agent { get; set; }
 Types.g/ExecutorSupport: public bool Execute { get; set; }
 Types.g/ExecutorSupport: public bool? AcceptsContext { get; set; }
+Types.g/FileChange: public Ish.Harness.Types.ChangeAttribution Attribution { get; set; } = default!
+Types.g/FileChange: public Ish.Harness.Types.ChangeStatus Status { get; set; } = default!
+Types.g/FileChange: public string Path { get; set; } = default!
+Types.g/FileDiff: public string NewText { get; set; } = default!
+Types.g/FileDiff: public string Path { get; set; } = default!
+Types.g/FileDiff: public string? OldText { get; set; }
 Types.g/FileEdit: public string NewString { get; set; } = default!
 Types.g/FileEdit: public string OldString { get; set; } = default!
+Types.g/FilesChanged: public IReadOnlyList<Ish.Harness.Types.FileChange> Files { get; set; } = default!
+Types.g/FilesChanged: public bool Truncated { get; set; }
+Types.g/FilesChanged: public string TurnId { get; set; } = default!
+Types.g/FilesConfinement: public FilesConfinement(string value)
+Types.g/FilesConfinement: public bool Equals(FilesConfinement other)
+Types.g/FilesConfinement: public override bool Equals(object? obj)
+Types.g/FilesConfinement: public override int GetHashCode()
+Types.g/FilesConfinement: public override string ToString()
+Types.g/FilesConfinement: public static bool operator !=(FilesConfinement left, FilesConfinement right)
+Types.g/FilesConfinement: public static bool operator ==(FilesConfinement left, FilesConfinement right)
+Types.g/FilesConfinement: public static implicit operator FilesConfinement(string value)
+Types.g/FilesConfinement: public static readonly FilesConfinement Enforced
+Types.g/FilesConfinement: public static readonly FilesConfinement NotEnforced
+Types.g/FilesConfinement: public static readonly FilesConfinement Off
+Types.g/FilesConfinement: public string Value { get; }
 Types.g/FleetSubagentRequest: public Ish.Harness.Types.DelegationState Delegation { get; set; } = default!
 Types.g/FleetSubagentRequest: public string JobId { get; set; } = default!
 Types.g/FleetSubagentRequest: public string Prompt { get; set; } = default!
+Types.g/FolderPresence: public FolderPresence(string value)
+Types.g/FolderPresence: public bool Equals(FolderPresence other)
+Types.g/FolderPresence: public override bool Equals(object? obj)
+Types.g/FolderPresence: public override int GetHashCode()
+Types.g/FolderPresence: public override string ToString()
+Types.g/FolderPresence: public static bool operator !=(FolderPresence left, FolderPresence right)
+Types.g/FolderPresence: public static bool operator ==(FolderPresence left, FolderPresence right)
+Types.g/FolderPresence: public static implicit operator FolderPresence(string value)
+Types.g/FolderPresence: public static readonly FolderPresence Missing
+Types.g/FolderPresence: public static readonly FolderPresence Present
+Types.g/FolderPresence: public string Value { get; }
+Types.g/FolderTrust: public Ish.Harness.Types.TrustAsks Asks { get; set; } = default!
+Types.g/FolderTrust: public Ish.Harness.Types.TrustState State { get; set; } = default!
+Types.g/FolderTrust: public string Path { get; set; } = default!
+Types.g/FolderTrust: public string SettingsPath { get; set; } = default!
+Types.g/FolderTrust: public string? ContentHash { get; set; }
+Types.g/FolderTrust: public string? Error { get; set; }
+Types.g/FoldersChanged: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
+Types.g/FoldersChanged: public IReadOnlyList<string> Excluded { get; set; } = default!
+Types.g/FoldersChanged: public string? Cwd { get; set; }
 Types.g/FunctionSignature: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/FunctionSignature: public IReadOnlyList<Ish.Harness.Types.SignatureParameter>? Parameters { get; set; }
 Types.g/FunctionSignature: public string? Doc { get; set; }
@@ -3385,6 +3754,66 @@ Types.g/HandlerOperation: public static readonly HandlerOperation DataPolicyEngi
 Types.g/HandlerOperation: public static readonly HandlerOperation McpServerHandle
 Types.g/HandlerOperation: public static readonly HandlerOperation McpServerServeStdio
 Types.g/HandlerOperation: public string Value { get; }
+Types.g/HookEvent: public HookEvent(string value)
+Types.g/HookEvent: public bool Equals(HookEvent other)
+Types.g/HookEvent: public override bool Equals(object? obj)
+Types.g/HookEvent: public override int GetHashCode()
+Types.g/HookEvent: public override string ToString()
+Types.g/HookEvent: public static bool operator !=(HookEvent left, HookEvent right)
+Types.g/HookEvent: public static bool operator ==(HookEvent left, HookEvent right)
+Types.g/HookEvent: public static implicit operator HookEvent(string value)
+Types.g/HookEvent: public static readonly HookEvent AfterTool
+Types.g/HookEvent: public static readonly HookEvent BeforeTool
+Types.g/HookEvent: public static readonly HookEvent PromptSubmit
+Types.g/HookEvent: public static readonly HookEvent SessionStart
+Types.g/HookEvent: public static readonly HookEvent TurnEnd
+Types.g/HookEvent: public string Value { get; }
+Types.g/HookOutcome: public HookOutcome(string value)
+Types.g/HookOutcome: public bool Equals(HookOutcome other)
+Types.g/HookOutcome: public override bool Equals(object? obj)
+Types.g/HookOutcome: public override int GetHashCode()
+Types.g/HookOutcome: public override string ToString()
+Types.g/HookOutcome: public static bool operator !=(HookOutcome left, HookOutcome right)
+Types.g/HookOutcome: public static bool operator ==(HookOutcome left, HookOutcome right)
+Types.g/HookOutcome: public static implicit operator HookOutcome(string value)
+Types.g/HookOutcome: public static readonly HookOutcome Blocked
+Types.g/HookOutcome: public static readonly HookOutcome Cancelled
+Types.g/HookOutcome: public static readonly HookOutcome Failed
+Types.g/HookOutcome: public static readonly HookOutcome Ok
+Types.g/HookOutcome: public static readonly HookOutcome TimedOut
+Types.g/HookOutcome: public string Value { get; }
+Types.g/HookRun: public Ish.Harness.Types.HookEvent Event { get; set; } = default!
+Types.g/HookRun: public Ish.Harness.Types.HookOutcome? Outcome { get; set; }
+Types.g/HookRun: public Ish.Harness.Types.HookSource Source { get; set; } = default!
+Types.g/HookRun: public Ish.Harness.Types.HookState State { get; set; } = default!
+Types.g/HookRun: public long? DurationMs { get; set; }
+Types.g/HookRun: public long? ExitCode { get; set; }
+Types.g/HookRun: public string HookId { get; set; } = default!
+Types.g/HookRun: public string RunId { get; set; } = default!
+Types.g/HookRun: public string? Message { get; set; }
+Types.g/HookRun: public string? ToolCallId { get; set; }
+Types.g/HookSource: public HookSource(string value)
+Types.g/HookSource: public bool Equals(HookSource other)
+Types.g/HookSource: public override bool Equals(object? obj)
+Types.g/HookSource: public override int GetHashCode()
+Types.g/HookSource: public override string ToString()
+Types.g/HookSource: public static bool operator !=(HookSource left, HookSource right)
+Types.g/HookSource: public static bool operator ==(HookSource left, HookSource right)
+Types.g/HookSource: public static implicit operator HookSource(string value)
+Types.g/HookSource: public static readonly HookSource Project
+Types.g/HookSource: public static readonly HookSource User
+Types.g/HookSource: public string Value { get; }
+Types.g/HookState: public HookState(string value)
+Types.g/HookState: public bool Equals(HookState other)
+Types.g/HookState: public override bool Equals(object? obj)
+Types.g/HookState: public override int GetHashCode()
+Types.g/HookState: public override string ToString()
+Types.g/HookState: public static bool operator !=(HookState left, HookState right)
+Types.g/HookState: public static bool operator ==(HookState left, HookState right)
+Types.g/HookState: public static implicit operator HookState(string value)
+Types.g/HookState: public static readonly HookState Finished
+Types.g/HookState: public static readonly HookState Started
+Types.g/HookState: public string Value { get; }
 Types.g/HostCallbackOpenRequest: public string Handler { get; set; } = default!
 Types.g/HostCallbackOpenRequest: public string Owner { get; set; } = default!
 Types.g/HostCallbackOpenResponse: public string Handler { get; set; } = default!
@@ -3611,6 +4040,10 @@ Types.g/ImageSettings: public bool Enabled { get; set; }
 Types.g/ImageSettings: public long MaxBytes { get; set; }
 Types.g/ImageSettings: public long MaxEdgePx { get; set; }
 Types.g/ImageSettings: public long? MaxImagesPerRequest { get; set; }
+Types.g/IncompleteRestore: public IReadOnlyList<string> Paths { get; set; } = default!
+Types.g/IncompleteRestore: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
+Types.g/IncompleteRestore: public bool IncludeCommandChanges { get; set; }
+Types.g/IncompleteRestore: public string CheckpointId { get; set; } = default!
 Types.g/Job: public Ish.Harness.Types.JobState State { get; set; } = default!
 Types.g/Job: public Ish.Harness.Types.JobTracking Tracking { get; set; } = default!
 Types.g/Job: public bool Unattributed { get; set; }
@@ -3636,6 +4069,21 @@ Types.g/JobAction: public static readonly JobAction Cancel
 Types.g/JobAction: public static readonly JobAction Launch
 Types.g/JobAction: public static readonly JobAction Respond
 Types.g/JobAction: public string Value { get; }
+Types.g/JobEnded: public long? ExitCode { get; set; }
+Types.g/JobEnded: public string JobId { get; set; } = default!
+Types.g/JobEnded: public string? Signal { get; set; }
+Types.g/JobInfo: public Ish.Harness.Types.JobState State { get; set; } = default!
+Types.g/JobInfo: public Ish.Harness.Types.JobTracking? Tracking { get; set; }
+Types.g/JobInfo: public long Pid { get; set; }
+Types.g/JobInfo: public long StartedAt { get; set; }
+Types.g/JobInfo: public long? ExitCode { get; set; }
+Types.g/JobInfo: public string Command { get; set; } = default!
+Types.g/JobInfo: public string JobId { get; set; } = default!
+Types.g/JobInfo: public string? LogPath { get; set; }
+Types.g/JobStarted: public long Pid { get; set; }
+Types.g/JobStarted: public long StartedAt { get; set; }
+Types.g/JobStarted: public string Command { get; set; } = default!
+Types.g/JobStarted: public string JobId { get; set; } = default!
 Types.g/JobState: public JobState(string value)
 Types.g/JobState: public bool Equals(JobState other)
 Types.g/JobState: public override bool Equals(object? obj)
@@ -3680,6 +4128,36 @@ Types.g/JobTracking: public string Value { get; }
 Types.g/JobUsage: public Ish.Harness.Types.UsageCounts InLaunchingRun { get; set; } = default!
 Types.g/JobUsage: public Ish.Harness.Types.UsageCounts Total { get; set; } = default!
 Types.g/JsonlCase: public string Input { get; set; } = default!
+Types.g/LeftPath: public Ish.Harness.Types.LeftReason Reason { get; set; } = default!
+Types.g/LeftPath: public string Path { get; set; } = default!
+Types.g/LeftReason: public LeftReason(string value)
+Types.g/LeftReason: public bool Equals(LeftReason other)
+Types.g/LeftReason: public override bool Equals(object? obj)
+Types.g/LeftReason: public override int GetHashCode()
+Types.g/LeftReason: public override string ToString()
+Types.g/LeftReason: public static bool operator !=(LeftReason left, LeftReason right)
+Types.g/LeftReason: public static bool operator ==(LeftReason left, LeftReason right)
+Types.g/LeftReason: public static implicit operator LeftReason(string value)
+Types.g/LeftReason: public static readonly LeftReason Cleared
+Types.g/LeftReason: public static readonly LeftReason Conflict
+Types.g/LeftReason: public static readonly LeftReason Damaged
+Types.g/LeftReason: public static readonly LeftReason DiskFull
+Types.g/LeftReason: public static readonly LeftReason FolderMissing
+Types.g/LeftReason: public static readonly LeftReason Forked
+Types.g/LeftReason: public static readonly LeftReason GitFailed
+Types.g/LeftReason: public static readonly LeftReason Ignored
+Types.g/LeftReason: public static readonly LeftReason Interrupted
+Types.g/LeftReason: public static readonly LeftReason NestedRepository
+Types.g/LeftReason: public static readonly LeftReason OutsideFolders
+Types.g/LeftReason: public static readonly LeftReason Permission
+Types.g/LeftReason: public static readonly LeftReason ReadOnly
+Types.g/LeftReason: public static readonly LeftReason Secret
+Types.g/LeftReason: public static readonly LeftReason SpecialFile
+Types.g/LeftReason: public static readonly LeftReason TooLarge
+Types.g/LeftReason: public static readonly LeftReason TooManyFiles
+Types.g/LeftReason: public static readonly LeftReason TooSlow
+Types.g/LeftReason: public static readonly LeftReason Uncertain
+Types.g/LeftReason: public string Value { get; }
 Types.g/LifecycleContext: public Ish.Harness.Types.EntityType EntityType { get; set; } = default!
 Types.g/LifecycleContext: public double? DurationMs { get; set; }
 Types.g/LifecycleContext: public long StartedAtUnixMs { get; set; }
@@ -3722,6 +4200,14 @@ Types.g/LineSlice: public long StartLine { get; set; }
 Types.g/LineSlice: public long TotalLines { get; set; }
 Types.g/LineSlice: public string Content { get; set; } = default!
 Types.g/LineSlice: public string Key { get; set; } = default!
+Types.g/ListedSession: public IReadOnlyList<string> Folders { get; set; } = default!
+Types.g/ListedSession: public long LastSequence { get; set; }
+Types.g/ListedSession: public string CreatedAt { get; set; } = default!
+Types.g/ListedSession: public string SessionId { get; set; } = default!
+Types.g/ListedSession: public string UpdatedAt { get; set; } = default!
+Types.g/ListedSession: public string? ClosedReason { get; set; }
+Types.g/ListedSession: public string? Cwd { get; set; }
+Types.g/ListedSession: public string? Title { get; set; }
 Types.g/MailboxClaim: public Ish.Harness.Types.MailboxMessage Message { get; set; } = default!
 Types.g/MailboxClaim: public double LeaseUntil { get; set; }
 Types.g/MailboxClaim: public override string ToString()
@@ -4009,6 +4495,17 @@ Types.g/MessageClass: public static readonly MessageClass DurableMailboxMessages
 Types.g/MessageClass: public static readonly MessageClass OrdinaryNotifications
 Types.g/MessageClass: public static readonly MessageClass WorkflowStateTransitions
 Types.g/MessageClass: public string Value { get; }
+Types.g/MessageDelivery: public MessageDelivery(string value)
+Types.g/MessageDelivery: public bool Equals(MessageDelivery other)
+Types.g/MessageDelivery: public override bool Equals(object? obj)
+Types.g/MessageDelivery: public override int GetHashCode()
+Types.g/MessageDelivery: public override string ToString()
+Types.g/MessageDelivery: public static bool operator !=(MessageDelivery left, MessageDelivery right)
+Types.g/MessageDelivery: public static bool operator ==(MessageDelivery left, MessageDelivery right)
+Types.g/MessageDelivery: public static implicit operator MessageDelivery(string value)
+Types.g/MessageDelivery: public static readonly MessageDelivery Queue
+Types.g/MessageDelivery: public static readonly MessageDelivery Steer
+Types.g/MessageDelivery: public string Value { get; }
 Types.g/MetricsObserverRequest: public IReadOnlyList<Ish.Harness.Types.ObservedEntityType>? EntityTypes { get; set; }
 Types.g/MetricsObserverRequest: public IReadOnlyList<Ish.Harness.Types.ObservedEvent>? Events { get; set; }
 Types.g/MetricsObserverResponse: public Ish.Harness.Types.LifecycleObserver Observer { get; set; } = default!
@@ -4021,6 +4518,19 @@ Types.g/MetricsRecordErrorResponse: public bool Recorded { get; set; }
 Types.g/MetricsSnapshotResponse: public double TotalDurationMs { get; set; }
 Types.g/MetricsSnapshotResponse: public long Errors { get; set; }
 Types.g/MetricsSnapshotResponse: public object Calls { get; set; } = default!
+Types.g/ModeChanged: public Ish.Harness.Types.ModeReason Reason { get; set; } = default!
+Types.g/ModeChanged: public Ish.Harness.Types.SessionMode Mode { get; set; } = default!
+Types.g/ModeReason: public ModeReason(string value)
+Types.g/ModeReason: public bool Equals(ModeReason other)
+Types.g/ModeReason: public override bool Equals(object? obj)
+Types.g/ModeReason: public override int GetHashCode()
+Types.g/ModeReason: public override string ToString()
+Types.g/ModeReason: public static bool operator !=(ModeReason left, ModeReason right)
+Types.g/ModeReason: public static bool operator ==(ModeReason left, ModeReason right)
+Types.g/ModeReason: public static implicit operator ModeReason(string value)
+Types.g/ModeReason: public static readonly ModeReason PlanApproved
+Types.g/ModeReason: public static readonly ModeReason Set
+Types.g/ModeReason: public string Value { get; }
 Types.g/ModelArgumentCheckRequest: public Ish.Harness.Types.ModelArgumentField Field { get; set; } = default!
 Types.g/ModelArgumentCheckRequest: public bool Config { get; set; }
 Types.g/ModelArgumentCheckRequest: public bool HostProvider { get; set; }
@@ -4250,6 +4760,19 @@ Types.g/ModelUsage: public string? Provider { get; set; }
 Types.g/NameValue: public override string ToString()
 Types.g/NameValue: public string Name { get; set; } = default!
 Types.g/NameValue: public string Value { get; set; } = default!
+Types.g/NetworkConfinement: public NetworkConfinement(string value)
+Types.g/NetworkConfinement: public bool Equals(NetworkConfinement other)
+Types.g/NetworkConfinement: public override bool Equals(object? obj)
+Types.g/NetworkConfinement: public override int GetHashCode()
+Types.g/NetworkConfinement: public override string ToString()
+Types.g/NetworkConfinement: public static bool operator !=(NetworkConfinement left, NetworkConfinement right)
+Types.g/NetworkConfinement: public static bool operator ==(NetworkConfinement left, NetworkConfinement right)
+Types.g/NetworkConfinement: public static implicit operator NetworkConfinement(string value)
+Types.g/NetworkConfinement: public static readonly NetworkConfinement Allowed
+Types.g/NetworkConfinement: public static readonly NetworkConfinement Enforced
+Types.g/NetworkConfinement: public static readonly NetworkConfinement NotEnforced
+Types.g/NetworkConfinement: public static readonly NetworkConfinement Off
+Types.g/NetworkConfinement: public string Value { get; }
 Types.g/NodeKind: public NodeKind(string value)
 Types.g/NodeKind: public bool Equals(NodeKind other)
 Types.g/NodeKind: public override bool Equals(object? obj)
@@ -4479,9 +5002,18 @@ Types.g/ParameterKind: public static readonly ParameterKind Named
 Types.g/ParameterKind: public static readonly ParameterKind Positional
 Types.g/ParameterKind: public static readonly ParameterKind Variadic
 Types.g/ParameterKind: public string Value { get; }
+Types.g/PathReason: public Ish.Harness.Types.RecordReason Reason { get; set; } = default!
+Types.g/PathReason: public string Path { get; set; } = default!
 Types.g/PendingAction: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/PendingAction: public string Id { get; set; } = default!
 Types.g/PendingAction: public string Name { get; set; } = default!
+Types.g/PendingRequests: public IReadOnlyList<Ish.Harness.Types.PermissionRequested> Permissions { get; set; } = default!
+Types.g/PendingRequests: public IReadOnlyList<Ish.Harness.Types.QuestionRequested> Questions { get; set; } = default!
+Types.g/PendingRequests: public Ish.Harness.Types.PlanPresented? Plan { get; set; }
+Types.g/PermissionOption: public IReadOnlyList<Ish.Harness.Types.SessionRule>? Rules { get; set; }
+Types.g/PermissionOption: public Ish.Harness.Types.PermissionOptionId OptionId { get; set; } = default!
+Types.g/PermissionOption: public Ish.Harness.Types.PermissionOptionKind Kind { get; set; } = default!
+Types.g/PermissionOption: public string Name { get; set; } = default!
 Types.g/PermissionOptionId: public PermissionOptionId(string value)
 Types.g/PermissionOptionId: public bool Equals(PermissionOptionId other)
 Types.g/PermissionOptionId: public override bool Equals(object? obj)
@@ -4490,11 +5022,67 @@ Types.g/PermissionOptionId: public override string ToString()
 Types.g/PermissionOptionId: public static bool operator !=(PermissionOptionId left, PermissionOptionId right)
 Types.g/PermissionOptionId: public static bool operator ==(PermissionOptionId left, PermissionOptionId right)
 Types.g/PermissionOptionId: public static implicit operator PermissionOptionId(string value)
-Types.g/PermissionOptionId: public static readonly PermissionOptionId AllowAlways
 Types.g/PermissionOptionId: public static readonly PermissionOptionId AllowOnce
-Types.g/PermissionOptionId: public static readonly PermissionOptionId RejectAlways
+Types.g/PermissionOptionId: public static readonly PermissionOptionId AllowProject
+Types.g/PermissionOptionId: public static readonly PermissionOptionId AllowSession
 Types.g/PermissionOptionId: public static readonly PermissionOptionId RejectOnce
+Types.g/PermissionOptionId: public static readonly PermissionOptionId RejectSession
 Types.g/PermissionOptionId: public string Value { get; }
+Types.g/PermissionOptionKind: public PermissionOptionKind(string value)
+Types.g/PermissionOptionKind: public bool Equals(PermissionOptionKind other)
+Types.g/PermissionOptionKind: public override bool Equals(object? obj)
+Types.g/PermissionOptionKind: public override int GetHashCode()
+Types.g/PermissionOptionKind: public override string ToString()
+Types.g/PermissionOptionKind: public static bool operator !=(PermissionOptionKind left, PermissionOptionKind right)
+Types.g/PermissionOptionKind: public static bool operator ==(PermissionOptionKind left, PermissionOptionKind right)
+Types.g/PermissionOptionKind: public static implicit operator PermissionOptionKind(string value)
+Types.g/PermissionOptionKind: public static readonly PermissionOptionKind AllowAlways
+Types.g/PermissionOptionKind: public static readonly PermissionOptionKind AllowOnce
+Types.g/PermissionOptionKind: public static readonly PermissionOptionKind RejectAlways
+Types.g/PermissionOptionKind: public static readonly PermissionOptionKind RejectOnce
+Types.g/PermissionOptionKind: public string Value { get; }
+Types.g/PermissionOutcome: public PermissionOutcome(string value)
+Types.g/PermissionOutcome: public bool Equals(PermissionOutcome other)
+Types.g/PermissionOutcome: public override bool Equals(object? obj)
+Types.g/PermissionOutcome: public override int GetHashCode()
+Types.g/PermissionOutcome: public override string ToString()
+Types.g/PermissionOutcome: public static bool operator !=(PermissionOutcome left, PermissionOutcome right)
+Types.g/PermissionOutcome: public static bool operator ==(PermissionOutcome left, PermissionOutcome right)
+Types.g/PermissionOutcome: public static implicit operator PermissionOutcome(string value)
+Types.g/PermissionOutcome: public static readonly PermissionOutcome AllowOnce
+Types.g/PermissionOutcome: public static readonly PermissionOutcome AllowProject
+Types.g/PermissionOutcome: public static readonly PermissionOutcome AllowSession
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Cancelled
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Excluded
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Hook
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Interrupted
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Mode
+Types.g/PermissionOutcome: public static readonly PermissionOutcome NotInteractive
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Policy
+Types.g/PermissionOutcome: public static readonly PermissionOutcome RejectOnce
+Types.g/PermissionOutcome: public static readonly PermissionOutcome RejectSession
+Types.g/PermissionOutcome: public static readonly PermissionOutcome Rule
+Types.g/PermissionOutcome: public static readonly PermissionOutcome TimedOut
+Types.g/PermissionOutcome: public string Value { get; }
+Types.g/PermissionRequested: public IReadOnlyList<Ish.Harness.Types.PermissionOption> Options { get; set; } = default!
+Types.g/PermissionRequested: public IReadOnlyList<Ish.Harness.Types.ToolLocation> Locations { get; set; } = default!
+Types.g/PermissionRequested: public Ish.Harness.Types.DiffOmitted? DiffOmitted { get; set; }
+Types.g/PermissionRequested: public Ish.Harness.Types.FileDiff? Diff { get; set; }
+Types.g/PermissionRequested: public Ish.Harness.Types.ToolKind Kind { get; set; } = default!
+Types.g/PermissionRequested: public Ish.Harness.Types.UnconfinedAsk? Unconfined { get; set; }
+Types.g/PermissionRequested: public bool? Masked { get; set; }
+Types.g/PermissionRequested: public object Arguments { get; set; } = default!
+Types.g/PermissionRequested: public string RequestId { get; set; } = default!
+Types.g/PermissionRequested: public string Title { get; set; } = default!
+Types.g/PermissionRequested: public string Tool { get; set; } = default!
+Types.g/PermissionRequested: public string? ExpiresAt { get; set; }
+Types.g/PermissionRequested: public string? From { get; set; }
+Types.g/PermissionRequested: public string? ToolCallId { get; set; }
+Types.g/PermissionResolved: public Ish.Harness.Types.PermissionOutcome Outcome { get; set; } = default!
+Types.g/PermissionResolved: public string? HookId { get; set; }
+Types.g/PermissionResolved: public string? RequestId { get; set; }
+Types.g/PermissionResolved: public string? RuleId { get; set; }
+Types.g/PermissionResolved: public string? ToolCallId { get; set; }
 Types.g/PermissionRule: public IReadOnlyList<string>? Operations { get; set; }
 Types.g/PermissionRule: public IReadOnlyList<string>? Paths { get; set; }
 Types.g/PermissionRule: public string? Mode { get; set; }
@@ -4717,8 +5305,101 @@ Types.g/PersistenceWorkflowStepsResponse: public IReadOnlyList<Ish.Harness.Types
 Types.g/PersistenceWorkflowStepsResponse: public IReadOnlyList<Ish.Harness.Types.StepRecord> Steps { get; set; } = default!
 Types.g/PersistentStateOptions: public string? Namespace { get; set; }
 Types.g/PlanAgentToolsResponse: public IReadOnlyList<Ish.Harness.Types.OperationToolDescriptor> Tools { get; set; } = default!
+Types.g/PlanDecision: public PlanDecision(string value)
+Types.g/PlanDecision: public bool Equals(PlanDecision other)
+Types.g/PlanDecision: public override bool Equals(object? obj)
+Types.g/PlanDecision: public override int GetHashCode()
+Types.g/PlanDecision: public override string ToString()
+Types.g/PlanDecision: public static bool operator !=(PlanDecision left, PlanDecision right)
+Types.g/PlanDecision: public static bool operator ==(PlanDecision left, PlanDecision right)
+Types.g/PlanDecision: public static implicit operator PlanDecision(string value)
+Types.g/PlanDecision: public static readonly PlanDecision Approved
+Types.g/PlanDecision: public static readonly PlanDecision ChangesRequested
+Types.g/PlanDecision: public static readonly PlanDecision Rejected
+Types.g/PlanDecision: public string Value { get; }
+Types.g/PlanEntry: public Ish.Harness.Types.PlanEntryStatus Status { get; set; } = default!
+Types.g/PlanEntry: public Ish.Harness.Types.PlanPriority Priority { get; set; } = default!
+Types.g/PlanEntry: public string Content { get; set; } = default!
+Types.g/PlanEntryStatus: public PlanEntryStatus(string value)
+Types.g/PlanEntryStatus: public bool Equals(PlanEntryStatus other)
+Types.g/PlanEntryStatus: public override bool Equals(object? obj)
+Types.g/PlanEntryStatus: public override int GetHashCode()
+Types.g/PlanEntryStatus: public override string ToString()
+Types.g/PlanEntryStatus: public static bool operator !=(PlanEntryStatus left, PlanEntryStatus right)
+Types.g/PlanEntryStatus: public static bool operator ==(PlanEntryStatus left, PlanEntryStatus right)
+Types.g/PlanEntryStatus: public static implicit operator PlanEntryStatus(string value)
+Types.g/PlanEntryStatus: public static readonly PlanEntryStatus Completed
+Types.g/PlanEntryStatus: public static readonly PlanEntryStatus InProgress
+Types.g/PlanEntryStatus: public static readonly PlanEntryStatus Pending
+Types.g/PlanEntryStatus: public string Value { get; }
 Types.g/PlanMarkdownResponse: public IReadOnlyList<Ish.Harness.Types.OperationToolDescriptor> Tools { get; set; } = default!
 Types.g/PlanMarkdownResponse: public string Markdown { get; set; } = default!
+Types.g/PlanOption: public Ish.Harness.Types.PlanOptionId OptionId { get; set; } = default!
+Types.g/PlanOption: public string Name { get; set; } = default!
+Types.g/PlanOptionId: public PlanOptionId(string value)
+Types.g/PlanOptionId: public bool Equals(PlanOptionId other)
+Types.g/PlanOptionId: public override bool Equals(object? obj)
+Types.g/PlanOptionId: public override int GetHashCode()
+Types.g/PlanOptionId: public override string ToString()
+Types.g/PlanOptionId: public static bool operator !=(PlanOptionId left, PlanOptionId right)
+Types.g/PlanOptionId: public static bool operator ==(PlanOptionId left, PlanOptionId right)
+Types.g/PlanOptionId: public static implicit operator PlanOptionId(string value)
+Types.g/PlanOptionId: public static readonly PlanOptionId ApproveAsk
+Types.g/PlanOptionId: public static readonly PlanOptionId ApproveAuto
+Types.g/PlanOptionId: public static readonly PlanOptionId Reject
+Types.g/PlanOptionId: public string Value { get; }
+Types.g/PlanOutcome: public PlanOutcome(string value)
+Types.g/PlanOutcome: public bool Equals(PlanOutcome other)
+Types.g/PlanOutcome: public override bool Equals(object? obj)
+Types.g/PlanOutcome: public override int GetHashCode()
+Types.g/PlanOutcome: public override string ToString()
+Types.g/PlanOutcome: public static bool operator !=(PlanOutcome left, PlanOutcome right)
+Types.g/PlanOutcome: public static bool operator ==(PlanOutcome left, PlanOutcome right)
+Types.g/PlanOutcome: public static implicit operator PlanOutcome(string value)
+Types.g/PlanOutcome: public static readonly PlanOutcome Approved
+Types.g/PlanOutcome: public static readonly PlanOutcome Cancelled
+Types.g/PlanOutcome: public static readonly PlanOutcome ChangesRequested
+Types.g/PlanOutcome: public static readonly PlanOutcome Interrupted
+Types.g/PlanOutcome: public static readonly PlanOutcome Rejected
+Types.g/PlanOutcome: public static readonly PlanOutcome TimedOut
+Types.g/PlanOutcome: public string Value { get; }
+Types.g/PlanPresented: public IReadOnlyList<Ish.Harness.Types.PlanOption> Options { get; set; } = default!
+Types.g/PlanPresented: public long Revision { get; set; }
+Types.g/PlanPresented: public string RequestId { get; set; } = default!
+Types.g/PlanPresented: public string Text { get; set; } = default!
+Types.g/PlanPresented: public string? ExpiresAt { get; set; }
+Types.g/PlanPresented: public string? From { get; set; }
+Types.g/PlanPresented: public string? ToolCallId { get; set; }
+Types.g/PlanPriority: public PlanPriority(string value)
+Types.g/PlanPriority: public bool Equals(PlanPriority other)
+Types.g/PlanPriority: public override bool Equals(object? obj)
+Types.g/PlanPriority: public override int GetHashCode()
+Types.g/PlanPriority: public override string ToString()
+Types.g/PlanPriority: public static bool operator !=(PlanPriority left, PlanPriority right)
+Types.g/PlanPriority: public static bool operator ==(PlanPriority left, PlanPriority right)
+Types.g/PlanPriority: public static implicit operator PlanPriority(string value)
+Types.g/PlanPriority: public static readonly PlanPriority High
+Types.g/PlanPriority: public static readonly PlanPriority Low
+Types.g/PlanPriority: public static readonly PlanPriority Medium
+Types.g/PlanPriority: public string Value { get; }
+Types.g/PlanResolved: public Ish.Harness.Types.PlanOutcome Outcome { get; set; } = default!
+Types.g/PlanResolved: public Ish.Harness.Types.SessionMode? Mode { get; set; }
+Types.g/PlanResolved: public string RequestId { get; set; } = default!
+Types.g/PlanResolved: public string? Text { get; set; }
+Types.g/PlanState: public PlanState(string value)
+Types.g/PlanState: public bool Equals(PlanState other)
+Types.g/PlanState: public override bool Equals(object? obj)
+Types.g/PlanState: public override int GetHashCode()
+Types.g/PlanState: public override string ToString()
+Types.g/PlanState: public static bool operator !=(PlanState left, PlanState right)
+Types.g/PlanState: public static bool operator ==(PlanState left, PlanState right)
+Types.g/PlanState: public static implicit operator PlanState(string value)
+Types.g/PlanState: public static readonly PlanState Approved
+Types.g/PlanState: public static readonly PlanState ChangesRequested
+Types.g/PlanState: public static readonly PlanState Presented
+Types.g/PlanState: public static readonly PlanState Rejected
+Types.g/PlanState: public static readonly PlanState Undecided
+Types.g/PlanState: public string Value { get; }
 Types.g/PlanStep: public Ish.Harness.Types.PlanStepStatus Status { get; set; } = default!
 Types.g/PlanStep: public string Id { get; set; } = default!
 Types.g/PlanStep: public string Title { get; set; } = default!
@@ -4746,7 +5427,20 @@ Types.g/PlanStepUpdate: public string? Step { get; set; }
 Types.g/PlanStepUpdate: public string? StepId { get; set; }
 Types.g/PlanStepUpdate: public string? Task { get; set; }
 Types.g/PlanStepUpdate: public string? Title { get; set; }
+Types.g/PlanSteps: public IReadOnlyList<Ish.Harness.Types.PlanEntry> Entries { get; set; } = default!
 Types.g/PlanStepsResponse: public IReadOnlyList<Ish.Harness.Types.PlanStep> Steps { get; set; } = default!
+Types.g/PlanUndecidedReason: public PlanUndecidedReason(string value)
+Types.g/PlanUndecidedReason: public bool Equals(PlanUndecidedReason other)
+Types.g/PlanUndecidedReason: public override bool Equals(object? obj)
+Types.g/PlanUndecidedReason: public override int GetHashCode()
+Types.g/PlanUndecidedReason: public override string ToString()
+Types.g/PlanUndecidedReason: public static bool operator !=(PlanUndecidedReason left, PlanUndecidedReason right)
+Types.g/PlanUndecidedReason: public static bool operator ==(PlanUndecidedReason left, PlanUndecidedReason right)
+Types.g/PlanUndecidedReason: public static implicit operator PlanUndecidedReason(string value)
+Types.g/PlanUndecidedReason: public static readonly PlanUndecidedReason Cancelled
+Types.g/PlanUndecidedReason: public static readonly PlanUndecidedReason Interrupted
+Types.g/PlanUndecidedReason: public static readonly PlanUndecidedReason TimedOut
+Types.g/PlanUndecidedReason: public string Value { get; }
 Types.g/PlanUpdateRequest: public IReadOnlyList<Ish.Harness.Types.PlanStepUpdate> Steps { get; set; } = default!
 Types.g/PlanUpdateResponse: public string Markdown { get; set; } = default!
 Types.g/PolicyCallbackAction: public PolicyCallbackAction(string value)
@@ -4763,6 +5457,13 @@ Types.g/PolicyCallbackAction: public string Value { get; }
 Types.g/PolicyDecision: public bool Allowed { get; set; }
 Types.g/PolicyDecision: public string? Reason { get; set; }
 Types.g/PolicyDecision: public string? SanitizedPayload { get; set; }
+Types.g/PreviewedConversation: public long FromSequence { get; set; }
+Types.g/PreviewedConversation: public long Turns { get; set; }
+Types.g/PreviewedFile: public Ish.Harness.Types.RecordReason? Reason { get; set; }
+Types.g/PreviewedFile: public Ish.Harness.Types.RestoreAction Action { get; set; } = default!
+Types.g/PreviewedFile: public Ish.Harness.Types.RestoreReadiness State { get; set; } = default!
+Types.g/PreviewedFile: public string Folder { get; set; } = default!
+Types.g/PreviewedFile: public string Path { get; set; } = default!
 Types.g/ProcessExecution: public bool TimedOut { get; set; }
 Types.g/ProcessExecution: public long? ExitCode { get; set; }
 Types.g/ProcessExecution: public string Stderr { get; set; } = default!
@@ -4783,6 +5484,35 @@ Types.g/QualityCheck: public bool Passed { get; set; }
 Types.g/QualityCheck: public double Limit { get; set; }
 Types.g/QualityCheck: public double Observed { get; set; }
 Types.g/QualityCheck: public string Name { get; set; } = default!
+Types.g/QuestionOption: public string Id { get; set; } = default!
+Types.g/QuestionOption: public string Label { get; set; } = default!
+Types.g/QuestionOption: public string? Description { get; set; }
+Types.g/QuestionOutcome: public QuestionOutcome(string value)
+Types.g/QuestionOutcome: public bool Equals(QuestionOutcome other)
+Types.g/QuestionOutcome: public override bool Equals(object? obj)
+Types.g/QuestionOutcome: public override int GetHashCode()
+Types.g/QuestionOutcome: public override string ToString()
+Types.g/QuestionOutcome: public static bool operator !=(QuestionOutcome left, QuestionOutcome right)
+Types.g/QuestionOutcome: public static bool operator ==(QuestionOutcome left, QuestionOutcome right)
+Types.g/QuestionOutcome: public static implicit operator QuestionOutcome(string value)
+Types.g/QuestionOutcome: public static readonly QuestionOutcome Answered
+Types.g/QuestionOutcome: public static readonly QuestionOutcome Cancelled
+Types.g/QuestionOutcome: public static readonly QuestionOutcome Declined
+Types.g/QuestionOutcome: public static readonly QuestionOutcome Interrupted
+Types.g/QuestionOutcome: public static readonly QuestionOutcome TimedOut
+Types.g/QuestionOutcome: public string Value { get; }
+Types.g/QuestionRequested: public IReadOnlyList<Ish.Harness.Types.QuestionOption> Options { get; set; } = default!
+Types.g/QuestionRequested: public bool AllowText { get; set; }
+Types.g/QuestionRequested: public bool Multiple { get; set; }
+Types.g/QuestionRequested: public string Question { get; set; } = default!
+Types.g/QuestionRequested: public string RequestId { get; set; } = default!
+Types.g/QuestionRequested: public string? ExpiresAt { get; set; }
+Types.g/QuestionRequested: public string? From { get; set; }
+Types.g/QuestionRequested: public string? ToolCallId { get; set; }
+Types.g/QuestionResolved: public IReadOnlyList<string>? Selected { get; set; }
+Types.g/QuestionResolved: public Ish.Harness.Types.QuestionOutcome Outcome { get; set; } = default!
+Types.g/QuestionResolved: public string RequestId { get; set; } = default!
+Types.g/QuestionResolved: public string? Text { get; set; }
 Types.g/QuestionType: public QuestionType(string value)
 Types.g/QuestionType: public bool Equals(QuestionType other)
 Types.g/QuestionType: public override bool Equals(object? obj)
@@ -4795,6 +5525,60 @@ Types.g/QuestionType: public static readonly QuestionType Choice
 Types.g/QuestionType: public static readonly QuestionType Predicate
 Types.g/QuestionType: public static readonly QuestionType Score
 Types.g/QuestionType: public string Value { get; }
+Types.g/QueueChange: public QueueChange(string value)
+Types.g/QueueChange: public bool Equals(QueueChange other)
+Types.g/QueueChange: public override bool Equals(object? obj)
+Types.g/QueueChange: public override int GetHashCode()
+Types.g/QueueChange: public override string ToString()
+Types.g/QueueChange: public static bool operator !=(QueueChange left, QueueChange right)
+Types.g/QueueChange: public static bool operator ==(QueueChange left, QueueChange right)
+Types.g/QueueChange: public static implicit operator QueueChange(string value)
+Types.g/QueueChange: public static readonly QueueChange Added
+Types.g/QueueChange: public static readonly QueueChange Delivered
+Types.g/QueueChange: public static readonly QueueChange Held
+Types.g/QueueChange: public static readonly QueueChange Released
+Types.g/QueueChange: public static readonly QueueChange Removed
+Types.g/QueueChange: public static readonly QueueChange Updated
+Types.g/QueueChange: public string Value { get; }
+Types.g/QueueChanged: public Ish.Harness.Types.DeliveredAs? DeliveredAs { get; set; }
+Types.g/QueueChanged: public Ish.Harness.Types.QueueChange Change { get; set; } = default!
+Types.g/QueueChanged: public Ish.Harness.Types.QueueReason? Reason { get; set; }
+Types.g/QueueChanged: public Ish.Harness.Types.QueuedMessage? Message { get; set; }
+Types.g/QueueChanged: public bool Held { get; set; }
+Types.g/QueueChanged: public string? MessageId { get; set; }
+Types.g/QueueChanged: public string? TurnId { get; set; }
+Types.g/QueueHoldReason: public QueueHoldReason(string value)
+Types.g/QueueHoldReason: public bool Equals(QueueHoldReason other)
+Types.g/QueueHoldReason: public override bool Equals(object? obj)
+Types.g/QueueHoldReason: public override int GetHashCode()
+Types.g/QueueHoldReason: public override string ToString()
+Types.g/QueueHoldReason: public static bool operator !=(QueueHoldReason left, QueueHoldReason right)
+Types.g/QueueHoldReason: public static bool operator ==(QueueHoldReason left, QueueHoldReason right)
+Types.g/QueueHoldReason: public static implicit operator QueueHoldReason(string value)
+Types.g/QueueHoldReason: public static readonly QueueHoldReason Cancelled
+Types.g/QueueHoldReason: public static readonly QueueHoldReason Reloaded
+Types.g/QueueHoldReason: public static readonly QueueHoldReason Restored
+Types.g/QueueHoldReason: public static readonly QueueHoldReason TurnFailed
+Types.g/QueueHoldReason: public string Value { get; }
+Types.g/QueueReason: public QueueReason(string value)
+Types.g/QueueReason: public bool Equals(QueueReason other)
+Types.g/QueueReason: public override bool Equals(object? obj)
+Types.g/QueueReason: public override int GetHashCode()
+Types.g/QueueReason: public override string ToString()
+Types.g/QueueReason: public static bool operator !=(QueueReason left, QueueReason right)
+Types.g/QueueReason: public static bool operator ==(QueueReason left, QueueReason right)
+Types.g/QueueReason: public static implicit operator QueueReason(string value)
+Types.g/QueueReason: public static readonly QueueReason Blocked
+Types.g/QueueReason: public static readonly QueueReason Cancelled
+Types.g/QueueReason: public static readonly QueueReason Reloaded
+Types.g/QueueReason: public static readonly QueueReason Restored
+Types.g/QueueReason: public static readonly QueueReason TurnFailed
+Types.g/QueueReason: public string Value { get; }
+Types.g/QueuedMessage: public IReadOnlyList<Ish.Harness.Types.ContentPart> Parts { get; set; } = default!
+Types.g/QueuedMessage: public Ish.Harness.Types.MessageDelivery Delivery { get; set; } = default!
+Types.g/QueuedMessage: public long Position { get; set; }
+Types.g/QueuedMessage: public string CreatedAt { get; set; } = default!
+Types.g/QueuedMessage: public string MessageId { get; set; } = default!
 Types.g/ReasoningPart: public object? ProviderData { get; set; }
 Types.g/ReasoningPart: public string Type { get; set; } = default!
 Types.g/ReasoningPart: public string? Encrypted { get; set; }
@@ -4811,6 +5595,62 @@ Types.g/ReconcileResolution: public static implicit operator ReconcileResolution
 Types.g/ReconcileResolution: public static readonly ReconcileResolution Completed
 Types.g/ReconcileResolution: public static readonly ReconcileResolution Retry
 Types.g/ReconcileResolution: public string Value { get; }
+Types.g/RecordReason: public RecordReason(string value)
+Types.g/RecordReason: public bool Equals(RecordReason other)
+Types.g/RecordReason: public override bool Equals(object? obj)
+Types.g/RecordReason: public override int GetHashCode()
+Types.g/RecordReason: public override string ToString()
+Types.g/RecordReason: public static bool operator !=(RecordReason left, RecordReason right)
+Types.g/RecordReason: public static bool operator ==(RecordReason left, RecordReason right)
+Types.g/RecordReason: public static implicit operator RecordReason(string value)
+Types.g/RecordReason: public static readonly RecordReason Cleared
+Types.g/RecordReason: public static readonly RecordReason Damaged
+Types.g/RecordReason: public static readonly RecordReason DiskFull
+Types.g/RecordReason: public static readonly RecordReason FolderMissing
+Types.g/RecordReason: public static readonly RecordReason Forked
+Types.g/RecordReason: public static readonly RecordReason GitFailed
+Types.g/RecordReason: public static readonly RecordReason Ignored
+Types.g/RecordReason: public static readonly RecordReason Interrupted
+Types.g/RecordReason: public static readonly RecordReason NestedRepository
+Types.g/RecordReason: public static readonly RecordReason OutsideFolders
+Types.g/RecordReason: public static readonly RecordReason Permission
+Types.g/RecordReason: public static readonly RecordReason ReadOnly
+Types.g/RecordReason: public static readonly RecordReason Secret
+Types.g/RecordReason: public static readonly RecordReason SpecialFile
+Types.g/RecordReason: public static readonly RecordReason TooLarge
+Types.g/RecordReason: public static readonly RecordReason TooManyFiles
+Types.g/RecordReason: public static readonly RecordReason TooSlow
+Types.g/RecordReason: public string Value { get; }
+Types.g/RecordedFiles: public RecordedFiles(string value)
+Types.g/RecordedFiles: public bool Equals(RecordedFiles other)
+Types.g/RecordedFiles: public override bool Equals(object? obj)
+Types.g/RecordedFiles: public override int GetHashCode()
+Types.g/RecordedFiles: public override string ToString()
+Types.g/RecordedFiles: public static bool operator !=(RecordedFiles left, RecordedFiles right)
+Types.g/RecordedFiles: public static bool operator ==(RecordedFiles left, RecordedFiles right)
+Types.g/RecordedFiles: public static implicit operator RecordedFiles(string value)
+Types.g/RecordedFiles: public static readonly RecordedFiles Available
+Types.g/RecordedFiles: public static readonly RecordedFiles Partial
+Types.g/RecordedFiles: public static readonly RecordedFiles Unavailable
+Types.g/RecordedFiles: public string Value { get; }
+Types.g/RefusedBy: public RefusedBy(string value)
+Types.g/RefusedBy: public bool Equals(RefusedBy other)
+Types.g/RefusedBy: public override bool Equals(object? obj)
+Types.g/RefusedBy: public override int GetHashCode()
+Types.g/RefusedBy: public override string ToString()
+Types.g/RefusedBy: public static bool operator !=(RefusedBy left, RefusedBy right)
+Types.g/RefusedBy: public static bool operator ==(RefusedBy left, RefusedBy right)
+Types.g/RefusedBy: public static implicit operator RefusedBy(string value)
+Types.g/RefusedBy: public static readonly RefusedBy Excluded
+Types.g/RefusedBy: public static readonly RefusedBy Hook
+Types.g/RefusedBy: public static readonly RefusedBy InvalidArguments
+Types.g/RefusedBy: public static readonly RefusedBy Mode
+Types.g/RefusedBy: public static readonly RefusedBy NotInteractive
+Types.g/RefusedBy: public static readonly RefusedBy Policy
+Types.g/RefusedBy: public static readonly RefusedBy Rule
+Types.g/RefusedBy: public static readonly RefusedBy UnknownTool
+Types.g/RefusedBy: public static readonly RefusedBy User
+Types.g/RefusedBy: public string Value { get; }
 Types.g/RegisterAccessRule: public string AgentPattern { get; set; } = default!
 Types.g/RegisterAccessRule: public string Mode { get; set; } = default!
 Types.g/RegisterAccessRule: public string SourceToolPattern { get; set; } = default!
@@ -4856,6 +5696,58 @@ Types.g/ResponseOutcome: public static readonly ResponseOutcome ServerError
 Types.g/ResponseOutcome: public static readonly ResponseOutcome Timeout
 Types.g/ResponseOutcome: public static readonly ResponseOutcome Unauthorized
 Types.g/ResponseOutcome: public string Value { get; }
+Types.g/RestoreAction: public RestoreAction(string value)
+Types.g/RestoreAction: public bool Equals(RestoreAction other)
+Types.g/RestoreAction: public override bool Equals(object? obj)
+Types.g/RestoreAction: public override int GetHashCode()
+Types.g/RestoreAction: public override string ToString()
+Types.g/RestoreAction: public static bool operator !=(RestoreAction left, RestoreAction right)
+Types.g/RestoreAction: public static bool operator ==(RestoreAction left, RestoreAction right)
+Types.g/RestoreAction: public static implicit operator RestoreAction(string value)
+Types.g/RestoreAction: public static readonly RestoreAction Delete
+Types.g/RestoreAction: public static readonly RestoreAction None
+Types.g/RestoreAction: public static readonly RestoreAction Recreate
+Types.g/RestoreAction: public static readonly RestoreAction Restore
+Types.g/RestoreAction: public string Value { get; }
+Types.g/RestoreReadiness: public RestoreReadiness(string value)
+Types.g/RestoreReadiness: public bool Equals(RestoreReadiness other)
+Types.g/RestoreReadiness: public override bool Equals(object? obj)
+Types.g/RestoreReadiness: public override int GetHashCode()
+Types.g/RestoreReadiness: public override string ToString()
+Types.g/RestoreReadiness: public static bool operator !=(RestoreReadiness left, RestoreReadiness right)
+Types.g/RestoreReadiness: public static bool operator ==(RestoreReadiness left, RestoreReadiness right)
+Types.g/RestoreReadiness: public static implicit operator RestoreReadiness(string value)
+Types.g/RestoreReadiness: public static readonly RestoreReadiness Conflict
+Types.g/RestoreReadiness: public static readonly RestoreReadiness NotRecorded
+Types.g/RestoreReadiness: public static readonly RestoreReadiness Ready
+Types.g/RestoreReadiness: public static readonly RestoreReadiness Uncertain
+Types.g/RestoreReadiness: public string Value { get; }
+Types.g/RestoreScope: public RestoreScope(string value)
+Types.g/RestoreScope: public bool Equals(RestoreScope other)
+Types.g/RestoreScope: public override bool Equals(object? obj)
+Types.g/RestoreScope: public override int GetHashCode()
+Types.g/RestoreScope: public override string ToString()
+Types.g/RestoreScope: public static bool operator !=(RestoreScope left, RestoreScope right)
+Types.g/RestoreScope: public static bool operator ==(RestoreScope left, RestoreScope right)
+Types.g/RestoreScope: public static implicit operator RestoreScope(string value)
+Types.g/RestoreScope: public static readonly RestoreScope Both
+Types.g/RestoreScope: public static readonly RestoreScope Conversation
+Types.g/RestoreScope: public static readonly RestoreScope Files
+Types.g/RestoreScope: public string Value { get; }
+Types.g/RestoredConversation: public IReadOnlyList<IReadOnlyList<long>> Hidden { get; set; } = default!
+Types.g/RestoredConversation: public IReadOnlyList<Ish.Harness.Types.ContentPart> Prompt { get; set; } = default!
+Types.g/RestoredConversation: public long FromSequence { get; set; }
+Types.g/RestoredConversation: public long Turns { get; set; }
+Types.g/RestoredCounts: public long Deleted { get; set; }
+Types.g/RestoredCounts: public long Failed { get; set; }
+Types.g/RestoredCounts: public long Left { get; set; }
+Types.g/RestoredCounts: public long Restored { get; set; }
+Types.g/RestoredFiles: public IReadOnlyList<Ish.Harness.Types.LeftPath> Left { get; set; } = default!
+Types.g/RestoredFiles: public IReadOnlyList<Ish.Harness.Types.PathReason> Failed { get; set; } = default!
+Types.g/RestoredFiles: public IReadOnlyList<string> Deleted { get; set; } = default!
+Types.g/RestoredFiles: public IReadOnlyList<string> Restored { get; set; } = default!
+Types.g/RestoredFiles: public Ish.Harness.Types.RestoredCounts Counts { get; set; } = default!
+Types.g/RestoredFiles: public bool Truncated { get; set; }
 Types.g/ResumeClaim: public double UpdatedAt { get; set; }
 Types.g/ResumeClaim: public string Status { get; set; } = default!
 Types.g/ResumeFinishStatus: public ResumeFinishStatus(string value)
@@ -4908,6 +5800,59 @@ Types.g/RouteAction: public static readonly RouteAction NotFound
 Types.g/RouteAction: public static readonly RouteAction Run
 Types.g/RouteAction: public static readonly RouteAction Stream
 Types.g/RouteAction: public string Value { get; }
+Types.g/RuleChange: public RuleChange(string value)
+Types.g/RuleChange: public bool Equals(RuleChange other)
+Types.g/RuleChange: public override bool Equals(object? obj)
+Types.g/RuleChange: public override int GetHashCode()
+Types.g/RuleChange: public override string ToString()
+Types.g/RuleChange: public static bool operator !=(RuleChange left, RuleChange right)
+Types.g/RuleChange: public static bool operator ==(RuleChange left, RuleChange right)
+Types.g/RuleChange: public static implicit operator RuleChange(string value)
+Types.g/RuleChange: public static readonly RuleChange Added
+Types.g/RuleChange: public static readonly RuleChange Removed
+Types.g/RuleChange: public string Value { get; }
+Types.g/RuleEffect: public RuleEffect(string value)
+Types.g/RuleEffect: public bool Equals(RuleEffect other)
+Types.g/RuleEffect: public override bool Equals(object? obj)
+Types.g/RuleEffect: public override int GetHashCode()
+Types.g/RuleEffect: public override string ToString()
+Types.g/RuleEffect: public static bool operator !=(RuleEffect left, RuleEffect right)
+Types.g/RuleEffect: public static bool operator ==(RuleEffect left, RuleEffect right)
+Types.g/RuleEffect: public static implicit operator RuleEffect(string value)
+Types.g/RuleEffect: public static readonly RuleEffect Allow
+Types.g/RuleEffect: public static readonly RuleEffect Ask
+Types.g/RuleEffect: public static readonly RuleEffect Reject
+Types.g/RuleEffect: public string Value { get; }
+Types.g/RuleKind: public RuleKind(string value)
+Types.g/RuleKind: public bool Equals(RuleKind other)
+Types.g/RuleKind: public override bool Equals(object? obj)
+Types.g/RuleKind: public override int GetHashCode()
+Types.g/RuleKind: public override string ToString()
+Types.g/RuleKind: public static bool operator !=(RuleKind left, RuleKind right)
+Types.g/RuleKind: public static bool operator ==(RuleKind left, RuleKind right)
+Types.g/RuleKind: public static implicit operator RuleKind(string value)
+Types.g/RuleKind: public static readonly RuleKind AppTool
+Types.g/RuleKind: public static readonly RuleKind CommandExact
+Types.g/RuleKind: public static readonly RuleKind CommandPrefix
+Types.g/RuleKind: public static readonly RuleKind Edit
+Types.g/RuleKind: public static readonly RuleKind McpTool
+Types.g/RuleKind: public static readonly RuleKind Tool
+Types.g/RuleKind: public string Value { get; }
+Types.g/RuleScope: public RuleScope(string value)
+Types.g/RuleScope: public bool Equals(RuleScope other)
+Types.g/RuleScope: public override bool Equals(object? obj)
+Types.g/RuleScope: public override int GetHashCode()
+Types.g/RuleScope: public override string ToString()
+Types.g/RuleScope: public static bool operator !=(RuleScope left, RuleScope right)
+Types.g/RuleScope: public static bool operator ==(RuleScope left, RuleScope right)
+Types.g/RuleScope: public static implicit operator RuleScope(string value)
+Types.g/RuleScope: public static readonly RuleScope Project
+Types.g/RuleScope: public static readonly RuleScope ProjectFile
+Types.g/RuleScope: public static readonly RuleScope Session
+Types.g/RuleScope: public static readonly RuleScope UserFile
+Types.g/RuleScope: public string Value { get; }
+Types.g/RulesChanged: public Ish.Harness.Types.RuleChange Change { get; set; } = default!
+Types.g/RulesChanged: public Ish.Harness.Types.SessionRule Rule { get; set; } = default!
 Types.g/RunAssignment: public Ish.Harness.Types.EvalCase Case { get; set; } = default!
 Types.g/RunAssignment: public long Index { get; set; }
 Types.g/RunAssignment: public string AssignmentId { get; set; } = default!
@@ -5046,8 +5991,37 @@ Types.g/SandboxGrepRequest: public bool? CaseSensitive { get; set; }
 Types.g/SandboxGrepRequest: public string Pattern { get; set; } = default!
 Types.g/SandboxGrepRequest: public string? Path { get; set; }
 Types.g/SandboxGrepResponse: public string Output { get; set; } = default!
+Types.g/SandboxLimit: public SandboxLimit(string value)
+Types.g/SandboxLimit: public bool Equals(SandboxLimit other)
+Types.g/SandboxLimit: public override bool Equals(object? obj)
+Types.g/SandboxLimit: public override int GetHashCode()
+Types.g/SandboxLimit: public override string ToString()
+Types.g/SandboxLimit: public static bool operator !=(SandboxLimit left, SandboxLimit right)
+Types.g/SandboxLimit: public static bool operator ==(SandboxLimit left, SandboxLimit right)
+Types.g/SandboxLimit: public static implicit operator SandboxLimit(string value)
+Types.g/SandboxLimit: public static readonly SandboxLimit CredentialsReadable
+Types.g/SandboxLimit: public static readonly SandboxLimit FileMetadataWritable
+Types.g/SandboxLimit: public static readonly SandboxLimit GitConfigWritable
+Types.g/SandboxLimit: public static readonly SandboxLimit HookProgramsWritable
+Types.g/SandboxLimit: public static readonly SandboxLimit IoUringReachable
+Types.g/SandboxLimit: public static readonly SandboxLimit KeysReadable
+Types.g/SandboxLimit: public static readonly SandboxLimit ProcessesReachable
+Types.g/SandboxLimit: public static readonly SandboxLimit UnixSocketsReachable
+Types.g/SandboxLimit: public string Value { get; }
 Types.g/SandboxLsRequest: public string? Path { get; set; }
 Types.g/SandboxLsResponse: public string Output { get; set; } = default!
+Types.g/SandboxMode: public SandboxMode(string value)
+Types.g/SandboxMode: public bool Equals(SandboxMode other)
+Types.g/SandboxMode: public override bool Equals(object? obj)
+Types.g/SandboxMode: public override int GetHashCode()
+Types.g/SandboxMode: public override string ToString()
+Types.g/SandboxMode: public static bool operator !=(SandboxMode left, SandboxMode right)
+Types.g/SandboxMode: public static bool operator ==(SandboxMode left, SandboxMode right)
+Types.g/SandboxMode: public static implicit operator SandboxMode(string value)
+Types.g/SandboxMode: public static readonly SandboxMode Off
+Types.g/SandboxMode: public static readonly SandboxMode Workspace
+Types.g/SandboxMode: public static readonly SandboxMode WorkspaceNetwork
+Types.g/SandboxMode: public string Value { get; }
 Types.g/SandboxProcessExecuteRequest: public bool? DisableCpuLimit { get; set; }
 Types.g/SandboxProcessExecuteRequest: public bool? DisableMemoryLimit { get; set; }
 Types.g/SandboxProcessExecuteRequest: public bool? KernelIsolation { get; set; }
@@ -5091,8 +6065,28 @@ Types.g/SandboxReadRequest: public long? Offset { get; set; }
 Types.g/SandboxReadRequest: public string Path { get; set; } = default!
 Types.g/SandboxReadResponse: public IReadOnlyList<Ish.Harness.Types.ContentPart>? Parts { get; set; }
 Types.g/SandboxReadResponse: public string Output { get; set; } = default!
+Types.g/SandboxReason: public SandboxReason(string value)
+Types.g/SandboxReason: public bool Equals(SandboxReason other)
+Types.g/SandboxReason: public override bool Equals(object? obj)
+Types.g/SandboxReason: public override int GetHashCode()
+Types.g/SandboxReason: public override string ToString()
+Types.g/SandboxReason: public static bool operator !=(SandboxReason left, SandboxReason right)
+Types.g/SandboxReason: public static bool operator ==(SandboxReason left, SandboxReason right)
+Types.g/SandboxReason: public static implicit operator SandboxReason(string value)
+Types.g/SandboxReason: public static readonly SandboxReason NetworkFilterMissing
+Types.g/SandboxReason: public static readonly SandboxReason NoBackend
+Types.g/SandboxReason: public static readonly SandboxReason ProbeFailed
+Types.g/SandboxReason: public static readonly SandboxReason UnsupportedPlatform
+Types.g/SandboxReason: public string Value { get; }
 Types.g/SandboxResolveRequest: public string Path { get; set; } = default!
 Types.g/SandboxResolveResponse: public string Path { get; set; } = default!
+Types.g/SandboxState: public IReadOnlyList<Ish.Harness.Types.SandboxLimit> Limits { get; set; } = default!
+Types.g/SandboxState: public IReadOnlyList<string> WriteRoots { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.ConfinementBackend Backend { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.FilesConfinement Files { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.NetworkConfinement Network { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.SandboxMode Mode { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.SandboxReason? Reason { get; set; }
 Types.g/SandboxToolsRequest: public Ish.Harness.Types.ToolToggles? ToolToggles { get; set; }
 Types.g/SandboxToolsRequest: public string? Tool { get; set; }
 Types.g/SandboxToolsResponse: public IReadOnlyList<Ish.Harness.Types.OperationToolDescriptor> Tools { get; set; } = default!
@@ -5141,6 +6135,20 @@ Types.g/ScratchpadSetRequest: public double? Timestamp { get; set; }
 Types.g/ScratchpadSetRequest: public object Value { get; set; } = default!
 Types.g/ScratchpadSetRequest: public string Key { get; set; } = default!
 Types.g/ScratchpadSetResponse: public object Stored { get; set; } = default!
+Types.g/SearchMatchKind: public SearchMatchKind(string value)
+Types.g/SearchMatchKind: public bool Equals(SearchMatchKind other)
+Types.g/SearchMatchKind: public override bool Equals(object? obj)
+Types.g/SearchMatchKind: public override int GetHashCode()
+Types.g/SearchMatchKind: public override string ToString()
+Types.g/SearchMatchKind: public static bool operator !=(SearchMatchKind left, SearchMatchKind right)
+Types.g/SearchMatchKind: public static bool operator ==(SearchMatchKind left, SearchMatchKind right)
+Types.g/SearchMatchKind: public static implicit operator SearchMatchKind(string value)
+Types.g/SearchMatchKind: public static readonly SearchMatchKind Prompt
+Types.g/SearchMatchKind: public static readonly SearchMatchKind Reply
+Types.g/SearchMatchKind: public static readonly SearchMatchKind Title
+Types.g/SearchMatchKind: public string Value { get; }
+Types.g/SearchSnippet: public IReadOnlyList<IReadOnlyList<long>> Matches { get; set; } = default!
+Types.g/SearchSnippet: public string Text { get; set; } = default!
 Types.g/SecurityCheckDomainRequest: public IReadOnlyList<string> AllowedDomains { get; set; } = default!
 Types.g/SecurityCheckDomainRequest: public bool? DefaultAllow { get; set; }
 Types.g/SecurityCheckDomainRequest: public string Url { get; set; } = default!
@@ -5326,26 +6334,101 @@ Types.g/ServerValidateRequestRequest: public string? TransferEncoding { get; set
 Types.g/ServerValidateRequestResponse: public bool Allowed { get; set; }
 Types.g/ServerValidateRequestResponse: public long Status { get; set; }
 Types.g/ServerValidateRequestResponse: public string? Error { get; set; }
+Types.g/SessionAddFolderRequest: public string Path { get; set; } = default!
+Types.g/SessionAddFolderResponse: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
+Types.g/SessionAddFolderResponse: public string? Cwd { get; set; }
 Types.g/SessionAnswerPermissionRequest: public Ish.Harness.Types.PermissionOptionId OptionId { get; set; } = default!
 Types.g/SessionAnswerPermissionRequest: public string RequestId { get; set; } = default!
+Types.g/SessionAnswerPlanRequest: public Ish.Harness.Types.ApprovedPlanMode? Mode { get; set; }
+Types.g/SessionAnswerPlanRequest: public Ish.Harness.Types.PlanDecision Decision { get; set; } = default!
+Types.g/SessionAnswerPlanRequest: public string RequestId { get; set; } = default!
+Types.g/SessionAnswerPlanRequest: public string? Text { get; set; }
+Types.g/SessionAnswerPlanResponse: public Ish.Harness.Types.PlanOutcome Outcome { get; set; } = default!
+Types.g/SessionAnswerQuestionRequest: public IReadOnlyList<string>? Selected { get; set; }
+Types.g/SessionAnswerQuestionRequest: public bool? Declined { get; set; }
+Types.g/SessionAnswerQuestionRequest: public string RequestId { get; set; } = default!
+Types.g/SessionAnswerQuestionRequest: public string? Text { get; set; }
+Types.g/SessionAnswerQuestionResponse: public Ish.Harness.Types.QuestionOutcome Outcome { get; set; } = default!
+Types.g/SessionChangesRequest: public bool? Diff { get; set; }
+Types.g/SessionChangesRequest: public string? CheckpointId { get; set; }
+Types.g/SessionChangesResponse: public IReadOnlyList<Ish.Harness.Types.ChangedFile> Files { get; set; } = default!
+Types.g/SessionChangesResponse: public IReadOnlyList<Ish.Harness.Types.PathReason> NotRecorded { get; set; } = default!
+Types.g/SessionChangesResponse: public Ish.Harness.Types.ChangesSince Since { get; set; } = default!
+Types.g/SessionChangesResponse: public bool Truncated { get; set; }
+Types.g/SessionCheckpoint: public IReadOnlyList<string> Interrupted { get; set; } = default!
+Types.g/SessionCheckpoint: public Ish.Harness.Types.CheckpointSource Source { get; set; } = default!
+Types.g/SessionCheckpoint: public Ish.Harness.Types.IncompleteRestore? RestoreIncomplete { get; set; }
+Types.g/SessionCheckpoint: public Ish.Harness.Types.RecordReason? Reason { get; set; }
+Types.g/SessionCheckpoint: public Ish.Harness.Types.RecordedFiles Files { get; set; } = default!
+Types.g/SessionCheckpoint: public long ChangedFiles { get; set; }
+Types.g/SessionCheckpoint: public long Number { get; set; }
+Types.g/SessionCheckpoint: public string CheckpointId { get; set; } = default!
+Types.g/SessionCheckpoint: public string CreatedAt { get; set; } = default!
+Types.g/SessionCheckpoint: public string PromptPreview { get; set; } = default!
+Types.g/SessionCheckpoint: public string? TurnId { get; set; }
+Types.g/SessionCheckpointsResponse: public IReadOnlyList<Ish.Harness.Types.SessionCheckpoint> Checkpoints { get; set; } = default!
+Types.g/SessionCheckpointsResponse: public Ish.Harness.Types.RecordReason? Reason { get; set; }
+Types.g/SessionCheckpointsResponse: public Ish.Harness.Types.RecordedFiles Files { get; set; } = default!
+Types.g/SessionCheckpointsResponse: public long FilesBytes { get; set; }
+Types.g/SessionClearCheckpointFilesRequest: public string? ThroughCheckpointId { get; set; }
+Types.g/SessionClearCheckpointFilesResponse: public long CheckpointsCleared { get; set; }
+Types.g/SessionClearCheckpointFilesResponse: public long FreedBytes { get; set; }
+Types.g/SessionClosed: public string Reason { get; set; } = default!
+Types.g/SessionCommand: public string Description { get; set; } = default!
+Types.g/SessionCommand: public string Kind { get; set; } = default!
+Types.g/SessionCommand: public string Name { get; set; } = default!
+Types.g/SessionCommand: public string? InputHint { get; set; }
+Types.g/SessionCompactRequest: public string? Instructions { get; set; }
+Types.g/SessionCompactResponse: public Ish.Harness.Types.CompactStatus Status { get; set; } = default!
+Types.g/SessionCompactResponse: public long ContextUsed { get; set; }
+Types.g/SessionCompactResponse: public long ContextUsedBefore { get; set; }
+Types.g/SessionCompactResponse: public long MessagesAfter { get; set; }
+Types.g/SessionCompactResponse: public long MessagesBefore { get; set; }
+Types.g/SessionCompactResponse: public string CompactionId { get; set; } = default!
 Types.g/SessionConfigResponse: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Options { get; set; } = default!
+Types.g/SessionDeleteRequest: public override string ToString()
+Types.g/SessionDeleteRequest: public string SessionId { get; set; } = default!
+Types.g/SessionDeleteResponse: public IReadOnlyList<Ish.Harness.Types.JobInfo> JobsNotEnded { get; set; } = default!
+Types.g/SessionDeleteResponse: public IReadOnlyList<string> Warnings { get; set; } = default!
 Types.g/SessionEndJobRequest: public string JobId { get; set; } = default!
 Types.g/SessionEndJobResponse: public long? ExitCode { get; set; }
 Types.g/SessionEndJobResponse: public string JobId { get; set; } = default!
 Types.g/SessionEndJobResponse: public string? Signal { get; set; }
+Types.g/SessionEnqueueRequest: public IReadOnlyList<Ish.Harness.Types.ContentPart> Parts { get; set; } = default!
+Types.g/SessionEnqueueRequest: public Ish.Harness.Types.MessageDelivery? Delivery { get; set; }
+Types.g/SessionEnqueueRequest: public string? MessageId { get; set; }
+Types.g/SessionEnqueueResponse: public Ish.Harness.Types.EnqueuedState State { get; set; } = default!
+Types.g/SessionEnqueueResponse: public bool Held { get; set; }
+Types.g/SessionEnqueueResponse: public long? Position { get; set; }
+Types.g/SessionEnqueueResponse: public string MessageId { get; set; } = default!
+Types.g/SessionEnqueueResponse: public string? TurnId { get; set; }
 Types.g/SessionEventsAdvanceRequest: public long? After { get; set; }
 Types.g/SessionEventsAdvanceRequest: public string Stream { get; set; } = default!
 Types.g/SessionEventsAdvanceResponse: public Ish.Harness.Types.CoreEvent? Event { get; set; }
 Types.g/SessionEventsAdvanceResponse: public long? Sequence { get; set; }
 Types.g/SessionEventsRequest: public long? AfterSequence { get; set; }
 Types.g/SessionEventsResponse: public string Stream { get; set; } = default!
+Types.g/SessionForkRequest: public string? CheckpointId { get; set; }
+Types.g/SessionForkResponse: public long LastSequence { get; set; }
+Types.g/SessionForkResponse: public string Files { get; set; } = default!
+Types.g/SessionForkResponse: public string SessionId { get; set; } = default!
+Types.g/SessionForkResponse: public string? Title { get; set; }
+Types.g/SessionForked: public string FromSessionId { get; set; } = default!
+Types.g/SessionForked: public string? CheckpointId { get; set; }
+Types.g/SessionHistoryRequest: public long? Before { get; set; }
+Types.g/SessionHistoryRequest: public long? Limit { get; set; }
+Types.g/SessionHistoryResponse: public IReadOnlyList<Ish.Harness.Types.CoreEvent> Events { get; set; } = default!
+Types.g/SessionHistoryResponse: public bool HasMore { get; set; }
+Types.g/SessionHistoryResponse: public long? FirstSequence { get; set; }
 Types.g/SessionHttpAddressResponse: public long Port { get; set; }
 Types.g/SessionHttpAddressResponse: public string Host { get; set; } = default!
 Types.g/SessionHttpAddressResponse: public string Url { get; set; } = default!
 Types.g/SessionHttpServerOptions: public bool? AllowPrivateMcpServers { get; set; }
 Types.g/SessionHttpServerOptions: public bool? AllowPrivateWebhooks { get; set; }
 Types.g/SessionHttpServerOptions: public bool? AllowSessionCwd { get; set; }
+Types.g/SessionHttpServerOptions: public bool? AllowSessionDelete { get; set; }
 Types.g/SessionHttpServerOptions: public bool? AllowStdioMcpServers { get; set; }
+Types.g/SessionHttpServerOptions: public bool? AllowUnconfined { get; set; }
 Types.g/SessionHttpServerOptions: public double? KeepaliveSeconds { get; set; }
 Types.g/SessionHttpServerOptions: public double? RequestTimeoutSeconds { get; set; }
 Types.g/SessionHttpServerOptions: public double? SessionIdleSeconds { get; set; }
@@ -5360,8 +6443,55 @@ Types.g/SessionHttpServerOptions: public string? AuthToken { get; set; }
 Types.g/SessionHttpServerOptions: public string? Host { get; set; }
 Types.g/SessionHttpServerOptions: public string? PublicBaseUrl { get; set; }
 Types.g/SessionHttpServerOptions: public string? WebhookUrl { get; set; }
-Types.g/SessionJobsResponse: public IReadOnlyList<Ish.Harness.Types.Job> Jobs { get; set; } = default!
+Types.g/SessionInfoChanged: public Ish.Harness.Types.TitleSource TitleSource { get; set; } = default!
+Types.g/SessionInfoChanged: public string Title { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<IReadOnlyList<long>> Hidden { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Config { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.FolderTrust> Trust { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<string> Excluded { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.CommandRules CommandRules { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.PendingRequests Pending { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.SandboxState Sandbox { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.SessionMode Mode { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.SessionOptionsInForce Options { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.SessionPlan? Plan { get; set; }
+Types.g/SessionInfoResponse: public Ish.Harness.Types.SessionUsage Usage { get; set; } = default!
+Types.g/SessionInfoResponse: public Ish.Harness.Types.TitleSource? TitleSource { get; set; }
+Types.g/SessionInfoResponse: public bool QueueHeld { get; set; }
+Types.g/SessionInfoResponse: public bool TurnRunning { get; set; }
+Types.g/SessionInfoResponse: public long FilesBytes { get; set; }
+Types.g/SessionInfoResponse: public long LastSequence { get; set; }
+Types.g/SessionInfoResponse: public long OutputsBytes { get; set; }
+Types.g/SessionInfoResponse: public string CreatedAt { get; set; } = default!
+Types.g/SessionInfoResponse: public string SessionId { get; set; } = default!
+Types.g/SessionInfoResponse: public string UpdatedAt { get; set; } = default!
+Types.g/SessionInfoResponse: public string? Cwd { get; set; }
+Types.g/SessionInfoResponse: public string? Title { get; set; }
+Types.g/SessionJobOutputRequest: public long? MaxBytes { get; set; }
+Types.g/SessionJobOutputRequest: public long? Position { get; set; }
+Types.g/SessionJobOutputRequest: public string JobId { get; set; } = default!
+Types.g/SessionJobOutputResponse: public Ish.Harness.Types.JobState State { get; set; } = default!
+Types.g/SessionJobOutputResponse: public bool End { get; set; }
+Types.g/SessionJobOutputResponse: public long FirstAvailable { get; set; }
+Types.g/SessionJobOutputResponse: public long NextPosition { get; set; }
+Types.g/SessionJobOutputResponse: public long Position { get; set; }
+Types.g/SessionJobOutputResponse: public long? ExitCode { get; set; }
+Types.g/SessionJobOutputResponse: public string Text { get; set; } = default!
+Types.g/SessionJobsResponse: public IReadOnlyList<Ish.Harness.Types.JobInfo> Jobs { get; set; } = default!
+Types.g/SessionListRequest: public long? Limit { get; set; }
+Types.g/SessionListRequest: public override string ToString()
+Types.g/SessionListRequest: public string? Cursor { get; set; }
+Types.g/SessionListRequest: public string? Cwd { get; set; }
+Types.g/SessionListResponse: public IReadOnlyList<Ish.Harness.Types.ListedSession> Sessions { get; set; } = default!
+Types.g/SessionListResponse: public string? NextCursor { get; set; }
 Types.g/SessionLoadRequest: public IReadOnlyList<Ish.Harness.Types.McpServerSpec>? McpServers { get; set; }
+Types.g/SessionLoadRequest: public IReadOnlyList<string>? AdditionalFolders { get; set; }
+Types.g/SessionLoadRequest: public Ish.Harness.Types.SandboxMode? Sandbox { get; set; }
+Types.g/SessionLoadRequest: public bool? Commands { get; set; }
+Types.g/SessionLoadRequest: public bool? Interactive { get; set; }
+Types.g/SessionLoadRequest: public bool? SettingsFiles { get; set; }
+Types.g/SessionLoadRequest: public double? AnswerTimeoutSeconds { get; set; }
 Types.g/SessionLoadRequest: public override string ToString()
 Types.g/SessionLoadRequest: public string SessionId { get; set; } = default!
 Types.g/SessionLoadRequest: public string? Cwd { get; set; }
@@ -5377,12 +6507,83 @@ Types.g/SessionMode: public static bool operator ==(SessionMode left, SessionMod
 Types.g/SessionMode: public static implicit operator SessionMode(string value)
 Types.g/SessionMode: public static readonly SessionMode Ask
 Types.g/SessionMode: public static readonly SessionMode Auto
+Types.g/SessionMode: public static readonly SessionMode Plan
 Types.g/SessionMode: public static readonly SessionMode Readonly
 Types.g/SessionMode: public string Value { get; }
+Types.g/SessionOptionsInForce: public IReadOnlyList<string> AdditionalFolders { get; set; } = default!
+Types.g/SessionOptionsInForce: public Ish.Harness.Types.SandboxMode Sandbox { get; set; } = default!
+Types.g/SessionOptionsInForce: public bool Commands { get; set; }
+Types.g/SessionOptionsInForce: public bool Interactive { get; set; }
+Types.g/SessionOptionsInForce: public bool SettingsFiles { get; set; }
+Types.g/SessionOptionsInForce: public double? AnswerTimeoutSeconds { get; set; }
+Types.g/SessionPlan: public Ish.Harness.Types.PlanState State { get; set; } = default!
+Types.g/SessionPlan: public Ish.Harness.Types.PlanUndecidedReason? Reason { get; set; }
+Types.g/SessionPlan: public Ish.Harness.Types.SessionMode? Mode { get; set; }
+Types.g/SessionPlan: public long Revision { get; set; }
+Types.g/SessionPlan: public string RequestId { get; set; } = default!
+Types.g/SessionPlan: public string Text { get; set; } = default!
+Types.g/SessionPlan: public string UpdatedAt { get; set; } = default!
+Types.g/SessionPreviewCheckpointRequest: public IReadOnlyList<string>? Paths { get; set; }
+Types.g/SessionPreviewCheckpointRequest: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
+Types.g/SessionPreviewCheckpointRequest: public string CheckpointId { get; set; } = default!
+Types.g/SessionPreviewCheckpointResponse: public IReadOnlyList<Ish.Harness.Types.PreviewedFile> Files { get; set; } = default!
+Types.g/SessionPreviewCheckpointResponse: public IReadOnlyList<string> Notes { get; set; } = default!
+Types.g/SessionPreviewCheckpointResponse: public Ish.Harness.Types.PreviewedConversation? Conversation { get; set; }
+Types.g/SessionPreviewCheckpointResponse: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
+Types.g/SessionPreviewCheckpointResponse: public bool JobsRunning { get; set; }
+Types.g/SessionPreviewCheckpointResponse: public string CheckpointId { get; set; } = default!
 Types.g/SessionPromptPartsRequest: public IReadOnlyList<Ish.Harness.Types.ContentPart> Parts { get; set; } = default!
 Types.g/SessionPromptPartsResponse: public string Stream { get; set; } = default!
 Types.g/SessionPromptRequest: public string Text { get; set; } = default!
 Types.g/SessionPromptResponse: public string Stream { get; set; } = default!
+Types.g/SessionQueueResponse: public IReadOnlyList<Ish.Harness.Types.QueuedMessage> Messages { get; set; } = default!
+Types.g/SessionQueueResponse: public Ish.Harness.Types.QueueHoldReason? Reason { get; set; }
+Types.g/SessionQueueResponse: public bool Held { get; set; }
+Types.g/SessionRemoveFolderRequest: public string Path { get; set; } = default!
+Types.g/SessionRemoveFolderResponse: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
+Types.g/SessionRemoveFolderResponse: public string? Cwd { get; set; }
+Types.g/SessionRemoveQueuedRequest: public string MessageId { get; set; } = default!
+Types.g/SessionRemoveRuleRequest: public string RuleId { get; set; } = default!
+Types.g/SessionRestoreCheckpointRequest: public IReadOnlyList<string>? Paths { get; set; }
+Types.g/SessionRestoreCheckpointRequest: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
+Types.g/SessionRestoreCheckpointRequest: public bool? IncludeCommandChanges { get; set; }
+Types.g/SessionRestoreCheckpointRequest: public string CheckpointId { get; set; } = default!
+Types.g/SessionResumeQueueResponse: public bool Held { get; set; }
+Types.g/SessionResumeQueueResponse: public string? TurnId { get; set; }
+Types.g/SessionRule: public IReadOnlyList<string>? Words { get; set; }
+Types.g/SessionRule: public Ish.Harness.Types.RuleEffect Effect { get; set; } = default!
+Types.g/SessionRule: public Ish.Harness.Types.RuleKind Kind { get; set; } = default!
+Types.g/SessionRule: public Ish.Harness.Types.RuleScope Scope { get; set; } = default!
+Types.g/SessionRule: public bool? Unconfined { get; set; }
+Types.g/SessionRule: public string CreatedAt { get; set; } = default!
+Types.g/SessionRule: public string RuleId { get; set; } = default!
+Types.g/SessionRule: public string Text { get; set; } = default!
+Types.g/SessionRule: public string? Command { get; set; }
+Types.g/SessionRule: public string? Cwd { get; set; }
+Types.g/SessionRule: public string? Folder { get; set; }
+Types.g/SessionRule: public string? Server { get; set; }
+Types.g/SessionRule: public string? Tool { get; set; }
+Types.g/SessionRulesResponse: public IReadOnlyList<Ish.Harness.Types.SessionRule> Rules { get; set; } = default!
+Types.g/SessionSearchMatch: public Ish.Harness.Types.SearchMatchKind Kind { get; set; } = default!
+Types.g/SessionSearchMatch: public Ish.Harness.Types.SearchSnippet Snippet { get; set; } = default!
+Types.g/SessionSearchMatch: public long? Sequence { get; set; }
+Types.g/SessionSearchRequest: public long? Limit { get; set; }
+Types.g/SessionSearchRequest: public long? SinceMs { get; set; }
+Types.g/SessionSearchRequest: public long? UntilMs { get; set; }
+Types.g/SessionSearchRequest: public override string ToString()
+Types.g/SessionSearchRequest: public string Query { get; set; } = default!
+Types.g/SessionSearchRequest: public string? Cursor { get; set; }
+Types.g/SessionSearchRequest: public string? Cwd { get; set; }
+Types.g/SessionSearchResponse: public IReadOnlyList<Ish.Harness.Types.SessionSearchResult> Results { get; set; } = default!
+Types.g/SessionSearchResponse: public bool Indexing { get; set; }
+Types.g/SessionSearchResponse: public bool? Scanned { get; set; }
+Types.g/SessionSearchResponse: public bool? Truncated { get; set; }
+Types.g/SessionSearchResponse: public string? NextCursor { get; set; }
+Types.g/SessionSearchResult: public IReadOnlyList<Ish.Harness.Types.SessionSearchMatch> Matches { get; set; } = default!
+Types.g/SessionSearchResult: public string SessionId { get; set; } = default!
+Types.g/SessionSearchResult: public string UpdatedAt { get; set; } = default!
+Types.g/SessionSearchResult: public string? Cwd { get; set; }
+Types.g/SessionSearchResult: public string? Title { get; set; }
 Types.g/SessionServeAcpRequest: public IReadOnlyList<string>? AuthEnvNames { get; set; }
 Types.g/SessionServeAcpRequest: public override string ToString()
 Types.g/SessionServeHttpRequest: public Ish.Harness.Types.SessionHttpServerOptions? Options { get; set; }
@@ -5395,12 +6596,43 @@ Types.g/SessionSetConfigRequest: public string Key { get; set; } = default!
 Types.g/SessionSetConfigResponse: public Ish.Harness.Types.ConfigOption Option { get; set; } = default!
 Types.g/SessionSetModeRequest: public Ish.Harness.Types.SessionMode Mode { get; set; } = default!
 Types.g/SessionSetModeResponse: public Ish.Harness.Types.SessionMode Mode { get; set; } = default!
+Types.g/SessionSetTitleRequest: public string Title { get; set; } = default!
+Types.g/SessionSetTitleResponse: public string Title { get; set; } = default!
+Types.g/SessionSetTrustRequest: public Ish.Harness.Types.TrustDecision Decision { get; set; } = default!
+Types.g/SessionSetTrustRequest: public string ContentHash { get; set; } = default!
+Types.g/SessionSetTrustRequest: public string Path { get; set; } = default!
+Types.g/SessionSetTrustResponse: public Ish.Harness.Types.TrustAsks Asks { get; set; } = default!
+Types.g/SessionSetTrustResponse: public Ish.Harness.Types.TrustState State { get; set; } = default!
+Types.g/SessionSetTrustResponse: public string Path { get; set; } = default!
+Types.g/SessionSetTrustResponse: public string SettingsPath { get; set; } = default!
+Types.g/SessionSetTrustResponse: public string? ContentHash { get; set; }
+Types.g/SessionSetTrustResponse: public string? Error { get; set; }
 Types.g/SessionStartRequest: public Ish.Harness.Types.AgentSessionOptions? Options { get; set; }
 Types.g/SessionStartRequest: public override string ToString()
 Types.g/SessionStartResponse: public long LastSequence { get; set; }
 Types.g/SessionStartResponse: public string SessionId { get; set; } = default!
 Types.g/SessionTrajectoryRequest: public string? Path { get; set; }
 Types.g/SessionTrajectoryResponse: public object Trajectory { get; set; } = default!
+Types.g/SessionTrustResponse: public IReadOnlyList<Ish.Harness.Types.FolderTrust> Folders { get; set; } = default!
+Types.g/SessionUpdateQueuedRequest: public IReadOnlyList<Ish.Harness.Types.ContentPart>? Parts { get; set; }
+Types.g/SessionUpdateQueuedRequest: public Ish.Harness.Types.MessageDelivery? Delivery { get; set; }
+Types.g/SessionUpdateQueuedRequest: public long? Position { get; set; }
+Types.g/SessionUpdateQueuedRequest: public string MessageId { get; set; } = default!
+Types.g/SessionUpdateQueuedResponse: public IReadOnlyList<Ish.Harness.Types.ContentPart> Parts { get; set; } = default!
+Types.g/SessionUpdateQueuedResponse: public Ish.Harness.Types.MessageDelivery Delivery { get; set; } = default!
+Types.g/SessionUpdateQueuedResponse: public long Position { get; set; }
+Types.g/SessionUpdateQueuedResponse: public string CreatedAt { get; set; } = default!
+Types.g/SessionUpdateQueuedResponse: public string MessageId { get; set; } = default!
+Types.g/SessionUsage: public bool ContextEstimated { get; set; }
+Types.g/SessionUsage: public double? SessionCostUsd { get; set; }
+Types.g/SessionUsage: public long? CachedTokens { get; set; }
+Types.g/SessionUsage: public long? ContextUsed { get; set; }
+Types.g/SessionUsage: public long? ContextWindow { get; set; }
+Types.g/SessionUsage: public long? InputTokens { get; set; }
+Types.g/SessionUsage: public long? OutputTokens { get; set; }
+Types.g/SessionWarning: public string Code { get; set; } = default!
+Types.g/SessionWarning: public string Message { get; set; } = default!
+Types.g/SessionWarning: public string? Path { get; set; }
 Types.g/ShellSettings: public bool GitFallbackIdentity { get; set; }
 Types.g/ShellSettings: public bool Noninteractive { get; set; }
 Types.g/ShellSettings: public double DefaultTimeoutSeconds { get; set; }
@@ -5803,6 +7035,10 @@ Types.g/StreamFormat: public static implicit operator StreamFormat(string value)
 Types.g/StreamFormat: public static readonly StreamFormat Ndjson
 Types.g/StreamFormat: public static readonly StreamFormat Sse
 Types.g/StreamFormat: public string Value { get; }
+Types.g/StreamRetry: public long Attempt { get; set; }
+Types.g/StreamRetry: public long DelayMs { get; set; }
+Types.g/StreamRetry: public long? Status { get; set; }
+Types.g/StreamRetry: public string Reason { get; set; } = default!
 Types.g/SubagentDefinition: public IReadOnlyList<object>? Subagents { get; set; }
 Types.g/SubagentDefinition: public IReadOnlyList<string>? Tools { get; set; }
 Types.g/SubagentDefinition: public bool? PassByReference { get; set; }
@@ -5928,12 +7164,25 @@ Types.g/TerminalStatus: public static readonly TerminalStatus Cancelled
 Types.g/TerminalStatus: public static readonly TerminalStatus Completed
 Types.g/TerminalStatus: public static readonly TerminalStatus Failed
 Types.g/TerminalStatus: public string Value { get; }
+Types.g/TextChunk: public long Attempt { get; set; }
+Types.g/TextChunk: public string Text { get; set; } = default!
 Types.g/TextPart: public string Text { get; set; } = default!
 Types.g/TextPart: public string Type { get; set; } = default!
 Types.g/TimeoutSettings: public double Connect { get; set; }
 Types.g/TimeoutSettings: public double Headers { get; set; }
 Types.g/TimeoutSettings: public double Idle { get; set; }
 Types.g/TimeoutSettings: public double? Total { get; set; }
+Types.g/TitleSource: public TitleSource(string value)
+Types.g/TitleSource: public bool Equals(TitleSource other)
+Types.g/TitleSource: public override bool Equals(object? obj)
+Types.g/TitleSource: public override int GetHashCode()
+Types.g/TitleSource: public override string ToString()
+Types.g/TitleSource: public static bool operator !=(TitleSource left, TitleSource right)
+Types.g/TitleSource: public static bool operator ==(TitleSource left, TitleSource right)
+Types.g/TitleSource: public static implicit operator TitleSource(string value)
+Types.g/TitleSource: public static readonly TitleSource Auto
+Types.g/TitleSource: public static readonly TitleSource User
+Types.g/TitleSource: public string Value { get; }
 Types.g/ToolAcceptsSecretPathRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/ToolAcceptsSecretPathRequest: public IReadOnlyList<string>? SecretInputPaths { get; set; }
 Types.g/ToolAcceptsSecretPathRequest: public object? Schema { get; set; }
@@ -5942,6 +7191,33 @@ Types.g/ToolAcceptsSecretPathResponse: public bool Accepted { get; set; }
 Types.g/ToolCall: public JsonObject Arguments { get; set; } = default!
 Types.g/ToolCall: public string Id { get; set; } = default!
 Types.g/ToolCall: public string Name { get; set; } = default!
+Types.g/ToolCallStatus: public ToolCallStatus(string value)
+Types.g/ToolCallStatus: public bool Equals(ToolCallStatus other)
+Types.g/ToolCallStatus: public override bool Equals(object? obj)
+Types.g/ToolCallStatus: public override int GetHashCode()
+Types.g/ToolCallStatus: public override string ToString()
+Types.g/ToolCallStatus: public static bool operator !=(ToolCallStatus left, ToolCallStatus right)
+Types.g/ToolCallStatus: public static bool operator ==(ToolCallStatus left, ToolCallStatus right)
+Types.g/ToolCallStatus: public static implicit operator ToolCallStatus(string value)
+Types.g/ToolCallStatus: public static readonly ToolCallStatus Cancelled
+Types.g/ToolCallStatus: public static readonly ToolCallStatus Completed
+Types.g/ToolCallStatus: public static readonly ToolCallStatus Failed
+Types.g/ToolCallStatus: public static readonly ToolCallStatus InProgress
+Types.g/ToolCallStatus: public static readonly ToolCallStatus Interrupted
+Types.g/ToolCallStatus: public string Value { get; }
+Types.g/ToolConfinement: public Ish.Harness.Types.FilesConfinement Files { get; set; } = default!
+Types.g/ToolConfinement: public Ish.Harness.Types.NetworkConfinement Network { get; set; } = default!
+Types.g/ToolEnd: public IReadOnlyList<Ish.Harness.Types.ToolLocation> Locations { get; set; } = default!
+Types.g/ToolEnd: public Ish.Harness.Types.FileDiff? Diff { get; set; }
+Types.g/ToolEnd: public Ish.Harness.Types.RefusedBy? Refused { get; set; }
+Types.g/ToolEnd: public Ish.Harness.Types.ToolCallStatus Status { get; set; } = default!
+Types.g/ToolEnd: public Ish.Harness.Types.ToolKind Kind { get; set; } = default!
+Types.g/ToolEnd: public object Result { get; set; } = default!
+Types.g/ToolEnd: public string Id { get; set; } = default!
+Types.g/ToolEnd: public string Name { get; set; } = default!
+Types.g/ToolEnd: public string? RawOutputPath { get; set; }
+Types.g/ToolEnd: public string? Signal { get; set; }
+Types.g/ToolEnd: public string? TerminalId { get; set; }
 Types.g/ToolErrorPolicy: public ToolErrorPolicy(string value)
 Types.g/ToolErrorPolicy: public bool Equals(ToolErrorPolicy other)
 Types.g/ToolErrorPolicy: public override bool Equals(object? obj)
@@ -5961,6 +7237,27 @@ Types.g/ToolFromDescriptorsResponse: public IReadOnlyList<Ish.Harness.Types.Oper
 Types.g/ToolInvocation: public JsonObject Arguments { get; set; } = default!
 Types.g/ToolInvocation: public string Name { get; set; } = default!
 Types.g/ToolInvocation: public string? Id { get; set; }
+Types.g/ToolKind: public ToolKind(string value)
+Types.g/ToolKind: public bool Equals(ToolKind other)
+Types.g/ToolKind: public override bool Equals(object? obj)
+Types.g/ToolKind: public override int GetHashCode()
+Types.g/ToolKind: public override string ToString()
+Types.g/ToolKind: public static bool operator !=(ToolKind left, ToolKind right)
+Types.g/ToolKind: public static bool operator ==(ToolKind left, ToolKind right)
+Types.g/ToolKind: public static implicit operator ToolKind(string value)
+Types.g/ToolKind: public static readonly ToolKind Delete
+Types.g/ToolKind: public static readonly ToolKind Edit
+Types.g/ToolKind: public static readonly ToolKind Execute
+Types.g/ToolKind: public static readonly ToolKind Fetch
+Types.g/ToolKind: public static readonly ToolKind Move
+Types.g/ToolKind: public static readonly ToolKind Other
+Types.g/ToolKind: public static readonly ToolKind Read
+Types.g/ToolKind: public static readonly ToolKind Search
+Types.g/ToolKind: public static readonly ToolKind SwitchMode
+Types.g/ToolKind: public static readonly ToolKind Think
+Types.g/ToolKind: public string Value { get; }
+Types.g/ToolLocation: public long? Line { get; set; }
+Types.g/ToolLocation: public string Path { get; set; } = default!
 Types.g/ToolNamesValidateRequest: public IReadOnlyList<object>? Tools { get; set; }
 Types.g/ToolNamesValidateRequest: public IReadOnlyList<string>? Names { get; set; }
 Types.g/ToolNamesValidateResponse: public bool Valid { get; set; }
@@ -5976,6 +7273,9 @@ Types.g/ToolOperationRequestResponse: public string Operation { get; set; } = de
 Types.g/ToolOperationResultRequest: public Ish.Harness.Types.OperationResultTool Tool { get; set; } = default!
 Types.g/ToolOperationResultRequest: public object? Data { get; set; }
 Types.g/ToolOperationResultResponse: public string? Text { get; set; }
+Types.g/ToolOutput: public bool Truncated { get; set; }
+Types.g/ToolOutput: public long Offset { get; set; }
+Types.g/ToolOutput: public string Text { get; set; } = default!
 Types.g/ToolParameters: public IReadOnlyList<string>? Required { get; set; }
 Types.g/ToolParameters: public bool? AdditionalProperties { get; set; }
 Types.g/ToolParameters: public object? Properties { get; set; }
@@ -5988,6 +7288,14 @@ Types.g/ToolSchemaFromSignatureRequest: public string? Name { get; set; }
 Types.g/ToolSchemaFromSignatureResponse: public object? ParametersSchema { get; set; }
 Types.g/ToolSchemaFromSignatureResponse: public string? Description { get; set; }
 Types.g/ToolSchemaFromSignatureResponse: public string? Name { get; set; }
+Types.g/ToolStart: public IReadOnlyList<Ish.Harness.Types.ToolLocation> Locations { get; set; } = default!
+Types.g/ToolStart: public Ish.Harness.Types.ToolConfinement? Confinement { get; set; }
+Types.g/ToolStart: public Ish.Harness.Types.ToolKind Kind { get; set; } = default!
+Types.g/ToolStart: public object Arguments { get; set; } = default!
+Types.g/ToolStart: public string Id { get; set; } = default!
+Types.g/ToolStart: public string Name { get; set; } = default!
+Types.g/ToolStart: public string Title { get; set; } = default!
+Types.g/ToolStart: public string? AllowedBy { get; set; }
 Types.g/ToolToggles: public bool? Context { get; set; }
 Types.g/ToolToggles: public bool? Delete { get; set; }
 Types.g/ToolToggles: public bool? EvalCode { get; set; }
@@ -5997,6 +7305,11 @@ Types.g/ToolToggles: public bool? Ls { get; set; }
 Types.g/ToolToggles: public bool? Planner { get; set; }
 Types.g/ToolToggles: public bool? Skills { get; set; }
 Types.g/ToolToggles: public bool? Subagents { get; set; }
+Types.g/ToolUpdate: public IReadOnlyList<Ish.Harness.Types.ToolLocation>? Locations { get; set; }
+Types.g/ToolUpdate: public Ish.Harness.Types.ToolCallStatus? Status { get; set; }
+Types.g/ToolUpdate: public Ish.Harness.Types.ToolOutput? Output { get; set; }
+Types.g/ToolUpdate: public string Id { get; set; } = default!
+Types.g/ToolUpdate: public string? TerminalId { get; set; }
 Types.g/TopicGrammar: public TopicGrammar(string value)
 Types.g/TopicGrammar: public bool Equals(TopicGrammar other)
 Types.g/TopicGrammar: public override bool Equals(object? obj)
@@ -6049,6 +7362,77 @@ Types.g/TransactionalSideEffectRunRequest: public string IntentId { get; set; } 
 Types.g/TransactionalSideEffectRunRequest: public string StepId { get; set; } = default!
 Types.g/TransactionalSideEffectRunRequest: public string ToolName { get; set; } = default!
 Types.g/TransactionalSideEffectRunRequest: public string? IdempotencyKey { get; set; }
+Types.g/TrustAsks: public IReadOnlyList<Ish.Harness.Types.AskedFile> Files { get; set; } = default!
+Types.g/TrustAsks: public IReadOnlyList<Ish.Harness.Types.AskedHook> Hooks { get; set; } = default!
+Types.g/TrustAsks: public IReadOnlyList<Ish.Harness.Types.AskedMcpServer> McpServers { get; set; } = default!
+Types.g/TrustAsks: public IReadOnlyList<string> AllowRules { get; set; } = default!
+Types.g/TrustAsks: public Ish.Harness.Types.AskedSandbox? Sandbox { get; set; }
+Types.g/TrustAsks: public Ish.Harness.Types.SessionMode? DefaultMode { get; set; }
+Types.g/TrustAsks: public string? Model { get; set; }
+Types.g/TrustDecision: public TrustDecision(string value)
+Types.g/TrustDecision: public bool Equals(TrustDecision other)
+Types.g/TrustDecision: public override bool Equals(object? obj)
+Types.g/TrustDecision: public override int GetHashCode()
+Types.g/TrustDecision: public override string ToString()
+Types.g/TrustDecision: public static bool operator !=(TrustDecision left, TrustDecision right)
+Types.g/TrustDecision: public static bool operator ==(TrustDecision left, TrustDecision right)
+Types.g/TrustDecision: public static implicit operator TrustDecision(string value)
+Types.g/TrustDecision: public static readonly TrustDecision Declined
+Types.g/TrustDecision: public static readonly TrustDecision Trusted
+Types.g/TrustDecision: public string Value { get; }
+Types.g/TrustState: public TrustState(string value)
+Types.g/TrustState: public bool Equals(TrustState other)
+Types.g/TrustState: public override bool Equals(object? obj)
+Types.g/TrustState: public override int GetHashCode()
+Types.g/TrustState: public override string ToString()
+Types.g/TrustState: public static bool operator !=(TrustState left, TrustState right)
+Types.g/TrustState: public static bool operator ==(TrustState left, TrustState right)
+Types.g/TrustState: public static implicit operator TrustState(string value)
+Types.g/TrustState: public static readonly TrustState Declined
+Types.g/TrustState: public static readonly TrustState None
+Types.g/TrustState: public static readonly TrustState Trusted
+Types.g/TrustState: public static readonly TrustState Untrusted
+Types.g/TrustState: public string Value { get; }
+Types.g/TurnEnd: public Ish.Harness.Types.ErrorReport? Error { get; set; }
+Types.g/TurnEnd: public Ish.Harness.Types.TurnStopReason StopReason { get; set; } = default!
+Types.g/TurnEnd: public JsonObject? Result { get; set; }
+Types.g/TurnEnd: public string TurnId { get; set; } = default!
+Types.g/TurnEnd: public string? Message { get; set; }
+Types.g/TurnSource: public TurnSource(string value)
+Types.g/TurnSource: public bool Equals(TurnSource other)
+Types.g/TurnSource: public override bool Equals(object? obj)
+Types.g/TurnSource: public override int GetHashCode()
+Types.g/TurnSource: public override string ToString()
+Types.g/TurnSource: public static bool operator !=(TurnSource left, TurnSource right)
+Types.g/TurnSource: public static bool operator ==(TurnSource left, TurnSource right)
+Types.g/TurnSource: public static implicit operator TurnSource(string value)
+Types.g/TurnSource: public static readonly TurnSource Command
+Types.g/TurnSource: public static readonly TurnSource Prompt
+Types.g/TurnSource: public static readonly TurnSource Queue
+Types.g/TurnSource: public string Value { get; }
+Types.g/TurnStart: public IReadOnlyList<Ish.Harness.Types.ContentPart> Prompt { get; set; } = default!
+Types.g/TurnStart: public Ish.Harness.Types.TurnSource Source { get; set; } = default!
+Types.g/TurnStart: public string TurnId { get; set; } = default!
+Types.g/TurnStart: public string? Command { get; set; }
+Types.g/TurnStart: public string? MessageId { get; set; }
+Types.g/TurnStopReason: public TurnStopReason(string value)
+Types.g/TurnStopReason: public bool Equals(TurnStopReason other)
+Types.g/TurnStopReason: public override bool Equals(object? obj)
+Types.g/TurnStopReason: public override int GetHashCode()
+Types.g/TurnStopReason: public override string ToString()
+Types.g/TurnStopReason: public static bool operator !=(TurnStopReason left, TurnStopReason right)
+Types.g/TurnStopReason: public static bool operator ==(TurnStopReason left, TurnStopReason right)
+Types.g/TurnStopReason: public static implicit operator TurnStopReason(string value)
+Types.g/TurnStopReason: public static readonly TurnStopReason Cancelled
+Types.g/TurnStopReason: public static readonly TurnStopReason ContextOverflow
+Types.g/TurnStopReason: public static readonly TurnStopReason EmptyFinal
+Types.g/TurnStopReason: public static readonly TurnStopReason EndTurn
+Types.g/TurnStopReason: public static readonly TurnStopReason Error
+Types.g/TurnStopReason: public static readonly TurnStopReason Interrupted
+Types.g/TurnStopReason: public static readonly TurnStopReason LengthError
+Types.g/TurnStopReason: public static readonly TurnStopReason MaxTurns
+Types.g/TurnStopReason: public static readonly TurnStopReason Refusal
+Types.g/TurnStopReason: public string Value { get; }
 Types.g/UnaryOperator: public UnaryOperator(string value)
 Types.g/UnaryOperator: public bool Equals(UnaryOperator other)
 Types.g/UnaryOperator: public override bool Equals(object? obj)
@@ -6060,6 +7444,7 @@ Types.g/UnaryOperator: public static implicit operator UnaryOperator(string valu
 Types.g/UnaryOperator: public static readonly UnaryOperator Exists
 Types.g/UnaryOperator: public static readonly UnaryOperator IsEmpty
 Types.g/UnaryOperator: public string Value { get; }
+Types.g/UnconfinedAsk: public string Reason { get; set; } = default!
 Types.g/UnfoldStrategy: public UnfoldStrategy(string value)
 Types.g/UnfoldStrategy: public bool Equals(UnfoldStrategy other)
 Types.g/UnfoldStrategy: public override bool Equals(object? obj)
@@ -6077,6 +7462,14 @@ Types.g/UsageCounts: public long CompletionTokens { get; set; }
 Types.g/UsageCounts: public long PromptTokens { get; set; }
 Types.g/UsageCounts: public long ReasoningTokens { get; set; }
 Types.g/UsageCounts: public long TotalTokens { get; set; }
+Types.g/UsageReport: public bool ContextEstimated { get; set; }
+Types.g/UsageReport: public double? CostUsd { get; set; }
+Types.g/UsageReport: public double? SessionCostUsd { get; set; }
+Types.g/UsageReport: public long? CachedTokens { get; set; }
+Types.g/UsageReport: public long? CompletionTokens { get; set; }
+Types.g/UsageReport: public long? ContextUsed { get; set; }
+Types.g/UsageReport: public long? ContextWindow { get; set; }
+Types.g/UsageReport: public long? PromptTokens { get; set; }
 Types.g/VerificationStatus: public VerificationStatus(string value)
 Types.g/VerificationStatus: public bool Equals(VerificationStatus other)
 Types.g/VerificationStatus: public override bool Equals(object? obj)
@@ -6279,32 +7672,53 @@ Types.g/WorkflowStepKeyRequest: public string StepName { get; set; } = default!
 Types.g/WorkflowStepKeyResponse: public string StepKey { get; set; } = default!
 Types.g/WorkflowSummary: public long StepCount { get; set; }
 Types.g/WorkflowSummary: public string WorkflowId { get; set; } = default!
+Types.g/WorkspaceFolder: public Ish.Harness.Types.FolderPresence State { get; set; } = default!
+Types.g/WorkspaceFolder: public string Path { get; set; } = default!
 Types.g: public abstract record Condition
 Types.g: public abstract record ContentPart
 Types.g: public abstract record StorageRequest
 Types.g: public readonly struct A2aDispatchStatus : IEquatable<A2aDispatchStatus>
 Types.g: public readonly struct AguiEventType : IEquatable<AguiEventType>
 Types.g: public readonly struct AguiReceiveStatus : IEquatable<AguiReceiveStatus>
+Types.g: public readonly struct ApprovedPlanMode : IEquatable<ApprovedPlanMode>
 Types.g: public readonly struct ArgumentKind : IEquatable<ArgumentKind>
 Types.g: public readonly struct ArgumentSlot : IEquatable<ArgumentSlot>
+Types.g: public readonly struct AskedMcpTransport : IEquatable<AskedMcpTransport>
 Types.g: public readonly struct BlackboardAction : IEquatable<BlackboardAction>
 Types.g: public readonly struct BudgetExitPolicy : IEquatable<BudgetExitPolicy>
 Types.g: public readonly struct CatalogFormat : IEquatable<CatalogFormat>
 Types.g: public readonly struct CatalogKind : IEquatable<CatalogKind>
+Types.g: public readonly struct ChangeAttribution : IEquatable<ChangeAttribution>
+Types.g: public readonly struct ChangeStatus : IEquatable<ChangeStatus>
+Types.g: public readonly struct CheckpointSource : IEquatable<CheckpointSource>
+Types.g: public readonly struct CommandRules : IEquatable<CommandRules>
+Types.g: public readonly struct CompactStatus : IEquatable<CompactStatus>
+Types.g: public readonly struct CompactionKind : IEquatable<CompactionKind>
+Types.g: public readonly struct CompactionTrigger : IEquatable<CompactionTrigger>
 Types.g: public readonly struct CompareOperator : IEquatable<CompareOperator>
 Types.g: public readonly struct ConditionOperator : IEquatable<ConditionOperator>
 Types.g: public readonly struct ConfigValueType : IEquatable<ConfigValueType>
+Types.g: public readonly struct ConfinementBackend : IEquatable<ConfinementBackend>
 Types.g: public readonly struct ConnectionMode : IEquatable<ConnectionMode>
 Types.g: public readonly struct ContextToolName : IEquatable<ContextToolName>
 Types.g: public readonly struct CoreEventKind : IEquatable<CoreEventKind>
 Types.g: public readonly struct CryptoBackend : IEquatable<CryptoBackend>
+Types.g: public readonly struct DeliveredAs : IEquatable<DeliveredAs>
+Types.g: public readonly struct DiffOmitted : IEquatable<DiffOmitted>
 Types.g: public readonly struct DriftPolicy : IEquatable<DriftPolicy>
+Types.g: public readonly struct EnqueuedState : IEquatable<EnqueuedState>
 Types.g: public readonly struct EntityType : IEquatable<EntityType>
+Types.g: public readonly struct FilesConfinement : IEquatable<FilesConfinement>
+Types.g: public readonly struct FolderPresence : IEquatable<FolderPresence>
 Types.g: public readonly struct GraphRunStatus : IEquatable<GraphRunStatus>
 Types.g: public readonly struct GuardReason : IEquatable<GuardReason>
 Types.g: public readonly struct GuardrailErrorType : IEquatable<GuardrailErrorType>
 Types.g: public readonly struct GuardrailStage : IEquatable<GuardrailStage>
 Types.g: public readonly struct HandlerOperation : IEquatable<HandlerOperation>
+Types.g: public readonly struct HookEvent : IEquatable<HookEvent>
+Types.g: public readonly struct HookOutcome : IEquatable<HookOutcome>
+Types.g: public readonly struct HookSource : IEquatable<HookSource>
+Types.g: public readonly struct HookState : IEquatable<HookState>
 Types.g: public readonly struct HostEntityType : IEquatable<HostEntityType>
 Types.g: public readonly struct HostOptionKind : IEquatable<HostOptionKind>
 Types.g: public readonly struct HostPrimitiveKind : IEquatable<HostPrimitiveKind>
@@ -6314,6 +7728,7 @@ Types.g: public readonly struct JobAction : IEquatable<JobAction>
 Types.g: public readonly struct JobState : IEquatable<JobState>
 Types.g: public readonly struct JobStatus : IEquatable<JobStatus>
 Types.g: public readonly struct JobTracking : IEquatable<JobTracking>
+Types.g: public readonly struct LeftReason : IEquatable<LeftReason>
 Types.g: public readonly struct LifecycleEvent : IEquatable<LifecycleEvent>
 Types.g: public readonly struct McpFailureKind : IEquatable<McpFailureKind>
 Types.g: public readonly struct McpResultActionKind : IEquatable<McpResultActionKind>
@@ -6322,8 +7737,11 @@ Types.g: public readonly struct McpTransport : IEquatable<McpTransport>
 Types.g: public readonly struct McpTransportAction : IEquatable<McpTransportAction>
 Types.g: public readonly struct McpTransportKind : IEquatable<McpTransportKind>
 Types.g: public readonly struct MessageClass : IEquatable<MessageClass>
+Types.g: public readonly struct MessageDelivery : IEquatable<MessageDelivery>
+Types.g: public readonly struct ModeReason : IEquatable<ModeReason>
 Types.g: public readonly struct ModelArgumentField : IEquatable<ModelArgumentField>
 Types.g: public readonly struct ModelProviderKind : IEquatable<ModelProviderKind>
+Types.g: public readonly struct NetworkConfinement : IEquatable<NetworkConfinement>
 Types.g: public readonly struct NodeKind : IEquatable<NodeKind>
 Types.g: public readonly struct ObservedEntityType : IEquatable<ObservedEntityType>
 Types.g: public readonly struct ObservedEvent : IEquatable<ObservedEvent>
@@ -6331,18 +7749,45 @@ Types.g: public readonly struct ObserverKind : IEquatable<ObserverKind>
 Types.g: public readonly struct OverflowPolicy : IEquatable<OverflowPolicy>
 Types.g: public readonly struct ParameterKind : IEquatable<ParameterKind>
 Types.g: public readonly struct PermissionOptionId : IEquatable<PermissionOptionId>
+Types.g: public readonly struct PermissionOptionKind : IEquatable<PermissionOptionKind>
+Types.g: public readonly struct PermissionOutcome : IEquatable<PermissionOutcome>
 Types.g: public readonly struct PersistenceHook : IEquatable<PersistenceHook>
+Types.g: public readonly struct PlanDecision : IEquatable<PlanDecision>
+Types.g: public readonly struct PlanEntryStatus : IEquatable<PlanEntryStatus>
+Types.g: public readonly struct PlanOptionId : IEquatable<PlanOptionId>
+Types.g: public readonly struct PlanOutcome : IEquatable<PlanOutcome>
+Types.g: public readonly struct PlanPriority : IEquatable<PlanPriority>
+Types.g: public readonly struct PlanState : IEquatable<PlanState>
 Types.g: public readonly struct PlanStepStatus : IEquatable<PlanStepStatus>
+Types.g: public readonly struct PlanUndecidedReason : IEquatable<PlanUndecidedReason>
 Types.g: public readonly struct PolicyCallbackAction : IEquatable<PolicyCallbackAction>
+Types.g: public readonly struct QuestionOutcome : IEquatable<QuestionOutcome>
 Types.g: public readonly struct QuestionType : IEquatable<QuestionType>
+Types.g: public readonly struct QueueChange : IEquatable<QueueChange>
+Types.g: public readonly struct QueueHoldReason : IEquatable<QueueHoldReason>
+Types.g: public readonly struct QueueReason : IEquatable<QueueReason>
 Types.g: public readonly struct ReconcileResolution : IEquatable<ReconcileResolution>
+Types.g: public readonly struct RecordReason : IEquatable<RecordReason>
+Types.g: public readonly struct RecordedFiles : IEquatable<RecordedFiles>
+Types.g: public readonly struct RefusedBy : IEquatable<RefusedBy>
 Types.g: public readonly struct RegisterScope : IEquatable<RegisterScope>
 Types.g: public readonly struct ResponseOutcome : IEquatable<ResponseOutcome>
+Types.g: public readonly struct RestoreAction : IEquatable<RestoreAction>
+Types.g: public readonly struct RestoreReadiness : IEquatable<RestoreReadiness>
+Types.g: public readonly struct RestoreScope : IEquatable<RestoreScope>
 Types.g: public readonly struct ResumeFinishStatus : IEquatable<ResumeFinishStatus>
 Types.g: public readonly struct ResumeOutcome : IEquatable<ResumeOutcome>
 Types.g: public readonly struct ResumeResolution : IEquatable<ResumeResolution>
 Types.g: public readonly struct RouteAction : IEquatable<RouteAction>
+Types.g: public readonly struct RuleChange : IEquatable<RuleChange>
+Types.g: public readonly struct RuleEffect : IEquatable<RuleEffect>
+Types.g: public readonly struct RuleKind : IEquatable<RuleKind>
+Types.g: public readonly struct RuleScope : IEquatable<RuleScope>
 Types.g: public readonly struct SafetyKind : IEquatable<SafetyKind>
+Types.g: public readonly struct SandboxLimit : IEquatable<SandboxLimit>
+Types.g: public readonly struct SandboxMode : IEquatable<SandboxMode>
+Types.g: public readonly struct SandboxReason : IEquatable<SandboxReason>
+Types.g: public readonly struct SearchMatchKind : IEquatable<SearchMatchKind>
 Types.g: public readonly struct ServerHandler : IEquatable<ServerHandler>
 Types.g: public readonly struct SessionMode : IEquatable<SessionMode>
 Types.g: public readonly struct SideEffectAction : IEquatable<SideEffectAction>
@@ -6364,8 +7809,15 @@ Types.g: public readonly struct SubagentRunMode : IEquatable<SubagentRunMode>
 Types.g: public readonly struct SubagentToolName : IEquatable<SubagentToolName>
 Types.g: public readonly struct TelemetryAction : IEquatable<TelemetryAction>
 Types.g: public readonly struct TerminalStatus : IEquatable<TerminalStatus>
+Types.g: public readonly struct TitleSource : IEquatable<TitleSource>
+Types.g: public readonly struct ToolCallStatus : IEquatable<ToolCallStatus>
 Types.g: public readonly struct ToolErrorPolicy : IEquatable<ToolErrorPolicy>
+Types.g: public readonly struct ToolKind : IEquatable<ToolKind>
 Types.g: public readonly struct TopicGrammar : IEquatable<TopicGrammar>
+Types.g: public readonly struct TrustDecision : IEquatable<TrustDecision>
+Types.g: public readonly struct TrustState : IEquatable<TrustState>
+Types.g: public readonly struct TurnSource : IEquatable<TurnSource>
+Types.g: public readonly struct TurnStopReason : IEquatable<TurnStopReason>
 Types.g: public readonly struct UnaryOperator : IEquatable<UnaryOperator>
 Types.g: public readonly struct UnfoldStrategy : IEquatable<UnfoldStrategy>
 Types.g: public readonly struct VerificationStatus : IEquatable<VerificationStatus>
@@ -6486,6 +7938,10 @@ Types.g: public sealed record ApprovalResumeSettleRequest
 Types.g: public sealed record ApprovalResumeSettleResponse
 Types.g: public sealed record ApprovalSnapshotPrepareRequest
 Types.g: public sealed record ApprovalSnapshotPrepareResponse
+Types.g: public sealed record AskedFile
+Types.g: public sealed record AskedHook
+Types.g: public sealed record AskedMcpServer
+Types.g: public sealed record AskedSandbox
 Types.g: public sealed record AsyncFleetCancelRequest
 Types.g: public sealed record AsyncFleetCancelResponse
 Types.g: public sealed record AsyncFleetCloseRequest
@@ -6548,6 +8004,7 @@ Types.g: public sealed record AsyncJobsUpdateClaimedResponse
 Types.g: public sealed record AsyncJobsUpdateRequest
 Types.g: public sealed record AsyncJobsUpdateResponse
 Types.g: public sealed record AttemptSettings
+Types.g: public sealed record AvailableCommands
 Types.g: public sealed record BlobMetadata
 Types.g: public sealed record Bm25AddRequest
 Types.g: public sealed record Bm25AddResponse
@@ -6571,7 +8028,14 @@ Types.g: public sealed record CaseCapture
 Types.g: public sealed record CaseChange
 Types.g: public sealed record CaseOutcome
 Types.g: public sealed record CaseResult
+Types.g: public sealed record ChangedFile
+Types.g: public sealed record ChangesSince
 Types.g: public sealed record ChatMessage
+Types.g: public sealed record CheckpointCreated
+Types.g: public sealed record CheckpointRestored
+Types.g: public sealed record CheckpointsChanged
+Types.g: public sealed record CompactionEnded
+Types.g: public sealed record CompactionStarted
 Types.g: public sealed record ConditionAll : Ish.Harness.Types.Condition
 Types.g: public sealed record ConditionAny : Ish.Harness.Types.Condition
 Types.g: public sealed record ConditionCompare : Ish.Harness.Types.Condition
@@ -6579,6 +8043,7 @@ Types.g: public sealed record ConditionNot : Ish.Harness.Types.Condition
 Types.g: public sealed record ConditionUnary : Ish.Harness.Types.Condition
 Types.g: public sealed record ConditionalBranch
 Types.g: public sealed record ConditionalEdges
+Types.g: public sealed record ConfigChanged
 Types.g: public sealed record ConfigOption
 Types.g: public sealed record ContextAgentToolsRequest
 Types.g: public sealed record ContextAgentToolsResponse
@@ -6754,6 +8219,7 @@ Types.g: public sealed record EnvFingerprintRequest
 Types.g: public sealed record EnvVerifyRequest
 Types.g: public sealed record EnvVerifyResponse
 Types.g: public sealed record EnvironmentFingerprint
+Types.g: public sealed record ErrorReport
 Types.g: public sealed record EvalAggregate
 Types.g: public sealed record EvalAggregateByTagRequest
 Types.g: public sealed record EvalAggregateByTagResponse
@@ -6862,8 +8328,13 @@ Types.g: public sealed record EventsUnsubscribeRequest
 Types.g: public sealed record EventsUnsubscribeResponse
 Types.g: public sealed record ExecutionClaim
 Types.g: public sealed record ExecutorSupport
+Types.g: public sealed record FileChange
+Types.g: public sealed record FileDiff
 Types.g: public sealed record FileEdit
+Types.g: public sealed record FilesChanged
 Types.g: public sealed record FleetSubagentRequest
+Types.g: public sealed record FolderTrust
+Types.g: public sealed record FoldersChanged
 Types.g: public sealed record FunctionSignature
 Types.g: public sealed record GraphNode
 Types.g: public sealed record GrepMatch
@@ -6880,6 +8351,7 @@ Types.g: public sealed record HandleCloseRequest
 Types.g: public sealed record HandleCloseResponse
 Types.g: public sealed record HandleReleaseRequest
 Types.g: public sealed record HandleReleaseResponse
+Types.g: public sealed record HookRun
 Types.g: public sealed record HostCallbackOpenRequest
 Types.g: public sealed record HostCallbackOpenResponse
 Types.g: public sealed record HostContextStore
@@ -6918,13 +8390,19 @@ Types.g: public sealed record IdGenerateResponse
 Types.g: public sealed record IdentifiedToolInvocation
 Types.g: public sealed record ImagePart : Ish.Harness.Types.ContentPart
 Types.g: public sealed record ImageSettings
+Types.g: public sealed record IncompleteRestore
 Types.g: public sealed record Job
+Types.g: public sealed record JobEnded
+Types.g: public sealed record JobInfo
+Types.g: public sealed record JobStarted
 Types.g: public sealed record JobUsage
 Types.g: public sealed record JsonlCase
+Types.g: public sealed record LeftPath
 Types.g: public sealed record LifecycleContext
 Types.g: public sealed record LifecycleObserver
 Types.g: public sealed record LifecycleRequest
 Types.g: public sealed record LineSlice
+Types.g: public sealed record ListedSession
 Types.g: public sealed record MailboxClaim
 Types.g: public sealed record MailboxMessage
 Types.g: public sealed record MailboxQuota
@@ -7021,6 +8499,7 @@ Types.g: public sealed record MetricsRecordErrorRequest
 Types.g: public sealed record MetricsRecordErrorResponse
 Types.g: public sealed record MetricsSnapshotRequest
 Types.g: public sealed record MetricsSnapshotResponse
+Types.g: public sealed record ModeChanged
 Types.g: public sealed record ModelArgumentCheckRequest
 Types.g: public sealed record ModelArgumentCheckResponse
 Types.g: public sealed record ModelCacheableTextRequest
@@ -7073,7 +8552,12 @@ Types.g: public sealed record OtlpScalar
 Types.g: public sealed record OutputCap
 Types.g: public sealed record OutputExtractStructuredJsonRequest
 Types.g: public sealed record OutputExtractStructuredJsonResponse
+Types.g: public sealed record PathReason
 Types.g: public sealed record PendingAction
+Types.g: public sealed record PendingRequests
+Types.g: public sealed record PermissionOption
+Types.g: public sealed record PermissionRequested
+Types.g: public sealed record PermissionResolved
 Types.g: public sealed record PermissionRule
 Types.g: public sealed record PermissionsCheckFileToolRequest
 Types.g: public sealed record PermissionsCheckFileToolResponse
@@ -7168,25 +8652,41 @@ Types.g: public sealed record PlanAgentToolsRequest
 Types.g: public sealed record PlanAgentToolsResponse
 Types.g: public sealed record PlanCreateRequest
 Types.g: public sealed record PlanCreateResponse
+Types.g: public sealed record PlanEntry
 Types.g: public sealed record PlanMarkdownRequest
 Types.g: public sealed record PlanMarkdownResponse
+Types.g: public sealed record PlanOption
+Types.g: public sealed record PlanPresented
+Types.g: public sealed record PlanResolved
 Types.g: public sealed record PlanStep
 Types.g: public sealed record PlanStepUpdate
+Types.g: public sealed record PlanSteps
 Types.g: public sealed record PlanStepsRequest
 Types.g: public sealed record PlanStepsResponse
 Types.g: public sealed record PlanUpdateRequest
 Types.g: public sealed record PlanUpdateResponse
 Types.g: public sealed record PolicyDecision
+Types.g: public sealed record PreviewedConversation
+Types.g: public sealed record PreviewedFile
 Types.g: public sealed record ProcessExecution
 Types.g: public sealed record PromptAssembleRequest
 Types.g: public sealed record PromptAssembleResponse
 Types.g: public sealed record QualityCase
 Types.g: public sealed record QualityCheck
+Types.g: public sealed record QuestionOption
+Types.g: public sealed record QuestionRequested
+Types.g: public sealed record QuestionResolved
+Types.g: public sealed record QueueChanged
+Types.g: public sealed record QueuedMessage
 Types.g: public sealed record ReasoningPart : Ish.Harness.Types.ContentPart
 Types.g: public sealed record RegisterAccessRule
 Types.g: public sealed record RemoteAgentRunRequest
 Types.g: public sealed record RemoteAgentRunResponse
+Types.g: public sealed record RestoredConversation
+Types.g: public sealed record RestoredCounts
+Types.g: public sealed record RestoredFiles
 Types.g: public sealed record ResumeClaim
+Types.g: public sealed record RulesChanged
 Types.g: public sealed record RunAssignment
 Types.g: public sealed record RunSpent
 Types.g: public sealed record RunVerification
@@ -7253,6 +8753,7 @@ Types.g: public sealed record SandboxReadRequest
 Types.g: public sealed record SandboxReadResponse
 Types.g: public sealed record SandboxResolveRequest
 Types.g: public sealed record SandboxResolveResponse
+Types.g: public sealed record SandboxState
 Types.g: public sealed record SandboxToolsRequest
 Types.g: public sealed record SandboxToolsResponse
 Types.g: public sealed record SandboxWasmExecuteRequest
@@ -7277,6 +8778,7 @@ Types.g: public sealed record ScratchpadNormalizeEntriesRequest
 Types.g: public sealed record ScratchpadNormalizeEntriesResponse
 Types.g: public sealed record ScratchpadSetRequest
 Types.g: public sealed record ScratchpadSetResponse
+Types.g: public sealed record SearchSnippet
 Types.g: public sealed record SecurityCheckDomainRequest
 Types.g: public sealed record SecurityCheckDomainResponse
 Types.g: public sealed record SecurityFindForgedSecretRequest
@@ -7325,29 +8827,84 @@ Types.g: public sealed record ServerValidateBindRequest
 Types.g: public sealed record ServerValidateBindResponse
 Types.g: public sealed record ServerValidateRequestRequest
 Types.g: public sealed record ServerValidateRequestResponse
+Types.g: public sealed record SessionAddFolderRequest
+Types.g: public sealed record SessionAddFolderResponse
 Types.g: public sealed record SessionAnswerPermissionRequest
 Types.g: public sealed record SessionAnswerPermissionResponse
+Types.g: public sealed record SessionAnswerPlanRequest
+Types.g: public sealed record SessionAnswerPlanResponse
+Types.g: public sealed record SessionAnswerQuestionRequest
+Types.g: public sealed record SessionAnswerQuestionResponse
 Types.g: public sealed record SessionCancelRequest
 Types.g: public sealed record SessionCancelResponse
+Types.g: public sealed record SessionChangesRequest
+Types.g: public sealed record SessionChangesResponse
+Types.g: public sealed record SessionCheckpoint
+Types.g: public sealed record SessionCheckpointsRequest
+Types.g: public sealed record SessionCheckpointsResponse
+Types.g: public sealed record SessionClearCheckpointFilesRequest
+Types.g: public sealed record SessionClearCheckpointFilesResponse
+Types.g: public sealed record SessionClosed
+Types.g: public sealed record SessionCommand
+Types.g: public sealed record SessionCompactRequest
+Types.g: public sealed record SessionCompactResponse
 Types.g: public sealed record SessionConfigRequest
 Types.g: public sealed record SessionConfigResponse
+Types.g: public sealed record SessionDeleteRequest
+Types.g: public sealed record SessionDeleteResponse
 Types.g: public sealed record SessionEndJobRequest
 Types.g: public sealed record SessionEndJobResponse
+Types.g: public sealed record SessionEnqueueRequest
+Types.g: public sealed record SessionEnqueueResponse
 Types.g: public sealed record SessionEventsAdvanceRequest
 Types.g: public sealed record SessionEventsAdvanceResponse
 Types.g: public sealed record SessionEventsRequest
 Types.g: public sealed record SessionEventsResponse
+Types.g: public sealed record SessionForkRequest
+Types.g: public sealed record SessionForkResponse
+Types.g: public sealed record SessionForked
+Types.g: public sealed record SessionHistoryRequest
+Types.g: public sealed record SessionHistoryResponse
 Types.g: public sealed record SessionHttpAddressRequest
 Types.g: public sealed record SessionHttpAddressResponse
 Types.g: public sealed record SessionHttpServerOptions
+Types.g: public sealed record SessionInfoChanged
+Types.g: public sealed record SessionInfoRequest
+Types.g: public sealed record SessionInfoResponse
+Types.g: public sealed record SessionJobOutputRequest
+Types.g: public sealed record SessionJobOutputResponse
 Types.g: public sealed record SessionJobsRequest
 Types.g: public sealed record SessionJobsResponse
+Types.g: public sealed record SessionListRequest
+Types.g: public sealed record SessionListResponse
 Types.g: public sealed record SessionLoadRequest
 Types.g: public sealed record SessionLoadResponse
+Types.g: public sealed record SessionOptionsInForce
+Types.g: public sealed record SessionPlan
+Types.g: public sealed record SessionPreviewCheckpointRequest
+Types.g: public sealed record SessionPreviewCheckpointResponse
 Types.g: public sealed record SessionPromptPartsRequest
 Types.g: public sealed record SessionPromptPartsResponse
 Types.g: public sealed record SessionPromptRequest
 Types.g: public sealed record SessionPromptResponse
+Types.g: public sealed record SessionQueueRequest
+Types.g: public sealed record SessionQueueResponse
+Types.g: public sealed record SessionRemoveFolderRequest
+Types.g: public sealed record SessionRemoveFolderResponse
+Types.g: public sealed record SessionRemoveQueuedRequest
+Types.g: public sealed record SessionRemoveQueuedResponse
+Types.g: public sealed record SessionRemoveRuleRequest
+Types.g: public sealed record SessionRemoveRuleResponse
+Types.g: public sealed record SessionRestoreCheckpointRequest
+Types.g: public sealed record SessionResumeQueueRequest
+Types.g: public sealed record SessionResumeQueueResponse
+Types.g: public sealed record SessionRule
+Types.g: public sealed record SessionRulesRequest
+Types.g: public sealed record SessionRulesResponse
+Types.g: public sealed record SessionSearchMatch
+Types.g: public sealed record SessionSearchRequest
+Types.g: public sealed record SessionSearchResponse
+Types.g: public sealed record SessionSearchResult
 Types.g: public sealed record SessionServeAcpRequest
 Types.g: public sealed record SessionServeAcpResponse
 Types.g: public sealed record SessionServeHttpRequest
@@ -7356,10 +8913,20 @@ Types.g: public sealed record SessionSetConfigRequest
 Types.g: public sealed record SessionSetConfigResponse
 Types.g: public sealed record SessionSetModeRequest
 Types.g: public sealed record SessionSetModeResponse
+Types.g: public sealed record SessionSetTitleRequest
+Types.g: public sealed record SessionSetTitleResponse
+Types.g: public sealed record SessionSetTrustRequest
+Types.g: public sealed record SessionSetTrustResponse
 Types.g: public sealed record SessionStartRequest
 Types.g: public sealed record SessionStartResponse
 Types.g: public sealed record SessionTrajectoryRequest
 Types.g: public sealed record SessionTrajectoryResponse
+Types.g: public sealed record SessionTrustRequest
+Types.g: public sealed record SessionTrustResponse
+Types.g: public sealed record SessionUpdateQueuedRequest
+Types.g: public sealed record SessionUpdateQueuedResponse
+Types.g: public sealed record SessionUsage
+Types.g: public sealed record SessionWarning
 Types.g: public sealed record ShellSettings
 Types.g: public sealed record SideEffectIntent
 Types.g: public sealed record SignatureParameter
@@ -7433,6 +9000,7 @@ Types.g: public sealed record StoredSideEffectIntent
 Types.g: public sealed record StreamDemandValidateRequest
 Types.g: public sealed record StreamDemandValidateResponse
 Types.g: public sealed record StreamFailure
+Types.g: public sealed record StreamRetry
 Types.g: public sealed record SubagentDefinition
 Types.g: public sealed record SubagentDefinitionNormalizeRequest
 Types.g: public sealed record SubagentDefinitionNormalizeResponse
@@ -7454,15 +9022,19 @@ Types.g: public sealed record SubagentTaskVirtualizedReferenceResponse
 Types.g: public sealed record SubagentTool
 Types.g: public sealed record TagGroup
 Types.g: public sealed record TelemetryTags
+Types.g: public sealed record TextChunk
 Types.g: public sealed record TextPart : Ish.Harness.Types.ContentPart
 Types.g: public sealed record TimeoutSettings
 Types.g: public sealed record ToolAcceptsSecretPathRequest
 Types.g: public sealed record ToolAcceptsSecretPathResponse
 Types.g: public sealed record ToolCall
+Types.g: public sealed record ToolConfinement
+Types.g: public sealed record ToolEnd
 Types.g: public sealed record ToolExecutionMetadataNormalizeRequest
 Types.g: public sealed record ToolExecutionMetadataNormalizeResponse
 Types.g: public sealed record ToolFromDescriptorsResponse
 Types.g: public sealed record ToolInvocation
+Types.g: public sealed record ToolLocation
 Types.g: public sealed record ToolNamesValidateRequest
 Types.g: public sealed record ToolNamesValidateResponse
 Types.g: public sealed record ToolOpenaiToolRequest
@@ -7471,10 +9043,13 @@ Types.g: public sealed record ToolOperationRequestRequest
 Types.g: public sealed record ToolOperationRequestResponse
 Types.g: public sealed record ToolOperationResultRequest
 Types.g: public sealed record ToolOperationResultResponse
+Types.g: public sealed record ToolOutput
 Types.g: public sealed record ToolParameters
 Types.g: public sealed record ToolSchemaFromSignatureRequest
 Types.g: public sealed record ToolSchemaFromSignatureResponse
+Types.g: public sealed record ToolStart
 Types.g: public sealed record ToolToggles
+Types.g: public sealed record ToolUpdate
 Types.g: public sealed record TraceContext
 Types.g: public sealed record TraceContextChildRequest
 Types.g: public sealed record TraceContextChildResponse
@@ -7491,7 +9066,12 @@ Types.g: public sealed record TraceSummary
 Types.g: public sealed record TraceTrajectoryRequest
 Types.g: public sealed record TraceTrajectoryResponse
 Types.g: public sealed record TransactionalSideEffectRunRequest
+Types.g: public sealed record TrustAsks
+Types.g: public sealed record TurnEnd
+Types.g: public sealed record TurnStart
+Types.g: public sealed record UnconfinedAsk
 Types.g: public sealed record UsageCounts
+Types.g: public sealed record UsageReport
 Types.g: public sealed record Warning
 Types.g: public sealed record WebFetchPageRequest
 Types.g: public sealed record WebFetchPageResponse
@@ -7549,3 +9129,4 @@ Types.g: public sealed record WorkflowStepInputMatchesResponse
 Types.g: public sealed record WorkflowStepKeyRequest
 Types.g: public sealed record WorkflowStepKeyResponse
 Types.g: public sealed record WorkflowSummary
+Types.g: public sealed record WorkspaceFolder

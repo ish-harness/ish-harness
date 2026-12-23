@@ -1,47 +1,91 @@
 //! The wired session runtime (0.2.1, F): several concurrent sessions per process, each with a
-//! durable event log, controls that act on a running turn, modes, per-session "always" decisions,
+//! durable event log, controls that act on a running turn, modes, permission rules,
 //! config options, background jobs and session-scoped MCP servers.
 //!
 //! Every adapter (ACP, the HTTP/SSE servers, the SDK streaming API) is a thin layer over
 //! [`SessionHost`] and [`Session`].
 
+mod call;
+mod checkpoints;
+#[cfg(test)]
+mod checkpoints_tests;
+pub mod commands;
+mod compact;
 mod delegate;
+mod deletes;
+mod fork;
 pub mod gate;
+mod history;
+mod hook_runs;
+mod in_force;
+mod info;
+mod job_output;
 pub mod jobs;
+pub(crate) mod live_output;
 pub mod mcp;
+pub mod meter;
+#[cfg(test)]
+mod meter_tests;
 mod open_mark;
+mod operations;
+pub(crate) use operations::built;
+#[cfg_attr(not(test), allow(dead_code))]
+mod questions;
+// No plan is presented yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod plan;
+// Questions and plans are not asked yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod pause;
+mod permissions;
 #[cfg(test)]
 pub(crate) mod process_jobs;
+mod queue;
+mod queue_ops;
+pub mod rules;
+mod sandbox;
+pub mod search;
 mod sign_in;
 pub mod store;
 pub mod supervised_jobs;
+mod title;
+pub mod trust;
 mod turn;
+pub mod user_hooks;
 
+pub use call::{call, call_host};
+pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
+pub(crate) use queue_ops::with_origin;
+pub use sandbox::{sandbox_option, CommandPlaces};
 pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
     SessionStore, SessionSummary,
 };
 pub use supervised_jobs::SupervisedJobs;
-pub(crate) use turn::ChildEdits;
 pub use turn::{current_scope, forward_child_event, SessionScope};
+pub(crate) use turn::{is_prompt_cancelled, ChildEdits};
 
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
-use futures::FutureExt as _;
+use ish_caps::session_outputs::SessionOutputs;
 use ish_data_plane::events::{
-    kind, ConfigOption, ContentPart, CoreEvent, HistoryView, JobInfo, McpServerSpec, Mode,
-    SessionOptions, UiError, UiErrorCode,
+    kind, payload, CompactStatus, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind,
+    JobInfo, McpServerSpec, Mode, ModeReason, PermissionResolved, RefusedBy, SandboxMode,
+    SessionDeleted, SessionOptions, SessionSettings, SettingsChange, UiError, UiErrorCode,
 };
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
+use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PlanDecision, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -76,9 +120,18 @@ pub trait TurnHooks: Send + Sync {
 /// The session's current settings, handed to the factory for each turn.
 pub struct TurnBuild<'a> {
     pub session_id: &'a str,
+    /// Where the turn's sandbox stores full outputs.
+    pub outputs: SessionOutputs,
     pub mode: Mode,
     pub config: &'a BTreeMap<String, Value>,
     pub cwd: Option<&'a str>,
+    /// The folders added to `cwd`.
+    pub folders: &'a [String],
+    pub settings: SessionSettings,
+    /// What the session asked for as its sandbox; `None`: what the settings say.
+    pub sandbox: Option<SandboxMode>,
+    /// Whether the sandbox may be turned off, and a command may ask to run outside it.
+    pub unconfined_allowed: bool,
     /// `SessionOptions.agent` (ish-server sessions).
     pub agent: Option<&'a Value>,
     /// The ACP client's `fs` / `terminal` delegation, when the client advertised it.
@@ -88,6 +141,8 @@ pub struct TurnBuild<'a> {
     pub closing: CancellationToken,
     /// The turn's own token: cancelled with the turn, and cancelling it cancels the turn.
     pub cancel: CancellationToken,
+    /// Who sent the message the turn is for ([`crate::http_api::ApiRequest::origin`]); `None`: the host itself.
+    pub origin: Option<&'a Value>,
 }
 
 impl<'a> TurnBuild<'a> {
@@ -96,40 +151,96 @@ impl<'a> TurnBuild<'a> {
     pub fn new(session_id: &'a str, mode: Mode, config: &'a BTreeMap<String, Value>) -> Self {
         Self {
             session_id,
+            outputs: SessionOutputs::new(None, session_id),
             mode,
             config,
             cwd: None,
+            folders: &[],
+            settings: SessionSettings::default(),
+            sandbox: None,
+            unconfined_allowed: true,
             agent: None,
             client: None,
             closing: CancellationToken::new(),
             cancel: CancellationToken::new(),
+            origin: None,
         }
     }
+}
+
+/// What a load changes of a stored session; what it does not name stays as it is stored.
+#[derive(Debug, Clone, Default)]
+pub struct LoadOptions {
+    /// The folder the session works in from now on; its MCP servers start there.
+    pub cwd: Option<String>,
+    /// `None`: the saved definitions; `Some(empty)`: none; `Some(list)`: replace and save.
+    pub mcp_servers: Option<Vec<McpServerSpec>>,
+    pub settings: SettingsChange,
+}
+
+impl From<Option<Vec<McpServerSpec>>> for LoadOptions {
+    fn from(mcp_servers: Option<Vec<McpServerSpec>>) -> Self {
+        Self {
+            mcp_servers,
+            ..Self::default()
+        }
+    }
+}
+
+/// The session a factory is asked about, as it is now.
+#[derive(Clone, Default)]
+pub struct SessionContext {
+    /// `None` before the session has an id.
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+    /// The folders added to `cwd`.
+    pub folders: Vec<String>,
+    pub mode: Option<Mode>,
+    pub config: BTreeMap<String, Value>,
+    pub settings: SessionSettings,
+    /// What the session asked for as its sandbox; `None`: what the settings say.
+    pub sandbox: Option<SandboxMode>,
+    /// Whether the sandbox may be turned off, and a command may ask to run outside it.
+    pub unconfined_allowed: bool,
+    /// The ACP client's files and terminals, when it advertised them.
+    pub client: Option<Arc<dyn ClientBackend>>,
 }
 
 /// Builds the agent for each turn from the session's settings (model id, effort, mode, ...). The
 /// config options, defaults and allowed values come from the factory; an option set on the session
 /// reaches the next turn here.
 pub trait SessionFactory: Send + Sync {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
+    /// Makes the agent and nothing else: no request, no file, no counter. A build may be thrown
+    /// away without a turn: the first message of a sender the session does not know builds once,
+    /// only to learn which secrets to hide in it, and an approved plan builds the turn again.
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
-    /// `available_commands` for a new or loaded session.
-    fn available_commands(&self) -> Vec<Value> {
-        Vec::new()
+    /// Where the commands of a session work.
+    fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
+        CommandPlaces::default()
+    }
+    /// What the slash commands of a session work with. Asked for each message and command.
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
+        Arc::new(commands::NoWorkspace)
     }
     /// The credential environment variables the provider reads (ACP `authMethods`).
     fn auth_env_names(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The program's own sign-in, when it has one.
+    fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
+        None
+    }
     /// The name of the host functions its turns call, when it has any.
     fn functions(&self) -> Option<String> {
         None
     }
-    /// The program's own sign-in, when it has one.
-    fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
-        None
+    /// The name under which a rule kept for a project about a function of the application is kept and found again:
+    /// applications of one name share such rules in a folder.
+    fn rules_owner(&self) -> String {
+        self.agent_info().0
     }
     /// `(name, version)` for ACP `agentInfo`.
     fn agent_info(&self) -> (String, String) {
@@ -145,12 +256,50 @@ pub trait SessionFactory: Send + Sync {
     fn default_mode(&self) -> Mode {
         Mode::Auto
     }
+    /// The folder its tools work in, for the permission rules and the settings files; `None`: the process's. `Err`:
+    /// they work in no single one.
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        Ok(cwd.map(PathBuf::from))
+    }
+    /// The user's settings file; `None`: `settings.json` beside the session store.
+    fn settings_file(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Whether the program was started with a value of its own for `key` (`mode`, or the key of a config option), which
+    /// then counts before the settings files.
+    fn given(&self, _key: &str) -> bool {
+        false
+    }
+    /// Variables that hold a secret besides [`Self::auth_env_names`]: no hook and no command gets them.
+    fn secret_env_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The start options a session has where its own options say nothing.
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings::default()
+    }
+    /// The secrets the agent is given: provider keys, the values of its secret variables. Asked for
+    /// when a session starts or is loaded and at each turn; they are hidden in what is stored and
+    /// shown, and are not stored themselves.
+    fn secrets(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The longest time the user may take to answer a permission request, a question or a plan,
+    /// which is also the time they have when the session's options name none; `None`: as long as
+    /// they want. The call gets [`pause::no_answer`] then, and the turn goes on.
+    fn longest_answer_wait(&self) -> Option<Duration> {
+        None
+    }
     /// Whether closing a session ends its background jobs (false in an isolated sandbox).
     fn end_jobs_on_close(&self) -> bool {
         true
     }
+    /// Called when session `id` opens (new or loaded), before anything runs in it, and when it moves to another
+    /// folder: the place to settle where `cwd` lies, which a later turn must not look up anew.
+    fn session_opened(&self, _id: &str, _cwd: Option<&str>) {}
     /// Called once session `id` was deleted (closed, its log and state being removed): the place
-    /// to remove what the factory kept for it, such as its stored tool-output folder.
+    /// to remove what the factory kept for it besides (its stored tool outputs are gone).
+    /// It can be called twice for one id: a delete that was stopped is finished later.
     fn session_deleted(&self, _id: &str) {}
     /// Called once a live session `id` closed, whatever closed it (the idle expiry included):
     /// the place to drop what the factory keeps only while a session is live.
@@ -166,6 +315,10 @@ pub trait SessionFactory: Send + Sync {
         _mcp_servers: &[McpServerSpec],
     ) -> Result<Option<String>, UiError> {
         Ok(cwd.map(str::to_string))
+    }
+    /// The same policy on a folder that is added to a session's working directory.
+    fn admit_folder(&self, _path: &str) -> Result<(), UiError> {
+        Ok(())
     }
 }
 
@@ -227,12 +380,16 @@ pub(crate) struct HostInner {
     /// One async lock per session id being loaded or deleted, with the number of callers that hold
     /// or wait for it; an entry exists exactly while that number is above zero.
     load_locks: Mutex<HashMap<String, LoadLock>>,
+    /// The deleted sessions whose log is kept for its last readers.
+    read_out: Mutex<HashSet<String>>,
     /// Answers of creates and loads sent to their callers.
     #[cfg(test)]
     answers: AtomicUsize,
     /// Held by the work of a session that outlives the host's handles (a turn, a close): the
     /// host counts as running, and keeps its sessions, until that work ended.
     life: Weak<HostLife>,
+    /// The searches that may run now.
+    searches: Arc<tokio::sync::Semaphore>,
 }
 
 struct LoadLock {
@@ -241,6 +398,9 @@ struct LoadLock {
 }
 
 /// Many sessions, one store.
+///
+/// Dropping the last handle waits for nothing: a turn or a close that runs keeps the host, and its sessions from any
+/// other host, until it ended. To open them again at once, close them first ([`Self::shutdown`]).
 #[derive(Clone)]
 pub struct SessionHost {
     inner: Arc<HostInner>,
@@ -286,7 +446,7 @@ impl HostInner {
     /// process ends, however it ends.
     fn claim_open(&self, id: &str) -> Result<Option<open_mark::OpenMark>, UiError> {
         let open_in = |whom: String, pid: Option<i64>| {
-            UiError::invalid_request(format!(
+            UiError::conflict(format!(
                 "session '{id}' is open in {whom}: close it there first"
             ))
             .with_details(json!({ "session_id": id, "owner_pid": pid }))
@@ -367,6 +527,17 @@ fn owner_runs(owner: &SessionOwner) -> bool {
     }
 }
 
+/// Told of a request for the user (`permission_requested`, `question_requested`, `plan_presented`)
+/// once it is stored. It runs under the session's locks: it must not wait nor call the session.
+pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
+
+/// A notice a session tells of its requests.
+struct Notified {
+    notice: Weak<RequestNotice>,
+    /// The end of the log when it was given, while the requests open there could not be read.
+    unread: Option<u64>,
+}
+
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
 #[derive(Clone)]
@@ -384,6 +555,13 @@ pub struct ClientOrigin {
     /// Kept until the create or load has ended, however long its caller waited for it: a server
     /// counts the session it is making against its cap for that long.
     pub keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Cancelled when the server closes: a create or load in progress stops waiting for MCP
+    /// servers and hooks.
+    pub stop: CancellationToken,
+    /// The client may turn the sandbox off, and let a command run outside it.
+    pub allow_unconfined: bool,
+    /// The client may answer for a project: trust its settings, keep a rule for it.
+    pub allow_trust: bool,
 }
 
 impl ClientOrigin {
@@ -393,8 +571,24 @@ impl ClientOrigin {
             admit: Arc::new(|_| Box::pin(async { Ok(()) })),
             mcp_guard: None,
             keep: None,
+            stop: CancellationToken::new(),
+            allow_unconfined: true,
+            allow_trust: true,
         }
     }
+}
+
+/// Whether the caller's sessions may run commands outside the sandbox. `asked`: the sandbox it
+/// wants.
+fn may_run_unconfined(
+    origin: Option<&ClientOrigin>,
+    asked: Option<SandboxMode>,
+) -> Result<bool, UiError> {
+    let allowed = origin.is_none_or(|origin| origin.allow_unconfined);
+    if !allowed && asked == Some(SandboxMode::Off) {
+        return Err(unconfined_refusal());
+    }
+    Ok(allowed)
 }
 
 /// One caller's claim on the load lock of a session id, taken before it waits for the lock and
@@ -500,32 +694,67 @@ pub struct LoadedSession {
     pub last_sequence: u64,
     /// This load made the session live (false: it was already live and was returned as it is).
     pub newly_live: bool,
+    /// Of a load to be deleted: the jobs that could not be read.
+    unread_jobs: Option<String>,
 }
 
+/// A value for a caller, its confirmation, and what the work held for the caller until then.
+type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
+
 impl HostInner {
-    /// Give `value` to the caller that waits on `answer` and wait until it has it. `false`: the
-    /// caller stopped waiting, before or after the value was sent, and nobody has it.
-    async fn deliver<T>(
+    /// The store was opened: the output files that earlier processes left are masked, in the
+    /// background, whichever session they belong to.
+    fn mask_left_outputs(&self) {
+        let store = Arc::downgrade(&self.store);
+        let logs = move || {
+            let mut logs = Vec::new();
+            let mut after = Some(String::new());
+            while let Some(from) = after.take() {
+                // the store is let go between two pages: it may be closed meanwhile
+                let page = store.upgrade().map(|s| s.job_logs(&from, STORED_PAGE));
+                if let Some(Ok((page, next))) = page {
+                    logs.extend(page);
+                    after = next;
+                }
+            }
+            logs
+        };
+        let kept = open_mark::output_roots(&self.store);
+        let kept = kept.into_iter().flatten().collect();
+        let folders = ["code-jobs", "session-jobs"].map(ish_caps::user_temp_dir);
+        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs);
+    }
+
+    /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
+    /// go of `kept` as it takes the value, so nothing is held any more when its call returns. It
+    /// comes back when the caller stopped waiting, before or after the value was sent, and nobody
+    /// has it.
+    async fn deliver<T, K>(
         &self,
-        answer: oneshot::Sender<(T, oneshot::Sender<()>)>,
+        answer: oneshot::Sender<Delivery<T, K>>,
         value: T,
-    ) -> bool {
+        kept: K,
+    ) -> Option<K> {
+        let kept = Arc::new(Mutex::new(Some(kept)));
         let (taken, confirmed) = oneshot::channel();
-        if answer.send((value, taken)).is_err() {
-            return false;
+        if answer.send((value, taken, kept.clone())).is_ok() {
+            #[cfg(test)]
+            self.answers.fetch_add(1, Ordering::SeqCst);
+            let _ = confirmed.await;
         }
-        #[cfg(test)]
-        self.answers.fetch_add(1, Ordering::SeqCst);
-        confirmed.await.is_ok()
+        let kept = kept.lock().take();
+        kept
     }
 }
 
 /// The caller's side of [`deliver`].
-async fn receive<T>(
-    answered: oneshot::Receiver<(Result<T, UiError>, oneshot::Sender<()>)>,
+async fn receive<T, K>(
+    answered: oneshot::Receiver<Delivery<Result<T, UiError>, K>>,
 ) -> Result<T, UiError> {
-    let (value, taken) = answered.await.map_err(|_| shutting_down())?;
+    let (value, taken, kept) = answered.await.map_err(|_| shutting_down())?;
     // nothing is awaited from here on: the caller has the value
+    let kept = kept.lock().take();
+    drop(kept);
     let _ = taken.send(());
     value
 }
@@ -562,10 +791,80 @@ fn activity_clock_ms() -> u64 {
     u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The turn of a session's log that has no end.
+struct OpenTurn {
+    turn_id: Value,
+    /// Its requests for the user that are not resolved.
+    pending: Vec<CoreEvent>,
+    /// Its calls in flight.
+    calls: Vec<CoreEvent>,
+}
+
+/// The turn of session `id` that is open in its log up to `last`. Only the last turn is read, and
+/// only when it has no end; of it only the requests and calls still open are kept, a page of the
+/// store at a time.
+fn open_turn(
+    store: &SessionStore,
+    id: &str,
+    last: u64,
+) -> Result<Option<OpenTurn>, store::StoreError> {
+    #[cfg(test)]
+    if let Some(hook) = store.on_open_turn.lock().as_ref() {
+        hook();
+    }
+    let Some(start) = store.last_sequence_up_to(id, kind::TURN_START, last)? else {
+        return Ok(None);
+    };
+    let end = store.last_sequence_up_to(id, kind::TURN_END, last)?;
+    if end.is_some_and(|end| end > start) {
+        return Ok(None);
+    }
+    let mut turn = OpenTurn {
+        turn_id: Value::Null,
+        pending: Vec::new(),
+        calls: Vec::new(),
+    };
+    let mut after = start - 1;
+    while after < last {
+        let page = store.events_after(id, after, STORED_PAGE)?;
+        let Some(read) = page.last() else {
+            break;
+        };
+        after = read.sequence;
+        for event in page.into_iter().take_while(|event| event.sequence <= last) {
+            match event.kind.as_str() {
+                kind::TURN_START => {
+                    turn.turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
+                }
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED => {
+                    turn.pending.push(event)
+                }
+                kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
+                    let id = event.payload_str("request_id");
+                    turn.pending.retain(|p| p.payload_str("request_id") != id);
+                }
+                kind::TOOL_START => turn.calls.push(event),
+                kind::TOOL_END => {
+                    let id = event.payload_str("id");
+                    turn.calls.retain(|c| c.payload_str("id") != id);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(Some(turn))
+}
+
+/// The lines of [`report`] in this process.
+#[cfg(test)]
+pub(crate) static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// A line on standard error about a store failure nobody is waiting to be told of. A standard
 /// error that cannot be written to (a closed pipe) is not a reason to stop.
 fn report(line: std::fmt::Arguments<'_>) {
     use std::io::Write;
+    #[cfg(test)]
+    REPORTED.lock().push(line.to_string());
     let _ = writeln!(std::io::stderr(), "ish session store: {line}");
 }
 
@@ -581,6 +880,12 @@ fn ui_store_error(error: store::StoreError) -> UiError {
         UiErrorCode::InvalidRequest,
         format!("session store: {error}"),
     )
+}
+
+/// Whether the event `sequence` is in one of the ranges `undone`, which a restore hides.
+fn is_undone(undone: &[(u64, u64)], sequence: u64) -> bool {
+    let mut ranges = undone.iter();
+    ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
 }
 
 impl SessionHost {
@@ -604,11 +909,21 @@ impl SessionHost {
                 live: Mutex::new(HashMap::new()),
                 owner,
                 load_locks: Mutex::new(HashMap::new()),
+                read_out: Mutex::default(),
+                searches: Arc::new(tokio::sync::Semaphore::new(search::SEARCHES)),
                 #[cfg(test)]
                 answers: AtomicUsize::new(0),
                 life: weak_life,
             }
         });
+        inner.mask_left_outputs();
+        inner.finish_deletes(&config.factory, None);
+        fork::sweep_unfinished(&inner.store);
+        if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
+            report(format_args!(
+                "cannot remove what ended commands left: {error}"
+            ));
+        }
         Self {
             _life: life.expect("made with the host"),
             inner,
@@ -676,31 +991,54 @@ impl SessionHost {
             options.cwd.as_deref(),
             &options.mcp_servers,
         )?;
+        let mut settings = self.factory.default_settings();
+        self.apply_settings(&options.settings, &mut settings)?;
+        let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
+            unconfined_allowed,
+            trust_allowed: origin.as_ref().is_none_or(|origin| origin.allow_trust),
             mode: mode.as_str().into(),
             cwd,
-            unattended: options.interactive == Some(false),
+            options: settings,
+            sandbox: options.settings.sandbox,
+            folders: permissions::added_folders(
+                options.cwd.as_deref(),
+                options.settings.additional_folders.as_deref(),
+            )?,
             agent: options.agent.clone(),
             mcp_servers: options.mcp_servers.clone(),
             agent_name: Some(self.factory.agent_info().0),
             client_set: ClientSet {
                 mcp_servers: origin.is_some() && !options.mcp_servers.is_empty(),
                 cwd: origin.is_some() && options.cwd.is_some(),
+                folders: origin.is_some() && options.settings.additional_folders.is_some(),
+                sandbox: origin.is_some() && options.settings.sandbox.is_some(),
             },
             ..SessionState::default()
         };
-        for option in self.factory.config_options() {
+        for option in self
+            .factory
+            .config_options(&info::context(None, &state, None))
+        {
             state
                 .config
                 .insert(option.key.clone(), option.value.clone());
         }
         let id = uuid::Uuid::new_v4().to_string();
         let (inner, factory) = (self.inner.clone(), self.factory.clone());
+        let chosen = (options.mode.is_some() || factory.given("mode")).then_some(mode);
+        let read = in_force::InForce::read(&id, &*factory, &inner.store, &state, chosen, None)?;
+        if let Some(effective) = &read.effective {
+            state.mode = effective.mode.as_str().into();
+        }
+        let options = factory.config_options(&info::context(None, &state, None));
+        read.configure(&mut state, &options, &*factory);
         let (answer, answered) = oneshot::channel();
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
         tokio::spawn(async move {
-            let (_life, _keep) = (life, keep);
+            let _keep = keep;
+            confinement_known().await;
             // nobody has the id yet: a session that cannot be owned is not stored. The mark comes
             // first, as for a load.
             let created = match open_mark::OpenMark::take(&inner.store, &id) {
@@ -712,7 +1050,7 @@ impl SessionHost {
                         open_mark::remove_mark(&inner.store, &id);
                         ui_store_error(error)
                     }),
-                Err(()) => Err(UiError::invalid_request(format!(
+                Err(()) => Err(UiError::conflict(format!(
                     "session '{id}' is open in another process"
                 ))),
             };
@@ -720,15 +1058,20 @@ impl SessionHost {
                 Err(error) => Err(error),
                 Ok(mark) => {
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
+                    session.begin_with(read);
+                    let stop = origin.as_ref().map(|origin| origin.stop.clone());
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
+                    session.sandbox_changed();
                     session.spawn_job_listener();
-                    session.start_mcp_servers().await;
+                    Box::pin(session.open_servers(stop)).await;
+                    session.announce_commands();
                     Ok(session)
                 }
             };
             let made = started.as_ref().ok().cloned();
-            if let (false, Some(session)) = (inner.deliver(answer, started).await, made) {
+            if let (Some(_life), Some(session)) = (inner.deliver(answer, started, life).await, made)
+            {
                 session.close_with("closed").await;
             }
         });
@@ -749,7 +1092,7 @@ impl SessionHost {
     /// `interrupted` ends appended, recorded jobs are checked, MCP servers are started (`None`: the
     /// saved definitions; `Some(empty)`: none; `Some(list)`: replace and save). A session already
     /// live stays the live one: only servers given here replace its own (and, with
-    /// [`Self::load_session_in`], the folder it works in).
+    /// [`Self::load_session_with`], the folder it works in).
     ///
     /// The load lock of `id` is given up when the returned future has taken its answer, so nobody
     /// may wait for a close, load or delete of the same id while keeping an unread load future.
@@ -758,63 +1101,121 @@ impl SessionHost {
         id: &str,
         mcp_servers: Option<Vec<McpServerSpec>>,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, None, mcp_servers, None, false).await
+        self.load(id, mcp_servers.into(), None, false).await
     }
 
-    /// [`Self::load_session`] into a working folder: with `Some(cwd)` the session works in `cwd`
-    /// from now on (its MCP servers start there), wherever it worked before, and keeps it. A
+    /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
+    /// there from now on (its MCP servers start there), wherever it worked before, and keeps it. A
     /// session that is live moves too; a turn that runs ends in the folder it began in. `cwd` is
     /// checked as [`Self::start_session`] checks it; a refused load changes nothing.
-    pub async fn load_session_in(
+    pub async fn load_session_with(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: LoadOptions,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, cwd, mcp_servers, None, false).await
+        self.load(id, options, None, false).await
     }
 
-    /// [`Self::load_session_in`] for an owner outside the host (an SDK handle): the session comes
+    /// [`Self::load_session_with`] for an owner outside the host (an SDK handle): the session comes
     /// with a hold ([`LoadedSession::hold`]).
     pub async fn load_session_held(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: impl Into<LoadOptions>,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, cwd, mcp_servers, None, true).await
+        self.load(id, options.into(), None, true).await
     }
 
-    /// [`Self::load_session_in`] for a server's client: `origin` is asked about the stored session
+    /// [`Self::load_session_with`] for a server's client: `origin` is asked about the stored session
     /// before it is made live, a folder and servers given here are recorded as the client's, and
     /// the client's HTTP MCP servers connect as `origin` allows.
     pub async fn load_session_for_client(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: impl Into<LoadOptions>,
         origin: ClientOrigin,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, cwd, mcp_servers, Some(origin), false).await
+        self.load(id, options.into(), Some(origin), false).await
+    }
+
+    /// Put what `change` names into `settings`, unless a value is not allowed.
+    fn apply_settings(
+        &self,
+        change: &SettingsChange,
+        settings: &mut SessionSettings,
+    ) -> Result<(), UiError> {
+        change.check()?;
+        let longest = self.factory.longest_answer_wait();
+        if let (Some(asked), Some(longest)) = (change.answer_timeout_seconds, longest) {
+            if asked > longest.as_secs_f64() {
+                return Err(UiError::invalid_argument(format!(
+                    "answer_timeout_seconds may be at most {} here",
+                    longest.as_secs()
+                )));
+            }
+        }
+        for folder in change.additional_folders.iter().flatten() {
+            self.factory.admit_folder(folder)?;
+        }
+        change.apply(settings);
+        Ok(())
+    }
+
+    /// Put the start options a load names into `state`.
+    fn apply_load(
+        &self,
+        state: &mut SessionState,
+        change: &SettingsChange,
+        origin: Option<&ClientOrigin>,
+    ) -> Result<(), UiError> {
+        let from_client = origin.is_some();
+        // what a client chose under another server is held to this one's limits
+        let off = SandboxMode::Off;
+        let chosen = change
+            .sandbox
+            .or(state.sandbox.filter(|_| state.client_set.sandbox));
+        let switched = change.sandbox.is_none()
+            && state.config_set.contains("sandbox")
+            && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
+        let asked = if switched { Some(off) } else { chosen };
+        state.unconfined_allowed = may_run_unconfined(origin, asked)?;
+        state.trust_allowed = origin.is_none_or(|origin| origin.allow_trust);
+        self.apply_settings(change, &mut state.options)?;
+        if let Some(folders) = &change.additional_folders {
+            state.folders = permissions::added_folders(state.cwd.as_deref(), Some(folders))?;
+            state.client_set.folders = from_client;
+        }
+        if let Some(sandbox) = change.sandbox {
+            state.sandbox = Some(sandbox);
+            state.client_set.sandbox = from_client;
+            // it takes the place of what the option was set to
+            state.config_set.remove("sandbox");
+            if let Some(option) = state.config.get_mut("sandbox") {
+                *option = json!(sandbox);
+            }
+        }
+        Ok(())
     }
 
     async fn load(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        mut options: LoadOptions,
         origin: Option<ClientOrigin>,
         held: bool,
     ) -> Result<LoadedSession, UiError> {
-        if let Some(servers) = &mcp_servers {
+        self.apply_settings(&options.settings, &mut SessionSettings::default())?;
+        if let Some(servers) = &options.mcp_servers {
             for server in servers {
                 server.validate()?;
             }
         }
         // refused before the session is looked for, whoever has it open
-        let cwd =
-            self.factory
-                .admit(None, cwd.as_deref(), mcp_servers.as_deref().unwrap_or(&[]))?;
+        options.cwd = self.factory.admit(
+            None,
+            options.cwd.as_deref(),
+            options.mcp_servers.as_deref().unwrap_or(&[]),
+        )?;
         // Run to its end on a task of its own; a session this load made live while its caller
         // stopped waiting is closed again, as nobody holds it.
         let host = self.clone();
@@ -825,31 +1226,41 @@ impl SessionHost {
             let _keep = keep;
             // The load lock is kept until the answer is taken: no other caller gets a session that
             // is then closed for want of this one.
-            let _load_guard = host.inner.lock_session(&id).await;
+            let load_guard = host.inner.lock_session(&id).await;
+            confinement_known().await;
             let loaded = host
-                .load_session_locked(&id, cwd, mcp_servers, origin, held)
+                .load_session_locked(&id, options, origin, held, false)
                 .await;
             let made = loaded
                 .as_ref()
                 .ok()
                 .filter(|loaded| loaded.newly_live)
                 .map(|loaded| loaded.session.clone());
-            if let (false, Some(session)) = (host.inner.deliver(answer, loaded).await, made) {
+            let (inner, kept) = (host.inner.clone(), (load_guard, host));
+            if let (Some(_kept), Some(session)) = (inner.deliver(answer, loaded, kept).await, made)
+            {
                 session.close_locked("closed").await;
             }
         });
         receive(answered).await
     }
 
-    /// `load_session_in` for a caller that already holds the load lock of `id`.
+    /// The load, for a caller that already holds the load lock of `id`. `deleting`: it is opened to
+    /// be deleted, which no policy of the agent refuses and no damaged row; nobody else can find
+    /// it then.
     async fn load_session_locked(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: LoadOptions,
         origin: Option<ClientOrigin>,
         held: bool,
+        deleting: bool,
     ) -> Result<LoadedSession, UiError> {
+        let LoadOptions {
+            cwd,
+            mcp_servers,
+            settings,
+        } = options;
         let live = self.inner.live.lock().get(id).cloned();
         if let Some(session) = live {
             if !session.is_closed() {
@@ -863,30 +1274,51 @@ impl SessionHost {
                     let moved = state.cwd.as_deref() != Some(cwd.as_str());
                     state.cwd = Some(cwd);
                     if moved {
+                        self.factory.session_opened(id, state.cwd.as_deref());
                         state.client_set.cwd = origin.is_some();
                     }
                     moved
                 });
+                let changed = {
+                    let mut state = session.state.lock();
+                    let may =
+                        |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
+                    let before = may(&state);
+                    self.apply_load(&mut state, &settings, origin.as_ref())?;
+                    settings != SettingsChange::default() || may(&state) != before
+                };
                 // with servers given, the replacement starts them in the folder of now
-                if moved {
+                if moved || changed {
                     session.save_state();
+                    session.sandbox_changed();
                 }
                 if let Some(servers) = mcp_servers {
                     session.replace_mcp_servers(servers, origin.as_ref()).await;
                 } else if moved || given_up {
                     session.start_mcp_servers().await;
                 }
+                session.announce_commands();
                 let last = session.last_sequence();
                 return Ok(LoadedSession {
                     session,
                     hold,
                     last_sequence: last,
                     newly_live: false,
+                    unread_jobs: None,
                 });
             }
         }
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
+        // A delete that was cut short is the only one that opens a session closed as deleted.
+        let read = || match deleting {
+            true => self.inner.store.load_deleted(id).map_err(ui_store_error),
+            false => self.inner.store.load_state(id).map_err(ui_store_error),
+        };
+        if deleting {
+            if !self.known_deletable(id)? {
+                return Err(UiError::session_not_found(id));
+            }
+        } else {
+            self.known(id)?;
         }
         // Owned before it is read: what is read is what is written back, as nobody else changes a
         // session this host owns.
@@ -897,7 +1329,24 @@ impl SessionHost {
             runtime: tokio::runtime::Handle::current(),
             kept: false,
         };
-        let Some(state) = self.inner.store.load_state(id).map_err(ui_store_error)? else {
+        let store = &self.inner.store;
+        // a part that cannot be read stops no delete
+        let mut unreadable = false;
+        let mut unread_jobs = None;
+        let state = match read() {
+            Err(error) if deleting => {
+                report(format_args!("{id}: cannot read its state: {error}"));
+                unreadable = true;
+                let jobs;
+                (jobs, unread_jobs) = store.jobs_of_unreadable(id).map_err(ui_store_error)?;
+                Some(SessionState {
+                    jobs,
+                    ..SessionState::default()
+                })
+            }
+            state => state?,
+        };
+        let Some(state) = state else {
             // deleted elsewhere just now
             open_mark::remove_mark(&self.inner.store, id);
             return Err(UiError::session_not_found(id));
@@ -914,22 +1363,17 @@ impl SessionHost {
                 asked.client_set.mcp_servers = !servers.is_empty();
             }
             if cwd.is_some() {
-                asked.cwd = cwd.clone();
+                asked.cwd.clone_from(&cwd);
                 asked.client_set.cwd = true;
             }
+            self.apply_load(&mut asked, &settings, Some(origin))?;
             (origin.admit)(asked).await?;
         }
-        // a stored session is checked again: its saved servers, folder and agent options may
-        // predate the server's current policy
-        self.factory.admit(
-            state.agent.as_ref(),
-            None,
-            mcp_servers.as_deref().unwrap_or(&state.mcp_servers),
-        )?;
         let given = cwd.is_some();
         let folder = match cwd {
             // checked before the session was looked for
             Some(cwd) => Some(cwd),
+            None if deleting => state.cwd.clone(),
             None => self
                 .factory
                 .admit(None, state.cwd.as_deref(), &[])
@@ -941,20 +1385,77 @@ impl SessionHost {
                     error
                 })?,
         };
+        // a stored session is checked again: its saved servers, folders and agent options may
+        // predate the server's current policy
+        if !deleting {
+            let kept = settings.additional_folders.is_none();
+            // one that is gone gives nothing and is listed as gone
+            let present = in_force::present_folders(&state.folders);
+            for folder in present.iter().filter(|_| kept) {
+                self.factory.admit_folder(folder).map_err(|mut error| {
+                    error.message.push_str(
+                        ": a folder added to the session cannot be used; load the session with \
+                         additional_folders to give it others",
+                    );
+                    error
+                })?;
+            }
+            self.factory.admit(
+                state.agent.as_ref(),
+                None,
+                mcp_servers.as_deref().unwrap_or(&state.mcp_servers),
+            )?;
+        }
         let last = self.inner.store.last_sequence(id).map_err(ui_store_error)?;
+        // read while the claim can still be given back: a turn that cannot be ended is not loaded
+        let interrupted = match open_turn(&self.inner.store, id, last) {
+            Ok(turn) => turn,
+            // a log that cannot be read can still be deleted
+            Err(error) if deleting => {
+                report(format_args!("{id}: cannot read its open turn: {error}"));
+                unreadable = true;
+                None
+            }
+            Err(error) => return Err(ui_store_error(error)),
+        };
         let mut state = state;
         // The stored record says what is true now: the session is open again, the options have
         // the values of the definition it is loaded under except where the client changed one,
         // and servers given with the load replace the stored ones.
-        state.closed_reason = None;
+        if state.closed_reason.as_deref() != Some(store::DELETED) {
+            state.closed_reason = None;
+        }
         if given {
             state.client_set.cwd = origin.is_some();
         }
         state.cwd = folder;
-        let replaced = self.apply_definition(&mut state);
+        self.apply_load(&mut state, &settings, origin.as_ref())?;
+        let replaced = self.apply_definition(id, &mut state);
+        // What waited when the session ended waits for the user to go on; no turn takes it.
+        state.queue.no_turn();
+        state.queue.hold(queue::HoldReason::Reloaded);
+        if !state.open_calls().is_empty() {
+            let ended = match self.inner.store.results_of_last_turn(id, false) {
+                Err(error) if deleting => {
+                    report(format_args!("{id}: cannot read its last results: {error}"));
+                    unreadable = true;
+                    BTreeMap::new()
+                }
+                ended => ended.map_err(ui_store_error)?,
+            };
+            state.answer_open_calls_from(&ended, &interrupted_call());
+        }
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
             state.mcp_servers = servers;
+        }
+        // A settings file that cannot be read is the error of each turn until it is repaired.
+        let store = &self.inner.store;
+        let read = in_force::InForce::read(id, &*self.factory, store, &state, None, None).ok();
+        if let Some(read) = &read {
+            let context = info::context(Some(id), &state, None);
+            let options = self.factory.config_options(&context);
+            read.configure(&mut state, &options, &*self.factory);
         }
         let session = Session::new(
             self.inner.clone(),
@@ -964,33 +1465,65 @@ impl SessionHost {
             last,
             claim.keep(),
         );
+        let mut unlisted = Unlisted(deleting.then(|| session.clone()));
+        if let Some(read) = read {
+            session.begin_with(read);
+        }
+        let stop = origin.as_ref().map(|origin| origin.stop.clone());
         *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
         // held before anyone can find it, and so before a close can give up its servers' start
         let hold = session.hold_for_load(held);
-        self.inner
-            .live
-            .lock()
-            .insert(id.to_string(), session.clone());
-        session.save_state();
-        session.apply_interrupted_rules();
-        // a choice of the client that no longer holds: the log and every client are told
-        for key in replaced {
-            let options = session.config();
-            let value = options.iter().find(|o| o.key == key).map(|o| &o.value);
-            session.emit(
-                kind::CONFIG_CHANGED,
-                json!({"key": key, "value": value, "options": options}),
+        if unreadable {
+            // what is stored stays as it is until it is deleted: this state is not the whole one
+            let _log = session.log.lock();
+            session.log_ended.store(true, Ordering::SeqCst);
+            session.state_sealed.store(true, Ordering::SeqCst);
+        }
+        if !deleting {
+            let mut live = self.inner.live.lock();
+            live.insert(id.to_string(), session.clone());
+        }
+        if !deleting {
+            // also one that was cut short between two turns
+            session.find_cut_compaction();
+            session.end_compaction(
+                CompactStatus::Failed,
+                "the session's process ended during it",
             );
+        }
+        if let Some(turn) = interrupted {
+            session.apply_interrupted_rules(turn);
+        }
+        // The mode, the folders, the working folder and `interactive` are those of this load.
+        session.sandbox_changed();
+        // The state as it was loaded, with what the log and every client are told about it: a
+        // choice of the client that no longer holds. A store that refuses it is in the host's log.
+        let _ = session.commit(|state, events| {
+            let options = session.config_of(state);
+            for key in &replaced {
+                let value = options.iter().find(|o| o.key == *key).map(|o| &o.value);
+                events.push((
+                    kind::CONFIG_CHANGED.into(),
+                    json!({"key": key, "value": value, "options": options}),
+                ));
+            }
+            Ok::<_, UiError>(())
+        });
+        if !deleting {
+            session.recover_changes().await;
         }
         session.adopt_jobs().await;
         session.spawn_job_listener();
-        session.start_mcp_servers().await;
+        Box::pin(session.open_servers(stop)).await;
+        session.announce_commands();
         let last_sequence = session.last_sequence();
+        unlisted.0 = None;
         Ok(LoadedSession {
             session,
             hold,
             last_sequence,
             newly_live: true,
+            unread_jobs,
         })
     }
 
@@ -999,10 +1532,11 @@ impl SessionHost {
     /// (`set_config`) to a value the definition still accepts. Options the definition no longer
     /// has are dropped. Returns the options whose value the client had set and which now have
     /// another: they are the definition's again.
-    fn apply_definition(&self, state: &mut SessionState) -> Vec<String> {
+    fn apply_definition(&self, id: &str, state: &mut SessionState) -> Vec<String> {
         let mut config = BTreeMap::new();
         let mut replaced = Vec::new();
-        for option in self.factory.config_options() {
+        let context = info::context(Some(id), state, None);
+        for option in self.factory.config_options(&context) {
             let chosen = state
                 .config_set
                 .contains(&option.key)
@@ -1020,17 +1554,16 @@ impl SessionHost {
         replaced
     }
 
+    /// The sessions this host's agent made, the most recently used first.
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>, UiError> {
-        self.inner.store.list().map_err(ui_store_error)
-    }
-
-    /// The agent's own stored sessions that have a working folder, the most recently used first.
-    pub(crate) fn listed_sessions(&self) -> Result<Vec<store::ListedSession>, UiError> {
-        let owner = self.factory.agent_info().0;
-        self.inner.store.listed(&owner).map_err(ui_store_error)
+        let owner = self.factory().agent_info().0;
+        let listed = self.inner.store.listed(&owner, None, None, u64::MAX);
+        let (rows, _) = listed.map_err(ui_store_error)?;
+        Ok(rows.into_iter().map(|row| row.summary).collect())
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {
+        self.known(id)?;
         self.inner
             .store
             .summary(id)
@@ -1053,9 +1586,7 @@ impl SessionHost {
         mut after: u64,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         loop {
             let page = self
                 .inner
@@ -1073,9 +1604,7 @@ impl SessionHost {
     /// The stored events of any session (live or not) `after` a sequence, read from the store a
     /// page at a time as they are taken (the log as it stands while it is read).
     pub fn stored_reader(&self, id: &str, after: u64) -> Result<StoredEvents, UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         Ok(StoredEvents {
             store: self.inner.store.clone(),
             id: id.to_string(),
@@ -1085,7 +1614,22 @@ impl SessionHost {
         })
     }
 
-    /// A stored session's history view (superseded chunks dropped), built a page of the store at
+    /// `session_not_found` unless this host's agent may use session `id`: agents can share a store,
+    /// and none of them lists another's sessions.
+    pub(crate) fn known(&self, id: &str) -> Result<(), UiError> {
+        let owner = self.factory().agent_info().0;
+        match self
+            .inner
+            .store
+            .exists_for(id, &owner)
+            .map_err(ui_store_error)?
+        {
+            true => Ok(()),
+            false => Err(UiError::session_not_found(id)),
+        }
+    }
+
+    /// A stored session's history view (superseded chunks and what a restore hides dropped), built a page of the store at
     /// a time: the raw log is never held whole.
     pub fn stored_history(&self, id: &str) -> Result<Vec<CoreEvent>, UiError> {
         let mut history = Vec::new();
@@ -1100,40 +1644,30 @@ impl SessionHost {
         id: &str,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
+        let undone = self.undone(id)?;
+        let hidden = |event: &CoreEvent| is_undone(&undone, event.sequence);
+        let mut take = |mut view: Vec<CoreEvent>| {
+            view.retain(|event| !hidden(event));
+            if !view.is_empty() {
+                take(view);
+            }
+        };
         let mut view = HistoryView::default();
         self.each_stored_page(id, 0, |page| {
             page.into_iter().for_each(|event| view.push(event));
-            let settled = view.take_settled();
-            if !settled.is_empty() {
-                take(settled);
-            }
+            take(view.take_settled());
         })?;
-        let rest = view.finish();
-        if !rest.is_empty() {
-            take(rest);
-        }
+        take(view.finish());
         Ok(())
     }
 
-    /// The last stored event of `kind` in a session's log.
-    pub fn last_stored_event(&self, id: &str, kind: &str) -> Result<Option<CoreEvent>, UiError> {
-        let store = &self.inner.store;
-        let Some(sequence) = store.last_sequence_of(id, kind).map_err(ui_store_error)? else {
-            return Ok(None);
-        };
-        let found = store
-            .events_after(id, sequence.saturating_sub(1), 1)
-            .map_err(ui_store_error)?;
-        Ok(found.into_iter().find(|event| event.kind == kind))
-    }
-
-    pub fn fork_session(&self, id: &str) -> Result<String, UiError> {
-        let new_id = uuid::Uuid::new_v4().to_string();
-        if self.inner.store.fork(id, &new_id).map_err(ui_store_error)? {
-            Ok(new_id)
-        } else {
-            Err(UiError::session_not_found(id))
+    /// The sequences, first to last, of the events of session `id` that a restore hides.
+    fn undone(&self, id: &str) -> Result<Vec<(u64, u64)>, UiError> {
+        if let Ok(session) = self.session(id) {
+            return Ok(session.undone());
         }
+        let state = self.inner.store.load_state(id).map_err(ui_store_error)?;
+        Ok(state.map(|state| state.undone).unwrap_or_default())
     }
 
     /// Close a session (`close` event reason `closed`); its log stays.
@@ -1143,14 +1677,23 @@ impl SessionHost {
 
     /// Close a session with `reason` as its `session_closed` reason; its log stays.
     pub async fn close_session_with(&self, id: &str, reason: &str) -> Result<(), UiError> {
+        if reason == store::DELETED {
+            // it would be taken for a delete to finish
+            return Err(UiError::invalid_request(
+                "the reason 'deleted' is that of a delete",
+            ));
+        }
         let session = self.session(id)?;
         session.close_with(reason).await;
         Ok(())
     }
 
-    /// Delete a session: it closes with reason `deleted`, then its log and state are removed.
-    /// The delete runs to its end on a task of its own.
-    pub async fn delete_session(&self, id: &str) -> Result<(), UiError> {
+    /// Delete a session: it closes with reason `deleted`, whereby its jobs end, also those that
+    /// would outlive a close; then its stored outputs, its state and its log are removed. The
+    /// answer names what is left: it is remembered, and looked at again when a host opens the store
+    /// or deletes another session. The delete runs to its end on a task of its own; one that the end
+    /// of the process cuts short is finished when a host next opens the store.
+    pub async fn delete_session(&self, id: &str) -> Result<SessionDeleted, UiError> {
         let host = self.clone();
         let id = id.to_string();
         detached(async move { host.delete_detached(&id).await })
@@ -1158,67 +1701,174 @@ impl SessionHost {
             .unwrap_or_else(|| Err(shutting_down()))
     }
 
-    async fn delete_detached(&self, id: &str) -> Result<(), UiError> {
+    /// Whether session `id` is stored whole and is this agent's, also when its delete was begun.
+    fn known_deletable(&self, id: &str) -> Result<bool, UiError> {
+        let owner = self.factory().agent_info().0;
+        let store = &self.inner.store;
+        store.deletable_for(id, &owner).map_err(ui_store_error)
+    }
+
+    /// The delete of a session that is not stored whole: what a delete of this host was stopped at
+    /// is removed.
+    async fn delete_again(&self, id: &str) -> Result<SessionDeleted, UiError> {
+        let (host, factory, of) = (self.inner.clone(), self.factory.clone(), id.to_string());
+        let finished = checkpoints::blocking(move || {
+            if !host.left_undone(&of)? {
+                return Ok(None);
+            }
+            let mark = host.claim_open(&of)?;
+            let warnings = host.finish_delete(&of, factory.as_ref());
+            drop(mark);
+            let released = host.store.release(&of, &host.owner);
+            let warnings = warnings.map_err(ui_store_error)?;
+            released.map_err(ui_store_error)?;
+            Ok(Some(warnings))
+        });
+        let Some(warnings) = finished.await? else {
+            return Err(UiError::session_not_found(id));
+        };
+        Ok(SessionDeleted {
+            jobs_not_ended: Vec::new(),
+            warnings,
+        })
+    }
+
+    async fn delete_detached(&self, id: &str) -> Result<SessionDeleted, UiError> {
         // as a close: an open in progress gives up starting its MCP servers
         let opening = self.inner.live.lock().get(id).cloned();
         if let Some(session) = opening {
+            self.known(id)?;
             session.closing.cancel();
         }
         let _load_guard = self.inner.lock_session(id).await;
         let live = self.inner.live.lock().get(id).cloned();
-        let session = match live {
-            Some(session) => session,
+        let (session, unread_jobs) = match live {
+            Some(session) => (session, None),
             None => {
-                if !self.inner.store.exists(id).map_err(ui_store_error)? {
-                    return Err(UiError::session_not_found(id));
+                if !self.known_deletable(id)? {
+                    return self.delete_again(id).await;
                 }
-                self.load_session_locked(id, None, Some(Vec::new()), None, false)
-                    .await?
-                    .session
+                let loaded = self
+                    .load_session_locked(id, Some(Vec::new()).into(), None, false, true)
+                    .await?;
+                (loaded.session, loaded.unread_jobs)
             }
         };
-        session.close_for_delete().await;
+        let mut unlisted = Unlisted(Some(session.clone()));
+        // a session of which a part could not be read writes nothing
+        let writes = !session.state_sealed.load(Ordering::SeqCst);
+        let left = session.close_for_delete().await;
         // The session goes here, under the load lock: a load of this id finds it either whole or
-        // gone, and a delete the store refused is the caller's answer (the session stays stored,
-        // closed). Only the log of a session that still has readers outlives this call, until
-        // they have drained it (a bounded wait); nothing can load a session from a log alone.
+        // gone, and a delete the store refused before anything went is the caller's answer (the session
+        // stays stored, closed). Its files go before its rows: as long as the rows are there, they name the files
+        // and a delete cut short can be finished ([`HostInner::finish_deletes`]). Only the log of a
+        // session that still has readers outlives this call, until they have drained it (a bounded
+        // wait); nothing can load a session from a log alone.
         let draining = session.cursors.load(Ordering::SeqCst) != 0;
-        let removed = if draining {
-            self.inner.store.delete_record(id, &self.inner.owner.host)
-        } else {
-            self.inner.store.delete(id, &self.inner.owner.host)
+        let jobs = session.state.lock().jobs.clone();
+        let host = &self.inner;
+        // A restore that was cut short is ended first: without its rows and copies nobody can. Then the
+        // row says that the delete was begun, also of a session that writes nothing itself.
+        let mut undone = Undone(Some(id));
+        let begun = {
+            let (host, of) = (host.clone(), id.to_string());
+            let begun = checkpoints::blocking(move || {
+                let notes = host.end_restore(&of)?;
+                host.mark_deleted(&of).map_err(ui_store_error)?;
+                Ok(notes)
+            });
+            begun.await
         };
-        if let Err(error) = removed {
-            session.open_mark.lock().take();
-            self.inner.give_back(id, &session.runtime);
-            return Err(ui_store_error(error));
+        // from here the owner row stays until all is removed, here or by the next host that opens the store
+        unlisted.0 = None;
+        if begun.is_err() {
+            undone.0 = None;
         }
-        open_mark::remove_mark(&self.inner.store, id);
-        session.open_mark.lock().take();
-        // the stored MCP results go once the rows are gone: a refused delete keeps both
-        if let Err(error) = session.mcp_outputs.remove() {
-            report(format_args!(
-                "cannot remove the stored results of session {id}: {error}"
-            ));
-        }
+        let removed = match begun {
+            Err(error) => Ok(Err(error)),
+            Ok(notes) => {
+                let (host, of, jobs) = (host.clone(), id.to_string(), jobs.clone());
+                let results = session.mcp_outputs.clone();
+                tokio::task::spawn_blocking(move || {
+                    let removed = host.remove_stored(&of, &jobs, &left, &results, draining);
+                    let mut removed = removed.map_err(ui_store_error)?;
+                    removed.warnings.extend(notes);
+                    Ok::<_, UiError>(removed)
+                })
+                .await
+            }
+        };
+        let removed = match removed {
+            Ok(removed) => removed,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(_) => return Err(shutting_down()),
+        };
+        undone.0 = None;
+        let deletes::Removed { mut warnings, rows } = match removed {
+            Ok(removed) => removed,
+            Err(error) => {
+                // nothing was removed: closed as any other, for a later host must not finish a
+                // delete that was said to have failed
+                let state = {
+                    let mut state = session.state.lock();
+                    state.closed_reason = Some("closed".into());
+                    state.clone()
+                };
+                if writes {
+                    match host.store.save_state(id, &state, &host.owner.host) {
+                        Ok(()) | Err(store::StoreError::NotOwner) => {}
+                        Err(error) => report(format_args!("cannot keep session {id}: {error}")),
+                    }
+                }
+                session.open_mark.lock().take();
+                host.give_back(id, &session.runtime);
+                return Err(error);
+            }
+        };
+        let mark = session.open_mark.lock().take();
+        warnings.extend(unread_jobs);
+        let rows_removed = rows.is_ok();
         if draining {
-            let store = self.inner.store.clone();
+            let host = host.clone();
             let id = id.to_string();
             let tail = session.clone();
+            let read_out = ReadOut::new(&host, &id);
             tokio::spawn(async move {
+                let _read_out = read_out;
                 for _ in 0..100 {
                     if tail.cursors.load(Ordering::SeqCst) == 0 {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                if let Err(error) = store.delete_events(&id) {
+                if let Err(error) = host.store.delete_events(&id) {
                     report(format_args!("cannot remove the log of {id}: {error}"));
                 }
+                open_mark::remove_mark(&host.store, &id);
+                drop(mark);
             });
+        } else if rows.is_ok() {
+            open_mark::remove_mark(&host.store, id);
+            drop(mark);
+        } else {
+            // given up, so that a host that looks for deletes to finish can take it
+            drop(mark);
+            host.give_back(id, &session.runtime);
         }
-        self.factory.session_deleted(id);
-        Ok(())
+        // (rows that are left are removed later, and the host is told then)
+        if draining || rows_removed {
+            self.factory.session_deleted(id);
+        }
+        // what another delete left may be free by now
+        let (host, factory, id) = (self.inner.clone(), self.factory.clone(), id.to_string());
+        drop(tokio::task::spawn_blocking(move || {
+            host.finish_deletes(&factory, Some(&id));
+        }));
+        let jobs = jobs.iter().filter(|job| job.may_run());
+        Ok(SessionDeleted {
+            jobs_not_ended: jobs.map(JobRecord::info).collect(),
+            warnings,
+        })
     }
 
     /// Close every live session (process shutdown), all at the same time: one that is slow to
@@ -1230,17 +1880,122 @@ impl SessionHost {
     }
 }
 
-struct PendingPermission {
-    tx: oneshot::Sender<String>,
-    tool_call_id: String,
-    /// The options the request offered.
-    options: Value,
+/// The result of a call whose process ended while it ran or waited, when none is stored.
+fn interrupted_call() -> String {
+    crate::history_shape::unfinished_call_result("interrupted")
 }
 
+/// What the model reads for a call that needs an answer nobody can give.
+const NOT_INTERACTIVE: &str =
+    "Nobody can answer permission requests in this session (option `interactive` is off).";
+
+/// Logs the open requests of a session: what is asked, and how it ended.
+struct RequestLog(Weak<Session>);
+
+impl pause::PauseObserver for RequestLog {
+    fn opened(&self, request: &PauseRequest) -> bool {
+        let Some(session) = self.0.upgrade() else {
+            return false;
+        };
+        let (opened, _) = request.kinds();
+        if let Ask::Plan(ask) = &request.ask {
+            let plan = plan::presented(request, ask);
+            let stored = session.commit::<_, UiError>(|state, events| {
+                state.plan = Some(plan);
+                events.push((opened.to_string(), request.payload()));
+                Ok(())
+            });
+            return stored.is_ok();
+        }
+        let parent = request.parent_call.clone();
+        let event = session.emit_with(opened, request.payload(), parent, None);
+        !event.event_id.is_empty()
+    }
+
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+        let Some(session) = self.0.upgrade() else {
+            return false;
+        };
+        let (_, settled) = request.kinds();
+        if !matches!(request.ask, Ask::Plan(_)) {
+            let parent = request.parent_call.clone();
+            let event = session.emit_with(settled, request.resolution(how), parent, None);
+            return !event.event_id.is_empty();
+        }
+        let approved = match how {
+            Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
+            _ => None,
+        };
+        // In one write: the session is never in the new mode without the approval, nor the
+        // other way round.
+        let stored = session.commit::<_, UiError>(|state, events| {
+            if let Some(plan) = state.plan.as_mut().filter(|p| p.request_id == request.id) {
+                plan::decided(plan, how);
+            }
+            events.push((settled.to_string(), request.resolution(how)));
+            if let Some(mode) = approved {
+                let mode = Mode::from(mode).as_str();
+                state.mode = mode.to_string();
+                let reason = ModeReason::PlanApproved;
+                events.push((
+                    kind::MODE_CHANGED.to_string(),
+                    json!({"mode": mode, "reason": reason}),
+                ));
+            }
+            Ok(())
+        });
+        if stored.is_ok() && approved.is_some() {
+            session.sandbox_changed();
+            session.rebuild_turn();
+        }
+        stored.is_ok()
+    }
+
+    fn mask(&self, text: &str) -> String {
+        let session = self.0.upgrade();
+        session.map_or_else(String::new, |session| session.mask(text))
+    }
+}
+
+/// The ACP clients that follow a session.
+#[derive(Default)]
+struct Clients {
+    /// The number the last one got.
+    last: u64,
+    /// Whether each of them shows forms.
+    here: HashMap<u64, bool>,
+    /// The connection that opened the session is gone and wanted it closed, waiting at most this
+    /// long: whoever leaves last does it.
+    close: Option<Duration>,
+}
+
+/// The turn slot's holder: the running turn, or one about to start.
 struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
+    /// A compaction on request holds the slot: no turn that a message could steer.
+    compaction: bool,
+}
+
+impl ActiveTurn {
+    fn new(cancel: CancellationToken) -> (Self, turn::Slot) {
+        let done = Arc::new(CancellationToken::new());
+        let turn = Self {
+            cancel: cancel.clone(),
+            done: done.clone(),
+            compaction: false,
+        };
+        (turn, turn::Slot { cancel, done })
+    }
+}
+
+/// An event before it has its place in the log.
+struct NewEvent {
+    kind: String,
+    payload: Value,
+    parent_tool_call_id: Option<String>,
+    child_sequence: Option<u64>,
 }
 
 /// A call the engine started (from its `tool_start`), until its `tool_end`.
@@ -1252,13 +2007,27 @@ pub(crate) struct InFlightCall {
     pub kind: ish_data_plane::events::ToolKind,
     pub locations: Vec<Value>,
     pub gated: bool,
-    pub rejected: bool,
+    /// Why it did not run.
+    pub refused: Option<RefusedBy>,
     /// The ACP client's terminal running the call's command (a delegated `bash`).
     pub terminal_id: Option<String>,
     /// The signal that ended the command in that terminal.
     pub signal: Option<String>,
     /// That command did not finish: a signal ended it, or the terminal gave no exit code.
     pub unfinished: bool,
+}
+
+/// What this machine can confine is tried out once, by a process: not on a runtime's worker.
+async fn confinement_known() {
+    let _ = tokio::task::spawn_blocking(ish_caps::confine::status).await;
+}
+
+fn unconfined_refusal() -> UiError {
+    UiError::forbidden(
+        "allow_unconfined",
+        "the clients of this server do not run commands outside the sandbox; the host of this \
+         server allows it with the server option allow_unconfined",
+    )
 }
 
 /// The refusal of a request that would change a closed session.
@@ -1276,6 +2045,7 @@ async fn turn_ended(done: &CancellationToken) {
 
 /// One session.
 pub struct Session {
+    // Lock order, where more than one is held: `active`, `save`, `state`, `log`.
     pub(crate) host: Arc<HostInner>,
     /// Builds its turns: the factory of the host value that started or loaded it.
     factory: Mutex<Arc<dyn SessionFactory>>,
@@ -1288,13 +2058,43 @@ pub struct Session {
     log: Mutex<u64>,
     seq_tx: watch::Sender<u64>,
     active: Mutex<Option<ActiveTurn>>,
-    pending: Mutex<HashMap<String, PendingPermission>>,
+    /// Every open request to the user: permissions, questions and plans.
+    pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
+    pub(crate) call_hooks: gate::CallHooks,
+    sandbox: sandbox::Sandbox,
+    /// The settings files, folders and hooks as they were last read.
+    settings: in_force::Kept,
+    /// What the session changes in its folders.
+    recorder: checkpoints::Recorder,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
+    /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
+    rebuild: AtomicBool,
+    /// The secret masker of the last turn built: what is stored of a conversation is masked with
+    /// it, as the results of its tools are.
+    masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    /// The same for what the session's calls leave in files, and what is shown of a job's output;
+    /// one that knows secrets by their form when the agent has none.
+    output_masker: Mutex<Option<Arc<ish_data_plane::masking::SecretMasker>>>,
+    /// What the agents built for each sender mask with, the last one first.
+    maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
+    turn_owner: Mutex<queue_ops::TurnOwner>,
+    /// The texts the running turn and its subagents are streaming.
+    streams: Mutex<HashMap<String, turn::ChunkStream>>,
+    /// Shows what the running calls' commands print.
+    live_calls: live_output::LiveCalls,
+    /// Hides secrets in everything the session stores and shows.
+    redactor: Redactor,
+    meter: Arc<meter::SessionMeter>,
+    /// The compaction the log says was started and has not ended.
+    compaction: Mutex<Option<String>>,
     pub(crate) mcp: tokio::sync::Mutex<Vec<mcp::McpConnection>>,
+    clients: Mutex<Clients>,
     /// The cut results of the session's MCP servers, whichever list started them.
     mcp_outputs: Arc<ish_caps::mcp::McpOutputStore>,
+    /// Where the full outputs of its commands and tools are.
+    outputs: SessionOutputs,
     closed: AtomicBool,
     /// Cancelled to give up starting MCP servers ([`Session::close_unless_held`]); a child of
     /// `closing`.
@@ -1316,6 +2116,8 @@ pub struct Session {
     log_failure: Mutex<Option<String>>,
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
+    /// Told of every request for the user; one whose server is gone is told no more.
+    request_notices: Mutex<Vec<Notified>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -1334,7 +2136,7 @@ pub struct Session {
     /// is not logged yet).
     #[cfg(test)]
     control_hook: Mutex<Option<ControlHook>>,
-    weak: Mutex<Weak<Session>>,
+    weak: Weak<Session>,
 }
 
 /// An owner of a session outside its host (an SDK handle): a server does not close a held session
@@ -1344,6 +2146,54 @@ pub struct SessionHold(Arc<Session>);
 impl Drop for SessionHold {
     fn drop(&mut self) {
         self.0.holds.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A session that is being deleted and that no list of live sessions names. A delete that panics
+/// gives its ownership back, or every other host would be refused for as long as this one runs.
+struct Unlisted(Option<Arc<Session>>);
+
+impl Drop for Unlisted {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            session.closed.store(true, Ordering::SeqCst);
+            session.closing.cancel();
+            drop(CloseFinish {
+                session: &session,
+                release: true,
+            });
+        }
+    }
+}
+
+/// Says that a delete stopped after it was begun and before the files went, by a panic or with its
+/// runtime.
+struct Undone<'a>(Option<&'a str>);
+
+impl Drop for Undone<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            report(format_args!(
+                "the delete of {id} was stopped before its files were removed: delete it again, or \
+                 the next host that opens the store after this one ended removes them"
+            ));
+        }
+    }
+}
+
+/// The log of a deleted session while its last readers have it.
+struct ReadOut(Arc<HostInner>, String);
+
+impl ReadOut {
+    fn new(host: &Arc<HostInner>, id: &str) -> Self {
+        host.read_out.lock().insert(id.to_string());
+        Self(host.clone(), id.to_string())
+    }
+}
+
+impl Drop for ReadOut {
+    fn drop(&mut self) {
+        self.0.read_out.lock().remove(&self.1);
     }
 }
 
@@ -1395,10 +2245,16 @@ impl Session {
         last_sequence: u64,
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
+        factory.session_opened(&id, state.cwd.as_deref());
         let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
+        let outputs = open_mark::outputs(&host.store, &id);
+        let meter = meter::SessionMeter::new(state.meter());
+        let redactor = Redactor::new(factory.secrets());
+        let sandbox = sandbox::Sandbox::open(&host.store, &*factory, &id, &state);
+        redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
-        let session = Arc::new(Self {
+        Arc::new_cyclic(|weak: &Weak<Self>| Self {
             open_mark: Mutex::new(mark),
             host,
             factory: Mutex::new(factory),
@@ -1408,12 +2264,28 @@ impl Session {
             log: Mutex::new(last_sequence),
             seq_tx,
             active: Mutex::new(None),
-            pending: Mutex::new(HashMap::new()),
+            pauses: Pauses::new(Arc::new(RequestLog(weak.clone()))),
+            clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
+            call_hooks: gate::CallHooks::default(),
+            sandbox,
+            settings: in_force::Kept::default(),
+            recorder: checkpoints::Recorder::default(),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
+            rebuild: AtomicBool::new(false),
+            masker: Mutex::new(None),
+            output_masker: Mutex::new(None),
+            streams: Mutex::default(),
+            live_calls: Default::default(),
+            maskers: Mutex::default(),
+            turn_owner: Mutex::default(),
+            redactor,
+            meter,
+            compaction: Mutex::new(None),
             mcp: tokio::sync::Mutex::new(Vec::new()),
             mcp_outputs,
+            outputs,
             closed: AtomicBool::new(false),
             starts: Mutex::new(closing.child_token()),
             start_given_up: AtomicBool::new(false),
@@ -1423,6 +2295,7 @@ impl Session {
             state_sealed: AtomicBool::new(false),
             log_failure: Mutex::new(None),
             mcp_guard: Mutex::new(None),
+            request_notices: Mutex::default(),
             turn_over: tokio::sync::Notify::new(),
             cursors: AtomicUsize::new(0),
             holds: AtomicUsize::new(0),
@@ -1433,14 +2306,17 @@ impl Session {
             shutdown: CancellationToken::new(),
             #[cfg(test)]
             control_hook: Mutex::new(None),
-            weak: Mutex::new(Weak::new()),
-        });
-        *session.weak.lock() = Arc::downgrade(&session);
-        session
+            weak: weak.clone(),
+        })
     }
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Hides the secrets this session knows of.
+    pub fn redactor(&self) -> &Redactor {
+        &self.redactor
     }
 
     pub fn is_closed(&self) -> bool {
@@ -1470,7 +2346,6 @@ impl Session {
         })
     }
 
-    /// The refusal of a request that would change a closed session.
     fn factory(&self) -> Arc<dyn SessionFactory> {
         self.factory.lock().clone()
     }
@@ -1546,20 +2421,12 @@ impl Session {
         Mode::parse(&self.state.lock().mode).unwrap_or(Mode::Auto)
     }
 
-    pub(crate) fn mode_is_readonly(&self) -> bool {
-        self.mode() == Mode::Readonly
-    }
-
     pub fn cwd(&self) -> Option<String> {
         self.state.lock().cwd.clone()
     }
 
     pub fn mcp_server_specs(&self) -> Vec<McpServerSpec> {
         self.state.lock().mcp_servers.clone()
-    }
-
-    pub fn always_decisions(&self) -> BTreeMap<String, String> {
-        self.state.lock().always.clone()
     }
 
     pub fn history(&self) -> Vec<Value> {
@@ -1577,14 +2444,21 @@ impl Session {
 
     pub(crate) fn save_state(&self) {
         let save = self.save.lock();
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
+        self.save_now(&save);
+    }
+
+    fn save_now(&self, save: &parking_lot::MutexGuard<'_, ()>) {
+        let state = {
+            let mut state = self.state.lock();
+            state.set_meter(self.meter.to_store());
+            state.clone()
+        };
+        self.write_state(save, &state);
     }
 
     /// Writes `state`, inside the save lock `_save`. One save at a time, from taking the state to
     /// writing it: of two saves (a job notice's and a job end's) the one that took the newer state
-    /// writes last, so the store never ends with the older one. The state itself is held during the
-    /// write only by a control that may still take its change back.
+    /// writes last, so the store never ends with the older one.
     fn write_state(&self, _save: &parking_lot::MutexGuard<'_, ()>, state: &SessionState) {
         #[cfg(test)]
         let held = save_gate::before_write(&self.id);
@@ -1594,12 +2468,12 @@ impl Session {
         {
             let _log = self.log.lock();
             if !self.state_sealed.load(Ordering::SeqCst) {
-                if let Err(error) = self.host.store.save_state_unless(
-                    &self.id,
-                    state,
-                    &self.host.owner.host,
-                    &|| self.hurry(),
-                ) {
+                let host = &self.host.owner.host;
+                let saved = self
+                    .host
+                    .store
+                    .save_state_unless(&self.id, state, host, &|| self.hurry());
+                if let Err(error) = saved {
                     report(format_args!("cannot save state of {}: {error}", self.id));
                 }
             }
@@ -1620,60 +2494,245 @@ impl Session {
         parent_tool_call_id: Option<String>,
         child_sequence: Option<u64>,
     ) -> CoreEvent {
+        let new = NewEvent {
+            kind: kind.to_string(),
+            payload,
+            parent_tool_call_id,
+            child_sequence,
+        };
+        let recorded = self.record(None, None, vec![new]);
+        recorded
+            .unwrap_or_else(|unstored| unstored)
+            .pop()
+            .expect("one event for one")
+    }
+
+    /// Change the state and record the events that say so, in one write: both are stored, or the
+    /// change did not happen. `change` works on a copy, adds its events to the list, and may
+    /// refuse. Every step of a turn that must not be half done goes through here.
+    pub(crate) fn commit<T, E: From<UiError>>(
+        &self,
+        change: impl FnOnce(&mut SessionState, &mut Vec<(String, Value)>) -> Result<T, E>,
+    ) -> Result<(T, Vec<CoreEvent>), E> {
+        let _save = self.save.lock();
+        let mut state = self.state.lock();
+        let mut next = state.clone();
+        let mut events = Vec::new();
+        let out = change(&mut next, &mut events)?;
+        self.tell_queue(&mut next.queue, &mut events);
+        next.set_meter(self.meter.to_store());
+        let events = events
+            .into_iter()
+            .map(|(kind, payload)| NewEvent {
+                kind,
+                payload,
+                parent_tool_call_id: None,
+                child_sequence: None,
+            })
+            .collect();
+        #[cfg(test)]
+        let held = save_gate::before_write(&self.id);
+        let recorded = self.record(Some(&next), None, events);
+        #[cfg(test)]
+        save_gate::after_write(&self.id, held);
+        match recorded {
+            Ok(events) => {
+                next.checkpoint_writes.0.clear();
+                *state = next;
+                Ok((out, events))
+            }
+            Err(_) => Err(self.unstored_error().into()),
+        }
+    }
+
+    /// Change what is kept for a project and record the events that say so, in one write.
+    /// `Ok(false)`: it is not what the change was made for any more, and nothing is stored.
+    fn commit_folder(
+        &self,
+        write: &store::FolderWrite,
+        events: Vec<(String, Value)>,
+    ) -> Result<bool, UiError> {
+        let new = events.into_iter().map(|(kind, payload)| NewEvent {
+            kind,
+            payload,
+            parent_tool_call_id: None,
+            child_sequence: None,
+        });
+        match self.record(None, Some(write), new.collect()) {
+            Ok(_) => Ok(true),
+            Err(_) if self.log_ended.load(Ordering::SeqCst) => Err(self.unstored_error()),
+            Err(_) => Ok(false),
+        }
+    }
+
+    /// Store `state` and `folder` (when given) and the events under the next sequences, all or
+    /// none, then announce the events. `Err`: nothing is stored; the events carry no id.
+    fn record(
+        &self,
+        state: Option<&SessionState>,
+        folder: Option<&store::FolderWrite>,
+        new: Vec<NewEvent>,
+    ) -> Result<Vec<CoreEvent>, Vec<CoreEvent>> {
         let mut next = self.log.lock();
         // `session_closed` is the last event of this open: one that comes later (a turn that
         // outlived the close's wait) is not stored and takes no sequence, which a later open of the
         // session may be using by now.
         let ended = self.log_ended.load(Ordering::SeqCst);
-        if kind == kind::SESSION_CLOSED {
+        let closes = new.iter().any(|event| event.kind == kind::SESSION_CLOSED);
+        if closes {
             self.state_sealed.store(true, Ordering::SeqCst);
         }
-        let sequence = if ended { *next } else { next.saturating_add(1) };
-        let event = CoreEvent {
-            event_id: if ended {
-                String::new()
-            } else {
-                CoreEvent::event_id_for(&self.id, sequence)
-            },
-            session_id: self.id.clone(),
-            sequence,
-            kind: kind.to_string(),
-            payload,
-            time_ms: SessionStore::now_ms(),
-            parent_tool_call_id,
-            child_sequence,
+        let first = next.saturating_add(1);
+        let mut events: Vec<CoreEvent> = new
+            .into_iter()
+            .zip(first..)
+            .map(|(event, sequence)| CoreEvent {
+                event_id: CoreEvent::event_id_for(&self.id, sequence),
+                session_id: self.id.clone(),
+                sequence,
+                kind: event.kind,
+                payload: {
+                    let mut payload = event.payload;
+                    self.redactor.mask_value(&mut payload);
+                    payload
+                },
+                time_ms: SessionStore::now_ms(),
+                parent_tool_call_id: event.parent_tool_call_id,
+                child_sequence: event.child_sequence,
+            })
+            .collect();
+        let unstored = |mut events: Vec<CoreEvent>, last: u64| {
+            for event in &mut events {
+                event.event_id = String::new();
+                event.sequence = last;
+            }
+            Err(events)
         };
         if ended {
-            return event;
+            return unstored(events, *next);
         }
-        if let Err(error) =
-            self.host
-                .store
-                .append_event_unless(&event, &self.host.owner.host, &|| self.hurry())
-        {
+        let host = &self.host.owner.host;
+        let mask = |text: &str| self.hider().mask(text);
+        let stored = match (state, events.as_slice()) {
+            (None, [event]) if folder.is_none() => {
+                self.host
+                    .store
+                    .append_event_unless(event, host, &|| self.hurry(), &mask)
+            }
+            _ => self.host.store.commit_unless(
+                &self.id,
+                host,
+                &|| self.hurry(),
+                state,
+                folder,
+                &events,
+                &mask,
+            ),
+        };
+        if matches!(stored, Err(store::StoreError::FolderChanged)) {
+            return unstored(events, *next);
+        }
+        if let Err(error) = stored {
+            let Some(event) = events.first() else {
+                report(format_args!("cannot save state of {}: {error}", self.id));
+                return Err(events);
+            };
             // The event is not in the log, so it has no sequence: the log of this open ends at the
             // last stored event, its readers are told why, the running turn is stopped and the
             // session closes (it can be loaded again once the store takes writes).
             self.log_ended.store(true, Ordering::SeqCst);
-            let message = format!("cannot append event {sequence} ('{kind}'): {error}");
+            let message = format!("cannot append event {first} ('{}'): {error}", event.kind);
             report(format_args!("{}: {message}", self.id));
             *self.log_failure.lock() = Some(message);
+            let last = *next;
             drop(next);
             self.seq_tx.send_modify(|_| {});
             self.close_after_log_failure();
-            return CoreEvent {
-                event_id: String::new(),
-                sequence: sequence - 1,
-                ..event
-            };
+            return unstored(events, last);
         }
-        *next = sequence;
-        if kind == kind::SESSION_CLOSED {
-            self.log_ended.store(true, Ordering::SeqCst);
+        if let Some(event) = events.last_mut() {
+            *next = event.sequence;
+            if closes {
+                self.log_ended.store(true, Ordering::SeqCst);
+            }
+            self.seq_tx.send_replace(event.sequence);
+            self.touch();
         }
-        self.seq_tx.send_replace(sequence);
-        self.touch();
-        event
+        self.tell_requests(&events);
+        Ok(events)
+    }
+
+    /// Tell `notice` of the requests for the user that are open and of every later one, however its
+    /// turn began. Told of each once, also when it is given more than once, and for as long as its
+    /// owner keeps it. Those open now are read from the store on a thread of its own, which the
+    /// caller may wait for; `None` when there is nothing to read. A read that failed is made again
+    /// the next time the notice is given.
+    pub(crate) fn tell_requests_to(
+        &self,
+        notice: &Arc<RequestNotice>,
+    ) -> Option<tokio::task::JoinHandle<Result<(), store::StoreError>>> {
+        let given = Arc::downgrade(notice);
+        // What is left to read of a notice that is known; taken, so one caller reads it.
+        let known = |notices: &mut [Notified]| {
+            let mut notices = notices.iter_mut();
+            let known = notices.find(|known| known.notice.ptr_eq(&given))?;
+            Some(known.unread.take())
+        };
+        let left = known(&mut self.request_notices.lock());
+        let last = match left {
+            Some(unread) => unread?,
+            None => {
+                // Under the log's lock: a request up to `last` is told from the store, a later one
+                // as it is recorded.
+                let log = self.log.lock();
+                let mut notices = self.request_notices.lock();
+                if let Some(unread) = known(&mut notices) {
+                    unread?
+                } else {
+                    notices.retain(|known| known.notice.strong_count() > 0);
+                    notices.push(Notified {
+                        notice: given.clone(),
+                        unread: None,
+                    });
+                    *log
+                }
+            }
+        };
+        let (store, id, session) = (self.host.store.clone(), self.id.clone(), self.weak.clone());
+        Some(self.runtime.spawn_blocking(move || {
+            // as the log stood then: one that is answered by now is told of all the same
+            let turn = open_turn(&store, &id, last).inspect_err(|error| {
+                report(format_args!("{id}: cannot read its open requests: {error}"));
+                if let Some(session) = session.upgrade() {
+                    let mut notices = session.request_notices.lock();
+                    let mut notices = notices.iter_mut();
+                    if let Some(known) = notices.find(|known| known.notice.ptr_eq(&given)) {
+                        known.unread = Some(last);
+                    }
+                }
+            })?;
+            for request in turn.into_iter().flat_map(|turn| turn.pending) {
+                if let Some(notice) = given.upgrade() {
+                    notice(&request);
+                }
+            }
+            Ok(())
+        }))
+    }
+
+    fn tell_requests(&self, events: &[CoreEvent]) {
+        for event in events {
+            if matches!(
+                event.kind.as_str(),
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
+            ) {
+                for known in self.request_notices.lock().iter() {
+                    if let Some(notice) = known.notice.upgrade() {
+                        notice(event);
+                    }
+                }
+            }
+        }
     }
 
     /// Why the log of this open ended before its `session_closed`: the store refused an event.
@@ -1702,7 +2761,7 @@ impl Session {
         {
             turn.cancel.cancel();
         }
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return;
         };
         self.runtime.spawn(async move {
@@ -1732,17 +2791,20 @@ impl Session {
 
     /// Run a turn. Returns once the turn has started; the handle yields the turn's events.
     pub async fn prompt(self: &Arc<Self>, parts: Vec<ContentPart>) -> Result<TurnHandle, UiError> {
-        self.prompt_cancellable(parts, CancellationToken::new())
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        self.prompt_cancellable(parts, CancellationToken::new(), turn_id)
             .await
     }
 
     /// [`Self::prompt`] for a turn that `cancel` cancels: cancelled before the turn started, the
-    /// turn ends `cancelled` without a model call.
+    /// prompt leaves nothing behind ([`turn::is_prompt_cancelled`]).
     pub(crate) async fn prompt_cancellable(
         self: &Arc<Self>,
         parts: Vec<ContentPart>,
         cancel: CancellationToken,
+        turn_id: String,
     ) -> Result<TurnHandle, UiError> {
+        let origin = queue_ops::origin();
         self.refuse_closed()?;
         if parts.is_empty() {
             return Err(UiError::invalid_request(
@@ -1750,54 +2812,39 @@ impl Session {
             ));
         }
         let parts = turn::decodable_prompt(parts).await?;
-        let done = Arc::new(CancellationToken::new());
-        {
+        let slot = {
             let mut active = self.active.lock();
             // Checked again with the turn slot held: a close that began meanwhile either sees this
             // turn (and ends it) or is seen here.
             self.refuse_closed()?;
             if active.is_some() {
-                return Err(UiError::invalid_request(
-                    "a turn is already running in this session",
-                ));
+                return Err(UiError::turn_running());
             }
-            *active = Some(ActiveTurn {
-                cancel: cancel.clone(),
-                done: done.clone(),
-            });
-        }
-        let turn_id = uuid::Uuid::new_v4().to_string();
-        let start = self.emit(
-            kind::TURN_START,
-            json!({"turn_id": turn_id, "prompt": parts}),
-        );
-        // Not stored (the store refused it, or the log had already ended): there is no turn.
-        if start.event_id.is_empty() {
-            self.finish_turn(&done);
-            return Err(self.unstored_error());
-        }
-        let cursor = EventCursor::new(
-            self.clone(),
-            start.sequence.saturating_sub(1),
-            Some(kind::TURN_END),
-        );
-        let session = self.clone();
-        let life = self.host.life.upgrade();
-        let handle = tokio::spawn(async move {
-            let _life = life;
-            // A turn that panics (a tool, a model backend, the loop itself) still ends: its open
-            // calls and its `turn_end` are logged, the turn slot is freed and the session takes
-            // the next prompt. Only where panics unwind (debug and test builds): a release
-            // build has `panic = "abort"`, so a panic ends the process there, as it does in a
-            // close ([`CloseFinish`]).
-            let turn = session.run_turn(turn_id.clone(), parts, cancel);
-            if let Err(panic) = std::panic::AssertUnwindSafe(turn).catch_unwind().await {
-                session.end_panicked_turn(&turn_id, &done, panic.as_ref());
+            let (turn, slot) = ActiveTurn::new(cancel);
+            *active = Some(turn);
+            turn::Preparing::new(self, slot)
+        };
+        #[cfg(test)]
+        self.control_at("preparing");
+        let (message, start) = match self
+            .start_prompt(parts, &slot.cancel, turn_id, origin)
+            .await
+        {
+            Ok(started) => started,
+            Err(refused) => {
+                if turn::is_prompt_cancelled(&refused) {
+                    // As a cancel of a running turn: what waits, waits on.
+                    let _ = self.commit::<_, UiError>(|state, _| {
+                        state.queue.hold(queue::HoldReason::Cancelled);
+                        Ok(())
+                    });
+                }
+                // (Which `slot` lets go of.)
+                return Err(refused);
             }
-            // `end_turn` already let the turn go as it recorded `turn_end`; this covers a turn that
-            // never reached it, and never touches a turn started since
-            session.finish_turn(&done);
-        });
+        };
+        let handle = self.spawn_turn(slot.started(), message);
+        let cursor = EventCursor::new(self.clone(), start.saturating_sub(1), Some(kind::TURN_END));
         Ok(TurnHandle {
             cursor,
             task: Some(handle),
@@ -1806,7 +2853,7 @@ impl Session {
 
     /// The turn whose `done` this is stops being the running one (nothing when it already
     /// stopped), and whoever waits for its end is woken.
-    fn finish_turn(&self, done: &Arc<CancellationToken>) {
+    pub(super) fn finish_turn(&self, done: &Arc<CancellationToken>) {
         let finished = {
             let mut active = self.active.lock();
             match active.as_ref() {
@@ -1820,19 +2867,20 @@ impl Session {
         }
     }
 
-    fn end_panicked_turn(
+    pub(super) fn end_panicked_turn(
         &self,
         turn_id: &str,
         done: &Arc<CancellationToken>,
         panic: &(dyn std::any::Any + Send),
     ) {
+        self.settings_turn_over();
         let what = panic
             .downcast_ref::<&str>()
             .map(|text| text.to_string())
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "no message".to_string());
         let message = format!("the turn stopped on an internal error: {what}");
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Cancelled);
         self.end_open_calls("failed");
         self.plan_arguments.lock().clear();
         self.usage_streamed.store(false, Ordering::SeqCst);
@@ -1841,6 +2889,7 @@ impl Session {
                              "error": {"code": "unclassified_error", "message": message},
                              "result": {"content": "", "stop_reason": reason,
                                         "tool_calls_count": 0, "jobs": self.jobs()}});
+        let settled = self.settled_results();
         // the slot is freed as the end is recorded, as for any other turn (`end_turn`)
         let finished = {
             let mut active = self.active.lock();
@@ -1848,7 +2897,15 @@ impl Session {
                 Some(turn) if Arc::ptr_eq(&turn.done, done) => active.take(),
                 _ => None,
             };
-            self.emit(kind::TURN_END, payload);
+            let _ = self.commit::<_, UiError>(|state, events| {
+                state
+                    .queue
+                    .turn_ended(ish_data_plane::events::StopReason::Error);
+                state
+                    .answer_open_calls_from(&settled, crate::history_shape::UNFINISHED_CALL_RESULT);
+                events.push((kind::TURN_END.to_string(), payload));
+                Ok(())
+            });
             finished
         };
         if finished.is_some() {
@@ -1863,7 +2920,21 @@ impl Session {
         if let Some(token) = token {
             token.cancel();
         }
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Cancelled);
+    }
+
+    /// Cancel the running turn because of request `id`, which cannot be answered. Nothing happens
+    /// when the request was settled meanwhile: the turn went on.
+    pub(crate) fn cancel_for(&self, id: &str) {
+        let token = self.active.lock().as_ref().map(|turn| turn.cancel.clone());
+        let open = self.pauses.withdraw(id, || {
+            if let Some(token) = &token {
+                token.cancel();
+            }
+        });
+        if open {
+            self.pauses.withdraw_all(Withdrawal::Cancelled);
+        }
     }
 
     /// How many event readers (cursors, turn streams) are attached right now.
@@ -1875,46 +2946,77 @@ impl Session {
         self.active.lock().is_some()
     }
 
-    fn cancel_pending_permissions(&self) {
-        let pending: Vec<(String, PendingPermission)> = self.pending.lock().drain().collect();
-        for (request_id, request) in pending {
-            self.emit(
-                kind::PERMISSION_RESOLVED,
-                json!({"request_id": request_id, "tool_call_id": request.tool_call_id,
-                       "outcome": "cancelled"}),
-            );
-            drop(request.tx);
-        }
-    }
-
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
-        let mut pending = self.pending.lock();
-        let Some(options) = pending
-            .get(request_id)
-            .map(|request| request.options.clone())
-        else {
-            return Err(UiError::invalid_request(format!(
-                "no pending permission request '{request_id}'"
-            )));
+        self.answer_permission_from(request_id, option_id, true, true)
+    }
+
+    /// [`Self::answer_permission`] of a caller that may let a command run outside the sandbox
+    /// only when `unconfined`, and keep a rule for a project only when `may_trust`.
+    pub(crate) fn answer_permission_from(
+        &self,
+        request_id: &str,
+        option_id: &str,
+        unconfined: bool,
+        may_trust: bool,
+    ) -> Result<(), UiError> {
+        let open = self.pauses.pending().into_iter();
+        let ask = open
+            .filter(|request| request.id == request_id)
+            .find_map(|request| match request.ask {
+                Ask::Permission(ask) => Some(ask),
+                _ => None,
+            });
+        let Some(ask) = ask else {
+            return Err(UiError::item_not_found(ItemKind::Permission, request_id));
         };
-        let mut offered = options.as_array().into_iter().flatten();
-        if !offered.any(|o| o["option_id"] == option_id) {
-            return Err(UiError::new(
+        if ask.unconfined.is_some() && option_id.starts_with("allow") {
+            self.allow_unconfined(unconfined)?;
+        }
+        if option_id == ish_data_plane::events::PermissionOption::ALLOW_PROJECT && !may_trust {
+            return Err(permissions::project_rule_refusal());
+        }
+        match self
+            .pauses
+            .answer(request_id, &json!({ "option_id": option_id }))
+        {
+            Ok(()) => Ok(()),
+            Err(PauseError::InvalidAnswer { .. }) => Err(UiError::new(
                 UiErrorCode::UnknownPermissionOption,
                 format!("unknown permission option '{option_id}'"),
             )
-            .with_details(json!({"request_id": request_id, "options": options})));
+            .with_details(json!({"request_id": request_id, "options": ask.options}))),
+            // settled just now by someone else
+            Err(_) => Err(UiError::item_not_found(ItemKind::Permission, request_id)),
         }
-        let request = pending.remove(request_id).expect("checked");
-        drop(pending);
-        let _ = request.tx.send(option_id.to_string());
-        Ok(())
+    }
+
+    /// The server this session belongs to lets its clients run commands outside the sandbox.
+    /// `client`: whether the caller itself may.
+    fn allow_unconfined(&self, client: bool) -> Result<(), UiError> {
+        if client && self.state.lock().unconfined_allowed {
+            return Ok(());
+        }
+        Err(unconfined_refusal())
+    }
+
+    /// The sequences a restore hides, as `(first, last)`.
+    pub(crate) fn undone(&self) -> Vec<(u64, u64)> {
+        self.state.lock().undone.clone()
+    }
+
+    /// The ids of the requests (permissions, questions, plans) that wait for an answer.
+    pub fn open_requests(&self) -> Vec<String> {
+        let open = self.pauses.pending().into_iter();
+        open.map(|request| request.id).collect()
     }
 
     pub fn pending_permissions(&self) -> Vec<String> {
-        self.pending.lock().keys().cloned().collect()
+        let open = self.pauses.pending().into_iter();
+        open.filter(|request| matches!(request.ask, Ask::Permission(_)))
+            .map(|request| request.id)
+            .collect()
     }
 
     /// Switch mode; acts on a running turn too (the tool list of the next model request).
@@ -1925,24 +3027,21 @@ impl Session {
                 UiErrorCode::InvalidOptionValue,
                 format!("unknown mode '{mode}'"),
             )
-            .with_details(json!({"allowed_values": ["auto", "ask", "readonly"]}))
+            .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;
-        // The state is held until the change is logged: one that is not is taken back before
-        // anything else (the close that follows) writes it.
         #[cfg(test)]
         self.control_at("checked");
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = std::mem::replace(&mut state.mode, parsed.as_str().to_string());
-        self.write_state(&save, &state);
-        #[cfg(test)]
-        self.control_at("written");
-        let event = self.emit(kind::MODE_CHANGED, json!({"mode": parsed.as_str()}));
-        if event.event_id.is_empty() {
-            state.mode = before;
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
-        }
+        self.commit(|state, events| {
+            state.mode = parsed.as_str().to_string();
+            events.push((
+                kind::MODE_CHANGED.into(),
+                json!({"mode": parsed.as_str(), "reason": "set"}),
+            ));
+            #[cfg(test)]
+            self.control_at("changing");
+            Ok::<_, UiError>(())
+        })?;
+        self.sandbox_changed();
         Ok(())
     }
 
@@ -1952,19 +3051,25 @@ impl Session {
     }
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
-        self.factory()
-            .config_options()
-            .into_iter()
-            .map(|mut option| {
-                if let Some(value) = state.config.get(&option.key) {
-                    option.value = value.clone();
-                }
-                option
-            })
-            .collect()
+        let options = self.factory().config_options(&self.context_of(state));
+        let mut options = with_values(options, state);
+        if let Some(read) = self.settings_read() {
+            read.offer_models(&mut options);
+        }
+        options
     }
 
     pub fn set_config(&self, key: &str, value: Value) -> Result<ConfigOption, UiError> {
+        self.set_config_from(key, value, true)
+    }
+
+    /// [`Self::set_config`] of a caller that may turn the sandbox off only when `unconfined`.
+    pub(crate) fn set_config_from(
+        &self,
+        key: &str,
+        value: Value,
+        unconfined: bool,
+    ) -> Result<ConfigOption, UiError> {
         self.refuse_closed()?;
         let mut options = self.config();
         let Some(index) = options.iter().position(|o| o.key == key) else {
@@ -1977,30 +3082,24 @@ impl Session {
             ));
         };
         options[index].validate(&value)?;
+        if key == "sandbox" && value.as_str() == Some(SandboxMode::Off.as_str()) {
+            self.allow_unconfined(unconfined)?;
+        }
         options[index].value = value.clone();
-        // held until the change is logged, as in `set_mode`
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = state.config.insert(key.to_string(), value.clone());
-        // the client's choice: it outlives a load under a definition with another default
-        let newly_set = state.config_set.insert(key.to_string());
-        // from the held state: another option changed meanwhile is listed with its new value
-        let all = self.config_of(&state);
-        self.write_state(&save, &state);
-        let event = self.emit(
-            kind::CONFIG_CHANGED,
-            json!({"key": key, "value": value, "options": all}),
-        );
-        if event.event_id.is_empty() {
-            match before {
-                Some(value) => state.config.insert(key.to_string(), value),
-                None => state.config.remove(key),
-            };
-            if newly_set {
-                state.config_set.remove(key);
-            }
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
+        self.commit(|state, events| {
+            state.config.insert(key.to_string(), value.clone());
+            // the client's choice: it outlives a load under a definition with another default
+            state.config_set.insert(key.to_string());
+            // from the held state: another option changed meanwhile is listed with its new value
+            let all = self.config_of(state);
+            events.push((
+                kind::CONFIG_CHANGED.into(),
+                json!({"key": key, "value": value, "options": all}),
+            ));
+            Ok::<_, UiError>(())
+        })?;
+        if key == "sandbox" {
+            self.sandbox_changed();
         }
         Ok(options.swap_remove(index))
     }
@@ -2024,27 +3123,24 @@ impl Session {
     }
 
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
-        // The end is recorded and written inside the save lock: an end already recorded (by the job listener
-        // and by `end_job` alike) is in the store, not only in memory, before either returns.
-        let save = self.save.lock();
-        {
-            let mut state = self.state.lock();
+        // The job listener and `end_job` can both come here: the second finds the end stored. A
+        // store that refuses it ends the session's log, which says why.
+        let _ = self.commit(|state, events| {
             match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
-                Some(job) if job.state == "exited" => return,
+                Some(job) if job.state == "exited" => return Ok(()),
                 Some(job) => {
                     job.state = "exited".into();
                     job.exit_code = exit_code;
                 }
                 None => {}
             }
-        }
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
-        drop(save);
-        self.emit(
-            kind::BACKGROUND_JOB_ENDED,
-            json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
-        );
+            events.push((
+                kind::BACKGROUND_JOB_ENDED.into(),
+                json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
+            ));
+            Ok::<_, UiError>(())
+        });
+        self.job_ended();
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -2064,7 +3160,7 @@ impl Session {
     /// its own, so a caller that stops waiting does not leave the session half closed. A second
     /// close waits for the first.
     pub(crate) async fn close_with(&self, reason: &str) {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return;
         };
         // Told first: an open that still holds the lock gives up starting its MCP servers.
@@ -2084,7 +3180,7 @@ impl Session {
     /// ([`LoadedSession::hold`]): a session loaded meanwhile is not closed under its new owner.
     /// `true`: the session is closed.
     pub async fn close_unless_held(&self) -> bool {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return true;
         };
         // nobody to start servers for: a load or create in progress stops waiting for them
@@ -2123,7 +3219,7 @@ impl Session {
     /// begin: a turn, a reader, a holder or a request that came since it was found idle keeps it.
     /// `true`: this call closed it.
     pub async fn close_if_idle(&self, limit: Duration) -> bool {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return false;
         };
         let life = session.host.life.upgrade();
@@ -2148,17 +3244,18 @@ impl Session {
         self.wind_down(reason, true).await;
     }
 
-    /// [`Self::close_locked`] for a delete, which removes the owner row with the session's rows.
-    async fn close_for_delete(&self) {
+    /// [`Self::close_locked`] for a delete, which removes the owner row with the session's rows and
+    /// lets no job outlive the session. Returns the processes that could not be ended.
+    async fn close_for_delete(&self) -> Vec<u32> {
         if self.closed.swap(true, Ordering::SeqCst) {
-            return;
+            return Vec::new();
         }
-        self.wind_down("deleted", false).await;
+        self.wind_down(store::DELETED, false).await
     }
 
     /// Everything a close does, once `closed` is set. `release`: give up the ownership at the
-    /// end.
-    async fn wind_down(&self, reason: &str, release: bool) {
+    /// end; a delete keeps it, and ends every job. Returns the processes that could not be ended.
+    async fn wind_down(&self, reason: &str, release: bool) -> Vec<u32> {
         let _finish = CloseFinish {
             session: self,
             release,
@@ -2167,15 +3264,16 @@ impl Session {
         // stop a running turn and wait for its end event
         if let Some((cancel, done)) = self.running_turn() {
             cancel.cancel();
-            self.cancel_pending_permissions();
+            self.pauses.withdraw_all(Withdrawal::Closed);
             let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(&done)).await;
         }
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Closed);
         // Tool calls of the turn that have not returned are ended (or, in a session that keeps its jobs,
         // cancelled and waited for), then the jobs; only then is the session reported closed. Ending waits
         // for processes (seconds), so it runs on the blocking pool.
         let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
-        if self.factory().end_jobs_on_close() {
+        let mut left = Vec::new();
+        if !release || self.factory().end_jobs_on_close() {
             let done = match tokio::task::spawn_blocking(move || jobs.end_all(&id)).await {
                 Ok(done) => done,
                 Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
@@ -2184,12 +3282,18 @@ impl Session {
             for end in done.ended {
                 self.record_job_end(&end.job_id, end.exit_code, end.signal);
             }
-            if !done.left.is_empty() {
+            left = done.left;
+            if !release {
+                left.extend(self.untaken_processes());
+                left.sort_unstable();
+                left.dedup();
+            }
+            if !left.is_empty() {
                 self.emit(
                     kind::WARNING,
                     json!({"code": "cleanup_incomplete",
-                           "message": format!("processes could not be ended: {:?}", done.left),
-                           "pids": done.left}),
+                           "message": format!("processes could not be ended: {left:?}"),
+                           "pids": left}),
                 );
             }
         } else if let Err(error) = tokio::task::spawn_blocking(move || jobs.cancel_calls(&id)).await
@@ -2200,6 +3304,7 @@ impl Session {
         }
         let connections = std::mem::take(&mut *self.mcp.lock().await);
         mcp::stop_all(connections).await;
+        self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
         self.last_writes.store(true, Ordering::SeqCst);
@@ -2208,6 +3313,7 @@ impl Session {
             let save = self.save.lock();
             let mut state = self.state.lock();
             state.closed_reason = Some(reason.to_string());
+            state.set_meter(self.meter.to_store());
             self.write_state(&save, &state);
             #[cfg(test)]
             self.control_at("closing");
@@ -2217,189 +3323,121 @@ impl Session {
         // A closed session builds no turn: what its factory holds (a host's functions) goes now, also
         // while a reader of its log keeps the session itself, and outside every lock (the host hears
         // that they are gone).
-        let closed = Arc::new(ClosedFactory(factory.config_options()));
+        let closed = Arc::new(ClosedFactory(self.config()));
         let last = std::mem::replace(&mut *self.factory.lock(), closed);
         drop((factory, last));
+        left
+    }
+
+    /// An ACP client follows this session from now on; `forms`: it shows questions
+    /// (`elicitation/create`). The answer names it for [`Self::detach_client`].
+    pub fn attach_client(&self, forms: bool) -> u64 {
+        let mut clients = self.clients.lock();
+        clients.last += 1;
+        let id = clients.last;
+        clients.here.insert(id, forms);
+        id
+    }
+
+    /// That client left. When no client is left that shows forms, the open questions end as
+    /// cancelled and the turn goes on. True when another client still follows the session.
+    pub fn detach_client(&self, id: u64) -> bool {
+        let (left, unanswerable) = {
+            let mut clients = self.clients.lock();
+            let forms = clients.here.remove(&id) == Some(true);
+            let others = clients.here.values().any(|forms| *forms);
+            (!clients.here.is_empty(), forms && !others)
+        };
+        if unanswerable {
+            self.pauses.withdraw_questions();
+        }
+        left
+    }
+
+    /// The connection that opened the session leaves and would close it. True when no client is
+    /// left; otherwise the last one to leave closes it ([`Self::left_to_close`]).
+    pub(crate) fn close_after_clients(&self, limit: Duration) -> bool {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close = (!last).then_some(limit);
+        last
+    }
+
+    /// How long to wait for the close that was left to the last client, when none is left.
+    pub(crate) fn left_to_close(&self) -> Option<Duration> {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close.take_if(|_| last)
+    }
+
+    /// Whether the model may ask a question now: in an `interactive` session someone answers, unless
+    /// ACP clients are attached and none of them shows forms.
+    pub fn can_ask_questions(&self) -> bool {
+        let clients = self.clients.lock();
+        let shown = clients.here.is_empty() || clients.here.values().any(|forms| *forms);
+        drop(clients);
+        shown && self.state.lock().options.interactive
+    }
+
+    /// The running processes of the session's jobs that ish could not take over from an earlier
+    /// process, and so cannot end.
+    fn untaken_processes(&self) -> Vec<u32> {
+        let state = self.state.lock();
+        let jobs = state.jobs.iter().filter(|job| job.state == "orphaned");
+        jobs.flat_map(|job| job.procs.iter())
+            .filter(|(pid, start)| ish_caps::jobs::procid::may_be_alive(*pid, *start))
+            .map(|(pid, _)| *pid)
+            .collect()
     }
 
     // ----- permission gate -----
 
-    /// Called by a gated tool before it runs. `Err(message)` is the result the model sees.
-    pub(crate) async fn gate_call(
-        &self,
-        tool: &str,
-        arguments: &Value,
-        rule: gate::GateRule,
-    ) -> Result<(), String> {
-        // The call this is: the loop runs each call under its id; without one (a tool called
-        // outside the loop), the first open call of this tool.
-        let (running, shown) = crate::subagents::CURRENT_CALL
-            .try_with(|scope| (Some(scope.call_id.clone()), scope.shown(arguments)))
-            .unwrap_or_else(|_| (None, arguments.clone()));
-        let call_id = running
-            .clone()
-            .filter(|id| self.in_flight.lock().iter().any(|c| &c.id == id));
-        let outcome = self
-            .gate_call_inner(tool, &shown, rule, call_id.as_deref(), running.as_deref())
-            .await;
-        if outcome.is_err() {
+    /// The model reads a refusal as the result of `call`: its `tool_end` says why, and an event
+    /// before it does when nobody was asked.
+    pub(crate) fn record_refusal(&self, call: &gate::GatedCall<'_>, refusal: &gate::Refusal) {
+        let id = if gate::in_subagent() {
+            let mut refused = self.call_hooks.refused_children.lock();
+            refused.insert(call.id.to_string(), refusal.by);
+            call.id.to_string()
+        } else {
             let mut calls = self.in_flight.lock();
-            let call = match &call_id {
-                Some(id) => calls.iter_mut().find(|c| &c.id == id),
-                None => calls.iter_mut().find(|c| c.name == tool && !c.rejected),
+            // A tool called outside the loop has no id: the first open call of this tool.
+            let open = match calls.iter().position(|c| c.id == call.id) {
+                Some(at) => calls.get_mut(at),
+                None => calls
+                    .iter_mut()
+                    .find(|c| c.name == call.tool && c.refused.is_none()),
             };
-            if let Some(call) = call {
-                call.rejected = true;
-            }
-        }
-        outcome
-    }
-
-    /// The key an "always" decision about `tool` is kept under: an MCP tool's server and own name,
-    /// not the offered name; a host function's own, so that a decision about a built-in tool never
-    /// covers a function of the same name.
-    async fn decision_key(&self, tool: &str, rule: gate::GateRule) -> Option<String> {
-        if rule.host_function {
-            return Some(gate::host_function_key(tool));
-        }
-        let has_servers = !self.state.lock().mcp_servers.is_empty();
-        mcp::always_key(&self.mcp.lock().await, tool, has_servers)
-    }
-
-    /// A call that needs permission in a session nobody answers for (`interactive` was false) is
-    /// refused: it would wait for ever.
-    fn refuse_unattended(&self, rule: gate::GateRule) -> Result<(), String> {
-        if self.state.lock().unattended {
-            let why = if rule.always_ask {
-                "it needs an approval"
-            } else {
-                "no rule allows it"
-            };
-            return Err(format!(
-                "Refused: {why}, and nobody can be asked in this session."
-            ));
-        }
-        Ok(())
-    }
-
-    /// `arguments` is what the request may show: it is sent to clients and stored in the log.
-    async fn gate_call_inner(
-        &self,
-        tool: &str,
-        arguments: &Value,
-        rule: gate::GateRule,
-        call_id: Option<&str>,
-        running: Option<&str>,
-    ) -> Result<(), String> {
-        let mode = self.mode();
-        if mode == Mode::Readonly && !rule.read_only {
-            return Err(format!("Tool '{tool}' is not available in read-only mode."));
-        }
-        if !rule.always_ask && (mode != Mode::Ask || rule.read_only) {
-            return Ok(());
-        }
-        let always_key = self.decision_key(tool, rule).await;
-        let decision = always_key
-            .as_ref()
-            .and_then(|key| self.state.lock().always.get(key).cloned());
-        match decision.as_deref() {
-            // what requires approval is asked for whatever a stored decision allows
-            Some("allow") if rule.always_ask => {}
-            Some("allow") => return Ok(()),
-            Some(_) => {
-                return Err(format!(
-                    "Permission denied: '{tool}' is always rejected in this session."
-                ))
-            }
-            None => {}
-        }
-        self.refuse_unattended(rule)?;
-        let options = rule.options();
-        let request_id = uuid::Uuid::new_v4().to_string();
-        let tool_call_id = {
-            let mut calls = self.in_flight.lock();
-            let call = match call_id {
-                Some(id) => calls.iter_mut().find(|c| c.id == id),
-                None => calls.iter_mut().find(|c| !c.gated && c.name == tool),
-            };
-            match call {
-                Some(call) => {
-                    call.gated = true;
-                    call.id.clone()
+            match open {
+                Some(open) => {
+                    open.refused = Some(refusal.by);
+                    open.id.clone()
                 }
                 // a subagent's call: its events carry the call's own id
-                None => running.unwrap_or_default().to_string(),
+                None => call.id.to_string(),
             }
         };
-        let (tx, rx) = oneshot::channel();
-        let (kind_text, locations) = {
-            let calls = self.in_flight.lock();
-            calls
-                .iter()
-                .find(|c| c.id == tool_call_id)
-                .map(|c| (c.kind.as_str().to_string(), c.locations.clone()))
-                .unwrap_or_else(|| {
-                    (
-                        ish_data_plane::events::ToolKind::of_tool(tool)
-                            .as_str()
-                            .to_string(),
-                        ish_data_plane::events::tool_locations(arguments),
-                    )
-                })
-        };
-        self.pending.lock().insert(
-            request_id.clone(),
-            PendingPermission {
-                tx,
-                tool_call_id: tool_call_id.clone(),
-                options: options.clone(),
-            },
-        );
-        self.emit(
-            kind::PERMISSION_REQUESTED,
-            json!({
-                "request_id": request_id,
-                "tool_call_id": tool_call_id,
-                "tool": tool,
-                "kind": kind_text,
-                "title": turn::tool_title(tool, arguments),
-                "arguments": arguments,
-                "locations": locations,
-                "options": options,
-            }),
-        );
-        let option = match rx.await {
-            Ok(option) => option,
-            // withdrawn by a cancel (already announced as `permission_resolved`)
-            Err(_) => return Err("The permission request was cancelled.".to_string()),
-        };
-        self.emit(
-            kind::PERMISSION_RESOLVED,
-            json!({"request_id": request_id, "tool_call_id": tool_call_id,
-                   "outcome": option, "option_id": option}),
-        );
-        match option.as_str() {
-            "allow_once" => Ok(()),
-            "allow_always" => {
-                if let Some(key) = always_key {
-                    self.state.lock().always.insert(key, "allow".into());
-                    self.save_state();
-                }
-                Ok(())
-            }
-            "reject_always" => {
-                if let Some(key) = always_key {
-                    self.state.lock().always.insert(key, "reject".into());
-                    self.save_state();
-                }
-                Err(format!(
-                    "Permission denied: the user rejected '{tool}' for this session."
-                ))
-            }
-            _ => Err(format!(
-                "Permission denied: the user rejected this '{tool}' call."
-            )),
+        if let Some(outcome) = refusal.by.outcome() {
+            self.emit(
+                kind::PERMISSION_RESOLVED,
+                payload(&PermissionResolved {
+                    request_id: None,
+                    tool_call_id: Some(id).filter(|id| !id.is_empty()),
+                    outcome,
+                    rule_id: refusal.rule_id.clone(),
+                    hook_id: refusal.hook_id.clone(),
+                }),
+            );
         }
+    }
+
+    /// How long the user may take to answer a request of this session.
+    pub(crate) fn answer_limit(&self) -> Option<Duration> {
+        let asked = self.state.lock().options.answer_timeout_seconds;
+        let longest = self.factory().longest_answer_wait();
+        asked.map(Duration::from_secs_f64).map_or(longest, |asked| {
+            Some(longest.map_or(asked, |longest| asked.min(longest)))
+        })
     }
 
     // ----- jobs -----
@@ -2439,6 +3477,7 @@ impl Session {
                                 tracking: job.tracking.clone(),
                                 control,
                                 procs,
+                                log_path: job.log_path.clone(),
                             });
                         }
                         session.save_state();
@@ -2486,6 +3525,9 @@ impl Session {
                                     record.command = job.command.clone();
                                     record.control = control;
                                     record.procs = procs;
+                                    if job.log_path.is_some() {
+                                        record.log_path = job.log_path.clone();
+                                    }
                                     true
                                 }
                                 None => false,
@@ -2534,58 +3576,33 @@ impl Session {
 
     // ----- interrupted load -----
 
-    /// A session whose process ended mid-turn: end the turn, its in-flight calls and its pending
-    /// permission requests as `interrupted`, appended as ordinary events (in that order).
-    fn apply_interrupted_rules(&self) {
-        // Only the last turn is read, and only when it has no end; of it only the requests and
-        // calls still open are kept, a page of the store at a time.
-        let store = &self.host.store;
-        let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
-            return;
-        };
-        match store.last_sequence_of(&self.id, kind::TURN_END) {
-            Ok(Some(end)) if end > open => return,
-            Ok(_) => {}
-            Err(_) => return,
-        }
-        let mut turn_id = Value::Null;
-        let mut pending: Vec<CoreEvent> = Vec::new();
-        let mut calls: Vec<CoreEvent> = Vec::new();
-        let mut after = open - 1;
-        loop {
-            let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
-                return;
+    /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
+    /// requests as `interrupted`, appended as ordinary events (in that order).
+    fn apply_interrupted_rules(&self, turn: OpenTurn) {
+        let OpenTurn {
+            turn_id,
+            pending,
+            calls,
+        } = turn;
+        for request in &pending {
+            let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
+                continue;
             };
-            let Some(last) = page.last() else {
-                break;
-            };
-            after = last.sequence;
-            for event in page {
-                match event.kind.as_str() {
-                    kind::TURN_START => {
-                        turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
-                    }
-                    kind::PERMISSION_REQUESTED => pending.push(event),
-                    kind::PERMISSION_RESOLVED => {
-                        let id = event.payload_str("request_id");
-                        pending.retain(|p| p.payload_str("request_id") != id);
-                    }
-                    kind::TOOL_START => calls.push(event),
-                    kind::TOOL_END => {
-                        let id = event.payload_str("id");
-                        calls.retain(|c| c.payload_str("id") != id);
-                    }
-                    _ => {}
-                }
+            let id = request.payload_str("request_id");
+            // (what a subagent asked says so)
+            if let Some(parent) = request.parent_tool_call_id.clone() {
+                self.emit_with(kind, resolved, Some(parent), None);
+                continue;
             }
-        }
-        for request in pending {
-            self.emit(
-                kind::PERMISSION_RESOLVED,
-                json!({"request_id": request.payload_str("request_id"),
-                       "tool_call_id": request.payload_str("tool_call_id"),
-                       "outcome": "interrupted"}),
-            );
+            let _ = self.commit::<_, UiError>(|state, events| {
+                if let Some(plan) = &mut state.plan {
+                    if Some(plan.request_id.as_str()) == id {
+                        plan::decided(plan, &Settled::Closed);
+                    }
+                }
+                events.push((kind.to_string(), resolved));
+                Ok(())
+            });
         }
         for call in calls {
             self.emit_with(
@@ -2593,16 +3610,18 @@ impl Session {
                 json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
                        "status": "interrupted", "kind": call.payload.get("kind"),
                        "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
-                       "result": "interrupted: the process ended before this call finished"}),
+                       "result": interrupted_call()}),
                 call.parent_tool_call_id.clone(),
                 None,
             );
         }
-        self.emit(
-            kind::TURN_END,
-            json!({"turn_id": turn_id, "stop_reason": "interrupted",
-                   "message": "the session's process ended during this turn"}),
-        );
+        self.meter.interrupted();
+        let end = json!({"turn_id": turn_id, "stop_reason": "interrupted",
+                         "message": "the session's process ended during this turn"});
+        let _ = self.commit::<_, UiError>(|_, events| {
+            events.push((kind::TURN_END.to_string(), end));
+            Ok(())
+        });
     }
 
     // ----- MCP -----
@@ -2622,7 +3641,11 @@ impl Session {
         // and a close need not wait for any.
         let mut starting = tokio::spawn({
             let (specs, cwd) = (specs.clone(), cwd.clone());
-            async move { mcp::start_all(&specs, cwd.as_deref(), !from_client, guard.as_ref()).await }
+            async move {
+                let start = |spec| mcp::ServerStart::new(spec, cwd.as_deref());
+                let servers: Vec<_> = specs.into_iter().map(start).collect();
+                mcp::start_all(&servers, !from_client, guard.as_ref()).await
+            }
         });
         let give_up = self.starts.lock().clone();
         // A close that begins gives up the start: a server that comes up anyway is stopped.
@@ -2643,24 +3666,7 @@ impl Session {
         let mut started = Vec::new();
         // in the listed order
         for (spec, outcome) in specs.iter().zip(outcomes) {
-            match outcome {
-                Ok(connection) => {
-                    connection.keep_results_in(self.mcp_outputs.clone());
-                    for (tool, message) in &connection.rejected {
-                        self.emit(
-                            kind::ERROR,
-                            json!({"code": "mcp_tool_rejected", "server": spec.name, "tool": tool, "message": message}),
-                        );
-                    }
-                    started.push(connection)
-                }
-                Err(message) => {
-                    self.emit(
-                        kind::ERROR,
-                        json!({"code": "mcp_server_failed", "server": spec.name, "message": message}),
-                    );
-                }
-            }
+            started.extend(self.told_of_start(&spec.name, outcome));
         }
         let old = {
             let mut connections = self.mcp.lock().await;
@@ -2669,10 +3675,43 @@ impl Session {
             if self.is_closed() {
                 started
             } else {
-                std::mem::replace(&mut *connections, started)
+                // those of the settings files stay
+                let (file, old) = std::mem::take(&mut *connections)
+                    .into_iter()
+                    .partition(|connection| connection.file.is_some());
+                *connections = started;
+                connections.extend::<Vec<_>>(file);
+                old
             }
         };
         mcp::stop_all(old).await;
+    }
+
+    /// Says how the start of a server went; the connection, when it did.
+    fn told_of_start(
+        &self,
+        server: &str,
+        outcome: Result<mcp::McpConnection, String>,
+    ) -> Option<mcp::McpConnection> {
+        match outcome {
+            Ok(connection) => {
+                connection.keep_results_in(self.mcp_outputs.clone());
+                for (tool, message) in &connection.rejected {
+                    self.emit(
+                        kind::ERROR,
+                        json!({"code": "mcp_tool_rejected", "server": server, "tool": tool, "message": message}),
+                    );
+                }
+                Some(connection)
+            }
+            Err(message) => {
+                self.emit(
+                    kind::ERROR,
+                    json!({"code": "mcp_server_failed", "server": server, "message": message}),
+                );
+                None
+            }
+        }
     }
 
     async fn replace_mcp_servers(
@@ -2875,11 +3914,6 @@ pub struct TurnHandle {
 }
 
 impl TurnHandle {
-    /// The sequence just before the turn's `turn_start`, on a handle nothing was read from.
-    pub(crate) fn before_start(&self) -> u64 {
-        self.cursor.after
-    }
-
     pub async fn next(&mut self) -> Option<CoreEvent> {
         self.cursor.next().await
     }
@@ -2903,13 +3937,24 @@ impl TurnHandle {
     }
 }
 
+/// `options` with the values `state` has for them.
+fn with_values(options: Vec<ConfigOption>, state: &SessionState) -> Vec<ConfigOption> {
+    let valued = options.into_iter().map(|mut option| {
+        if let Some(value) = state.config.get(&option.key) {
+            option.value = value.clone();
+        }
+        option
+    });
+    valued.collect()
+}
+
 type BuildFn = Arc<dyn Fn(&TurnBuild<'_>) -> Result<TurnAgent, UiError> + Send + Sync>;
 
 /// The factory of a closed session: only its option ids are still asked for.
 struct ClosedFactory(Vec<ConfigOption>);
 
 impl SessionFactory for ClosedFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         self.0.clone()
     }
     fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -2920,16 +3965,30 @@ impl SessionFactory for ClosedFactory {
 /// A [`SessionFactory`] from a closure: how a host that already holds an agent definition (the
 /// SDKs' `Agent`, `ish code`) plugs into the session runtime.
 pub struct FnSessionFactory {
+    /// Beside `sandbox`, which every session has.
     pub options: Vec<ConfigOption>,
     pub build: BuildFn,
-    pub commands: Vec<Value>,
+    /// See [`SessionFactory::workspace`].
+    pub workspace: Arc<dyn commands::WorkspaceCommands>,
     pub auth_env_names: Vec<String>,
     pub info: (String, String),
     pub end_jobs_on_close: bool,
     /// See [`SessionFactory::functions`].
     pub functions: Option<String>,
+    /// See [`SessionFactory::default_settings`].
+    pub settings: SessionSettings,
+    /// See [`SessionFactory::command_places`].
+    pub places: CommandPlaces,
+    /// See [`SessionFactory::tools_root`], for a session without a `cwd`.
+    pub tools_root: Option<Result<PathBuf, String>>,
+    /// See [`SessionFactory::secret_env_names`].
+    pub secret_env_names: Vec<String>,
+    /// See [`SessionFactory::secrets`].
+    pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The folder a session that asks for this one keeps, or why it is refused.
     pub folder: Option<FolderFn>,
+    /// The agent's name, for [`SessionFactory::rules_owner`]; else the one of `info`.
+    pub rules_owner: Option<String>,
 }
 
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
@@ -2941,17 +4000,27 @@ impl FnSessionFactory {
         Self {
             options: Vec::new(),
             build: Arc::new(build),
-            commands: Vec::new(),
+            workspace: Arc::new(commands::NoWorkspace),
             auth_env_names: Vec::new(),
             info: ("ish".to_string(), env!("CARGO_PKG_VERSION").to_string()),
             end_jobs_on_close: true,
             functions: None,
+            settings: SessionSettings::default(),
+            places: CommandPlaces::default(),
+            tools_root: None,
+            secret_env_names: Vec::new(),
+            secrets: Arc::new(Vec::new),
             folder: None,
+            rules_owner: None,
         }
     }
 }
 
 impl SessionFactory for FnSessionFactory {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let sandbox = sandbox_option(context.sandbox.unwrap_or(self.places.sandbox));
+        self.options.iter().cloned().chain([sandbox]).collect()
+    }
     fn admit(
         &self,
         _agent: Option<&Value>,
@@ -2964,14 +4033,11 @@ impl SessionFactory for FnSessionFactory {
         })
         .transpose()
     }
-    fn config_options(&self) -> Vec<ConfigOption> {
-        self.options.clone()
-    }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         (self.build)(build)
     }
-    fn available_commands(&self) -> Vec<Value> {
-        self.commands.clone()
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
+        self.workspace.clone()
     }
     fn auth_env_names(&self) -> Vec<String> {
         self.auth_env_names.clone()
@@ -2979,20 +4045,60 @@ impl SessionFactory for FnSessionFactory {
     fn agent_info(&self) -> (String, String) {
         self.info.clone()
     }
+    fn rules_owner(&self) -> String {
+        self.rules_owner
+            .clone()
+            .unwrap_or_else(|| self.info.0.clone())
+    }
     fn end_jobs_on_close(&self) -> bool {
         self.end_jobs_on_close
     }
     fn functions(&self) -> Option<String> {
         self.functions.clone()
     }
+    fn default_settings(&self) -> SessionSettings {
+        self.settings.clone()
+    }
+    fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
+        self.places.clone()
+    }
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        // A session that names a `cwd` has its tools work there; else they work where the agent put them.
+        match (cwd, &self.tools_root) {
+            (None, Some(root)) => root.clone().map(Some),
+            (cwd, _) => Ok(cwd.map(PathBuf::from)),
+        }
+    }
+    fn secret_env_names(&self) -> Vec<String> {
+        self.secret_env_names.clone()
+    }
+    fn secrets(&self) -> Vec<String> {
+        (self.secrets)()
+    }
 }
 
+#[cfg(test)]
+mod delete_tests;
 #[cfg(test)]
 pub(crate) mod integrity_tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_tests;
 #[cfg(test)]
+mod pause_tests;
+#[cfg(all(test, unix))]
+mod permission_tests;
+#[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
+mod queue_tests;
+#[cfg(test)]
+mod refused_tests;
+#[cfg(test)]
+mod sandbox_tests;
+#[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod turn_order_tests;
 
 /// Tests only: holds a session's first save between taking its state and writing it, until another save of that
 /// session has been written (or a second has passed), so a test can tell which of two saves lands last.

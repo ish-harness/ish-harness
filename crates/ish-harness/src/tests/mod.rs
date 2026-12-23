@@ -4,6 +4,7 @@ mod agent_host_close;
 mod borrowed_handles;
 mod cancel_notice;
 mod failure_kept;
+mod first_pull;
 mod handle_release;
 mod notify_returns;
 mod pull_fault;

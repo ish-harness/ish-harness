@@ -61,7 +61,16 @@ fn a_reader_of_a_closed_session_ends_when_the_store_holds_less_than_the_log_had(
         session.close().await;
         // the rows are gone after the close (a delete elsewhere): both readers are behind the
         // log's last sequence for good
-        host.store().delete_events(session.id()).unwrap();
+        let elsewhere = super::store::SessionOwner {
+            host: "elsewhere".into(),
+            pid: 1,
+            start_token: None,
+        };
+        let store = host.store();
+        let held = store.claim(session.id(), &elsewhere, |_| false).unwrap();
+        assert!(held.is_none());
+        store.delete_record(session.id(), "elsewhere").unwrap();
+        store.delete_events(session.id()).unwrap();
         let mut kinds = Vec::new();
         while let Some(event) = early.next().await {
             kinds.push(event.kind);
@@ -91,7 +100,7 @@ fn a_reader_ends_with_the_reason_when_the_store_refused_the_close_event() {
         (events, session.last_sequence(), stored)
     });
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["mode_changed", "error"]);
+    assert_eq!(kinds, ["sandbox_state", "mode_changed", "error"]);
     let failure = events.last().unwrap();
     assert!(
         failure.event_id.is_empty(),
@@ -103,7 +112,7 @@ fn a_reader_ends_with_the_reason_when_the_store_refused_the_close_event() {
         "{message}"
     );
     // the event that was refused took no sequence
-    assert_eq!((last, stored), (1, 1));
+    assert_eq!((last, stored), (2, 2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -208,8 +217,9 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         .await
         .unwrap();
     let id = session.id().to_string();
+    let before = session.last_sequence();
     let refused = second.load_session(&id, None).await.err().expect("refused");
-    assert_eq!(refused.code, UiErrorCode::InvalidRequest);
+    assert_eq!(refused.code, UiErrorCode::Conflict);
     assert!(
         refused
             .message
@@ -218,7 +228,11 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         refused.message
     );
     assert!(second.session(&id).is_err(), "nothing was made live");
-    assert_eq!(session.last_sequence(), 0, "the refused load wrote nothing");
+    assert_eq!(
+        session.last_sequence(),
+        before,
+        "the refused load wrote nothing"
+    );
     // deleting it from the other host is refused the same way
     assert!(second.delete_session(&id).await.is_err());
     // released by its close
@@ -348,8 +362,8 @@ struct Defined {
 }
 
 impl SessionFactory for Defined {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        let mut options = self.inner.config_options();
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let mut options = self.inner.config_options(context);
         options.push(ConfigOption {
             key: "model".into(),
             name: "Model".into(),
@@ -460,7 +474,7 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     let id = session.id().to_string();
     session.set_mode("ask").unwrap();
     host.store().execute_batch(
-        "CREATE TRIGGER keep_sessions BEFORE DELETE ON ui_sessions \
+        "CREATE TRIGGER keep_sessions BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
          BEGIN SELECT RAISE(ABORT, 'read-only'); END;",
     );
     let error = host.delete_session(&id).await.expect_err("reported");
@@ -472,13 +486,17 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
         .into_iter()
         .map(|e| e.kind)
         .collect();
-    assert_eq!(kinds, ["mode_changed", "session_closed"]);
+    assert_eq!(kinds, ["sandbox_state", "mode_changed", "session_closed"]);
     assert_eq!(
         host.summary(&id).unwrap().closed_reason.as_deref(),
-        Some("deleted")
+        Some("closed")
     );
-    // the delete can be asked again
+    // no host finishes a delete that was said to have failed: the session opens again
     host.store().execute_batch("DROP TRIGGER keep_sessions;");
+    let other = host_on(host.store(), quiet_factory());
+    let loaded = other.load_session(&id, None).await.unwrap();
+    loaded.session.close().await;
+    // the delete can be asked again
     host.delete_session(&id).await.unwrap();
     assert!(!host.store().exists(&id).unwrap());
     assert_eq!(host.store().last_sequence(&id).unwrap(), 0);
@@ -556,6 +574,7 @@ async fn ending_a_job_and_checking_recorded_jobs_run_off_the_runtime_threads() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     });
     session.end_job("j1").await.unwrap();
     session.state.lock().jobs[0].state = "running".into();
@@ -574,7 +593,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // the first owner (the handle that started it) is closing while a second one loads
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(!loaded.newly_live);
     assert!(!session.close_unless_held().await);
     assert!(!loaded.session.is_closed(), "the second owner's session");
@@ -583,7 +602,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     assert!(session.close_unless_held().await);
     assert!(session.is_closed());
     // a stored session loaded for an owner is held the same way
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(loaded.newly_live && loaded.hold.is_some());
     assert!(!loaded.session.close_unless_held().await);
     // and a load for nobody holds nothing
@@ -874,9 +893,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     // a name only the guard knows: the connection uses the guard's answer, not a lookup of its own
     table.set("pinned.test", Ok(vec![LOOPBACK]));
     let spec = stub.spec("pinned", "pinned.test");
-    let connection = mcp::start_server(&spec, None, true, Some(&guard))
-        .await
-        .expect("connected where the guard said");
+    let connection = mcp::start_server(
+        &mcp::ServerStart::new(spec.clone(), None),
+        true,
+        Some(&guard),
+    )
+    .await
+    .expect("connected where the guard said");
     assert_eq!(connection.tools.len(), 1);
     let asked = table.asked.load(Ordering::SeqCst);
     assert!(asked >= 2, "asked for each connection, {asked} times");
@@ -895,8 +918,7 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     let literal = McpStub::start(OnDelete::Answer).await;
     table.set("127.0.0.1", Err("its address 127.0.0.1 is not public"));
     let error = mcp::start_server(
-        &literal.spec("literal", "127.0.0.1"),
-        None,
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
         true,
         Some(&guard),
     )
@@ -906,9 +928,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     assert!(error.contains("is not public"), "{error}");
     assert!(literal.requests.lock().is_empty());
     // and without a guard the same server is reached
-    let open = mcp::start_server(&literal.spec("literal", "127.0.0.1"), None, true, None)
-        .await
-        .unwrap();
+    let open = mcp::start_server(
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
+        true,
+        None,
+    )
+    .await
+    .unwrap();
     mcp::stop_all(vec![open]).await;
 }
 
@@ -951,7 +977,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Together(arrived.clone(), 3)).await;
         let spec = stub.spec(&format!("s{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -965,7 +995,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Never).await;
         let spec = stub.spec(&format!("n{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -1067,7 +1101,8 @@ async fn a_load_ends_an_interrupted_turn_longer_than_a_page_of_the_store() {
     assert_eq!(largest(), STORED_PAGE);
     second.stored_history(&id).unwrap();
     assert_eq!(largest(), STORED_PAGE);
-    assert!(store.fork(&id, "copy").unwrap());
+    let forked = store.fork(&id, "copy", super::fork::ForkPoint::Whole);
+    assert_eq!(forked.unwrap(), super::fork::Copied::Made);
     assert!(largest() <= STORED_PAGE);
     let appended: Vec<(String, Value)> = second
         .stored_events(&id, before)
@@ -1134,7 +1169,7 @@ async fn nothing_is_logged_for_an_open_whose_close_panicked() {
     assert!(session.close_finished());
     session.emit(kind::WARNING, json!({"message": "late"}));
     session.save_state();
-    assert_eq!(host.store().last_sequence(&id).unwrap(), 1);
+    assert_eq!(host.store().last_sequence(&id).unwrap(), 2);
 }
 
 /// A close of a session whose load is still starting its servers waits for that load; the load
@@ -1305,7 +1340,7 @@ async fn an_owner_that_was_replaced_writes_nothing_and_closes() {
     tokio::time::timeout(Duration::from_secs(20), session.shutdown.cancelled())
         .await
         .expect("the replaced owner closed");
-    assert_eq!(store.all_events(&id).unwrap().len(), 1);
+    assert_eq!(store.all_events(&id).unwrap().len(), 2);
     assert_eq!(
         serde_json::to_value(store.load_state(&id).unwrap().unwrap()).unwrap(),
         state
@@ -1349,7 +1384,7 @@ async fn an_abandoned_load_does_not_close_the_session_of_the_next_caller() {
     assert!(first.await.unwrap_err().is_cancelled());
     let second = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
-        async move { host.load_session_held(&id, None, None).await }
+        async move { host.load_session_held(&id, None).await }
     });
     crate::session::lifecycle_tests::load_waits_or(&host, &id, || second.is_finished()).await;
     while !second.is_finished() {
@@ -1404,6 +1439,7 @@ async fn a_running_turn_keeps_its_session_owned_when_the_host_is_dropped() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await
@@ -1516,7 +1552,7 @@ async fn a_lock_held_past_one_wait_does_not_close_the_session() {
         session.set_mode(mode).unwrap();
     }
     assert!(!session.is_closed());
-    assert_eq!(store.all_events(session.id()).unwrap().len(), 2);
+    assert_eq!(store.all_events(session.id()).unwrap().len(), 3);
     assert_eq!(
         store.load_state(session.id()).unwrap().unwrap().mode,
         "readonly"
@@ -1664,7 +1700,7 @@ async fn a_panicked_turn_ends_its_open_calls_with_their_terminal_and_signal() {
         kind: ish_data_plane::events::ToolKind::Execute,
         locations: Vec::new(),
         gated: false,
-        rejected: false,
+        refused: None,
         terminal_id: Some("term-1".into()),
         signal: Some("SIGKILL".into()),
         unfinished: true,
@@ -1740,7 +1776,7 @@ async fn a_load_ahead_of_a_sparing_close_gets_its_servers() {
     let loading = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
         async move {
-            let loaded = host.load_session_held(&id, None, servers).await.unwrap();
+            let loaded = host.load_session_held(&id, servers).await.unwrap();
             let count = loaded.session.mcp.lock().await.len();
             (loaded, count)
         }
@@ -1793,7 +1829,7 @@ async fn an_event_insert_is_tried_again_while_the_store_is_locked() {
     }));
     let event = session.emit(kind::WARNING, json!({"message": "x"}));
     assert!(!event.event_id.is_empty());
-    assert_eq!(host.store().all_events(session.id()).unwrap().len(), 1);
+    assert_eq!(host.store().all_events(session.id()).unwrap().len(), 2);
     assert!(!session.is_closed());
     *host.store().on_busy.lock() = None;
     session.close().await;
@@ -1861,8 +1897,7 @@ async fn an_answer_nobody_read_closes_the_session() {
             let session = host.start_session(SessionOptions::default()).await.unwrap();
             let id = session.id().to_string();
             session.close().await;
-            drop_after_the_answer(&host, host.load_session_for_client(&id, None, None, origin))
-                .await;
+            drop_after_the_answer(&host, host.load_session_for_client(&id, None, origin)).await;
         } else {
             let options = SessionOptions::default();
             drop_after_the_answer(&host, host.start_session_for_client(options, origin)).await;
@@ -1905,7 +1940,7 @@ async fn an_owner_that_was_replaced_cannot_delete_the_session() {
     ));
     assert!(host.delete_session(&id).await.is_err());
     assert!(store.exists(&id).unwrap());
-    assert_eq!(store.all_events(&id).unwrap().len(), 1);
+    assert_eq!(store.all_events(&id).unwrap().len(), 2);
 }
 
 /// A mode or option whose change was not logged is not what the session has when loaded again.
@@ -1915,6 +1950,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
         let (host, _jobs) = host_with(quiet_factory());
         let options = SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         };
         let session = host.start_session(options).await.unwrap();
@@ -1959,7 +1995,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
 struct Models(Vec<&'static str>, Arc<TestFactory>);
 
 impl SessionFactory for Models {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         let names = self.0.iter().map(|name| json!(name)).collect();
         vec![ConfigOption::model("The model", self.0[0], names)]
     }
@@ -2069,7 +2105,7 @@ async fn a_write_that_waited_for_the_connection_still_waits_for_the_lock() {
     let event = session.emit(kind::WARNING, json!({"message": "x"}));
     holder.join().unwrap();
     assert!(!event.event_id.is_empty());
-    assert_eq!(store.all_events(session.id()).unwrap().len(), 1);
+    assert_eq!(store.all_events(session.id()).unwrap().len(), 2);
     session.close().await;
 }
 
@@ -2189,4 +2225,433 @@ async fn a_mode_change_that_meets_a_close_is_stored_only_if_it_is_reported_done(
         done,
         "stored {stored}, reported done: {done}"
     );
+}
+
+/// Something a server's notice was told of: the request ids, in the order told.
+fn hearing() -> (Arc<RequestNotice>, Arc<Mutex<Vec<String>>>) {
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let told = heard.clone();
+    let notice = move |event: &CoreEvent| {
+        let id = event.payload_str("request_id").unwrap();
+        told.lock().push(id.to_string());
+    };
+    (Arc::new(notice), heard)
+}
+
+/// A session with an open turn that asked `r1`; the next read of its open turn says that it began
+/// and waits to be let on.
+async fn asked_and_read_held() -> (
+    SessionHost,
+    Arc<Session>,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r0"}));
+    session.emit(kind::QUESTION_RESOLVED, json!({"request_id": "r0"}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    let (began, reading) = std::sync::mpsc::channel();
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    *store.on_open_turn.lock() = Some(Box::new(move || {
+        began.send(()).unwrap();
+        held.recv_timeout(Duration::from_secs(20)).unwrap();
+    }));
+    (host, session, reading, go_on)
+}
+
+const READ_WAIT: Duration = Duration::from_secs(5);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_each_request_once_whenever_it_came() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    assert!(session.tell_requests_to(&notice).is_none(), "known");
+    reading.recv_timeout(READ_WAIT).unwrap();
+    // between the registration and the read: one more is asked, and the first is answered
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r2"}));
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// Also when that turn is over and the next one runs by the time the store is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_a_request_whose_turn_ended_before_the_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    reading.recv_timeout(READ_WAIT).unwrap();
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    session.emit(kind::TURN_END, json!({"turn_id": "t1"}));
+    session.emit(kind::TURN_START, json!({"turn_id": "t2", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+}
+
+/// A long turn is read for a new notice while the turn goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_are_recorded_while_the_open_requests_are_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let telling = {
+        let (session, notice) = (session.clone(), notice.clone());
+        std::thread::spawn(move || session.tell_requests_to(&notice))
+    };
+    reading.recv_timeout(READ_WAIT).unwrap();
+    let (done, recorded) = std::sync::mpsc::channel();
+    let writer = session.clone();
+    std::thread::spawn(move || {
+        writer.emit(kind::TOKEN, json!({"text": "on"}));
+        let _ = done.send(());
+    });
+    let during = recorded.recv_timeout(READ_WAIT);
+    go_on.send(()).unwrap();
+    assert!(during.is_ok(), "the event waited for the read");
+    telling.join().unwrap().unwrap().await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r1"]);
+}
+
+/// Damage the stored `permission_requested` of a log, or repair it.
+fn damage_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json='{' || payload_json WHERE kind='permission_requested'",
+    );
+}
+
+fn repair_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json=substr(payload_json, 2) WHERE kind='permission_requested'",
+    );
+}
+
+/// The later requests come as they are asked, the one it could not read once the store can be read.
+#[tokio::test]
+async fn a_notice_whose_first_read_fails_is_told_of_every_request_once() {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    damage_request(&store);
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "the store's error is known");
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    assert_eq!(*heard.lock(), ["r2"]);
+    assert!(!session.is_closed());
+
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "still damaged");
+    repair_request(&store);
+    let read = session.tell_requests_to(&notice).expect("read again");
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+    assert!(session.tell_requests_to(&notice).is_none(), "all is told");
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// A session file with a turn its process left open, whose request cannot be read.
+async fn damaged_turn(path: &std::path::Path) -> (Arc<SessionStore>, String) {
+    let store = Arc::new(SessionStore::open(path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    damage_request(&store);
+    (store.clone(), session.id().to_string())
+}
+
+#[tokio::test]
+async fn a_load_that_cannot_read_the_open_turn_fails_and_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let (store, id) = damaged_turn(&path).await;
+    let before = store.last_sequence(&id).unwrap();
+    let first = host_on(&store, quiet_factory());
+    let refused = first.load_session(&id, None).await.err().expect("refused");
+    assert!(
+        refused.message.starts_with("session store: "),
+        "{refused:?}"
+    );
+    assert!(first.session(&id).is_err(), "it is not live");
+    assert_eq!(store.last_sequence(&id).unwrap(), before);
+
+    // another host can own it while the first one lives, and then the first one again
+    repair_request(&store);
+    let other = Arc::new(SessionStore::open(&path).unwrap());
+    let second = host_on(&other, quiet_factory());
+    let loaded = second.load_session(&id, None).await.unwrap();
+    let added = second.stored_events(&id, before).unwrap();
+    let kinds: Vec<&str> = added.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds[..2], [kind::PERMISSION_RESOLVED, kind::TURN_END]);
+    loaded.session.close().await;
+    first.load_session(&id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
+    let host = host_on(&store, quiet_factory());
+    let path = dir.path().join("s.db");
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
+    host.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
+}
+
+/// The store refuses to say that a delete was begun, which is written before the first file goes.
+fn refuse_delete(store: &SessionStore) {
+    store.execute_batch(
+        "CREATE TRIGGER refuse_delete BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+}
+
+/// The row of the only session of the store at `path`, and how many events there are.
+fn stored_row(path: &std::path::Path) -> (String, Option<String>, i64, i64) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let row = "SELECT state_json, closed_reason, updated_ms, (SELECT count(*) FROM ui_events) FROM ui_sessions";
+    conn.query_row(row, [], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .unwrap()
+}
+
+/// A delete the store refuses leaves a session as it was, of which a part cannot be read.
+async fn assert_refused_delete_changes_nothing(
+    host: &SessionHost,
+    path: &std::path::Path,
+    id: &str,
+) {
+    let before = stored_row(path);
+    refuse_delete(host.store());
+    assert!(host.delete_session(id).await.is_err());
+    assert_eq!(stored_row(path), before);
+    host.store().execute_batch("DROP TRIGGER refuse_delete;");
+}
+
+/// A call without a result in the conversation, and the end of the one before it damaged in the log.
+#[tokio::test]
+async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    let call = |id: &str| json!({"id": id, "name": "bash", "arguments": "{}"});
+    let calls =
+        json!({"role": "assistant", "content": null, "tool_calls": [call("c1"), call("c2")]});
+    session.state.lock().history.push(calls);
+    session.save_state();
+    session.emit(kind::TOOL_START, json!({"id": "c1", "name": "bash"}));
+    let ended = json!({"id": "c1", "name": "bash", "status": "completed", "result": "done"});
+    session.emit(kind::TOOL_END, ended);
+    session.emit(kind::TOOL_START, json!({"id": "c2", "name": "bash"}));
+    store.execute_batch("UPDATE ui_events SET payload_json='{' WHERE kind='tool_end'");
+    assert_eq!(
+        store.load_state(&id).unwrap().unwrap().open_calls().len(),
+        2
+    );
+    assert!(store.results_of_last_turn(&id, false).is_err());
+    drop((session, host));
+
+    let host = host_on(&store, quiet_factory());
+    assert!(host.load_session(&id, None).await.is_err());
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
+    host.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
+    assert!(store.all_events(&id).unwrap().is_empty());
+}
+
+/// Remembers which jobs it was given and whether it was told to end them.
+#[derive(Default)]
+struct TakenJobs(Mutex<Vec<String>>);
+
+impl JobHost for TakenJobs {
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        NoJobs.list(session_id)
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, session_id: &str) -> JobsEnded {
+        self.0.lock().push("end all".into());
+        NoJobs.end_all(session_id)
+    }
+    fn cancel_calls(&self, session_id: &str) {
+        NoJobs.cancel_calls(session_id)
+    }
+    fn adopt(&self, _session_id: &str, recorded: &[store::JobRecord]) -> Vec<store::JobRecord> {
+        let ids = recorded.iter().map(|job| job.job_id.clone());
+        self.0.lock().extend(ids);
+        recorded.to_vec()
+    }
+}
+
+/// Its jobs are ended all the same, and a delete the store refuses leaves the rows as they were.
+#[tokio::test]
+async fn a_session_whose_conversation_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let job = json!({"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1,
+        "state": "exited"});
+    {
+        let mut state = session.state.lock();
+        state.jobs = vec![serde_json::from_value(job).unwrap()];
+        state.history.push(json!({"role": "user", "content": "go"}));
+    }
+    session.save_state();
+    drop((session, host));
+    store.execute_batch("UPDATE ui_history SET message_json='{' WHERE position=0");
+    let jobs = Arc::new(TakenJobs::default());
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory: quiet_factory(),
+        jobs: jobs.clone(),
+    });
+    assert!(host.load_session(&id, None).await.is_err());
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
+    jobs.0.lock().clear();
+    let deleted = host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_eq!(*jobs.0.lock(), ["j1", "end all"]);
+    assert!(!store.exists(&id).unwrap());
+}
+
+/// A stored session that is opened to be deleted is nobody else's to use meanwhile.
+#[tokio::test]
+async fn a_session_opened_to_be_deleted_cannot_be_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
+    repair_request(&store);
+    let host = host_on(&store, quiet_factory());
+    let found: Arc<Mutex<Vec<bool>>> = Arc::default();
+    // each write of the state on the way, from the end of the open turn to the close
+    let (looks, looked, named) = (host.clone(), found.clone(), id.clone());
+    *store.on_save_state.lock() = Some(Box::new(move || {
+        looked.lock().push(looks.session(&named).is_ok());
+    }));
+    host.delete_session(&id).await.unwrap();
+    *store.on_save_state.lock() = None;
+    let found = found.lock();
+    assert!(!found.is_empty() && !found.contains(&true), "{found:?}");
+    assert!(!store.exists(&id).unwrap());
+}
+
+/// The answer says that the processes of a job whose record is damaged may still run.
+#[tokio::test]
+async fn a_delete_says_which_jobs_it_could_not_read() {
+    // the last one is read by the store but by nothing else
+    for (state, said, taken) in [
+        (
+            r#"{"agent_name": null, "jobs": [{"job_id": "j2"}, {"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1, "state": "exited"}]}"#,
+            "1 of its 2 background jobs could",
+            &["j1", "end all"][..],
+        ),
+        (
+            r#"{"jobs": 7}"#,
+            "and its background jobs could",
+            &["end all"],
+        ),
+        ("{jobs: []}", "and its background jobs could", &["end all"]),
+    ] {
+        let store = Arc::new(SessionStore::open_in_memory().unwrap());
+        let first = host_on(&store, quiet_factory());
+        let session = first
+            .start_session(SessionOptions::default())
+            .await
+            .unwrap();
+        let id = session.id().to_string();
+        drop((session, first));
+        store.execute_batch(&format!("UPDATE ui_sessions SET state_json='{state}'"));
+        let jobs = Arc::new(TakenJobs::default());
+        let host = SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: quiet_factory(),
+            jobs: jobs.clone(),
+        });
+        let warnings = host.delete_session(&id).await.unwrap().warnings;
+        assert_eq!(warnings.len(), 1, "{state}: {warnings:?}");
+        assert!(warnings[0].contains(said), "{state}: {warnings:?}");
+        assert_eq!(*jobs.0.lock(), taken, "{state}");
+        assert!(!store.exists(&id).unwrap());
+    }
+}
+
+/// Panics when it is asked to take jobs over.
+struct UntakenJobs;
+
+impl JobHost for UntakenJobs {
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        NoJobs.list(session_id)
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, session_id: &str) -> JobsEnded {
+        NoJobs.end_all(session_id)
+    }
+    fn cancel_calls(&self, session_id: &str) {
+        NoJobs.cancel_calls(session_id)
+    }
+    fn adopt(&self, _session_id: &str, _recorded: &[store::JobRecord]) -> Vec<store::JobRecord> {
+        panic!("no job is taken over")
+    }
+}
+
+/// Its owner row and its mark go: another host opens the session while the first one lives.
+#[tokio::test]
+async fn a_delete_that_panics_gives_the_session_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let first = host_on(&store, quiet_factory());
+    let session = first
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap();
+    let id = session.id().to_string();
+    let job = json!({"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1,
+        "state": "exited"});
+    session.state.lock().jobs = vec![serde_json::from_value(job).unwrap()];
+    session.save_state();
+    session.close().await;
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory: quiet_factory(),
+        jobs: Arc::new(UntakenJobs),
+    });
+    let (deleting, of) = (host.clone(), id.clone());
+    let ended = tokio::spawn(async move { deleting.delete_session(&of).await }).await;
+    assert!(ended.unwrap_err().is_panic());
+    assert!(store.holder(&id).unwrap().is_none());
+    let other = Arc::new(SessionStore::open(&path).unwrap());
+    let second = host_on(&other, quiet_factory());
+    second.load_session(&id, None).await.unwrap();
+    second.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
+    drop(host);
 }

@@ -4533,7 +4533,9 @@ pub extern "C" fn ish_ffi_thread_loop(event_loop: u64) {
 /// callback as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel` notice. It does not
 /// matter which came first, and an operation that can end without the answer refuses nothing. The host
 /// calls it before it starts its function on the loop. Same return codes as `ish_ffi_callback_complete` (3 never
-/// occurs); 2 also when the callback was refused now: the host then does not start the function.
+/// occurs); 2 also when the callback was refused now. After any nonzero answer the host does not start
+/// the function; one that runs already keeps its cancellation until it ends, because the
+/// `__ish_cancel` notice of the callback may still be on its way.
 #[no_mangle]
 pub extern "C" fn ish_ffi_callback_on_loop(id: u64, event_loop: u64) -> i32 {
     catch_unwind(|| super::loops::place(id, event_loop))

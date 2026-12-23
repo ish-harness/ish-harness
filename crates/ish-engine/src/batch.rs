@@ -1,5 +1,6 @@
 use super::*;
 use crate::types::MessagePart;
+use ish_data_plane::events::RefusedBy;
 use tokio_util::sync::CancellationToken;
 
 /// One call of a reply, checked before anything runs.
@@ -13,7 +14,11 @@ pub(crate) enum PreparedCall {
     },
     /// An unknown tool or bad arguments: the model gets this text as the
     /// call's result and nothing runs.
-    Reject { call: ToolCall, message: String },
+    Reject {
+        call: ToolCall,
+        by: RefusedBy,
+        message: String,
+    },
 }
 
 pub(crate) struct PreparedBatch {
@@ -152,11 +157,88 @@ fn finished_through_cancel(
     }
 }
 
+/// [`call_tool_parts_with_cancellation`] of the model's call that runs now: what it prints is shown
+/// while it runs.
+pub(crate) async fn call_tool_parts_live(
+    tool: Arc<dyn ToolBackend>,
+    arguments: serde_json::Value,
+    source_data: Option<&HashMap<String, String>>,
+    cancellation: Option<&CancellationToken>,
+    trace_id: Option<&str>,
+    parent_span_id: Option<&str>,
+) -> ToolPartsCompletion {
+    let live = crate::session::live_output::of_current_call();
+    let call = call_tool_parts_with_cancellation(
+        tool,
+        arguments,
+        source_data,
+        cancellation,
+        trace_id,
+        parent_span_id,
+    );
+    ish_caps::live_output::with_live_output(live, call).await
+}
+
+/// Run one tool call that the policy of the task ([`crate::access`]) lets through, which may ask the user first.
+pub(crate) async fn call_tool_parts_with_cancellation(
+    tool: Arc<dyn ToolBackend>,
+    arguments: serde_json::Value,
+    source_data: Option<&HashMap<String, String>>,
+    cancellation: Option<&CancellationToken>,
+    trace_id: Option<&str>,
+    parent_span_id: Option<&str>,
+) -> ToolPartsCompletion {
+    if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        return ToolPartsCompletion::Cancelled { started: false };
+    }
+    let admitted = match crate::access::current() {
+        None => Ok(None),
+        Some(access) => {
+            let cancelled = async {
+                match cancellation {
+                    Some(token) => token.cancelled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = cancelled => return ToolPartsCompletion::Cancelled { started: false },
+                admitted = access.admit(&tool, &arguments) => admitted,
+            }
+        }
+    };
+    let admitted = match admitted {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(
+                refusal,
+            )))
+        }
+    };
+    let done = run_admitted(
+        tool,
+        arguments,
+        source_data,
+        cancellation,
+        trace_id,
+        parent_span_id,
+    )
+    .await;
+    if let (Some(admitted), ToolPartsCompletion::Completed(result)) = (admitted, &done) {
+        let told = match result {
+            Ok(output) => Ok(ish_caps::mcp::tool_parts_text(&output.parts)),
+            Err(error) => Err(crate::session::gate::message(error)),
+        };
+        admitted.done(told).await;
+    }
+    done
+}
+
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
 /// goes through here: a call does not start once the token fired, an interruptible call is dropped
 /// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
 /// call is discarded when it does not finish.
-pub(crate) async fn call_tool_parts_with_cancellation(
+async fn run_admitted(
     tool: Arc<dyn ToolBackend>,
     arguments: serde_json::Value,
     source_data: Option<&HashMap<String, String>>,
@@ -167,6 +249,10 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     let cancelled = || cancellation.is_some_and(CancellationToken::is_cancelled);
     if cancelled() {
         return ToolPartsCompletion::Cancelled { started: false };
+    }
+    // Asked again here: the calls of a reply may wait for each other, and the answer can change.
+    if let Some(refusal) = crate::access::refusal(&*tool) {
+        return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(refusal)));
     }
     if tool.uses_staged_invocation() {
         let invocation = match tool.prepare_invocation(arguments).await {
@@ -213,13 +299,15 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                         tool.discard_invocation(&invocation).await;
                         ToolPartsCompletion::Cancelled { started: true }
                     }
-                    result = call => match result {
-                        // The cancel came while the call ended in the same poll: a failure is
-                        // the cancel's.
-                        Err(_) if cancellation.is_cancelled() => {
-                            ToolPartsCompletion::Cancelled { started: true }
+                    result = call => if cancellation.is_cancelled() {
+                        // The cancel came while the call ended in the same poll: it wins, as in
+                        // a call without stages. (A call that failed is discarded already.)
+                        if result.is_ok() {
+                            tool.discard_invocation(&invocation).await;
                         }
-                        result => ToolPartsCompletion::Completed(result.map(text_parts)),
+                        ToolPartsCompletion::Cancelled { started: true }
+                    } else {
+                        ToolPartsCompletion::Completed(result.map(text_parts))
                     },
                 };
             }
@@ -265,8 +353,10 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                     biased;
                     _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled { started: true },
                     result = call => if cancellation.is_cancelled() {
-                        // The cancel came while the call ended in the same poll.
-                        finished_through_cancel(tool.as_ref(), Some(result))
+                        // The cancel came while the call ended in the same poll. It wins, as it
+                        // does a moment earlier: what the model reads does not hang on which of
+                        // the two was faster.
+                        ToolPartsCompletion::Cancelled { started: true }
                     } else {
                         ToolPartsCompletion::Completed(result)
                     },
@@ -288,6 +378,77 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     }
 }
 
+/// The `tool_start` of a call, as the model wrote it when it does not run.
+pub(crate) fn emit_start(
+    callback: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+    call: &ToolCall,
+    arguments: &serde_json::Value,
+) {
+    callback(crate::types::StreamEvent {
+        event_type: "tool_start".to_string(),
+        data: serde_json::json!({
+            "name": call.name,
+            "arguments": arguments,
+            "id": call.id,
+        }),
+        ..Default::default()
+    });
+}
+
+/// The `tool_end` of a call that did not run.
+pub(crate) fn emit_refused_end(
+    callback: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+    call: &ToolCall,
+    by: RefusedBy,
+    message: &str,
+) {
+    callback(crate::types::StreamEvent {
+        event_type: "tool_end".to_string(),
+        data: serde_json::json!({
+            "name": call.name,
+            "result": message,
+            "id": call.id,
+            "failed": true,
+            "refused": by,
+        }),
+        ..Default::default()
+    });
+}
+
+/// The application's policy handler refused `call`, or failed, which refuses it too. That ends the
+/// run with `error`; before it the call gets its two events. The handler may have been given the
+/// values of the call's secrets, so what it says is masked.
+pub(crate) fn refused_by_policy<'a>(
+    on_event: &mut Option<&'a mut (dyn FnMut(crate::types::StreamEvent) + Send + 'a)>,
+    masker: Option<&ish_data_plane::masking::SecretMasker>,
+    call: &ToolCall,
+    error: String,
+) -> CoreRunnerError {
+    let mask = |text: &str| masker.map_or_else(|| text.to_string(), |masker| masker.mask(text));
+    let error = mask(&error);
+    if let Some(callback) = on_event.as_deref_mut() {
+        let mut arguments = call.arguments.clone();
+        mask_texts(&mut arguments, &mask);
+        emit_start(callback, call, &arguments);
+        emit_refused_end(callback, call, RefusedBy::Policy, &error);
+    }
+    CoreRunnerError::DataPlane(error)
+}
+
+/// `mask` every text in `value`.
+pub(crate) fn mask_texts(value: &mut serde_json::Value, mask: &impl Fn(&str) -> String) {
+    match value {
+        serde_json::Value::String(text) => *text = mask(text),
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(|item| mask_texts(item, mask));
+        }
+        serde_json::Value::Object(members) => {
+            members.values_mut().for_each(|item| mask_texts(item, mask));
+        }
+        _ => {}
+    }
+}
+
 /// Result of checking one model-written call against the tools mounted.
 pub(crate) enum Precheck {
     Ready {
@@ -295,7 +456,8 @@ pub(crate) enum Precheck {
         tool: Arc<dyn ToolBackend>,
         arguments: serde_json::Value,
     },
-    Reject(String),
+    /// The call does not run. `message` is what the model reads as its result.
+    Reject { by: RefusedBy, message: String },
     /// Not one of the model-visible tools (the context archive reader):
     /// leave it to the ordered path.
     Defer,
@@ -307,7 +469,7 @@ impl CoreRunner {
         let mut names: Vec<String> = self
             .tools
             .values()
-            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
             .map(|tool| tool.name().to_string())
             .collect();
         names.sort();
@@ -328,21 +490,32 @@ impl CoreRunner {
         let tool = self
             .tools
             .get(&call.name)
-            .filter(|tool| tool.available_to_model())
+            .filter(|tool| crate::access::offered(&***tool))
             .cloned()
             .or_else(|| {
                 self.tools
                     .iter()
                     .find(|(name, tool)| {
-                        name.eq_ignore_ascii_case(&call.name) && tool.available_to_model()
+                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(&***tool)
                     })
                     .map(|(_, tool)| tool.clone())
             });
         let Some(tool) = tool else {
-            return Precheck::Reject(crate::tool_args::unknown_tool_message(
-                &call.name,
-                &self.model_tool_names(),
-            ));
+            let mut there = self.tools.iter();
+            let there = there.find(|(name, _)| name.eq_ignore_ascii_case(&call.name));
+            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(&**tool)) {
+                return Precheck::Reject {
+                    by: RefusedBy::Mode,
+                    message,
+                };
+            }
+            return Precheck::Reject {
+                by: RefusedBy::UnknownTool,
+                message: crate::tool_args::unknown_tool_message(
+                    &call.name,
+                    &self.model_tool_names(),
+                ),
+            };
         };
         let schema = tool.schema_json();
         if !call.arguments.is_object() {
@@ -350,16 +523,19 @@ impl CoreRunner {
                 serde_json::Value::String(raw) => raw.clone(),
                 other => other.to_string(),
             };
-            return Precheck::Reject(crate::tool_args::malformed_json_message(
-                &call.name,
-                &raw,
-                schema.as_ref(),
-            ));
+            return Precheck::Reject {
+                by: RefusedBy::InvalidArguments,
+                message: crate::tool_args::malformed_json_message(
+                    &call.name,
+                    &raw,
+                    schema.as_ref(),
+                ),
+            };
         }
         let mut arguments = call.arguments.clone();
         if let Some(schema) = schema.as_ref() {
             use ish_data_plane::tool_arguments::{COMMON_SPELLINGS, OWN_SPELLINGS};
-            let spellings = if tool.own_tool() {
+            let spellings = if tool.takes_every_spelling() {
                 OWN_SPELLINGS
             } else {
                 COMMON_SPELLINGS
@@ -374,7 +550,10 @@ impl CoreRunner {
                 if let Err(message) =
                     crate::tool_args::validate_arguments(&call.name, schema, variant)
                 {
-                    return Precheck::Reject(message);
+                    return Precheck::Reject {
+                        by: RefusedBy::InvalidArguments,
+                        message,
+                    };
                 }
             }
         }
@@ -400,10 +579,11 @@ impl CoreRunner {
         for call in calls {
             match self.precheck_call(call) {
                 Precheck::Defer => return Ok(None),
-                Precheck::Reject(message) => {
+                Precheck::Reject { by, message } => {
                     classes.push(CallClass::Free);
                     prepared.push(PreparedCall::Reject {
                         call: call.clone(),
+                        by,
                         message,
                     });
                 }
@@ -643,30 +823,24 @@ impl CoreRunner {
         let image_policy =
             ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
         for item in &calls {
-            if let PreparedCall::Run {
-                call, arguments, ..
-            } = item
-            {
-                if let Some(callback) = ctx.on_event.as_deref_mut() {
-                    callback(crate::types::StreamEvent {
-                        event_type: "tool_start".to_string(),
-                        data: serde_json::json!({
-                            "name": call.name,
-                            "arguments": arguments,
-                            "id": call.id,
-                        }),
-                        ..Default::default()
-                    });
-                }
+            let (call, arguments) = match item {
+                PreparedCall::Run {
+                    call, arguments, ..
+                } => (call, arguments),
+                PreparedCall::Reject { call, .. } => (call, &call.arguments),
+            };
+            if let Some(callback) = ctx.on_event.as_deref_mut() {
+                emit_start(callback, call, arguments);
             }
         }
 
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
-                PreparedCall::Run { call, .. } => {
-                    Some(crate::subagents::CallScope::new(call.id.clone()))
-                }
+                PreparedCall::Run { call, .. } => Some(crate::subagents::CallScope::among(
+                    call.id.clone(),
+                    calls.len(),
+                )),
                 PreparedCall::Reject { .. } => None,
             })
             .collect();
@@ -693,7 +867,7 @@ impl CoreRunner {
                             crate::subagents::CURRENT_CALL
                                 .scope(
                                     scope,
-                                    call_tool_parts_with_cancellation(
+                                    call_tool_parts_live(
                                         tool,
                                         arguments,
                                         Some(registers),
@@ -731,6 +905,7 @@ impl CoreRunner {
                         name: String::new(),
                         arguments: serde_json::Value::Null,
                     },
+                    by: RefusedBy::UnknownTool,
                     message: String::new(),
                 };
                 (
@@ -739,7 +914,14 @@ impl CoreRunner {
                 )
             };
             let (call, canonical_name, tool, arguments) = match item {
-                PreparedCall::Reject { call, mut message } => {
+                PreparedCall::Reject {
+                    call,
+                    by,
+                    mut message,
+                } => {
+                    if let Some(callback) = ctx.on_event.as_deref_mut() {
+                        emit_refused_end(callback, &call, by, &message);
+                    }
                     if let Some(guard) = ctx.stuck.as_deref_mut() {
                         guard.answer(&call.name, &call.arguments, &mut message);
                     }
@@ -1042,6 +1224,10 @@ mod tests {
             StagedFinishesAfterCancel,
             /// A staged host call whose invocation never returns.
             StagedHang,
+            /// May be interrupted, and returns in the very poll in which it cancels the run.
+            CancelsAndReturns,
+            /// The same, invoked in stages.
+            StagedCancelsAndReturns,
         }
 
         /// The trace id, the parent span id and the seeded register a call got.
@@ -1092,7 +1278,9 @@ mod tests {
             fn uses_staged_invocation(&self) -> bool {
                 matches!(
                     self.behaviour,
-                    Behaviour::StagedHang | Behaviour::StagedFinishesAfterCancel
+                    Behaviour::StagedHang
+                        | Behaviour::StagedFinishesAfterCancel
+                        | Behaviour::StagedCancelsAndReturns
                 )
             }
             async fn call_parts(
@@ -1111,7 +1299,12 @@ mod tests {
                 match self.behaviour {
                     Behaviour::Record
                     | Behaviour::StagedHang
-                    | Behaviour::StagedFinishesAfterCancel => Ok(ToolOutput::text("recorded")),
+                    | Behaviour::StagedFinishesAfterCancel
+                    | Behaviour::StagedCancelsAndReturns => Ok(ToolOutput::text("recorded")),
+                    Behaviour::CancelsAndReturns => {
+                        self.run_token.cancel();
+                        Ok(ToolOutput::text("just in time"))
+                    }
                     Behaviour::Command => {
                         let token = context.cancellation.cloned();
                         let ended = self.command_ended.clone();
@@ -1158,6 +1351,9 @@ mod tests {
             ) -> Result<String, ToolCallError> {
                 self.log.lock().push("invoke".into());
                 self.run_token.cancel();
+                if self.behaviour == Behaviour::StagedCancelsAndReturns {
+                    return Ok("just in time".into());
+                }
                 if self.behaviour == Behaviour::StagedFinishesAfterCancel {
                     self.run_token.cancelled().await;
                     return Ok("written in stages".into());
@@ -1248,6 +1444,32 @@ mod tests {
             );
             assert_eq!(result_of(&result, "c1"), UNFINISHED_CALL_RESULT);
             assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        /// The model is told that the call may have done its work.
+        fn assert_told_it_may_have_run(result: &AgentResult) {
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            assert_eq!(result_of(result, "c1"), UNFINISHED_CALL_RESULT);
+            assert!(UNFINISHED_CALL_RESULT.contains("may have run in part or in full"));
+        }
+
+        #[tokio::test]
+        async fn a_cancel_wins_over_a_call_that_returns_at_the_same_moment() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::CancelsAndReturns, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_told_it_may_have_run(&result);
+            assert_eq!(*probe.log.lock(), vec!["start", "finish false"]);
+        }
+
+        #[tokio::test]
+        async fn a_cancel_wins_over_a_staged_call_that_returns_at_the_same_moment() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::StagedCancelsAndReturns, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_told_it_may_have_run(&result);
+            let expected = vec!["prepare", "invoke", "discard", "finish false"];
+            assert_eq!(*probe.log.lock(), expected);
         }
 
         #[tokio::test]

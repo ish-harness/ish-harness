@@ -392,7 +392,7 @@ impl SubagentDispatchTool {
             max_depth: child.max_depth,
             ..state
         });
-        let result = within_delegation(
+        let run = within_delegation(
             position,
             Box::pin(child.runner.run_with_source_data_parented_events(
                 trace_id.unwrap_or(&run_id).to_string(),
@@ -404,8 +404,8 @@ impl SubagentDispatchTool {
                 parent_span_id.map(str::to_string),
                 Some(&mut on_child_event),
             )),
-        )
-        .await?;
+        );
+        let result = RUN_FOR_CALL.scope(parent_call.clone(), run).await?;
         if let Some(scope) = scope {
             scope.records.lock().push(SubagentRecord {
                 parent_call_id: scope.call_id.clone(),
@@ -465,6 +465,10 @@ tokio::task_local! {
 #[derive(Clone)]
 pub(crate) struct CallScope {
     pub(crate) call_id: String,
+    /// The call whose subagent makes this one.
+    pub(crate) parent: Option<String>,
+    /// The model made no other call in the same reply.
+    pub(crate) alone: bool,
     pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
     /// The masker that resolved the secrets in the call's arguments.
     masker: Option<crate::permissions::SecretMasker>,
@@ -474,6 +478,8 @@ impl CallScope {
     pub(crate) fn new(call_id: impl Into<String>) -> Self {
         Self {
             call_id: call_id.into(),
+            parent: CURRENT_CALL.try_with(|scope| scope.call_id.clone()).ok(),
+            alone: true,
             records: Arc::default(),
             masker: None,
         }
@@ -489,6 +495,14 @@ impl CallScope {
         match &self.masker {
             Some(masker) => masker.with_tokens(arguments),
             None => arguments.clone(),
+        }
+    }
+
+    /// The scope of one of a reply's `calls` calls.
+    pub(crate) fn among(call_id: impl Into<String>, calls: usize) -> Self {
+        Self {
+            alone: calls == 1,
+            ..Self::new(call_id)
         }
     }
 
@@ -676,6 +690,10 @@ pub fn build_dispatch_tool(
         config.max_turns = max_turns;
         // What the resumed parent had used is not the child's.
         config.spent = None;
+        // Nor are the messages the user sends into the parent's run.
+        config.safe_points = None;
+        // The child has a context of its own.
+        config.meter = None;
         // The parent's run reports the warnings of its settings once.
         config.startup_warnings.clear();
         // The child inherits the shared ContextStore, but its publication
@@ -963,6 +981,13 @@ impl DelegationState {
 tokio::task_local! {
     /// The delegation state of the run this task belongs to.
     static RUN_DELEGATION: DelegationState;
+    /// The call that this task's run answers, for the run of a subagent.
+    static RUN_FOR_CALL: Option<String>;
+}
+
+/// The tool call that runs the subagent this task belongs to; `None` in the session's own agent.
+pub(crate) fn call_of_run() -> Option<String> {
+    RUN_FOR_CALL.try_with(Clone::clone).ok().flatten()
 }
 
 /// The delegation state of the run whose task (a tool call of it) this is; `None` outside a run.
@@ -1308,6 +1333,10 @@ impl ToolBackend for HostSubagentDispatchTool {
     }
     fn read_only(&self) -> bool {
         self.options.read_only
+    }
+    /// The host runs the subagent: whatever its tools do, the core does not see.
+    fn hands_off_work(&self) -> bool {
+        true
     }
     fn mutates(&self) -> bool {
         self.options.mutates

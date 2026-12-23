@@ -18,7 +18,10 @@ mod auth;
 #[cfg(test)]
 mod auth_tests;
 mod client;
+mod ext;
 mod link;
+#[cfg(test)]
+mod manage_tests;
 mod pump;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -28,14 +31,16 @@ mod tests;
 pub use client::{AcpClientBackend, ANSWER_WAIT};
 pub use link::{Link, MAX_QUEUED_BYTES};
 
-use crate::session::{Session, SessionHost};
+use crate::session::{LoadOptions, Session, SessionHost};
+use ish_data_plane::acp::client::ClientCaps;
 use ish_data_plane::acp::jsonrpc::{self, Incoming, RpcError};
 use ish_data_plane::acp::{mapping, method};
 use ish_data_plane::events::{
-    kind, ContentPart, McpServerSpec, SessionOptions, UiError, UiErrorCode,
+    ContentPart, ListRequest, McpServerSpec, SessionDeleted, SessionOptions, SettingsChange,
+    UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
-use pump::{Replay, SessionCtx};
+use pump::{LoadAnswer, PromptWaiter, Replay, SessionCtx};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +71,10 @@ pub struct AcpServerConfig {
     pub stall_limit: Duration,
     /// How long the client has to answer `terminal/kill` and `terminal/output`.
     pub answer_wait: Duration,
+    /// When the client left, close the sessions this connection started or loaded (not the ones an
+    /// SDK handle holds; one another client follows when the last of them leaves) and wait for that at most this long. `None`: they stay open in the host,
+    /// for a caller that closes the host itself.
+    pub close_sessions: Option<Duration>,
 }
 
 /// The default of [`AcpServerConfig::max_message_bytes`]: room for the largest file the `edit`
@@ -87,6 +96,7 @@ impl AcpServerConfig {
             answer_wait: ANSWER_WAIT,
             max_queued_bytes: MAX_QUEUED_BYTES,
             stall_limit: STALL_LIMIT,
+            close_sessions: None,
         };
         config.add_auth_env_names(names);
         config
@@ -113,14 +123,9 @@ pub enum AcpError {
     Io(#[from] std::io::Error),
 }
 
-/// Serve ACP on the process's stdin and stdout.
-pub async fn serve_acp_stdio(config: AcpServerConfig) -> Result<(), AcpError> {
-    serve_acp(tokio::io::stdin(), tokio::io::stdout(), config).await
-}
-
 /// Serve ACP until `reader` ends (the client disconnected) or writing to `writer` fails (the client
 /// can no longer hear the server, though it may keep the input open). Running turns are
-/// cancelled; the sessions and their stored logs stay.
+/// cancelled; the stored logs stay, and [`AcpServerConfig::close_sessions`] says what becomes of the sessions.
 pub async fn serve_acp<R, W>(reader: R, writer: W, config: AcpServerConfig) -> Result<(), AcpError>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -383,13 +388,6 @@ async fn write_loop<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// What `initialize` told ish about the client.
-#[derive(Default, Clone, Copy)]
-struct ClientCaps {
-    fs: bool,
-    terminal: bool,
-}
-
 /// A `session/prompt` whose turn has not started yet: its images are being checked and the
 /// session's events followed, which the read loop does not wait for.
 #[derive(Clone, Default)]
@@ -399,9 +397,6 @@ struct Starting {
     /// Cancelled once the turn has started or the prompt was refused.
     started: CancellationToken,
 }
-
-/// How many sessions one `session/list` answer holds.
-const LIST_PAGE: usize = 100;
 
 type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
@@ -420,6 +415,11 @@ pub(crate) struct Server {
     sessions: SessionMap,
     /// By session id.
     starting: Mutex<HashMap<String, Starting>>,
+    /// The requests that make, load, close or delete a session and have not ended.
+    requests: Mutex<tokio::task::JoinSet<()>>,
+    /// The sessions this connection made live.
+    opened: Mutex<Vec<Arc<Session>>>,
+    close_sessions: Option<Duration>,
 }
 
 /// The parts and the session id of a `session/prompt`. The parameters are checked before the
@@ -438,10 +438,6 @@ fn prompt_params(params: &Value) -> Result<(Vec<ContentPart>, String), RpcError>
     Ok((parts, id))
 }
 
-fn turn_running() -> UiError {
-    UiError::invalid_request("a turn is already running in this session")
-}
-
 fn rpc(error: UiError) -> RpcError {
     RpcError::from_ui(&error)
 }
@@ -457,16 +453,61 @@ fn session_rpc(params: &Value, error: UiError) -> RpcError {
     error
 }
 
-/// The answer of a `session/load`, once its history has been replayed (or could not be read).
-fn load_answer(
-    link: Link,
-    request: Value,
-    params: Value,
-    session: Arc<Session>,
-) -> Box<dyn FnOnce(Result<(), UiError>) + Send> {
+/// The answer of a `session/load` or `session/resume`, once the client has the history (or it could
+/// not be read).
+fn load_answer(link: Link, request: Value, params: Value, server: LoadedHere) -> LoadAnswer {
     Box::new(move |outcome| match outcome {
-        Ok(()) => link.respond(&request, Server::session_state(&session)),
+        Ok(sequence) => {
+            let LoadedHere {
+                session,
+                caps,
+                resumed,
+            } = server;
+            let mut state = Server::session_state(&session, caps);
+            if resumed {
+                state["_meta"] = json!({"ish": {
+                    "last_sequence": sequence, "turn_running": session.turn_running(),
+                }});
+            }
+            link.respond(&request, state)
+        }
         Err(error) => link.respond_error(&request, &session_rpc(&params, error)),
+    })
+}
+
+/// A session a load or resume opened on this connection.
+struct LoadedHere {
+    session: Arc<Session>,
+    caps: ClientCaps,
+    resumed: bool,
+}
+
+/// `additionalDirectories`: the complete list of the folders added to `cwd`. Left out: none.
+fn additional_folders(params: &Value) -> Result<Vec<String>, RpcError> {
+    let wrong =
+        || RpcError::invalid_params("'additionalDirectories' must be an array of absolute paths");
+    let Some(given) = params.get("additionalDirectories").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let given = given.as_array().ok_or_else(wrong)?;
+    given
+        .iter()
+        .map(|path| {
+            let path = path.as_str().ok_or_else(wrong)?;
+            let absolute = std::path::Path::new(path).is_absolute();
+            absolute.then(|| path.to_string()).ok_or_else(wrong)
+        })
+        .collect()
+}
+
+/// The start options of a session whose client is on this connection: a person who answers requests
+/// and types the prompts.
+fn client_settings(params: &Value) -> Result<SettingsChange, RpcError> {
+    Ok(SettingsChange {
+        interactive: Some(true),
+        commands: Some(true),
+        additional_folders: Some(additional_folders(params)?),
+        ..SettingsChange::default()
     })
 }
 
@@ -527,6 +568,9 @@ impl Server {
             initialized: AtomicBool::new(false),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             starting: Default::default(),
+            requests: Default::default(),
+            opened: Default::default(),
+            close_sessions: config.close_sessions,
         }
     }
 
@@ -590,16 +634,17 @@ impl Server {
             method::SESSION_LIST => self.answer(&id, self.session_list(&params)),
             method::SESSION_NEW => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_new(&params).await;
                     server.answer(&id, result);
                     server.report_auth();
                 });
             }
-            method::SESSION_LOAD => {
+            method::SESSION_LOAD | method::SESSION_RESUME => {
                 let server = self.clone();
-                tokio::spawn(async move {
-                    if let Err(error) = server.session_load(&id, &params).await {
+                let resumed = name == method::SESSION_RESUME;
+                self.spawn(async move {
+                    if let Err(error) = server.session_load(&id, &params, resumed).await {
                         server.link.respond_error(&id, &error);
                     }
                     server.report_auth();
@@ -607,15 +652,25 @@ impl Server {
             }
             method::SESSION_CLOSE => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_close(&params).await;
                     server.answer(&id, result);
                 });
             }
             method::SESSION_DELETE => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_delete(&params).await;
+                    server.answer(&id, result);
+                });
+            }
+            other if ext::operation(other).is_some() => {
+                let server = self.clone();
+                tokio::spawn(async move {
+                    let result = match server.open_for(&name, &params).await {
+                        Ok(()) => ext::call(&server.host, &name, params).await,
+                        Err(error) => Err(error),
+                    };
                     server.answer(&id, result);
                 });
             }
@@ -627,6 +682,37 @@ impl Server {
                 ),
             ),
         }
+    }
+
+    fn spawn(&self, request: impl std::future::Future<Output = ()> + Send + 'static) {
+        let mut requests = self.requests.lock();
+        while requests.try_join_next().is_some() {}
+        requests.spawn(request);
+    }
+
+    /// A stored session is opened for a request that works with its record.
+    async fn open_for(&self, name: &str, params: &Value) -> Result<(), RpcError> {
+        let reads = ext::operation(name).is_some_and(crate::session::reads_record);
+        let Some(id) = params.get("sessionId").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        if !reads || self.host.session(id).is_ok() {
+            return Ok(());
+        }
+        let failed = |error| session_rpc(params, error);
+        self.host.known(id).map_err(failed)?;
+        let loaded = self.host.load_session(id, None).await.map_err(failed)?;
+        if loaded.newly_live {
+            self.opened(&loaded.session);
+        }
+        Ok(())
+    }
+
+    /// The session is this connection's to close.
+    fn opened(&self, session: &Arc<Session>) {
+        let mut opened = self.opened.lock();
+        opened.retain(|session| !session.close_finished());
+        opened.push(session.clone());
     }
 
     fn answer(&self, id: &Value, result: Result<Value, RpcError>) {
@@ -659,10 +745,7 @@ impl Server {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
-        *self.caps.lock() = ClientCaps {
-            fs: flag("/fs/readTextFile") && flag("/fs/writeTextFile"),
-            terminal: flag("/terminal"),
-        };
+        *self.caps.lock() = ClientCaps::from_acp(&capabilities);
         self.initialized.store(true, Ordering::SeqCst);
         let (name, version) = self.host.factory().agent_info();
         // only a client that says it can run one is offered a terminal sign-in
@@ -678,6 +761,8 @@ impl Server {
             &self.auth_env_names,
             terminal.as_ref(),
             self.sign_in.is_some(),
+            &ext::served(),
+            crate::session::built("session.set_title"),
         ))
     }
 
@@ -736,6 +821,7 @@ impl Server {
                             session.clone(),
                             after,
                             self.link.clone(),
+                            *self.caps.lock(),
                             self.sessions.clone(),
                             replay.take(),
                         );
@@ -758,84 +844,92 @@ impl Server {
         Ok((session, id))
     }
 
-    /// Announce the factory's commands as a core event (so the log and every adapter carry it) when
-    /// they differ from the last announcement of this session.
-    fn announce_commands(&self, session: &Session) {
-        let commands = self.host.factory().available_commands();
-        if commands.is_empty() {
-            return;
-        }
-        let commands = Value::Array(commands);
-        let last = self
-            .host
-            .last_stored_event(session.id(), kind::AVAILABLE_COMMANDS)
-            .ok()
-            .flatten()
-            .and_then(|event| event.payload.get("commands").cloned());
-        if last.as_ref() != Some(&commands) {
-            session.emit(kind::AVAILABLE_COMMANDS, json!({"commands": commands}));
-        }
-    }
-
-    fn session_state(session: &Session) -> Value {
+    fn session_state(session: &Session, caps: ClientCaps) -> Value {
         json!({
             "modes": mapping::modes_state(session.mode()),
-            "configOptions": mapping::config_options_acp(&session.config()),
+            "configOptions": mapping::config_options_acp(&session.config(), caps.boolean_options),
         })
+    }
+
+    /// Give a session what this connection's client can do.
+    fn attach(&self, session: &Session) {
+        if let Some(backend) = self.client_backend() {
+            session.set_client_backend(Some(backend));
+        }
     }
 
     async fn session_new(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
         let cwd = cwd_param(params)?;
         let mcp_servers = Self::mcp_servers(params)?;
+        let settings = client_settings(params)?;
         let session = self
             .host
             .start_session(SessionOptions {
                 cwd: Some(cwd),
                 mcp_servers,
+                settings,
                 ..Default::default()
             })
             .await
             .map_err(rpc)?;
-        if let Some(backend) = self.client_backend() {
-            session.set_client_backend(Some(backend));
-        }
-        let mut result = Self::session_state(&session);
+        self.opened(&session);
+        self.attach(&session);
+        let mut result = Self::session_state(&session, *self.caps.lock());
         result["sessionId"] = json!(session.id());
         // the pump starts from the beginning of the log, so a failed MCP server's error event
         // (written during start-up) reaches the client right after this response
         self.follow(&session, 0, None).await;
-        self.announce_commands(&session);
         Ok(result)
     }
 
     /// `session/load`: the session's pump replays the log, then this request is answered, then the
-    /// pump goes on live. `Ok` means the pump answers (or has answered) the request.
-    async fn session_load(&self, request: &Value, params: &Value) -> Result<(), RpcError> {
+    /// pump goes on live. `session/resume`: the same without the replay. `Ok` means the pump answers
+    /// (or has answered) the request.
+    async fn session_load(
+        &self,
+        request: &Value,
+        params: &Value,
+        resumed: bool,
+    ) -> Result<(), RpcError> {
         require_object(params)?;
         let id = string_param(params, "sessionId")?.to_string();
         let cwd = cwd_param(params)?;
-        let mcp_servers = Self::mcp_servers(params)?;
+        let mcp_servers = match params.get("mcpServers") {
+            // a resume may leave them out
+            None | Some(Value::Null) if resumed => Vec::new(),
+            _ => Self::mcp_servers(params)?,
+        };
+        let options = LoadOptions {
+            cwd: Some(cwd),
+            mcp_servers: Some(mcp_servers),
+            settings: client_settings(params)?,
+        };
         let loaded = self
             .host
-            .load_session_in(&id, Some(cwd), Some(mcp_servers))
+            .load_session_with(&id, options)
             .await
             .map_err(|error| session_rpc(params, error))?;
-        if let Some(backend) = self.client_backend() {
-            loaded.session.set_client_backend(Some(backend));
+        if loaded.newly_live {
+            self.opened(&loaded.session);
         }
+        self.attach(&loaded.session);
         let replay = Replay {
             host: self.host.clone(),
+            shown: !resumed,
             answer: load_answer(
                 self.link.clone(),
                 request.clone(),
                 params.clone(),
-                loaded.session.clone(),
+                LoadedHere {
+                    session: loaded.session.clone(),
+                    caps: *self.caps.lock(),
+                    resumed,
+                },
             ),
         };
         self.follow(&loaded.session, loaded.last_sequence, Some(replay))
             .await;
-        self.announce_commands(&loaded.session);
         Ok(())
     }
 
@@ -861,67 +955,49 @@ impl Server {
         let id = string_param(params, "sessionId")?;
         self.cancel_starting(id).await;
         match self.host.delete_session(id).await {
-            Err(error) if error.code != UiErrorCode::SessionNotFound => Err(rpc(error)),
-            _ => Ok(json!({})),
+            Ok(deleted) if deleted == SessionDeleted::default() => Ok(json!({})),
+            Ok(deleted) => Ok(json!({"_meta": {"ish": deleted}})),
+            Err(error) if error.code == UiErrorCode::SessionNotFound => Ok(json!({})),
+            Err(error) => Err(rpc(error)),
         }
     }
 
-    /// `session/list`: the agent's stored sessions, the most recently used first, in pages of
-    /// [`LIST_PAGE`]; `cwd` keeps only that folder's.
+    /// `session/list`: the agent's stored sessions, the most recently used first, in pages; `cwd`
+    /// keeps only that folder's.
     fn session_list(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
         let text = |key: &str| match params.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(text)) => Ok(Some(text.as_str())),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
             Some(_) => Err(RpcError::invalid_params(format!(
                 "'{key}' must be a string"
             ))),
         };
-        let folder = text("cwd")?.map(std::path::Path::new);
-        if folder.is_some_and(|folder| !folder.is_absolute()) {
-            return Err(RpcError::invalid_params("'cwd' must be an absolute path"));
-        }
-        // the cursor names the last session of the page before it
-        let after = match text("cursor")? {
-            None => None,
-            Some(cursor) => Some(
-                cursor
-                    .split_once(':')
-                    .and_then(|(ms, id)| Some((ms.parse::<i64>().ok()?, id)))
-                    .ok_or_else(|| {
-                        RpcError::invalid_params("'cursor' is not one this agent gave")
-                    })?,
-            ),
+        let request = ListRequest {
+            cwd: text("cwd")?,
+            cursor: text("cursor")?,
+            limit: None,
         };
-        let mut sessions = self.host.listed_sessions().map_err(rpc)?;
-        sessions.retain(|session| {
-            folder.is_none_or(|folder| std::path::Path::new(&session.cwd) == folder)
-                && after.is_none_or(|(ms, id)| {
-                    session.updated_ms < ms
-                        || (session.updated_ms == ms && session.id.as_str() > id)
-                })
+        let page = self.host.list(&request).map_err(rpc)?;
+        let listed = page.sessions.into_iter().filter_map(|session| {
+            // ACP has no form for a session without a folder
+            let mut info = json!({"sessionId": session.session_id, "cwd": session.cwd?,
+                                  "updatedAt": session.updated_at});
+            if let Some(title) = session.title {
+                info["title"] = json!(title);
+            }
+            if !session.folders.is_empty() {
+                info["additionalDirectories"] = json!(session.folders);
+            }
+            info["_meta"] = json!({"ish": {
+                "created_at": session.created_at,
+                "last_sequence": session.last_sequence,
+                "closed_reason": session.closed_reason,
+            }});
+            Some(info)
         });
-        let more = sessions.len() > LIST_PAGE;
-        sessions.truncate(LIST_PAGE);
-        let next = sessions
-            .last()
-            .filter(|_| more)
-            .map(|last| format!("{}:{}", last.updated_ms, last.id));
-        let listed: Vec<Value> = sessions
-            .into_iter()
-            .map(|session| {
-                let mut info = json!({"sessionId": session.id, "cwd": session.cwd});
-                if let Some(title) = session.title {
-                    info["title"] = json!(title);
-                }
-                if let Some(updated) = chrono::DateTime::from_timestamp_millis(session.updated_ms) {
-                    info["updatedAt"] = json!(updated.to_rfc3339());
-                }
-                info
-            })
-            .collect();
-        let mut answer = json!({"sessions": listed});
-        if let Some(next) = next {
+        let mut answer = json!({"sessions": listed.collect::<Vec<_>>()});
+        if let Some(next) = page.next_cursor {
             answer["nextCursor"] = json!(next);
         }
         Ok(answer)
@@ -942,7 +1018,7 @@ impl Server {
         {
             let mut all = self.starting.lock();
             if all.contains_key(&session_id) {
-                return self.link.respond_error(&id, &rpc(turn_running()));
+                return self.link.respond_error(&id, &rpc(UiError::turn_running()));
             }
             all.insert(session_id.clone(), starting.clone());
         }
@@ -990,18 +1066,28 @@ impl Server {
         let (session, _) = self.live(params)?;
         let ctx = self.follow(&session, session.last_sequence(), None).await;
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let turn_id = uuid::Uuid::new_v4().to_string();
         {
             let mut waiter = ctx.waiter.lock();
             if waiter.is_some() {
-                return Err(rpc(turn_running()));
+                return Err(rpc(UiError::turn_running()));
             }
-            *waiter = Some(tx);
+            *waiter = Some(PromptWaiter {
+                turn_id: turn_id.clone(),
+                done: tx,
+            });
         }
-        match session.prompt_cancellable(parts, cancel).await {
+        match session.prompt_cancellable(parts, cancel, turn_id).await {
             // the pump follows the turn through the session's log
             Ok(_handle) => Ok(rx),
             Err(error) => {
-                ctx.waiter.lock().take();
+                let waiter = ctx.waiter.lock().take();
+                if crate::session::is_prompt_cancelled(&error) {
+                    if let Some(waiter) = waiter {
+                        let _ = waiter.done.send(Ok(json!({"stopReason": "cancelled"})));
+                    }
+                    return Ok(rx);
+                }
                 Err(session_rpc(params, lost_to_close(&session, error)))
             }
         }
@@ -1029,16 +1115,22 @@ impl Server {
             }
         };
         let (session, _) = self.live(params)?;
+        // `on` and `off` for a client that has no switch
+        let value = mapping::option_value(&session.config(), key, value);
         session
             .set_config(key, value)
             .map_err(|error| session_rpc(params, lost_to_close(&session, error)))?;
-        Ok(json!({"configOptions": mapping::config_options_acp(&session.config())}))
+        Ok(
+            json!({"configOptions": mapping::config_options_acp(&session.config(), self.caps.lock().boolean_options)}),
+        )
     }
 
-    /// The client disconnected: cancel running turns, give them a moment to end, stop the pumps.
-    /// Sessions, their logs, MCP servers and jobs are left as they are.
+    /// The client disconnected: cancel running turns (not of a session another client follows),
+    /// give them a moment to end, stop the pumps.
+    /// Sessions, their MCP servers and jobs are left as they are, unless the connection closes the ones it opened.
     async fn shutdown(&self) {
-        let contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        let mut contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        contexts.retain(|ctx| !ctx.detach());
         for ctx in &contexts {
             ctx.session.cancel();
         }
@@ -1054,9 +1146,39 @@ impl Server {
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        for ctx in &contexts {
+        if let Some(limit) = self.close_sessions {
+            // A request that is still making a session ends first: then its session is known.
+            let ended = async {
+                let mut requests = std::mem::take(&mut *self.requests.lock());
+                while requests.join_next().await.is_some() {}
+            };
+            let since = tokio::time::Instant::now();
+            let _ = tokio::time::timeout(limit, ended).await;
+            for ctx in self.sessions.lock().values() {
+                ctx.detach();
+            }
+            // One another client follows is closed by the last that leaves it.
+            let mut opened = std::mem::take(&mut *self.opened.lock());
+            opened.retain(|session| session.close_after_clients(limit));
+            let closes = opened.iter().map(|session| session.close_unless_held());
+            let closes = futures::future::join_all(closes);
+            let _ = tokio::time::timeout_at(since + limit, closes).await;
+        }
+        let contexts = std::mem::take(&mut *self.sessions.lock());
+        for ctx in contexts.values() {
+            // (Also one that was still being made when the client left.)
+            ctx.detach();
+        }
+        // Those whose opener left before this client did.
+        let left = contexts.values().filter_map(|ctx| {
+            let limit = ctx.session.left_to_close()?;
+            Some(async move {
+                let _ = tokio::time::timeout(limit, ctx.session.close_unless_held()).await;
+            })
+        });
+        futures::future::join_all(left).await;
+        for ctx in contexts.values() {
             ctx.stop();
         }
-        self.sessions.lock().clear();
     }
 }

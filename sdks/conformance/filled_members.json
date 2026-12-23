@@ -683,6 +683,23 @@
    }
   },
   {
+   "type": "SessionForkResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionForkResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionForkResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1,
+    "title": "sample",
+    "files": "sample"
+   }
+  },
+  {
    "type": "SessionLoadResponse",
    "direction": "response",
    "filled": [

@@ -48,13 +48,14 @@ function run_claim() {
 async function pulls() {
   let open;
   const gate = new Promise((resolve) => (open = resolve));
-  const async_model_handler = async (_request, chunks) => {
+  // a `model_handler` as in the other SDKs; the asynchronous forms of a run await the promise it returns
+  const model_handler = async (_request, chunks) => {
     chunks.send("a");
     await gate;
     for (const text of "bcd") chunks.send(text);
     return { content: "abcd" };
   };
-  const stream = await new ish.Agent({ async_model_handler }).streamAsync("x");
+  const stream = await new ish.Agent({ model_handler }).streamAsync("x");
   while ((await stream.nextAsync()).event_type !== "token");
   const cancellation = new ish.Cancellation();
   const waiting = stream.nextAsync({ cancellation }).then((event) => event.data, (error) => error.code);

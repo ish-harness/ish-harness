@@ -2,9 +2,9 @@
 //! checked and pinned, as is every redirect. At most [`MAX_IN_FLIGHT`] are under way in the process.
 
 use super::{invalid_argument, shared_ffi_runtime, ssrf};
-use ish_data_plane::events::CoreEvent;
+use ish_data_plane::events::{kind, CoreEvent};
 use ish_data_plane::masking::SecretMasker;
-use ish_engine::http_api::PermissionNotice;
+use ish_engine::session::RequestNotice;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -293,7 +293,7 @@ impl PermissionWebhook {
     }
 }
 
-/// Posts each permission that waits for an answer on one session server.
+/// Posts each permission, question and plan that waits for the user on one session server.
 pub(super) struct ServerNotice {
     hook: Webhook,
     /// Where clients reach the server.
@@ -306,11 +306,11 @@ impl ServerNotice {
         let _ = self.base.set(url.to_string());
     }
 
-    pub(super) fn sender(&self) -> PermissionNotice {
+    pub(super) fn sender(&self) -> Arc<RequestNotice> {
         let (hook, base) = (self.hook.clone(), self.base.clone());
-        Arc::new(move |event| {
+        Arc::new(move |event: &CoreEvent| {
             let base = base.get().map(String::as_str).unwrap_or_default();
-            let payload = permission_payload(&event, base);
+            let payload = request_payload(event, base);
             let hook = hook.clone();
             // The name is looked up again for each webhook, off the turn's task.
             shared_ffi_runtime().spawn_blocking(move || {
@@ -322,19 +322,22 @@ impl ServerNotice {
     }
 }
 
-/// The body of the webhook of a `permission_requested` event: the event's members, secrets masked, its
-/// session and where the answer goes.
-fn permission_payload(event: &CoreEvent, base: &str) -> Value {
+/// The body of the webhook of a request for the user: the event's members, secrets masked, its session
+/// and where the answer goes.
+fn request_payload(event: &CoreEvent, base: &str) -> Value {
     let mut payload = event.payload.clone();
     mask_text(&mut payload, &SecretMasker::default());
     let id = event.payload_str("request_id").unwrap_or_default();
     let segment = crate::http_server::encode_path_segment;
     let (session, request) = (segment(&event.session_id), segment(id));
+    let route = match event.kind.as_str() {
+        kind::QUESTION_REQUESTED => "questions",
+        kind::PLAN_PRESENTED => "plans",
+        _ => "permissions",
+    };
     payload["event"] = json!(event.kind);
     payload["session_id"] = json!(event.session_id);
-    payload["resume_url"] = json!(format!(
-        "{base}/api/sessions/{session}/permissions/{request}"
-    ));
+    payload["resume_url"] = json!(format!("{base}/api/sessions/{session}/{route}/{request}"));
     payload
 }
 

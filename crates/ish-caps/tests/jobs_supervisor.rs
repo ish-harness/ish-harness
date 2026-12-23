@@ -358,6 +358,44 @@ async fn background_log_rotates_keeping_previous_file() {
     );
     assert!(size(&prev) <= 2000 + 64);
     assert!(out.log_path.exists(), "the latest file is always present");
+    // both files are read by the positions in all the job wrote
+    let line = "0123456789012345678901234567890123456789\n".as_bytes();
+    let read = ish_caps::jobs::output::read_log(&out.log_path, 0, 1 << 20).unwrap();
+    assert_eq!(read.end - read.start, size(&prev) + size(&out.log_path));
+    assert_eq!(read.bytes.len() as u64, read.end - read.start);
+    for (at, byte) in (read.start..).zip(&read.bytes) {
+        assert_eq!(*byte, line[at as usize % line.len()], "at {at}");
+    }
+    let later = ish_caps::jobs::output::read_log(&out.log_path, read.end - 50, 1 << 20).unwrap();
+    assert_eq!((later.start, later.bytes.len()), (read.end - 50, 50));
+}
+
+/// A log whose last writer died in a rotation, after the file was moved: the positions go on from there.
+#[tokio::test(flavor = "multi_thread")]
+async fn background_log_goes_on_after_a_rotation_cut_short() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg.rotate_bytes = 10;
+    let go = e.dir.path().join("go");
+    let c = JobController::new(e.cfg.clone());
+    let command = format!(
+        "(while [ ! -e '{}' ]; do sleep 0.01; done; printf 0123456789abc) &",
+        go.display()
+    );
+    let out = c.run_call(req(&e, "c1", &command, 30.0)).await.unwrap();
+    let beside = |end: &str| PathBuf::from(format!("{}{end}", out.log_path.display()));
+    std::fs::create_dir_all(out.log_path.parent().unwrap()).unwrap();
+    std::fs::write(beside(".1"), "0123456789").unwrap();
+    std::fs::write(beside(".pos"), "10 20\n").unwrap();
+    std::fs::write(&go, "").unwrap();
+    let read = || ish_caps::jobs::output::read_log(&out.log_path, 0, 100).unwrap();
+    wait_until("the job wrote", || read().bytes.ends_with(b"abc")).await;
+    let read = read();
+    assert_eq!((read.start, read.end), (20, 33));
+    assert_eq!(read.bytes, b"0123456789abc");
+    c.end_all().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

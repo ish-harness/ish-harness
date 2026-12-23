@@ -573,18 +573,24 @@ const isThenable = (value: unknown): boolean => types.isPromise(value);
 
 /** What a route does with one request: a value now, or a later value only an asynchronous call can wait for. */
 export class Work {
-  private constructor(readonly value: unknown, readonly later: (() => Promise<unknown>) | undefined) {}
+  /** `started`: the function ran already, and what it still does (its promise) goes on whether or not Rust waits for it. */
+  private constructor(readonly value: unknown, readonly later: (() => Promise<unknown>) | undefined, readonly started: boolean) {}
 
   /** A value now; a promise (an asynchronous function's answer) is a later value, which a blocking call refuses. */
   static ready(value: unknown): Work {
-    if (!isThenable(value)) return new Work(value, undefined);
+    if (!isThenable(value)) return new Work(value, undefined, true);
     const later = Promise.resolve(value);
     later.catch(() => undefined); // a refused request awaits it no more: its failure is nobody's
-    return new Work(undefined, () => later);
+    return new Work(undefined, () => later, true);
   }
 
   static deferred(later: () => Promise<unknown>): Work {
-    return new Work(undefined, later);
+    return new Work(undefined, later, false);
+  }
+
+  /** Whether nothing of the function runs or will run: its request is `over` and it has not started. */
+  dropped(over: boolean): boolean {
+    return over && !this.started;
   }
 }
 
@@ -807,8 +813,10 @@ function serve(host: Host, session: Session, id: Id, name: string, argsText: str
       end();
       return;
     }
-    // Rust refuses it, now or later, when a blocking operation holds this thread and cannot end without the answer.
-    if ((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0) return end();
+    // Rust refuses it, now or later, when a blocking operation holds this thread and cannot end without the answer. A request that is over
+    // (refused, cancelled, timed out) starts no function, but one that runs already keeps its Cancellation until it ends: the request's
+    // __ish_cancel notice is still to come, and Rust ignores the late answer.
+    if (work.dropped((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0)) return end();
     work.later().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
   } catch (error) {
     host.fail(session, id, error);

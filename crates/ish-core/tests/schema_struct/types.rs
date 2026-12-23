@@ -51,6 +51,11 @@ impl<'de> serde::Deserializer<'de> for Members<'_> {
 fn members_of<T: DeserializeOwned>() -> BTreeSet<String> {
     let mut names = Vec::new();
     let _ = T::deserialize(Members(&mut names));
+    if names.is_empty() {
+        // a struct with a flattened member reads itself as a map and tells no names
+        let name = std::any::type_name::<T>().rsplit("::").next().unwrap();
+        return sources::fields_with_flattened(name);
+    }
     assert!(
         !names.is_empty(),
         "{} has no members serde can name",
@@ -110,7 +115,10 @@ fn sample_at(schema: &Value, root: &Value, full: bool, depth: usize) -> Value {
         Some(&"number") => json!(minimum.max(7) as f64 + 0.5),
         Some(&"boolean") => json!(true),
         Some(&"array") if full => match schema.get("items") {
-            Some(items) => json!([sample(items)]),
+            Some(items) => {
+                let least = schema["minItems"].as_u64().unwrap_or(1).max(1);
+                (0..least).map(|_| sample(items)).collect()
+            }
             None => json!([1]),
         },
         Some(&"array") => json!([]),
@@ -943,7 +951,522 @@ fn run_checks() -> Checks {
             json!(WorkflowStepDecision::Execute),
         ],
     );
+    session_checks(c);
     checks
+}
+
+/// What the session operations take and answer.
+fn session_checks(c: &mut Checks) {
+    c.data::<events::AskedFile>(
+        "ish-data-plane::AskedFile",
+        &[
+            "session.set_trust response asks files []",
+            "session.info response trust [] asks files []",
+            "session.trust response folders [] asks files []",
+        ],
+    );
+    c.data::<events::AskedHook>(
+        "ish-data-plane::AskedHook",
+        &[
+            "session.set_trust response asks hooks []",
+            "session.info response trust [] asks hooks []",
+            "session.trust response folders [] asks hooks []",
+        ],
+    );
+    c.data::<events::AskedMcpServer>(
+        "ish-data-plane::AskedMcpServer",
+        &[
+            "session.set_trust response asks mcp_servers []",
+            "session.info response trust [] asks mcp_servers []",
+            "session.trust response folders [] asks mcp_servers []",
+        ],
+    );
+    c.data::<events::AskedSandbox>(
+        "ish-data-plane::AskedSandbox",
+        &[
+            "session.set_trust response asks sandbox",
+            "session.info response trust [] asks sandbox",
+            "session.trust response folders [] asks sandbox",
+        ],
+    );
+    c.data::<events::ChangedFile>(
+        "ish-data-plane::ChangedFile",
+        &["session.changes response files []"],
+    );
+    c.mapped::<events::ChangesRequest>(
+        "ish-data-plane::ChangesRequest",
+        "session.changes request",
+        &[("", "handle")],
+    );
+    c.data::<events::ChangesSince>(
+        "ish-data-plane::ChangesSince",
+        &["session.changes response since"],
+    );
+    c.data::<events::Checkpoint>(
+        "ish-data-plane::Checkpoint",
+        &["session.checkpoints response checkpoints []"],
+    );
+    c.data::<events::CheckpointFilesCleared>(
+        "ish-data-plane::CheckpointFilesCleared",
+        &["session.clear_checkpoint_files response"],
+    );
+    c.data::<events::CheckpointPreview>(
+        "ish-data-plane::CheckpointPreview",
+        &["session.preview_checkpoint response"],
+    );
+    c.data::<events::CheckpointRestored>(
+        "ish-data-plane::CheckpointRestored",
+        &["session.restore_checkpoint response"],
+    );
+    c.data::<events::Checkpoints>(
+        "ish-data-plane::Checkpoints",
+        &["session.checkpoints response"],
+    );
+    c.data::<events::Compacted>("ish-data-plane::Compacted", &["session.compact response"]);
+    c.mapped::<events::EnqueueRequest>(
+        "ish-data-plane::EnqueueRequest",
+        "session.enqueue request",
+        &[("", "handle")],
+    );
+    c.data::<events::Enqueued>("ish-data-plane::Enqueued", &["session.enqueue response"]);
+    c.data::<events::FolderTrust>(
+        "ish-data-plane::FolderTrust",
+        &[
+            "session.set_trust response",
+            "session.info response trust []",
+            "session.trust response folders []",
+        ],
+    );
+    c.data::<events::FoldersView>(
+        "ish-data-plane::FoldersView",
+        &[
+            "session.add_folder response",
+            "session.remove_folder response",
+        ],
+    );
+    c.data::<events::HistoryPage>("ish-data-plane::HistoryPage", &["session.history response"]);
+    c.mapped::<events::HistoryRequest>(
+        "ish-data-plane::HistoryRequest",
+        "session.history request",
+        &[("", "handle")],
+    );
+    c.data::<events::IncompleteRestore>(
+        "ish-data-plane::IncompleteRestore",
+        &["session.checkpoints response checkpoints [] restore_incomplete"],
+    );
+    c.data::<events::JobOutput>(
+        "ish-data-plane::JobOutput",
+        &["session.job_output response"],
+    );
+    c.mapped::<events::JobOutputRequest>(
+        "ish-data-plane::JobOutputRequest",
+        "session.job_output request",
+        &[("", "handle"), ("", "job_id")],
+    );
+    c.data::<events::LeftPath>(
+        "ish-data-plane::LeftPath",
+        &[
+            "session.changes response not_recorded []",
+            "session.restore_checkpoint response files left []",
+            "session.restore_checkpoint response files failed []",
+        ],
+    );
+    c.mapped::<events::ListRequest>(
+        "ish-data-plane::ListRequest",
+        "session.list request",
+        &[("", "agent"), ("", "agent_host")],
+    );
+    c.data::<events::ListedSession>(
+        "ish-data-plane::ListedSession",
+        &["session.list response sessions []"],
+    );
+    c.data::<events::OptionsInForce>(
+        "ish-data-plane::OptionsInForce",
+        &["session.info response options"],
+    );
+    c.data::<events::PathReason>(
+        "ish-data-plane::PathReason",
+        &[
+            "session.changes response not_recorded []",
+            "session.restore_checkpoint response files left []",
+            "session.restore_checkpoint response files failed []",
+        ],
+    );
+    c.data::<events::PendingRequests>(
+        "ish-data-plane::PendingRequests",
+        &["session.info response pending"],
+    );
+    c.data::<events::PermissionDiff>(
+        "ish-data-plane::PermissionDiff",
+        &["session.info response pending permissions [] diff"],
+    );
+    c.data::<events::PermissionOption>(
+        "ish-data-plane::PermissionOption",
+        &["session.info response pending permissions [] options []"],
+    );
+    c.data::<events::PermissionRequested>(
+        "ish-data-plane::PermissionRequested",
+        &["session.info response pending permissions []"],
+    );
+    c.mapped::<events::PlanAnswer>(
+        "ish-data-plane::PlanAnswer",
+        "session.answer_plan request",
+        &[("", "handle"), ("", "request_id")],
+    );
+    c.data::<events::PlanOption>(
+        "ish-data-plane::PlanOption",
+        &["session.info response pending plan options []"],
+    );
+    c.data::<events::PlanPresented>(
+        "ish-data-plane::PlanPresented",
+        &["session.info response pending plan"],
+    );
+    c.mapped::<events::PreviewRequest>(
+        "ish-data-plane::PreviewRequest",
+        "session.preview_checkpoint request",
+        &[("", "checkpoint_id"), ("", "handle")],
+    );
+    c.data::<events::PreviewedConversation>(
+        "ish-data-plane::PreviewedConversation",
+        &["session.preview_checkpoint response conversation"],
+    );
+    c.data::<events::PreviewedFile>(
+        "ish-data-plane::PreviewedFile",
+        &["session.preview_checkpoint response files []"],
+    );
+    c.mapped::<events::QuestionAnswer>(
+        "ish-data-plane::QuestionAnswer",
+        "session.answer_question request",
+        &[("", "handle"), ("", "request_id")],
+    );
+    c.data::<events::QuestionOption>(
+        "ish-data-plane::QuestionOption",
+        &["session.info response pending questions [] options []"],
+    );
+    c.data::<events::QuestionRequested>(
+        "ish-data-plane::QuestionRequested",
+        &["session.info response pending questions []"],
+    );
+    c.data::<events::QueueResumed>(
+        "ish-data-plane::QueueResumed",
+        &["session.resume_queue response"],
+    );
+    c.data::<events::QueueView>("ish-data-plane::QueueView", &["session.queue response"]);
+    c.mapped::<events::QueuedChange>(
+        "ish-data-plane::QueuedChange",
+        "session.update_queued request",
+        &[("", "handle"), ("", "message_id")],
+    );
+    c.data::<events::QueuedMessage>(
+        "ish-data-plane::QueuedMessage",
+        &[
+            "session.update_queued response",
+            "session.queue response messages []",
+        ],
+    );
+    c.mapped::<events::RestoreRequest>(
+        "ish-data-plane::RestoreRequest",
+        "session.restore_checkpoint request",
+        &[("", "checkpoint_id"), ("", "handle")],
+    );
+    c.data::<events::RestoredConversation>(
+        "ish-data-plane::RestoredConversation",
+        &["session.restore_checkpoint response conversation"],
+    );
+    c.data::<events::RestoredCounts>(
+        "ish-data-plane::RestoredCounts",
+        &["session.restore_checkpoint response files counts"],
+    );
+    c.data::<events::RestoredFiles>(
+        "ish-data-plane::RestoredFiles",
+        &["session.restore_checkpoint response files"],
+    );
+    c.data::<events::Rule>(
+        "ish-data-plane::Rule",
+        &[
+            "session.rules response rules []",
+            "session.info response pending permissions [] options [] rules []",
+        ],
+    );
+    c.data::<events::SandboxState>(
+        "ish-data-plane::SandboxState",
+        &["session.info response sandbox"],
+    );
+    c.data::<events::SearchMatch>(
+        "ish-data-plane::SearchMatch",
+        &["session.search response results [] matches []"],
+    );
+    c.data::<events::SearchPage>("ish-data-plane::SearchPage", &["session.search response"]);
+    c.mapped::<events::SearchRequest>(
+        "ish-data-plane::SearchRequest",
+        "session.search request",
+        &[("", "agent"), ("", "agent_host")],
+    );
+    c.data::<events::SearchResult>(
+        "ish-data-plane::SearchResult",
+        &["session.search response results []"],
+    );
+    c.data::<events::SessionChanges>(
+        "ish-data-plane::SessionChanges",
+        &["session.changes response"],
+    );
+    c.data::<events::SessionDeleted>(
+        "ish-data-plane::SessionDeleted",
+        &["session.delete response"],
+    );
+    c.data::<events::SessionInfo>("ish-data-plane::SessionInfo", &["session.info response"]);
+    c.data::<events::SessionPage>("ish-data-plane::SessionPage", &["session.list response"]);
+    c.data::<events::SessionPlan>(
+        "ish-data-plane::SessionPlan",
+        &["session.info response plan"],
+    );
+    c.data::<events::SessionUsage>(
+        "ish-data-plane::SessionUsage",
+        &["session.info response usage"],
+    );
+    c.mapped::<events::SetTrust>(
+        "ish-data-plane::SetTrust",
+        "session.set_trust request",
+        &[("", "handle")],
+    );
+    c.mapped::<events::SettingsChange>(
+        "ish-data-plane::SettingsChange",
+        "session.load request",
+        &[
+            ("", "agent"),
+            ("", "agent_host"),
+            ("", "cwd"),
+            ("", "mcp_servers"),
+            ("", "session_id"),
+        ],
+    );
+    c.data::<events::Snippet>(
+        "ish-data-plane::Snippet",
+        &["session.search response results [] matches [] snippet"],
+    );
+    c.data::<events::TrustAsks>(
+        "ish-data-plane::TrustAsks",
+        &[
+            "session.set_trust response asks",
+            "session.info response trust [] asks",
+            "session.trust response folders [] asks",
+        ],
+    );
+    c.data::<events::UnconfinedAsk>(
+        "ish-data-plane::UnconfinedAsk",
+        &["session.info response pending permissions [] unconfined"],
+    );
+    c.data::<events::WorkspaceFolder>(
+        "ish-data-plane::WorkspaceFolder",
+        &[
+            "session.info response folders []",
+            "session.add_folder response folders []",
+            "session.remove_folder response folders []",
+        ],
+    );
+    c.variants::<events::PlanOptionId>(
+        "ish-data-plane::PlanOptionId",
+        &["session.info response pending plan options [] option_id"],
+    );
+    c.variants::<events::HookEvent>(
+        "ish-data-plane::HookEvent",
+        &[
+            "session.set_trust response asks hooks [] event",
+            "session.info response trust [] asks hooks [] event",
+            "session.trust response folders [] asks hooks [] event",
+        ],
+    );
+    c.variants::<events::Delivery>(
+        "ish-data-plane::Delivery",
+        &[
+            "session.enqueue request delivery",
+            "session.update_queued request delivery",
+            "session.update_queued response delivery",
+        ],
+    );
+    c.variants::<events::HoldReason>(
+        "ish-data-plane::HoldReason",
+        &["session.queue response reason"],
+    );
+    c.variants::<events::EnqueueState>(
+        "ish-data-plane::EnqueueState",
+        &["session.enqueue response state"],
+    );
+    c.variants::<events::QuestionOutcome>(
+        "ish-data-plane::QuestionOutcome",
+        &["session.answer_question response outcome"],
+    );
+    c.variants::<events::PlanDecision>(
+        "ish-data-plane::PlanDecision",
+        &["session.answer_plan request decision"],
+    );
+    c.variants::<events::PlanOutcome>(
+        "ish-data-plane::PlanOutcome",
+        &["session.answer_plan response outcome"],
+    );
+    c.variants::<events::PlanState>(
+        "ish-data-plane::PlanState",
+        &["session.info response plan state"],
+    );
+    c.variants::<events::PlanReason>(
+        "ish-data-plane::PlanReason",
+        &["session.info response plan reason"],
+    );
+    c.variants::<events::RuleEffect>(
+        "ish-data-plane::RuleEffect",
+        &[
+            "session.rules response rules [] effect",
+            "session.info response pending permissions [] options [] rules [] effect",
+        ],
+    );
+    c.variants::<events::RuleScope>(
+        "ish-data-plane::RuleScope",
+        &[
+            "session.rules response rules [] scope",
+            "session.info response pending permissions [] options [] rules [] scope",
+        ],
+    );
+    c.variants::<events::RuleKind>(
+        "ish-data-plane::RuleKind",
+        &[
+            "session.rules response rules [] kind",
+            "session.info response pending permissions [] options [] rules [] kind",
+        ],
+    );
+    c.variants::<events::TrustState>(
+        "ish-data-plane::TrustState",
+        &[
+            "session.set_trust response state",
+            "session.info response trust [] state",
+            "session.trust response folders [] state",
+        ],
+    );
+    c.variants::<events::TrustDecision>(
+        "ish-data-plane::TrustDecision",
+        &["session.set_trust request decision"],
+    );
+    c.variants::<events::McpTransportKind>(
+        "ish-data-plane::McpTransportKind",
+        &[
+            "session.load request mcp_servers [] transport",
+            "session.start request options mcp_servers [] transport",
+            "session.set_trust response asks mcp_servers [] transport",
+        ],
+    );
+    c.variants::<events::FolderPresence>(
+        "ish-data-plane::FolderPresence",
+        &[
+            "session.info response folders [] state",
+            "session.add_folder response folders [] state",
+            "session.remove_folder response folders [] state",
+        ],
+    );
+    c.variants::<events::SandboxMode>(
+        "ish-data-plane::SandboxMode",
+        &[
+            "session.load request sandbox",
+            "session.info response sandbox mode",
+            "session.start request options sandbox",
+        ],
+    );
+    c.variants::<events::FilesConfinement>(
+        "ish-data-plane::FilesConfinement",
+        &["session.info response sandbox files"],
+    );
+    c.variants::<events::NetworkConfinement>(
+        "ish-data-plane::NetworkConfinement",
+        &["session.info response sandbox network"],
+    );
+    c.variants::<events::ConfinementBackend>(
+        "ish-data-plane::ConfinementBackend",
+        &["session.info response sandbox backend"],
+    );
+    c.variants::<events::SandboxReason>(
+        "ish-data-plane::SandboxReason",
+        &["session.info response sandbox reason"],
+    );
+    c.variants::<events::SandboxLimit>(
+        "ish-data-plane::SandboxLimit",
+        &["session.info response sandbox limits []"],
+    );
+    c.variants::<events::CheckpointSource>(
+        "ish-data-plane::CheckpointSource",
+        &["session.checkpoints response checkpoints [] source"],
+    );
+    c.variants::<events::RecordedFiles>(
+        "ish-data-plane::RecordedFiles",
+        &[
+            "session.checkpoints response files",
+            "session.checkpoints response checkpoints [] files",
+        ],
+    );
+    c.variants::<events::RestoreScope>(
+        "ish-data-plane::RestoreScope",
+        &[
+            "session.preview_checkpoint request restore",
+            "session.restore_checkpoint request restore",
+            "session.preview_checkpoint response restore",
+        ],
+    );
+    c.variants::<events::RecordReason>(
+        "ish-data-plane::RecordReason",
+        &[
+            "session.checkpoints response reason",
+            "session.changes response not_recorded [] reason",
+            "session.checkpoints response checkpoints [] reason",
+        ],
+    );
+    c.variants::<events::LeftReason>(
+        "ish-data-plane::LeftReason",
+        &["session.restore_checkpoint response files left [] reason"],
+    );
+    c.variants::<events::RestoreAction>(
+        "ish-data-plane::RestoreAction",
+        &["session.preview_checkpoint response files [] action"],
+    );
+    c.variants::<events::RestoreReadiness>(
+        "ish-data-plane::RestoreReadiness",
+        &["session.preview_checkpoint response files [] state"],
+    );
+    c.variants::<events::ChangeStatus>(
+        "ish-data-plane::ChangeStatus",
+        &["session.changes response files [] status"],
+    );
+    c.variants::<events::Attribution>(
+        "ish-data-plane::Attribution",
+        &["session.changes response files [] attribution"],
+    );
+    c.variants::<events::DiffOmitted>(
+        "ish-data-plane::DiffOmitted",
+        &[
+            "session.changes response files [] diff_omitted",
+            "session.info response pending permissions [] diff_omitted",
+        ],
+    );
+    c.variants::<events::TitleSource>(
+        "ish-data-plane::TitleSource",
+        &["session.info response title_source"],
+    );
+    c.variants::<events::CommandRules>(
+        "ish-data-plane::CommandRules",
+        &["session.info response command_rules"],
+    );
+    c.variants::<events::MatchKind>(
+        "ish-data-plane::MatchKind",
+        &["session.search response results [] matches [] kind"],
+    );
+    c.variants::<events::CompactStatus>(
+        "ish-data-plane::CompactStatus",
+        &["session.compact response status"],
+    );
+    c.variants::<events::JobState>(
+        "ish-data-plane::JobState",
+        &[
+            "session.job_output response state",
+            "session.jobs response jobs [] state",
+            "agent.run response background_jobs [] state",
+        ],
+    );
 }
 
 fn graph_checks(c: &mut Checks) {
@@ -1133,6 +1656,346 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "the Control Plane's HTTP API",
     ),
     ("ish-server::UserRole", "the Control Plane's HTTP API"),
+    // Of a session, and in no schema.
+    (
+        "ish-data-plane::CallConfinement",
+        "part of the data of a session's tool_start event",
+    ),
+    (
+        "ish-data-plane::CheckpointCreated",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::CheckpointsChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::CompactionEnded",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::CompactionStarted",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::FileChange",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::FilesChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::FoldersChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::Forked",
+        "session.fork answers it with the handle of the opened copy",
+    ),
+    ("ish-data-plane::HookRun", "the data of a session's event"),
+    (
+        "ish-data-plane::ModeChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::PermissionAsk",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::PermissionResolved",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::PlanResolved",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::QuestionResolved",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::QueueChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::RulesChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::SessionForked",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::SessionInfoChanged",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::SessionMeter",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::SessionSettings",
+        "the options in force; session.info answers them as OptionsInForce",
+    ),
+    (
+        "ish-data-plane::ToolConfinement",
+        "the data of a session's event",
+    ),
+    (
+        "ish-data-plane::ToolOutput",
+        "the output in a session's tool_update event",
+    ),
+    (
+        "ish-data-plane::ToolStartExtras",
+        "the data of a session's event",
+    ),
+    ("ish-data-plane::TurnStart", "the data of a session's event"),
+    (
+        "ish-data-plane::TurnSource",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::QueueChange",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::DeliveredAs",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::QueueReason",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::ModeReason",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::PermissionOutcome",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::RefusedBy",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::RuleChange",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::HookSource",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::HookState",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::HookOutcome",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::CompactionTrigger",
+        "a word in the data of a session's event",
+    ),
+    (
+        "ish-data-plane::ItemKind",
+        "the `kind` in the details of item_not_found",
+    ),
+    (
+        "ish-caps::ConfinementStatus",
+        "what a confinement found; a session tells it as SandboxState",
+    ),
+    (
+        "ish-caps::FolderIdentity",
+        "how a session's folder is known again; stored",
+    ),
+    (
+        "ish-caps::Limit",
+        "what a confinement found; a session tells it as SandboxState",
+    ),
+    (
+        "ish-engine::Action",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::Answer",
+        "a waiting request inside Rust and in the store",
+    ),
+    ("ish-engine::Arguments", "part of a session's stored state"),
+    (
+        "ish-engine::Ask",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::Certainty",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::ChangeDetail",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::ChangedFile",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::CheckpointFiles",
+        "part of a session's stored state",
+    ),
+    (
+        "ish-engine::CheckpointKind",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::CommandDetail",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::ContentHash",
+        "a settings file as Rust reads it; session.trust answers FolderTrust",
+    ),
+    (
+        "ish-engine::ContentId",
+        "part of a session's stored record of changes",
+    ),
+    ("ish-engine::ContextUse", "part of a session's stored state"),
+    ("ish-engine::Cost", "part of a session's stored state"),
+    (
+        "ish-engine::Decision",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::Effect",
+        "a permission rule inside Rust; a session tells it as Rule",
+    ),
+    ("ish-engine::Entry", "an entry of a stored count"),
+    (
+        "ish-engine::FileStatus",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::FilesMark",
+        "part of a session's stored record of changes",
+    ),
+    ("ish-engine::ForkedFrom", "part of a session's stored state"),
+    ("ish-engine::GivenAnswer", "a stored answer"),
+    ("ish-engine::GivenChoice", "a stored answer"),
+    ("ish-engine::GivenDecision", "a stored answer"),
+    (
+        "ish-engine::HookOrigin",
+        "a hook inside Rust; a session tells it as HookRun",
+    ),
+    (
+        "ish-engine::HookPhase",
+        "a hook inside Rust; a session tells it as HookRun",
+    ),
+    (
+        "ish-engine::HookReport",
+        "a hook inside Rust; a session tells it as HookRun",
+    ),
+    (
+        "ish-engine::HookResult",
+        "a hook inside Rust; a session tells it as HookRun",
+    ),
+    (
+        "ish-engine::HookStatus",
+        "a hook inside Rust; a session tells it as HookRun",
+    ),
+    (
+        "ish-engine::Notice",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::NoticeCode",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::OptionArgument",
+        "part of a session's stored state",
+    ),
+    (
+        "ish-engine::Outcome",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::PauseRequest",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::Plan",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::PlanAsk",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::PlanDecision",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::PlannedFile",
+        "part of a session's stored record of changes",
+    ),
+    ("ish-engine::PromptMark", "part of a session's stored state"),
+    (
+        "ish-engine::Question",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::QuestionOption",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::QueuedMessage",
+        "part of a session's stored state",
+    ),
+    (
+        "ish-engine::Report",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::RestoreMark",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::RestoredFile",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::Sandbox",
+        "a settings file as Rust reads it; session.trust answers FolderTrust",
+    ),
+    (
+        "ish-engine::Scope",
+        "a permission rule inside Rust; a session tells it as Rule",
+    ),
+    (
+        "ish-engine::Seen",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::SessionChanges",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::Settled",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::Source",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::StartMode",
+        "a waiting request inside Rust and in the store",
+    ),
+    (
+        "ish-engine::State",
+        "part of a session's stored record of changes",
+    ),
     // Checked by another test.
     (
         "ish-core::AgentDefinition",
@@ -1175,6 +2038,10 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-engine::PlanStep",
         "plan.steps renames two members: the definitions test below",
+    ),
+    (
+        "ish-engine::Why",
+        "part of a session's stored record of changes",
     ),
     (
         "ish-models::BilledTokens",

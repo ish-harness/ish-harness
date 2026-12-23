@@ -279,9 +279,8 @@ fn engine_api(root: &Path) -> SessionApi {
         host,
         ApiPolicy {
             allow_agent_options: true,
-            legacy_session_routes: true,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     )
 }
 
@@ -292,6 +291,7 @@ async fn engine_turn(api: &SessionApi, options: Value, text: &str) -> Vec<(Strin
         query: None,
         headers: vec![],
         body: body.to_string().into_bytes(),
+        origin: None,
     };
     let ApiReply::Json { body, .. } = api
         .handle(request(
@@ -341,7 +341,7 @@ async fn the_event_fixture_through_the_sse_endpoint_matches_the_engine_sequence(
     assert!(position("tool_start") < position("tool_end"));
     assert!(names.contains(&"token".to_string()), "{names:?}");
     assert!(names.contains(&"usage".to_string()), "{names:?}");
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
     assert_eq!(find(&events, "tool_start").data["payload"]["name"], "bash");
     assert_eq!(
         find(&events, "tool_end").data["payload"]["status"],
@@ -411,9 +411,9 @@ async fn event_streams_take_slots_and_leave_room_for_short_requests() {
         assert!(std::time::Instant::now() < deadline, "the slot came back");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    // ...or by its turn ending. The refused prompts ran no turn: this one's events start at 1.
+    // ...or by its turn ending. The refused prompts ran no turn: this one's events follow `sandbox_state`.
     let turn = env.prompt(&id, "go").await.drain().await;
-    assert_gapless(&turn, 1);
+    assert_gapless(&turn, 2);
     assert_eq!(turn.last().unwrap().event, "turn_end");
     while slots.available_permits() != 1 {
         assert!(std::time::Instant::now() < deadline, "the slot came back");
@@ -434,7 +434,7 @@ async fn cancel_ends_the_turn_cancelled_and_the_next_prompt_runs() {
         .await;
     assert_eq!((status, body), (200, json!({})));
     events.extend(stream.drain().await);
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
     let end = events.last().unwrap();
     assert_eq!(end.event, "turn_end");
     assert_eq!(end.data["payload"]["stop_reason"], "cancelled");
@@ -449,7 +449,7 @@ async fn cancel_ends_the_turn_cancelled_and_the_next_prompt_runs() {
         again.last().unwrap().data["payload"]["stop_reason"],
         "end_turn"
     );
-    assert_gapless(&again, events.len() as u64 + 1);
+    assert_gapless(&again, events.last().unwrap().id.unwrap() + 1);
     env.stop();
 }
 
@@ -458,7 +458,7 @@ async fn ask_mode_permission_answers_allow_once_and_reject_once() {
     let env = Env::new();
     for (option, status) in [("allow_once", "completed"), ("reject_once", "failed")] {
         let id = env
-            .create(json!({"mode": "ask", "agent": fixture_agent()}))
+            .create(json!({"mode": "ask", "interactive": true, "agent": fixture_agent()}))
             .await;
         let mut stream = env.prompt(&id, "go").await;
         let mut events = stream.until("permission_requested").await;
@@ -478,7 +478,7 @@ async fn ask_mode_permission_answers_allow_once_and_reject_once() {
             .await;
         assert_eq!((code, body), (200, json!({})));
         events.extend(stream.drain().await);
-        assert_gapless(&events, 1);
+        assert_gapless(&events, 2);
         assert_eq!(
             find(&events, "permission_resolved").data["payload"]["outcome"],
             option
@@ -595,12 +595,13 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
     let first = Env::start(&root, "first.sqlite3", ControlPlaneSettings::default());
     let id = first.create(json!({"agent": fixture_agent()})).await;
     let written = first.prompt(&id, "go").await.drain().await;
-    assert_gapless(&written, 1);
+    assert_gapless(&written, 2);
 
     let second = Env::start(&root, "second.sqlite3", ControlPlaneSettings::default());
     // not live in the second server yet, but stored: the events route replays from the store
     let replay = second.events(&id, None).await.drain().await;
-    assert_eq!(kinds(&replay), kinds(&written));
+    assert_eq!(replay[0].event, "sandbox_state");
+    assert_eq!(kinds(&replay[1..]), kinds(&written));
 
     // one server has a session live: while the first does, the second is refused it
     let (status, body) = second
@@ -608,7 +609,7 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
         .await;
     assert_eq!(
         (status, body["code"].as_str()),
-        (400, Some("invalid_request")),
+        (409, Some("conflict")),
         "{body}"
     );
     assert!(body["error"].as_str().unwrap().contains("is open in"));
@@ -625,12 +626,12 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
     // the log of the first server, and the `session_closed` of its close
     assert_eq!(
         body["last_sequence"].as_u64(),
-        Some(written.len() as u64 + 1)
+        Some(written.last().unwrap().id.unwrap() + 1)
     );
     let mut live = second.events(&id, None).await;
     let loaded = live.until("turn_end").await;
-    assert_eq!(kinds(&loaded)[..written.len()], kinds(&written)[..]);
-    assert_eq!(ids(&loaded), ids(&written));
+    assert_eq!(kinds(&loaded[1..]), kinds(&written));
+    assert_eq!(ids(&loaded[1..]), ids(&written));
     let (status, body) = second
         .json("POST", "/api/sessions/unknown/load", None)
         .await;
@@ -655,11 +656,12 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
     let after = resumed.until("turn_end").await;
     let mut all = before.clone();
     all.extend(after);
-    assert_gapless(&all, 1);
+    assert_gapless(&all, 2);
     // the same log, read from the start
     let full = env.events(&id, None).await.until("turn_end").await;
-    assert_eq!(ids(&full), ids(&all));
-    assert_eq!(kinds(&full), kinds(&all));
+    assert_eq!(full[0].event, "sandbox_state");
+    assert_eq!(ids(&full[1..]), ids(&all));
+    assert_eq!(kinds(&full[1..]), kinds(&all));
     env.stop();
 }
 
@@ -709,7 +711,7 @@ async fn every_route_under_an_unknown_session_is_404_session_not_found() {
 }
 
 #[tokio::test]
-async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matching() {
+async fn sessions_are_listed_shown_and_forked_with_exact_matching() {
     let env = Env::new();
     let id = env.create(json!({"agent": fixture_agent()})).await;
     env.prompt(&id, "go").await.drain().await;
@@ -718,23 +720,13 @@ async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matchi
     assert_eq!(status, 200);
     let row = &body["sessions"][0];
     assert_eq!(row["session_id"], id.as_str());
-    for key in [
-        "created_ms",
-        "updated_ms",
-        "title",
-        "last_sequence",
-        "closed_reason",
-    ] {
+    for key in ["created_at", "updated_at", "title", "last_sequence"] {
         assert!(row.get(key).is_some(), "{key}: {row}");
     }
     let (status, body) = env.json("GET", &format!("/api/sessions/{id}"), None).await;
     assert_eq!(status, 200);
     assert_eq!(body["session_id"], id.as_str());
-    assert!(body["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|e| e["kind"] == "turn_start"));
+    assert_eq!(body["turn_running"], false);
     let (status, body) = env
         .json("POST", &format!("/api/sessions/{id}/fork"), None)
         .await;
@@ -787,9 +779,8 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         env.state.sessions.host().clone(),
         ApiPolicy {
             allow_agent_options: false,
-            legacy_session_routes: false,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     );
     let ApiReply::Json { status, body } = plain
         .handle(ApiRequest {
@@ -1098,6 +1089,40 @@ fn touch(marker: &Path) -> (String, Vec<String>) {
     }
 }
 
+/// The server's provider keys are not stored or shown, whatever a model writes.
+#[tokio::test]
+async fn the_servers_provider_keys_are_hidden_in_a_session() {
+    let root = policy_root("keys");
+    let key = "server-provider-key-01";
+    let mut settings = ControlPlaneSettings::default();
+    settings
+        .provider_api_keys
+        .insert("anthropic".into(), key.into());
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(ServerSessionFactory::new(
+            root.to_path_buf(),
+            root.join("engine.sqlite3"),
+            hermetic(settings),
+        )),
+        jobs: Arc::new(NoJobs),
+    });
+    let options = ish_data_plane::events::SessionOptions {
+        agent: Some(json!({
+            "provider": "mock",
+            "mock_responses": [{"content": format!("the key is {key}.")}],
+        })),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let parts = vec![serde_json::from_value(json!({"type": "text", "text": "go"})).unwrap()];
+    let mut turn = session.prompt(parts).await.unwrap();
+    while turn.next().await.is_some() {}
+    let events = serde_json::to_string(&host.stored_events(session.id(), 0).unwrap()).unwrap();
+    assert!(events.contains("the key is [redacted]"), "{events}");
+    assert!(!events.contains(key), "{events}");
+}
+
 /// Settings with no environment fallbacks, so the policies are at their defaults.
 fn hermetic(settings: ControlPlaneSettings) -> ResolvedSettings {
     settings.resolve_with(|_| None)
@@ -1191,6 +1216,191 @@ async fn stdio_mcp_servers_are_refused_unless_the_operator_enables_them() {
 }
 
 #[tokio::test]
+async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
+    for allowed in [false, true] {
+        let root = policy_root(if allowed { "limits-on" } else { "limits" });
+        let mut settings = hermetic(ControlPlaneSettings::default());
+        settings.allow_stdio_mcp = allowed;
+        settings.allow_unconfined = allowed;
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let id = env.create(json!({})).await;
+        let trust = env
+            .json(
+                "PUT",
+                &format!("/api/sessions/{id}/trust"),
+                Some(json!({"path": "/tmp", "decision": "trust", "content_hash": "0"})),
+            )
+            .await;
+        let off = env
+            .json(
+                "POST",
+                "/api/sessions",
+                Some(json!({"options": {"sandbox": "off"}})),
+            )
+            .await;
+        if allowed {
+            assert_ne!(trust.0, 403, "{}", trust.1);
+            assert_eq!(off.0, 200, "{}", off.1);
+        } else {
+            for (answer, option) in [
+                (&trust, "allow_stdio_mcp_servers"),
+                (&off, "allow_unconfined"),
+            ] {
+                assert_eq!(answer.0, 403, "{}", answer.1);
+                assert_eq!(answer.1["code"], "forbidden");
+                assert_eq!(answer.1["details"]["option"], option);
+            }
+        }
+        // whatever the operator allows, a folder is one of the server's workspace
+        let (status, body) = env
+            .json(
+                "POST",
+                &format!("/api/sessions/{id}/folders"),
+                Some(json!({"path": "/tmp"})),
+            )
+            .await;
+        assert_eq!(status, 400, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("outside"),
+            "{body}"
+        );
+        env.stop();
+    }
+}
+
+/// The server's read-only tools reach a folder that was added, as the file tools do, and nothing beside it.
+#[tokio::test]
+async fn the_workspace_tools_read_in_an_added_folder_and_no_file_of_the_server() {
+    let root = policy_root("added");
+    for folder in ["main", "added", "other"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("a.txt"), format!("is {folder}\n")).unwrap();
+    }
+    let env = Env::start_with(
+        &root,
+        "control.sqlite3",
+        hermetic(ControlPlaneSettings::default()),
+    );
+    let path = |name: &str| ish_data_plane::paths::canonicalize(root.join(name)).unwrap();
+    let calls = |folder: &str| {
+        let folder = path(folder);
+        json!([
+            {"id": "read", "name": "read_file", "arguments": {"path": folder.join("a.txt")}},
+            {"id": "list", "name": "list_dir", "arguments": {"path": folder}},
+            {"id": "find", "name": "grep", "arguments": {"path": folder, "query": "is "}},
+        ])
+    };
+    let own =
+        json!([{"id": "own", "name": "read_file", "arguments": {"path": SESSION_STORE_FILE}}]);
+    let agent = |calls: &[Value]| {
+        let turns = calls
+            .iter()
+            .flat_map(|calls| [json!({ "tool_calls": calls }), json!({"content": "done"})]);
+        json!({"provider": "mock", "workspace_tools": true, "mock_responses": turns.collect::<Vec<_>>()})
+    };
+    let ends = |events: &[Ev]| -> Vec<(String, String)> {
+        let ends = events.iter().filter(|e| e.event == "tool_end");
+        ends.map(|e| {
+            let payload = &e.data["payload"];
+            (
+                payload["status"].as_str().unwrap().into(),
+                payload["result"].to_string(),
+            )
+        })
+        .collect()
+    };
+    let id = env
+        .create(json!({"mode": "auto", "cwd": "main",
+            "agent": agent(&[calls("added"), calls("added"), calls("other")])}))
+        .await;
+    let before = ends(&env.prompt(&id, "go").await.until("turn_end").await);
+    assert_eq!(before.len(), 3);
+    assert!(
+        before.iter().all(|end| !end.1.contains("is added")),
+        "{before:?}"
+    );
+    let (status, body) = env
+        .json(
+            "POST",
+            &format!("/api/sessions/{id}/folders"),
+            Some(json!({"path": path("added")})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let after = ends(&env.prompt(&id, "go").await.until("turn_end").await);
+    assert!(after[0].1.contains("is added"), "{after:?}");
+    assert!(after[1].1.contains("a.txt"), "{after:?}");
+    assert!(after[2].1.contains("is added"), "{after:?}");
+    let other = ends(&env.prompt(&id, "go").await.until("turn_end").await);
+    assert!(
+        other.iter().all(|end| !end.1.contains("is other")),
+        "{other:?}"
+    );
+
+    let id = env
+        .create(json!({"mode": "auto", "cwd": ".", "agent": agent(&[own])}))
+        .await;
+    let refused = ends(&env.prompt(&id, "go").await.until("turn_end").await);
+    assert!(refused[0].1.contains("ish's own"), "{refused:?}");
+    env.stop();
+}
+
+/// What lets a call run without a question from then on is in the audit log.
+#[tokio::test]
+async fn a_rule_kept_for_a_project_and_one_removed_are_audited() {
+    let root = policy_root("rules");
+    std::fs::create_dir_all(root.join("main")).unwrap();
+    let mut settings = hermetic(ControlPlaneSettings::default());
+    settings.allow_stdio_mcp = true;
+    let env = Env::start_with(&root, "control.sqlite3", settings);
+    let bash = json!({"id": "c1", "name": "bash", "arguments": {"command": "cargo test"}});
+    let turn = [json!({"tool_calls": [bash]}), json!({"content": "done"})];
+    let agent = json!({"provider": "mock", "mock_tools": ["bash"], "mock_responses": [turn[0], turn[1], turn[0], turn[1]]});
+    let id = env
+        .create(json!({"mode": "ask", "interactive": true, "cwd": "main", "agent": agent}))
+        .await;
+    let count = |event: &str| -> i64 {
+        get_db_conn(&env.state)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM audit_merkle_chain WHERE event_type=?1",
+                [event],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    for (option, kept) in [("allow_once", 0), ("allow_project", 1)] {
+        let mut turn = env.prompt(&id, "go").await;
+        let asked = turn.until("permission_requested").await;
+        let request = find(&asked, "permission_requested").data["payload"].clone();
+        let (status, body) = env
+            .json(
+                "POST",
+                &format!(
+                    "/api/sessions/{id}/permissions/{}",
+                    request["request_id"].as_str().unwrap()
+                ),
+                Some(json!({"option_id": option})),
+            )
+            .await;
+        assert_eq!(status, 200, "{body} {request}");
+        turn.until("turn_end").await;
+        assert_eq!(count("SESSION_RULE_KEPT"), kept, "{option}");
+    }
+    let (_, rules) = env
+        .json("GET", &format!("/api/sessions/{id}/rules"), None)
+        .await;
+    let rule = rules["rules"][0]["rule_id"].as_str().unwrap();
+    let path = format!("/api/sessions/{id}/rules/{rule}");
+    assert_eq!(env.json("DELETE", &path, None).await.0, 200, "{rules}");
+    assert_eq!(count("SESSION_RULE_REMOVED"), 1);
+    // nothing was removed, and nothing is noted
+    assert_ne!(env.json("DELETE", &path, None).await.0, 200);
+    assert_eq!(count("SESSION_RULE_REMOVED"), 1);
+    env.stop();
+}
+
+#[tokio::test]
 async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operator_allows_them() {
     let private = json!([{"name": "h", "transport": "http", "url": "http://127.0.0.1:9/mcp"}]);
     let root = policy_root("mcp-private");
@@ -1207,7 +1417,7 @@ async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operato
         )
         .await;
     assert_eq!(status, 403, "{body}");
-    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body["code"], "forbidden");
     assert_eq!(
         body["details"]["option"], "allow_private_mcp_servers",
         "{body}"
@@ -1461,6 +1671,67 @@ fn the_two_policies_are_read_from_the_environment() {
     );
 }
 
+/// The audit log says who made or removed a session: a copy with its source, a delete as a delete (a plain
+/// `DELETE` closes), each in the caller's tenant. What was refused or failed is no entry.
+#[tokio::test]
+async fn a_copy_and_a_delete_are_in_the_audit_log_with_their_session_and_tenant() {
+    for allowed in [false, true] {
+        let root = policy_root("audit");
+        let env = |name: &str| (allowed && name == "ISH_ALLOW_SESSION_DELETE").then(|| "1".into());
+        let settings = ControlPlaneSettings::default().resolve_with(env);
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let ask = |method: &'static str, path: String| {
+            let env = &env;
+            async move { env.json(method, &path, Some(json!({}))).await }
+        };
+        let (_, made) = ask("POST", "/api/sessions".into()).await;
+        let id = made["session_id"].as_str().unwrap().to_string();
+        let path = format!("/api/sessions/{id}");
+        let (status, copy) = ask("POST", format!("{path}/fork")).await;
+        assert_eq!(status, 200, "{copy}");
+        let copy = copy["session_id"].as_str().unwrap();
+        assert_eq!(ask("POST", "/api/sessions/nope/fork".into()).await.0, 404);
+        assert_eq!(ask("DELETE", path.clone()).await.0, 200);
+        let (status, answer) = ask("DELETE", format!("{path}?stored=true")).await;
+        assert_eq!(status, if allowed { 200 } else { 403 }, "{answer}");
+        let mut expected = vec![
+            (
+                "SESSION_CREATED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_FORKED",
+                json!({"session_id": copy, "source_session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_CLOSED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+        ];
+        if allowed {
+            let deleted = json!({"session_id": id, "tenant": "default"});
+            expected.push(("SESSION_DELETED", deleted));
+        } else {
+            assert_eq!(answer["details"]["option"], "allow_session_delete");
+        }
+        let conn = crate::get_db_conn(&env.state).unwrap();
+        let mut log = conn
+            .prepare("SELECT event_type, payload_json FROM audit_merkle_chain WHERE event_type LIKE 'SESSION_%' ORDER BY sequence")
+            .unwrap();
+        let log: Vec<(String, String)> = log
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(log.len(), expected.len(), "{log:?}");
+        for ((event, details), (name, entry)) in log.iter().zip(&expected) {
+            let details: Value = serde_json::from_str(details).unwrap();
+            assert_eq!((event.as_str(), &details), (*name, entry));
+        }
+        env.stop();
+    }
+}
+
 /// One raw HTTP/1.1 request to `env` with the admin key; the status and body of the reply.
 async fn raw_request(env: &Env, method: &str, target: &str, body: &Value) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1608,6 +1879,14 @@ async fn the_server_holds_its_session_limit_and_closes_its_sessions_when_it_shut
     remove_test_root(&root);
 }
 
+#[test]
+fn a_request_to_the_user_stays_open_for_a_day() {
+    use ish_engine::session::SessionFactory as _;
+    let (_, factory) = crate::sessions::in_memory_api();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    assert_eq!(factory.longest_answer_wait(), Some(day));
+}
+
 #[tokio::test]
 async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_workspace() {
     let root = policy_root("load-cwd");
@@ -1621,6 +1900,7 @@ async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_wor
             path,
             query: None,
             headers: vec![],
+            origin: None,
             body: body.to_string().into_bytes(),
         };
         async {
@@ -1672,6 +1952,7 @@ async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created()
         path: "/api/sessions".into(),
         query: None,
         headers: vec![],
+        origin: None,
         body: json!({"options": {"cwd": cwd, "agent": {"provider": "mock"}}})
             .to_string()
             .into_bytes(),

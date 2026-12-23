@@ -1,18 +1,29 @@
 pub(crate) use ish_data_plane::abi;
 
+pub mod change_preview;
 pub mod coding_tools;
+pub mod command_rule;
+pub mod confine;
 pub mod file_tools;
+pub mod hook_command;
 pub mod jobs;
+pub mod live_output;
 pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
+pub mod output_fork;
+mod output_gone;
 mod output_lock;
+pub mod output_mask;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod session_outputs;
+pub mod session_reach;
 pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;
+pub mod workspace;
 
 pub use coding_tools::{coding_tool_catalog, MountedTools, ToolSelection};
 pub use file_tools::{EditSpec, ToolOutputRecord};

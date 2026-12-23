@@ -71,6 +71,9 @@ pub struct RunnerConfig {
     pub prompt_cost_per_million_tokens: f64,
     /// Estimated USD per million completion tokens, used for budgets and result accounting.
     pub completion_cost_per_million_tokens: f64,
+    /// Whether the configuration this was read from gave both rates; `None` when it was not read
+    /// from one. A rate that was not given is a guess, and so is a cost made with it.
+    pub rates_given: Option<bool>,
     /// Optional USD per million prompt-cache read tokens for fallback pricing.
     pub cached_prompt_cost_per_million_tokens: Option<f64>,
     /// Optional USD per million prompt-cache write tokens for fallback pricing.
@@ -154,6 +157,12 @@ pub struct RunnerConfig {
     pub structured_output_retries: usize,
     pub structured_output_config_error: Option<String>,
     pub termination_policy: TerminationPolicy,
+    /// Who stores this run's history at its safe points and sends messages into it. For this run
+    /// alone: a subagent's run and a speculative draft have none.
+    pub safe_points: Option<crate::steering::SharedSafePoints>,
+    /// The session's meter, told what this run's context takes. For this run alone, like
+    /// `safe_points`.
+    pub meter: Option<Arc<crate::session::meter::SessionMeter>>,
 }
 
 /// Per-invocation checkpoint controls. `execution_fingerprint` is an opaque
@@ -206,7 +215,7 @@ pub(crate) fn checkpoint_identity(
 ) -> String {
     let mut schemas: Vec<_> = tools
         .values()
-        .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+        .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
         .filter_map(|tool| tool.openai_schema_json())
         .collect();
     schemas.sort_by(|a, b| {
@@ -1013,6 +1022,7 @@ impl Default for RunnerConfig {
             max_cost_usd: None,
             prompt_cost_per_million_tokens: 5.0,
             completion_cost_per_million_tokens: 15.0,
+            rates_given: None,
             cached_prompt_cost_per_million_tokens: None,
             cache_write_cost_per_million_tokens: None,
             cost_rate_provenance: None,
@@ -1053,6 +1063,8 @@ impl Default for RunnerConfig {
             structured_output_retries: 1,
             structured_output_config_error: None,
             termination_policy: TerminationPolicy::ImmediateOnEmptyTools,
+            safe_points: None,
+            meter: None,
         }
     }
 }
@@ -1292,6 +1304,14 @@ impl RunnerConfig {
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .unwrap_or(15.0),
+                rates_given: Some(
+                    [
+                        "prompt_cost_per_million_tokens",
+                        "completion_cost_per_million_tokens",
+                    ]
+                    .iter()
+                    .all(|rate| val.get(rate).is_some_and(serde_json::Value::is_number)),
+                ),
                 cached_prompt_cost_per_million_tokens: val
                     .get("cached_prompt_cost_per_million_tokens")
                     .and_then(|v| v.as_f64())

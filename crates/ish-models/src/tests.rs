@@ -435,3 +435,91 @@ mod bad_request_classification {
         }
     }
 }
+
+/// Two and three messages of the user in a row, as a failed turn's prompt and messages given to a
+/// running turn leave them, also right after a tool result.
+mod user_messages_in_a_row {
+    use crate::wire::WireMessage;
+    use crate::{proto_anthropic, proto_chat, proto_gemini, proto_responses};
+    use serde_json::{json, Value};
+
+    const WORDS: [&str; 3] = ["one", "two", "three"];
+
+    /// A call, its result, and then `count` messages of the user.
+    fn conversation(count: usize) -> Vec<WireMessage> {
+        let mut reply = WireMessage::new("assistant");
+        reply.tool_calls = vec![crate::types::ToolCall {
+            id: "c1".into(),
+            name: "look".into(),
+            arguments: json!({}),
+        }];
+        let mut result = WireMessage::text("tool", "seen");
+        result.tool_call_id = Some("c1".into());
+        result.name = Some("look".into());
+        let mut messages = vec![WireMessage::text("user", "go"), reply, result];
+        messages.extend(WORDS[..count].iter().map(|w| WireMessage::text("user", *w)));
+        messages
+    }
+
+    fn roles(messages: &[Value]) -> Vec<&str> {
+        messages
+            .iter()
+            .map(|m| m["role"].as_str().unwrap_or("-"))
+            .collect()
+    }
+
+    #[test]
+    fn a_chat_provider_gets_each_of_them_after_the_result() {
+        for count in [2, 3] {
+            let sent = proto_chat::messages_json(&conversation(count));
+            assert_eq!(roles(&sent)[..3], ["user", "assistant", "tool"]);
+            let after: Vec<Value> = WORDS[..count]
+                .iter()
+                .map(|word| json!({"role": "user", "content": word}))
+                .collect();
+            assert_eq!(sent[3..], after);
+        }
+    }
+
+    /// Its roles alternate, and a turn that answers calls begins with the results.
+    #[test]
+    fn anthropic_gets_them_as_one_turn_that_begins_with_the_result() {
+        for count in [2, 3] {
+            let sent = proto_anthropic::messages_json(&conversation(count));
+            assert_eq!(roles(&sent), ["user", "assistant", "user"]);
+            let content = sent[2]["content"].as_array().unwrap();
+            assert_eq!(content[0]["type"], "tool_result");
+            let texts: Vec<_> = content[1..].iter().map(|b| b["text"].clone()).collect();
+            assert_eq!(texts, WORDS[..count]);
+        }
+    }
+
+    /// The content after a call holds one response per call and nothing else.
+    #[test]
+    fn gemini_gets_the_result_alone_and_then_the_messages() {
+        for count in [2, 3] {
+            let sent = proto_gemini::contents_json(&conversation(count), true);
+            assert_eq!(roles(&sent)[..3], ["user", "model", "user"]);
+            let result = sent[2]["parts"].as_array().unwrap();
+            assert_eq!(result.len(), 1);
+            assert!(result[0]["functionResponse"].is_object());
+            let after: Vec<Value> = WORDS[..count]
+                .iter()
+                .map(|word| json!({"role": "user", "parts": [{"text": word}]}))
+                .collect();
+            assert_eq!(sent[3..], after);
+        }
+    }
+
+    #[test]
+    fn the_responses_api_gets_each_of_them_as_an_item_after_the_output() {
+        for count in [2, 3] {
+            let sent = proto_responses::input_items(&conversation(count));
+            let from = sent.len() - count;
+            assert_eq!(sent[from - 1]["type"], "function_call_output");
+            assert_eq!(roles(&sent[from..]), vec!["user"; count]);
+            let texts: Vec<_> = sent[from..].iter().map(|m| m["content"].clone()).collect();
+            assert_eq!(texts, WORDS[..count]);
+        }
+    }
+}

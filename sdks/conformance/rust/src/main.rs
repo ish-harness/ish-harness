@@ -8,6 +8,7 @@ mod host;
 mod leftovers;
 mod public_runs;
 mod public_surface;
+mod session_entries;
 mod session_functions;
 mod simple;
 mod uerrors;
@@ -2336,15 +2337,33 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         }
         if let Some(spec) = step.get("socket_exchange").filter(|spec| !spec.is_null()) {
             // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new
-            // one and the answer read until the server closes it.
+            // one and the answer read until the server closes it. A `request` that is a list is its parts joined (so a part can be a
+            // `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
             let spec = sequence_ref(spec, &results, test_case);
             let port = spec["port"].as_u64().unwrap_or(0);
             let held = held_connections(port, &spec["held"]);
-            let answer = json!({"response": socket_exchange(
-                port,
-                &latin1(spec["request"].as_str().unwrap_or_default()),
-            )});
+            let mut request = match &spec["request"] {
+                Value::Array(parts) => parts.iter().filter_map(Value::as_str).collect(),
+                request => request.as_str().unwrap_or_default().to_string(),
+            };
+            // `fill`: what an earlier step answered (a session id), put where the request names it.
+            for (name, value) in spec["fill"].as_object().into_iter().flatten() {
+                request = request.replace(name, value.as_str().unwrap_or_default());
+            }
+            if let Some(parts) = spec["body"].as_array() {
+                let body: String = parts.iter().filter_map(Value::as_str).collect();
+                let length = latin1(&body).len();
+                request += &format!("Content-Length: {length}\r\n\r\n{body}");
+            }
+            let response = socket_exchange(port, &latin1(&request));
             drop(held);
+            let answer = match spec["contains"].as_array() {
+                None => json!({"response": response}),
+                Some(wanted) => json!({"contains": wanted
+                    .iter()
+                    .filter(|text| text.as_str().is_some_and(|text| response.contains(text)))
+                    .collect::<Vec<_>>()}),
+            };
             if step.get("record").and_then(Value::as_bool) != Some(false) {
                 recorded.insert(key.clone(), answer.clone());
             }
@@ -2388,6 +2407,10 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                     .filter(|seconds| *seconds > 0.0)
                     .unwrap_or(0.0),
             );
+        let polls = step.get("poll_seconds").and_then(Value::as_f64) > Some(0.0);
+        if polls {
+            mark_poll("~poll", &json!({"step": key}));
+        }
         let called = loop {
             let attempt = if step.get("raw").and_then(Value::as_bool) == Some(true) {
                 // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
@@ -2400,6 +2423,10 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             }
             thread::sleep(Duration::from_millis(20));
         };
+        if polls {
+            let answered = called.is_ok() == expect.is_none();
+            mark_poll("~polled", &json!({"answered": answered, "step": key}));
+        }
         let value = match (called, expect) {
             (Ok(value), None) => value,
             (Ok(_), Some(_)) => {
@@ -2453,6 +2480,20 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
     Ok(Value::Object(recorded))
 }
 
+/// A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+/// (operation_exercise.py counts them as one call).
+fn mark_poll(mark: &str, note: &Value) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("ISH_ABI_TRACE_FILE") {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut trace| trace.write_all(format!("{mark}\t{note}\n").as_bytes()))
+            .expect("the ABI trace takes a note");
+    }
+}
+
 /// "A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded as the
 /// type through serde (the SDK's own decoder), then every printed and serialised form Rust offers is produced; none may hold a sentinel.
 fn filled_members_results() -> Value {
@@ -2492,6 +2533,10 @@ fn run_case() -> Result<Value, InvokeError> {
         .unwrap_or_else(|_| env_str("ISH_CONFORMANCE_CASE_JSON"));
     let test_case: Value = serde_json::from_str(&case_json).expect("invalid case json");
     let kind = test_case["kind"].as_str().unwrap_or_default().to_string();
+    if kind == "session_entries" {
+        // it answers run.py on standard output itself
+        return session_entries::run(&test_case).map(|()| Value::Null);
+    }
     let mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
     let mut owned_handles: Vec<String> = Vec::new();
     let mut temp_guards: Vec<TempDirGuard> = Vec::new();
@@ -8041,17 +8086,10 @@ fn run_case() -> Result<Value, InvokeError> {
 }
 
 fn main() {
-    if std::env::var_os(session_functions::ACP_CHILD).is_some() {
-        // The child process of a `session_functions` case serves the case's agent and prints nothing itself.
-        let case =
-            serde_json::from_str(&env_str("ISH_CONFORMANCE_CASE_JSON")).expect("invalid case json");
-        if let Err(err) = session_functions::acp_child(&case) {
-            eprintln!("Rust conformance ACP server failed: {}", err.message);
-            std::process::exit(1);
-        }
+    let result = run_case();
+    if matches!(result, Ok(Value::Null)) {
         return;
     }
-    let result = run_case();
     match result {
         Ok(out) => println!("{out}"),
         Err(err) => {
@@ -8189,6 +8227,14 @@ fn latin1(text: &str) -> Vec<u8> {
 }
 
 /// Send raw bytes and read until the server closes the connection (5 s at most).
+/// A string, or a list of strings put together (so that one can name an earlier answer).
+fn joined(value: &Value) -> String {
+    match value.as_array() {
+        Some(parts) => parts.iter().filter_map(Value::as_str).collect(),
+        None => value.as_str().unwrap_or_default().to_string(),
+    }
+}
+
 fn socket_exchange(port: u64, raw: &[u8]) -> String {
     use std::io::{Read, Write};
     let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
@@ -8244,12 +8290,22 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     drop(held);
     // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
     let before_cancel = socket_host().cancelled.lock().len();
-    {
-        use std::io::Write;
+    // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+    let admitted_by = Instant::now() + Duration::from_secs(5);
+    loop {
+        use std::io::{ErrorKind, Read, Write};
         let raw = latin1(spec["disconnect"].as_str().unwrap_or_default());
         let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
-        socket.write_all(&raw).unwrap();
-        thread::sleep(Duration::from_millis(200));
+        socket
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let silent = socket
+            .write_all(&raw)
+            .and_then(|()| socket.read(&mut [0]))
+            .is_err_and(|e| matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut));
+        if silent || Instant::now() > admitted_by {
+            break;
+        }
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     while socket_host().cancelled.lock().len() == before_cancel && Instant::now() < deadline {

@@ -39,7 +39,9 @@ SDKs.
      thread cannot end before the request is answered, Rust refuses the request
      as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel`
      notice, whichever of the two came first. A nonzero answer means that the
-     request is over: do not start the function.
+     request is over: do not start the function. If it runs already (it returned
+     a promise or a future), keep its cancellation until it ends: the request's
+     `__ish_cancel` notice may still be on its way.
 5. Any number of requests of one call can be outstanding at once, so async
    handlers run concurrently and one handler can wait on another.
 

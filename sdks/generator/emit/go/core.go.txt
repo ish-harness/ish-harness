@@ -1580,7 +1580,9 @@ func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (jso
 	if err != nil {
 		return nil, err
 	}
-	answer, err := pullOnce(p.operation, map[string]any{"stream": id, "after": p.after.Load()}, cancellation, allowAsync)
+	request := map[string]any{"stream": id}
+	SetMember(request, "after", p.after.Load())
+	answer, err := pullOnce(p.operation, request, cancellation, allowAsync)
 	if err != nil {
 		return nil, err
 	}
@@ -1649,13 +1651,14 @@ func SetMember[T any](members map[string]any, key string, value T) {
 // Extra is the members a call adds to its request: the handle ids of its object members, the names it registers, fixed members.
 // Its first failure is kept and every later step that could fail does nothing; Err, Done and the payload forms report it.
 type Extra struct {
-	Members map[string]any
+	Members map[string]any // what the call fixes: it lies over the request
+	given   map[string]any // the handle ids of the objects the caller gave: members of the request like any other
 	err     error
 	pins    []any // what the members were read from: the receiver and the objects given, kept reachable until the call ends (KeepAlive)
 }
 
 // NewExtra is an empty Extra.
-func NewExtra() *Extra { return &Extra{Members: map[string]any{}} }
+func NewExtra() *Extra { return &Extra{Members: map[string]any{}, given: map[string]any{}} }
 
 // Set adds the member.
 func (e *Extra) Set(key string, value any) { e.Members[key] = value }
@@ -1668,13 +1671,15 @@ func (e *Extra) SetWhen(given bool, key string, value any) {
 }
 
 // ID adds the handle id handle answers under key (nothing after a failure).
-func (e *Extra) ID(key string, handle func() (string, error)) {
+func (e *Extra) ID(key string, handle func() (string, error)) { e.id(e.Members, key, handle) }
+
+func (e *Extra) id(members map[string]any, key string, handle func() (string, error)) {
 	if e.err != nil {
 		return
 	}
 	e.pins = append(e.pins, handle)
 	id, err := handle()
-	e.record(key, id, err)
+	e.record(members, key, id, err)
 }
 
 // KeepAlive keeps everything the members were read from reachable until it runs: a handle is released when its object is garbage collected, which
@@ -1685,45 +1690,51 @@ func (e *Extra) KeepAlive() { runtime.KeepAlive(e) }
 func KeepAlive(values ...any) { runtime.KeepAlive(values) }
 
 
-func (e *Extra) record(key string, value any, err error) {
+func (e *Extra) record(members map[string]any, key string, value any, err error) {
 	if err != nil {
 		e.err = err
 		return
 	}
-	e.Members[key] = value
+	members[key] = value
+}
+
+// request is the request the caller gave: its members and the handle ids of its objects.
+func (e *Extra) request(request any) (map[string]json.RawMessage, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
+	return WithMembers(request, e.given)
 }
 
 // Err is the first failure of the steps so far.
 func (e *Extra) Err() error { return e.err }
 
-// Done is the members, or the first failure.
+// Done is the handle ids of the objects given, or the first failure.
 func (e *Extra) Done() (map[string]any, error) {
 	if e.err != nil {
 		return nil, e.err
 	}
-	return e.Members, nil
+	return e.given, nil
 }
 
-// Payload is the request as a JSON object with the members added (see WithMembers), or the first failure.
 // Opening returns the request of a creating call: the members it fixes lie over the request as they are (Rust creates from them directly).
 func (e *Extra) Opening(request any) (map[string]json.RawMessage, error) {
-	if e.err != nil {
-		return nil, e.err
+	given, err := e.request(request)
+	if err != nil {
+		return nil, err
 	}
-	return WithMembers(request, e.Members)
+	return WithMembers(given, e.Members)
 }
 
+// Payload is the request as a JSON object, or the first failure. The members the call fixes (its own handle, constants) lie over it: Rust layers
+// them (`agent.request.layer`), as in every SDK; a call that fixes none has nothing to layer.
 func (e *Extra) Payload(request any) (any, error) {
-	if e.err != nil {
-		return nil, e.err
+	given, err := e.request(request)
+	if err != nil || len(e.Members) == 0 {
+		return given, err
 	}
-	if len(e.Members) == 0 {
-		return WithMembers(request, e.Members)
-	}
-	// the members the call fixes (its own handle, constants) lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-	given, givenErr := memberObject(request)
-	top, topErr := WithMembers(nil, e.Members)
-	if err := errors.Join(givenErr, topErr); err != nil {
+	top, err := WithMembers(nil, e.Members)
+	if err != nil {
 		return nil, err
 	}
 	return Layer(nil, given, top)
@@ -1731,10 +1742,11 @@ func (e *Extra) Payload(request any) (any, error) {
 
 // Carried lays the carried members of a value class (restricted to keys), the request and the members added over each other, or is the first failure.
 func (e *Extra) Carried(carried, request any, keys ...string) (any, error) {
-	if e.err != nil {
-		return nil, e.err
+	given, err := e.request(request)
+	if err != nil {
+		return nil, err
 	}
-	return layerCarried(carried, request, e.Members, keys)
+	return layerCarried(carried, given, e.Members, keys)
 }
 
 func layerCarried(carried, request any, extra map[string]any, keys []string) (any, error) {
@@ -1760,7 +1772,7 @@ func Object[T any](e *Extra, key string, object T, handle func(T) (string, error
 
 // Handle adds the handle id of an object under key.
 func Handle[T any](e *Extra, key string, object T, handle func(T) (string, error)) {
-	e.ID(key, func() (string, error) { return handle(object) })
+	e.id(e.given, key, func() (string, error) { return handle(object) })
 }
 
 // Objects adds the handle ids of a list of objects under key when the list is set (see Set).
@@ -1778,7 +1790,7 @@ func Handles[T any](e *Extra, key string, objects []T, handle func(T) (string, e
 	}
 	e.pins = append(e.pins, objects)
 	ids, err := handleIDs(objects, handle)
-	e.record(key, ids, err)
+	e.record(e.given, key, ids, err)
 }
 
 func handleIDs[T any](objects []T, handle func(T) (string, error)) ([]string, error) {

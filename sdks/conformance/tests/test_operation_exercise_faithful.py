@@ -211,7 +211,7 @@ def test_an_sdk_that_only_releases_is_compared_with_the_ones_that_close():
 
 def test_releases_from_a_collector_are_not_counted():
     traces = {("case", "python"): _closes(["wal_1"], released=["ctx_1"]), ("case", "java"): _closes(["wal_1"])}
-    assert ox.request_differences(traces) == {"keys": [], "values": [], "counts": []}
+    assert ox.request_differences(traces) == {"keys": [], "values": [], "counts": [], "polls": []}
 
 
 def test_a_session_job_id_is_masked_but_other_values_like_it_are_not():

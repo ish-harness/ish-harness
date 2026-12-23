@@ -4,6 +4,7 @@ pub(crate) use ish_data_plane::{barrier, crypto, interceptors, permissions, type
 pub(crate) use ish_models as models;
 pub(crate) use ish_storage::wal as persistence;
 
+pub mod access;
 pub mod agent;
 pub mod agent_presets;
 pub use agent::{Agent, AgentBuilder};
@@ -11,10 +12,13 @@ pub mod async_delegation;
 pub use async_delegation::AsyncDelegationFleet;
 pub mod acp;
 pub mod approval_resume;
+pub(crate) mod changes;
 pub mod http_api;
 pub mod session;
+pub mod settings;
 pub mod speculative;
 pub mod sse;
+pub mod steering;
 #[cfg(test)]
 mod stream_attempt_tests;
 pub mod subagents;
@@ -82,6 +86,7 @@ pub use crate::data_plane::tool_backend::{
 pub mod batch;
 pub(crate) use batch::*;
 pub mod turn_loop;
+pub use turn_loop::{CompactReport, CompactRequest};
 
 pub mod config;
 pub use config::*;

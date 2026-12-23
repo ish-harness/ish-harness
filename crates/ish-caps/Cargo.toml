@@ -18,7 +18,7 @@ rustls-tls = ["reqwest/rustls-tls"]
 # `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
 rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
-# Hooks tests use: to watch and fail the steps of a file replace, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
+# Hooks tests use: to watch and fail the steps of a file replace, to give commands an older system's confinement or none, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
 # release build.
 test-hooks = []
 
@@ -60,6 +60,10 @@ required-features = ["test-hooks"]
 
 [[test]]
 name = "ending_holds_a_shell"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "confined_commands"
 required-features = ["test-hooks"]
 
 [dev-dependencies]

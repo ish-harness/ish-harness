@@ -20,19 +20,22 @@
 mod client;
 pub mod embedded;
 #[cfg(unix)]
-mod fallback;
+pub(crate) mod fallback;
 #[cfg(windows)]
 pub(crate) mod job_object;
 mod launch;
-#[cfg(unix)]
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 pub(crate) use launch::memory_limit_where;
 mod launcher;
 mod lost;
+pub mod output;
 pub mod procid;
 #[cfg(windows)]
 pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
 
+use crate::output_mask::{OutputMasker, Reach};
+use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::tool_backend::ToolWarning;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -235,12 +238,19 @@ pub struct CallRequest {
     pub shell: PathBuf,
     /// Arguments after the shell path, for example `["-c", command]`.
     pub shell_args: Vec<OsString>,
+    /// Windows: the last argument is put on the shell's command line as it is, for a shell that reads the line
+    /// itself (`cmd.exe /C`).
+    pub verbatim: bool,
     pub cwd: PathBuf,
     /// The complete environment bash starts with (the supervisor adds nothing).
     pub env: Vec<(OsString, OsString)>,
     pub timeout: Option<Duration>,
     /// The call's full-output file: every byte stdout and stderr receive until the call returns.
     pub output_path: PathBuf,
+    /// The file stderr goes to instead, when it is kept apart.
+    pub error_path: Option<PathBuf>,
+    /// Kept until the call has returned, which one whose caller went away does later: files that are removed then.
+    pub(crate) keep: Option<Arc<crate::os_sandbox::CallOutput>>,
     /// SIGTERM-to-SIGKILL delay on timeout (5 s).
     pub term_grace: Duration,
     /// Resource limits applied to the shell and everything it starts (Unix `setrlimit`).
@@ -250,9 +260,19 @@ pub struct CallRequest {
     pub strict_cpu: bool,
     /// A memory limit that cannot be applied fails the call instead of being skipped.
     pub strict_memory: bool,
+    /// What the shell and every job of the call are confined to; the supervisor itself is not. A call whose
+    /// confinement cannot be applied fails.
+    pub confinement: Option<crate::confine::Confinement>,
+    /// Masks what the call leaves in files: that of the run or session it is made in.
+    pub(crate) masker: Option<OutputMasker>,
 }
 
 impl CallRequest {
+    fn masker(&self) -> Option<OutputMasker> {
+        let owners = || output_masker(self.owner.as_deref(), None);
+        self.masker.clone().or_else(owners)
+    }
+
     pub fn bash(
         call_id: impl Into<String>,
         command: impl Into<String>,
@@ -264,19 +284,24 @@ impl CallRequest {
         CallRequest {
             call_id: call_id.into(),
             run_id: current_job_run(),
-            owner: current_job_owner(),
+            owner: current_job_owner().map(|owner| owner.id),
+            masker: current_output_masker(),
             shell_args: vec!["-c".into(), command.clone().into()],
+            verbatim: false,
             command,
             shell: shell.into(),
             cwd: cwd.into(),
             env: std::env::vars_os().collect(),
             timeout: Some(Duration::from_secs(300)),
             output_path: output_path.into(),
+            error_path: None,
+            keep: None,
             term_grace: Duration::from_secs(5),
             cpu_seconds: None,
             memory_bytes: None,
             strict_cpu: false,
             strict_memory: false,
+            confinement: None,
         }
     }
 }
@@ -330,24 +355,195 @@ pub struct PersistedCall {
 
 // ─────────────────────────────── owner ───────────────────────────────
 
-tokio::task_local! {
-    static JOB_OWNER: String;
+/// Who the shell calls of some work belong to: a session.
+#[derive(Clone, Debug)]
+pub struct JobOwner {
+    pub id: String,
+    /// How its commands are confined. It goes wherever the owner goes, so no command of a session runs without it.
+    pub sandbox: Option<Arc<crate::confine::SessionSandbox>>,
+    /// The tool call the work is done for ([`with_job_call`]): its id after those of the calls it was started in (a
+    /// subagent's call has an id of its own, which may be another call's). Empty outside a call.
+    pub call: Vec<String>,
 }
 
-/// Runs `future` with `owner` (a session id) as the owner of the jobs its shell calls start: a
+impl JobOwner {
+    /// The call `id` as [`Self::call`] has it, asked in that call or where it is made.
+    pub fn call_named(&self, id: &str) -> Vec<String> {
+        let mut call = self.call.clone();
+        if call.last().is_none_or(|last| last != id) {
+            call.push(id.to_owned());
+        }
+        call
+    }
+
+    pub(crate) fn confinement(&self) -> Option<Arc<crate::confine::ConfinementSettings>> {
+        self.sandbox.as_ref()?.confinement(&self.call)
+    }
+}
+
+impl From<&str> for JobOwner {
+    fn from(id: &str) -> Self {
+        JobOwner {
+            id: id.to_owned(),
+            sandbox: None,
+            call: Vec::new(),
+        }
+    }
+}
+
+tokio::task_local! {
+    static JOB_OWNER: JobOwner;
+}
+
+/// Runs `future` with `owner` (a session) as the owner of the jobs its shell calls start, confined as it says: a
 /// [`CallRequest`] made inside takes it, so the session's job host finds them, lists them and can find them
 /// again after a restart. `None` runs `future` as it is.
-pub async fn with_job_owner<F: std::future::Future>(owner: Option<String>, future: F) -> F::Output {
+pub async fn with_job_owner<F: std::future::Future>(
+    owner: Option<JobOwner>,
+    future: F,
+) -> F::Output {
     match owner {
         Some(owner) => JOB_OWNER.scope(owner, future).await,
         None => future.await,
     }
 }
 
+/// Runs `future` as the tool call `id` of the running task's owner.
+pub async fn with_job_call<F: std::future::Future>(id: &str, future: F) -> F::Output {
+    let owner = current_job_owner().map(|mut owner| {
+        owner.call.push(id.to_owned());
+        owner
+    });
+    let ended = owner.clone();
+    let out = with_job_owner(owner, future).await;
+    if let Some(JobOwner {
+        sandbox: Some(sandbox),
+        call,
+        ..
+    }) = ended
+    {
+        sandbox.call_ended(&call);
+    }
+    out
+}
+
 /// The owner [`with_job_owner`] set for the running task, if any. Code that moves work to another task or
 /// thread reads it first and sets it again there.
-pub fn current_job_owner() -> Option<String> {
-    JOB_OWNER.try_with(|owner| owner.clone()).ok()
+pub fn current_job_owner() -> Option<JobOwner> {
+    JOB_OWNER.try_with(JobOwner::clone).ok()
+}
+
+/// The maskers of the sessions that are open in this process, by session id. Each belongs to its session.
+static OUTPUT_MASKERS: parking_lot::Mutex<
+    std::collections::BTreeMap<String, std::sync::Weak<SecretMasker>>,
+> = parking_lot::const_mutex(std::collections::BTreeMap::new());
+
+/// What the calls of session `owner` leave in files is masked with `masker` from now on, for as long as the
+/// caller keeps it ([`crate::output_mask`]).
+pub fn set_output_masker(owner: &str, masker: &Arc<SecretMasker>) {
+    let mut maskers = OUTPUT_MASKERS.lock();
+    maskers.retain(|_, masker| masker.strong_count() > 0);
+    maskers.insert(owner.to_string(), Arc::downgrade(masker));
+}
+
+/// The masker registered for session `owner`.
+fn registered_masker(owner: &str) -> Option<OutputMasker> {
+    let masker = OUTPUT_MASKERS.lock().get(owner)?.upgrade()?;
+    Some(OutputMasker {
+        masker,
+        reach: Reach::Session,
+    })
+}
+
+/// What masks the files of a call made by session `owner` in a run masked with `run`: the masker of the
+/// session, else that of the run. A session has at least one that knows secrets by their form; a run whose
+/// results are not masked has none.
+pub(crate) fn output_masker(
+    owner: Option<&str>,
+    run: Option<Arc<SecretMasker>>,
+) -> Option<OutputMasker> {
+    let of_run = |masker| OutputMasker {
+        masker,
+        reach: Reach::Session,
+    };
+    (owner.and_then(registered_masker))
+        .or_else(|| run.map(of_run))
+        .or_else(|| owner.map(|_| OutputMasker::default()))
+}
+
+tokio::task_local! {
+    static RUN_MASKER: Arc<SecretMasker>;
+}
+
+/// Runs `future`, a run whose tool results `masker` masks: what its calls leave in files is masked with it
+/// too, unless a session's is ([`set_output_masker`]). `None` runs `future` as it is: a run without one that
+/// another started has the masker of that.
+pub async fn with_output_masker<F: std::future::Future>(
+    masker: Option<Arc<SecretMasker>>,
+    future: F,
+) -> F::Output {
+    match masker {
+        Some(masker) => RUN_MASKER.scope(masker, future).await,
+        None => future.await,
+    }
+}
+
+/// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
+/// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
+/// it first and sets it again there.
+pub fn current_run_masker() -> Option<Arc<SecretMasker>> {
+    let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
+    let in_run = || current_job_run().is_some() || current_job_owner().is_some();
+    set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
+}
+
+/// The maskers of the runs whose host callbacks are at work, once for each such call.
+static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
+    parking_lot::const_mutex(Vec::new());
+
+/// A function of the host (a tool, a hook, an approval, a model) is at work for a run, until this is dropped.
+/// What it asks of a sandbox comes back from a thread of the host, which does not say what run it is part of:
+/// what it leaves in files is masked with the secrets of every run that has such a function at work.
+pub struct HostCallbackAtWork(Option<Arc<SecretMasker>>);
+
+impl HostCallbackAtWork {
+    /// To be called where the run is, not on the thread that calls the host.
+    pub fn begin() -> Self {
+        let masker = current_output_masker().map(|by| by.masker);
+        HOST_CALLBACKS.lock().extend(masker.clone());
+        Self(masker)
+    }
+
+    /// The masker of a call that says no run: with the secrets of all runs that have a function of the host at
+    /// work, since any of them may have made it.
+    fn masker() -> Option<Arc<SecretMasker>> {
+        let mut maskers = HOST_CALLBACKS.lock().clone();
+        maskers.dedup_by(|next, last| Arc::ptr_eq(next, last));
+        if maskers.len() < 2 {
+            return maskers.pop();
+        }
+        let all = SecretMasker::default();
+        for secret in maskers.iter().flat_map(|masker| masker.known_secrets()) {
+            all.register(&secret);
+        }
+        Some(Arc::new(all))
+    }
+}
+
+impl Drop for HostCallbackAtWork {
+    fn drop(&mut self) {
+        let Some(masker) = self.0.take() else { return };
+        let mut maskers = HOST_CALLBACKS.lock();
+        if let Some(at) = maskers.iter().position(|other| Arc::ptr_eq(other, &masker)) {
+            maskers.swap_remove(at);
+        }
+    }
+}
+
+/// [`output_masker`] of a call made here.
+pub(crate) fn current_output_masker() -> Option<OutputMasker> {
+    let owner = current_job_owner().map(|owner| owner.id);
+    output_masker(owner.as_deref(), current_run_masker())
 }
 
 tokio::task_local! {
@@ -468,6 +664,8 @@ struct CallRec {
     abandoned: bool,
     /// How long stopping the call can take (the timeout's grace period and the supervisor's deadlines).
     stop_bound: Duration,
+    /// Masks the call's files once its last job has ended; taken then. None for a call of no session.
+    masker: Option<OutputMasker>,
 }
 
 struct Inner {
@@ -670,6 +868,7 @@ impl JobController {
         key: &str,
         log_path: PathBuf,
     ) -> Result<CallOutcome, JobError> {
+        let _kept = req.keep.clone();
         if let Some(d) = log_path.parent() {
             // A folder in ish's per-user temp folder is used only when that folder is this user's.
             crate::os_sandbox::ensure_user_temp_root(d).map_err(|e| {
@@ -696,6 +895,12 @@ impl JobController {
         };
         #[cfg(not(unix))]
         let unlimited = false;
+        #[cfg(not(unix))]
+        if req.confinement.is_some() {
+            return Err(JobError::Launch(
+                "commands cannot be confined on this system".into(),
+            ));
+        }
         let cfg = &self.inner.cfg;
         let mut outcome = match launch::start(cfg, &req, key, &log_path, cfg.rotate_bytes) {
             Ok(l) => self.run_supervised(req, key, log_path, l),
@@ -828,6 +1033,7 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            masker: req.masker(),
         });
         if abandoned {
             let _ = send_stop(&server, Stop::Cancel);
@@ -953,6 +1159,7 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            masker: req.masker(),
         });
         if abandoned {
             cancel.store(1, Ordering::SeqCst);
@@ -1074,16 +1281,12 @@ impl JobController {
         if keys.is_empty() {
             return Vec::new();
         }
-        let replies = tokio::task::spawn_blocking(move || {
-            servers
-                .iter()
-                .map(|server| send_stop(server, how))
-                .collect::<Vec<_>>()
+        let replies = at_once(servers.into_iter().map(Some), move |server| {
+            send_stop(server, how)
         })
-        .await
-        .unwrap_or_default();
+        .await;
         let mut all_left = Vec::new();
-        for lines in replies {
+        for lines in replies.into_iter().flatten() {
             let left = warn_pids(&lines);
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
@@ -1305,6 +1508,15 @@ impl JobController {
             *count += 1;
             ends.insert(key.to_string(), *count);
         }
+        // Nothing writes the call's files any more.
+        if let Some(call) = calls.get_mut(key).filter(|c| all_ended(c)) {
+            let output = crate::output_mask::CallOutput::of_log(&call.log_path);
+            if let Some((output, masker)) = output.zip(call.masker.take()) {
+                // The session may have been loaded, or got its secrets, since the call began.
+                let now = call.owner.as_deref().and_then(registered_masker);
+                output.mask_when_ended(now.unwrap_or(masker), call.run_id.clone());
+            }
+        }
         // Calls that ended without passing through here (taken over already ended) count as the oldest.
         let mut ended: Vec<(u64, u64, String)> = calls
             .values()
@@ -1429,16 +1641,14 @@ impl JobController {
         };
         let mut finished: Vec<String> = Vec::new();
         let mut poll = false;
-        for (key, server) in targets {
+        let replies = at_once(targets.iter().map(|(_, server)| server.clone()), |server| {
+            client::request(server, "LIST", Some(Duration::from_secs(5)))
+        })
+        .await;
+        for ((key, server), reply) in targets.into_iter().zip(replies) {
             let fresh: Option<Vec<JobInfo>> = match server {
                 Some(server) => {
-                    let asked = server.clone();
-                    let r = tokio::task::spawn_blocking(move || {
-                        client::request(&asked, "LIST", Some(Duration::from_secs(5)))
-                    })
-                    .await
-                    .ok();
-                    match r {
+                    match reply {
                         Some(Ok(reply)) => Some(self.parse_reply(&key, &reply)),
                         // A timeout on an established connection to a supervisor that is still there (busy):
                         // nothing is known, nothing changes. A supervisor that cannot be reached (the connection
@@ -1795,21 +2005,14 @@ impl JobController {
         };
         let mut all_left = Vec::new();
         let mut signalled: Vec<(String, Vec<String>)> = Vec::new();
-        for (key, ep, procs, ids) in calls {
-            let left: Vec<u32> = match ep {
-                Some(server) => {
-                    let r = tokio::task::spawn_blocking(move || {
-                        client::request(&server, "ENDALL", Some(Duration::from_secs(15)))
-                    })
-                    .await
-                    .ok()
-                    .and_then(|r| r.ok());
-                    match r {
-                        Some(lines) => warn_pids(&lines),
-                        None => kill_identity(procs).await,
-                    }
-                }
-                None => kill_identity(procs).await,
+        let replies = at_once(calls.iter().map(|call| call.1.clone()), |server| {
+            client::request(server, "ENDALL", Some(Duration::from_secs(15)))
+        })
+        .await;
+        for ((key, _, procs, ids), reply) in calls.into_iter().zip(replies) {
+            let left = match reply {
+                Some(Ok(lines)) => warn_pids(&lines),
+                _ => kill_identity(procs).await,
             };
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
@@ -1834,8 +2037,8 @@ impl JobController {
     /// A run ended. Without a session and not isolated, its tracked jobs end now (every process of each of its
     /// calls, with the supervisor's end-all); a session keeps them across turns, and an isolated sandbox keeps
     /// them (`keep_background_on_exit`). Only the run's own calls are touched: those made under its run id
-    /// ([`with_job_run`]) and owned by no session. Returns the run's jobs, ended or not, and the processes that
-    /// survived the end.
+    /// ([`with_job_run`]) and owned by no session. Its output files are masked by then, unless one is still
+    /// written. Returns the run's jobs, ended or not, and the processes that survived the end.
     pub async fn finish_run(&self, run_id: &str, has_session: bool) -> RunEnd {
         let mut left = Vec::new();
         if !self.inner.cfg.isolated && !has_session {
@@ -1844,10 +2047,9 @@ impl JobController {
             left = self.stop_calls(mine, Stop::EndAll).await;
             left.extend(self.end_where(mine).await);
         }
-        RunEnd {
-            jobs: self.run_jobs(run_id).await,
-            left,
-        }
+        let jobs = self.run_jobs(run_id).await;
+        crate::output_mask::run_masked(run_id).await;
+        RunEnd { jobs, left }
     }
 
     /// The session closed: calls still running are cancelled (as a timeout would) and waited for, then a
@@ -1947,6 +2149,7 @@ impl JobController {
                 pending: false,
                 abandoned: false,
                 stop_bound: Duration::ZERO,
+                masker: output_masker(p.owner.as_deref(), None),
             };
             if alive {
                 rec.backend = Backend::Supervisor {
@@ -2014,6 +2217,28 @@ impl Stop {
 
 /// Sends `how` to a running call's supervisor and returns its reply. A supervisor that runs but leaves two of them
 /// unanswered (stopped, or stuck) is stopped: its call then ends as one whose supervisor is lost ([`lost`]).
+/// Asks every one of `servers` at the same time, so that many take no longer than the slowest. Answers in their order;
+/// `None` for a call without a supervisor.
+async fn at_once<T: Send + 'static>(
+    servers: impl Iterator<Item = Option<client::Server>>,
+    ask: impl Fn(&client::Server) -> T + Clone + Send + 'static,
+) -> Vec<Option<T>> {
+    let asked: Vec<_> = servers
+        .map(|server| {
+            let ask = ask.clone();
+            server.map(|server| tokio::task::spawn_blocking(move || ask(&server)))
+        })
+        .collect();
+    let mut answers = Vec::with_capacity(asked.len());
+    for asked in asked {
+        answers.push(match asked {
+            Some(asked) => asked.await.ok(),
+            None => None,
+        });
+    }
+    answers
+}
+
 fn send_stop(server: &client::Server, how: Stop) -> Vec<String> {
     for _ in 0..2 {
         match client::request(server, how.line(), Some(how.timeout())) {
@@ -2808,6 +3033,7 @@ mod controller_tests {
             pending: false,
             abandoned: false,
             stop_bound: Duration::ZERO,
+            masker: None,
         }
     }
 

@@ -1,0 +1,708 @@
+//! Hiding secrets in what a session stores, shows and gives to its model.
+//!
+//! A [`Redactor`] knows some values (the agent's keys, the values of its secret variables) and the
+//! forms every secret of a kind has. What it finds becomes `[redacted]`, or, in a file whose
+//! positions must stay valid, a `*` for each byte. Nothing can be turned back.
+//!
+//! [`StreamRedactor`] does the same for a text that arrives in pieces. A piece may end inside a
+//! secret, and masking each piece by itself would show both halves. It therefore holds back the
+//! end of what it was given from the first place where a secret may have begun and not ended: the
+//! start of a known value, or an unfinished match of one of the forms. What it lets through is what
+//! masking the whole text gives, wherever the pieces were cut. (One thing no stream can do: a value
+//! first seen bare and only later recognised by its form was already shown the first time.)
+
+use crate::masking::secret_patterns;
+use parking_lot::RwLock;
+use regex::Regex;
+use serde_json::Value;
+use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::sync::{Arc, OnceLock};
+
+/// What a secret is replaced with.
+pub const REDACTED: &str = "[redacted]";
+
+/// A known value shorter than this is ignored: it would hide ordinary words.
+pub const MIN_KNOWN: usize = 8;
+
+/// The most that is held back. A text that needs more (an unclosed quote after `token =`) is
+/// not shown from there on: what is held may be a secret, so it is never let go for its size.
+pub const MAX_HELD: usize = 64 * 1024;
+
+/// A known value this long tells a file that holds it from one that holds the same word.
+const TELLING: usize = 16;
+
+/// Which of [`open_patterns`] begins with a name that is not secret itself.
+const NAMED: usize = 4;
+
+/// The unfinished forms of the masker's patterns: text up to the end that more text could turn
+/// into a match, or make a longer one.
+fn open_patterns() -> &'static [Regex] {
+    static OPEN: OnceLock<Vec<Regex>> = OnceLock::new();
+    OPEN.get_or_init(|| {
+        [
+            r"(?:sk-[a-zA-Z0-9_-]*|sk|s)\z",
+            r"(?:Bearer(?:\s+[a-zA-Z0-9_\-\.]*)?|Beare|Bear|Bea|Be|B)\z",
+            r"(?:ghp_[a-zA-Z0-9]{0,35}|ghp|gh|g)\z",
+            r"(?:AKIA[0-9A-Z]{0,15}|AKI|AK|A)\z",
+            concat!(
+                r#"(?i)(?:(?:api[_-]?key|secret|password|token)\s*(?:[:=]\s*(?:['"][^'"]*)?)?"#,
+                r"|api[_-]?(?:ke?)?|ap?",
+                r"|secre|secr|sec|se|s",
+                r"|passwor|passwo|passw|pass|pas|pa|p",
+                r"|toke|tok|to|t)\z",
+            ),
+            concat!(
+                r"(?:-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:-{0,4}[^-])*",
+                r"(?:-{0,4}|-----(?:E|EN|END|END [A-Z0-9 ]*-{0,4})?)",
+                r"|-----(?:B|BE|BEG|BEGI|BEGIN|BEGIN [A-Z0-9 ]*-{0,4})|-{1,5})\z",
+            ),
+        ]
+        .into_iter()
+        .map(|pattern| Regex::new(pattern).expect("a constant pattern"))
+        .collect()
+    })
+}
+
+/// Hides secrets. Clones share what they know.
+#[derive(Clone, Default)]
+pub struct Redactor {
+    /// The longest first: one may begin with another.
+    known: Arc<RwLock<Vec<String>>>,
+}
+
+/// Never what it knows.
+impl std::fmt::Debug for Redactor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Redactor").finish_non_exhaustive()
+    }
+}
+
+impl Redactor {
+    pub fn new(values: impl IntoIterator<Item = String>) -> Self {
+        let new = Self::default();
+        new.learn(values);
+        new
+    }
+
+    /// Know these values too.
+    pub fn learn(&self, values: impl IntoIterator<Item = String>) {
+        let mut known = self.known.write();
+        for value in values {
+            if value.len() >= MIN_KNOWN && !is_masked(&value) && !known.contains(&value) {
+                known.push(value);
+            }
+        }
+        known.sort_by_key(|value| Reverse(value.len()));
+    }
+
+    /// The known values, the longest first.
+    pub fn known(&self) -> Vec<String> {
+        self.known.read().clone()
+    }
+
+    /// One that knows what this one knows now; what either learns later stays its own.
+    pub fn detached(&self) -> Self {
+        Self {
+            known: Arc::new(RwLock::new(self.known())),
+        }
+    }
+
+    /// `text` with every secret in it replaced by [`REDACTED`].
+    pub fn mask(&self, text: &str) -> String {
+        self.replaced(text).0.into_owned()
+    }
+
+    /// Whether [`Self::mask`] would change `text`.
+    pub fn finds(&self, text: &str) -> bool {
+        self.replaced(text).0 != text
+    }
+
+    /// Mask every text in `value`. Whether there was something to mask.
+    pub fn mask_value(&self, value: &mut Value) -> bool {
+        match value {
+            Value::String(text) => {
+                let masked = match self.replaced(text).0 {
+                    Cow::Owned(masked) if masked != *text => masked,
+                    _ => return false,
+                };
+                *text = masked;
+                true
+            }
+            Value::Array(items) => items
+                .iter_mut()
+                .fold(false, |found, item| self.mask_value(item) | found),
+            Value::Object(members) => members
+                .values_mut()
+                .fold(false, |found, member| self.mask_value(member) | found),
+            _ => false,
+        }
+    }
+
+    /// `text` masked, and the values its forms showed to be secret.
+    fn replaced<'a>(&self, text: &'a str) -> (Cow<'a, str>, Vec<String>) {
+        let known = Replaced::new(text, &self.known.read()).text;
+        let mut places: Vec<(usize, usize)> = Vec::new();
+        let mut values: Vec<String> = Vec::new();
+        for (pattern, group) in secret_patterns() {
+            for found in pattern.captures_iter(&known) {
+                let Some(found) = found.get(*group).filter(|m| !is_masked(m.as_str())) else {
+                    continue;
+                };
+                places.push((found.start(), found.end()));
+                if found.len() >= MIN_KNOWN && !found.as_str().contains(REDACTED) {
+                    values.push(found.as_str().to_string());
+                }
+            }
+        }
+        if places.is_empty() {
+            return match known == text {
+                true => (Cow::Borrowed(text), values),
+                false => (Cow::Owned(known), values),
+            };
+        }
+        places.sort_unstable();
+        let mut masked = String::with_capacity(known.len());
+        let mut last = 0;
+        for (from, to) in places {
+            if from >= last {
+                masked.push_str(&known[last..from]);
+                masked.push_str(REDACTED);
+            }
+            last = last.max(to);
+        }
+        masked.push_str(&known[last..]);
+        // The same value elsewhere in the text, without what showed it to be secret.
+        values.sort_by_key(|value| Reverse(value.len()));
+        values.dedup();
+        for value in &values {
+            masked = masked.replace(value.as_str(), REDACTED);
+        }
+        (Cow::Owned(masked), values)
+    }
+
+    /// `text` with a `*` for each byte of what [`Self::mask`] would replace, so that positions in
+    /// it stay those of `text`.
+    pub fn mask_in_place(&self, text: &str) -> String {
+        self.mask_part(text, &mut Vec::new())
+    }
+
+    /// [`Self::mask_in_place`] for one part of a longer text. `found` holds what the parts looked
+    /// at so far showed to be secret by its form; it is masked in this part too, and what this
+    /// part shows is added.
+    pub fn mask_part(&self, text: &str, found: &mut Vec<String>) -> String {
+        let mut masked = text.to_string();
+        let mut hide = |secrets: &[String]| {
+            for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
+                if masked.contains(secret.as_str()) {
+                    masked = masked.replace(secret.as_str(), &"*".repeat(secret.len()));
+                }
+            }
+            masked.clone()
+        };
+        let known = hide(&self.known.read());
+        for (pattern, group) in secret_patterns() {
+            for captures in pattern.captures_iter(&known) {
+                let Some(secret) = captures.get(*group).map(|secret| secret.as_str()) else {
+                    continue;
+                };
+                let new = !secret.bytes().all(|b| b == b'*') && !is_masked(secret);
+                if new && !found.iter().any(|one| one == secret) {
+                    found.push(secret.to_string());
+                }
+            }
+        }
+        found.sort_by_key(|secret| Reverse(secret.len()));
+        hide(found)
+    }
+
+    /// How many bytes at the beginning of `text`, whose own beginning is lost, are the end of a
+    /// known value. Fewer than four are not taken for one.
+    pub fn cut_secret_at_start(&self, text: &[u8]) -> usize {
+        self.cut(|secret, length| text.starts_with(&secret[secret.len() - length..]))
+    }
+
+    /// How many bytes at the end of `text`, which goes on later, are the beginning of a known
+    /// value. Fewer than four are not taken for one.
+    pub fn cut_secret_at_end(&self, text: &[u8]) -> usize {
+        self.cut(|secret, length| text.ends_with(&secret[..length]))
+    }
+
+    fn cut(&self, there: impl Fn(&[u8], usize) -> bool) -> usize {
+        let known = self.known.read();
+        let longest = |secret: &String| {
+            let secret = secret.as_bytes();
+            (4..secret.len()).rev().find(|size| there(secret, *size))
+        };
+        known.iter().filter_map(longest).max().unwrap_or(0)
+    }
+
+    /// The length of the longest known value.
+    pub fn longest_secret(&self) -> usize {
+        self.known.read().first().map_or(0, String::len)
+    }
+
+    /// Whether `bytes` hold a known value of 16 bytes or more.
+    pub fn holds_known(&self, bytes: &[u8]) -> bool {
+        let known = self.known.read();
+        let mut telling = known.iter().take_while(|v| v.len() >= TELLING).peekable();
+        if telling.peek().is_none() {
+            return false;
+        }
+        let text = String::from_utf8_lossy(bytes);
+        telling.any(|value| text.contains(value.as_str()))
+    }
+
+    /// The length of the longest value [`Self::holds_known`] looks for: parts of a file that are
+    /// looked at one after another must overlap by one byte less.
+    pub fn longest_known(&self) -> usize {
+        Some(self.longest_secret())
+            .filter(|longest| *longest >= TELLING)
+            .unwrap_or(0)
+    }
+}
+
+/// Whether `text` begins with what a secret was replaced with, here or by a run's own masker.
+fn is_masked(text: &str) -> bool {
+    text.starts_with(REDACTED) || text.starts_with("[SECRET:")
+}
+
+/// A text with its known values replaced, and the way back to its own offsets.
+struct Replaced {
+    text: String,
+    /// Where a placeholder starts, and the secret's range in the original.
+    shifts: Vec<(usize, usize, usize)>,
+}
+
+impl Replaced {
+    /// `known`: longest first, the order they are replaced in.
+    fn new(text: &str, known: &[String]) -> Self {
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        let mut gaps = vec![(0, text.len())];
+        for secret in known {
+            let mut rest = Vec::with_capacity(gaps.len());
+            for (mut from, to) in gaps {
+                while let Some(at) = text[from..to].find(secret.as_str()) {
+                    let at = from + at;
+                    rest.push((from, at));
+                    found.push((at, at + secret.len()));
+                    from = at + secret.len();
+                }
+                rest.push((from, to));
+            }
+            gaps = rest;
+        }
+        found.sort_unstable();
+        let mut replaced = String::with_capacity(text.len());
+        let mut shifts = Vec::with_capacity(found.len());
+        let mut last = 0;
+        for (from, to) in found {
+            replaced.push_str(&text[last..from]);
+            shifts.push((replaced.len(), from, to));
+            replaced.push_str(REDACTED);
+            last = to;
+        }
+        replaced.push_str(&text[last..]);
+        Self {
+            text: replaced,
+            shifts,
+        }
+    }
+
+    /// The original offset of `at`; inside a placeholder, the secret's start or (`end`) its end.
+    fn original(&self, at: usize, end: bool) -> usize {
+        let shift = self.shifts.iter().rev().find(|(start, _, _)| *start <= at);
+        shift.map_or(at, |(start, from, to)| {
+            match at.checked_sub(start + REDACTED.len()) {
+                Some(after) => to + after,
+                None if end && at > *start => *to,
+                None => *from,
+            }
+        })
+    }
+
+    /// Where the earliest unfinished pattern begins, in the original.
+    fn open(&self) -> Option<usize> {
+        open_patterns()
+            .iter()
+            .filter_map(|open| open.find(&self.text))
+            .map(|begun| self.original(begun.start(), false))
+            .min()
+    }
+}
+
+/// The longest prefix of `text` whose masking no later text can change.
+fn settled(known: &[String], text: &str) -> usize {
+    let replaced = Replaced::new(text, known);
+    let mut cut = replaced.open().unwrap_or(text.len());
+    // Every place where a known value may have begun. What stands before it is looked at
+    // as a text that goes on with a secret: a quoted value may hold one.
+    let mut begun: Vec<usize> = known
+        .iter()
+        .flat_map(|secret| {
+            let sizes = secret.char_indices().map(|(at, _)| at).skip(1);
+            sizes
+                .filter(|size| *size <= text.len() && text.ends_with(&secret[..*size]))
+                .map(|size| text.len() - size)
+        })
+        .collect();
+    begun.sort_unstable();
+    begun.dedup();
+    for at in begun {
+        cut = cut.min(at);
+        if let Some(open) = Replaced::new(&text[..at], known).open() {
+            cut = cut.min(open);
+        }
+    }
+    outside(&replaced, cut)
+}
+
+/// `cut`, or the start of the finished secret it would cut in two.
+fn outside(replaced: &Replaced, mut cut: usize) -> usize {
+    let mut whole: Vec<(usize, usize)> = replaced
+        .shifts
+        .iter()
+        .map(|(_, from, to)| (*from, *to))
+        .collect();
+    for (pattern, _) in secret_patterns() {
+        whole.extend(pattern.find_iter(&replaced.text).map(|m| {
+            (
+                replaced.original(m.start(), false),
+                replaced.original(m.end(), true),
+            )
+        }));
+    }
+    while let Some((from, _)) = whole.iter().find(|(from, to)| *from < cut && cut < *to) {
+        cut = *from;
+    }
+    cut
+}
+
+/// The longest prefix of `text` in which no secret has begun. Unlike in [`settled`], the name before
+/// a secret (`token = "`) is no part of it.
+fn begins(known: &[String], text: &str) -> usize {
+    static VALUE: OnceLock<Regex> = OnceLock::new();
+    let value = VALUE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)(?:api[_-]?key|secret|password|token)",
+            r#"\s*[:=]\s*['"]([^'"]+)\z"#
+        ))
+        .expect("a constant pattern")
+    });
+    // Where a form has begun in `text`. The others are secret from their first letter.
+    let form = |text: &str| {
+        let replaced = Replaced::new(text, known);
+        let text = &replaced.text;
+        let value = value.captures(text).and_then(|found| found.get(1));
+        let others = open_patterns().iter().enumerate();
+        others
+            .filter(|(index, _)| *index != NAMED)
+            .filter_map(|(_, open)| open.find(text))
+            .chain(value)
+            .map(|begun| replaced.original(begun.start(), false))
+            .min()
+    };
+    let mut cut = form(text).unwrap_or(text.len());
+    for secret in known {
+        let sizes = secret.char_indices().map(|(at, _)| at).skip(1);
+        for size in sizes.filter(|size| *size <= text.len()) {
+            if text.ends_with(&secret[..size]) {
+                cut = cut.min(text.len() - size);
+            }
+        }
+    }
+    // A form may go on over the start of a known value.
+    while let Some(earlier) = form(&text[..cut]) {
+        cut = earlier;
+    }
+    outside(&Replaced::new(text, known), cut)
+}
+
+/// Masks one stream of text.
+pub struct StreamRedactor {
+    /// Its own: it also learns what the forms showed in this stream.
+    redactor: Redactor,
+    held: String,
+    /// The bytes at the start of `held` that [`Self::overdue`] let through.
+    early: usize,
+    /// More than [`MAX_HELD`] had to be held back: nothing more is let through.
+    stopped: bool,
+}
+
+impl StreamRedactor {
+    pub fn new(redactor: &Redactor) -> Self {
+        Self {
+            redactor: redactor.detached(),
+            held: String::new(),
+            early: 0,
+            stopped: false,
+        }
+    }
+
+    fn mask(&self, text: &str) -> String {
+        let (masked, values) = self.redactor.replaced(text);
+        self.redactor.learn(values);
+        masked.into_owned()
+    }
+
+    /// `ready`, the settled start of what was held, masked and without what was let through early.
+    fn let_go(&mut self, ready: &str) -> String {
+        let early = self.early.min(ready.len());
+        self.early -= early;
+        // (Masking leaves the early part as it is: no secret begins in it.)
+        self.mask(ready).split_off(early)
+    }
+
+    /// Take the next piece and return what can be shown now, masked.
+    pub fn push(&mut self, text: &str) -> String {
+        if self.stopped {
+            return String::new();
+        }
+        self.held.push_str(text);
+        let cut = settled(&self.redactor.known.read(), &self.held);
+        let rest = self.held.split_off(cut);
+        let ready = std::mem::replace(&mut self.held, rest);
+        if self.held.len() > MAX_HELD {
+            self.held = String::new();
+            self.stopped = true;
+        }
+        self.let_go(&ready)
+    }
+
+    /// The text has stood still: the start of what is held back that no later text can turn into
+    /// a part of a secret, such as `Password: `. What follows is masked as if it still were held.
+    pub fn overdue(&mut self) -> String {
+        let known = self.redactor.known.read().clone();
+        let cut = begins(&known, &self.held);
+        if cut <= self.early || self.redactor.finds(&self.held[..cut]) {
+            return String::new();
+        }
+        let text = self.held[self.early..cut].to_string();
+        self.early = cut;
+        text
+    }
+
+    /// The text ended here: the rest of it, masked.
+    pub fn finish(&mut self) -> String {
+        let rest = std::mem::take(&mut self.held);
+        self.let_go(&rest)
+    }
+
+    /// Forget what is held, because the text goes on elsewhere. Returns how many bytes that was.
+    pub fn discard(&mut self) -> usize {
+        std::mem::take(&mut self.held).len() - std::mem::take(&mut self.early)
+    }
+
+    /// Bytes held back.
+    pub fn held(&self) -> usize {
+        self.held.len() - self.early
+    }
+
+    /// More than [`MAX_HELD`] had to be held back: nothing more is let through.
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// The length of the longest known value.
+    pub fn longest_secret(&self) -> usize {
+        self.redactor.longest_secret()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn redactor() -> Redactor {
+        Redactor::new([
+            "hunter2-hunter2".into(),
+            "hunter2-hunter2-long".into(),
+            "xyz-secret-sk".into(),
+            "line one\nline two".into(),
+            "käse-größe-ü".into(),
+            "'quoted'".into(),
+        ])
+    }
+
+    const TEXTS: &[&str] = &[
+        "plain text with nothing in it, password reset done\n",
+        "a hunter2-hunter2 b hunter2-hunter2-long c hunter2-hunter2-lo",
+        "xyz-secret-sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaa and xyz-secret-sk",
+        "key sk-abcdefghijklmnopqrstuvwxyz0123 end sk-short sk-",
+        "Authorization: Bearer abcdefghijklmnopqrstuvwxyz.0123 ok Bearer short",
+        "ghp_abcdefghijklmnopqrstuvwxyz0123456789tail ghp_no",
+        "AKIAABCDEFGHIJKLMNOP and AKIAABC",
+        "API_KEY = \"value-with spaces 123\" api-key:'short' token=\"open value goes on",
+        "one line one\nline two three, käse-größe-ü. größe",
+        "password=\"ab'quoted'cdefgh\" and secret : 'sk-abcdefghijklmnopqrstuvwxyz'",
+        "Bearer hunter2-hunter2-long-abcdefghijklmnopqrstuvw tokentokentoken",
+        "[SECRET:abcdef] password=\"[SECRET:abcdef]\" token='[redacted]'",
+        "a - b -- c\n-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nabc+/=\n-----END RSA PRIVATE KEY-----\nend",
+        "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n--",
+    ];
+
+    /// Every text cut at every pair of places.
+    #[test]
+    fn a_text_cut_anywhere_is_masked_as_the_whole_text_is() {
+        for text in TEXTS {
+            let redactor = redactor();
+            let whole = redactor.mask(text);
+            let cuts: Vec<usize> = (0..=text.len())
+                .filter(|at| text.is_char_boundary(*at))
+                .collect();
+            for (n, first) in cuts.iter().enumerate() {
+                for second in &cuts[n..] {
+                    let mut stream = StreamRedactor::new(&redactor);
+                    let mut out = stream.push(&text[..*first]);
+                    out += &stream.push(&text[*first..*second]);
+                    out += &stream.push(&text[*second..]);
+                    out += &stream.finish();
+                    assert_eq!(out, whole, "cut at {first} and {second}");
+                }
+            }
+        }
+    }
+
+    /// A redactor that has not seen the text: no piece of a secret is let through on the way.
+    #[test]
+    fn a_secret_found_by_its_form_is_masked_when_it_comes_char_by_char() {
+        for (text, secret) in [
+            (
+                "k sk-abcdefghijklmnopqrstuvwxyz0123 end",
+                "sk-abcdefghijklmnopqrstuvwxyz0123",
+            ),
+            (
+                "Bearer abcdefghijklmnopqrstuvwxyz.0 end",
+                "abcdefghijklmnopqrstuvwxyz.0",
+            ),
+            (
+                "ghp_abcdefghijklmnopqrstuvwxyz0123456789 end",
+                "abcdefghijklmnopqrstuvwxyz0123456789",
+            ),
+            ("AKIAABCDEFGHIJKLMNOP end", "AKIAABCDEFGHIJKLMNOP"),
+            ("ApiKey: 'one two three' end", "one two three"),
+        ] {
+            let mut stream = StreamRedactor::new(&Redactor::default());
+            let mut out = String::new();
+            for c in text.chars() {
+                out += &stream.push(&c.to_string());
+                assert!(!out.contains(&secret[..4]), "{out}");
+            }
+            out += &stream.finish();
+            assert!(!out.contains(secret), "{out}");
+            assert!(out.contains(REDACTED) && out.ends_with(" end"), "{out}");
+        }
+    }
+
+    /// Whatever was let through early, all of it together is what masking the whole text gives.
+    #[test]
+    fn what_is_let_through_early_is_no_part_of_a_secret() {
+        for text in TEXTS {
+            let redactor = redactor();
+            let whole = redactor.mask(text);
+            for at in (0..=text.len()).filter(|at| text.is_char_boundary(*at)) {
+                let mut stream = StreamRedactor::new(&redactor);
+                let mut out = stream.push(&text[..at]);
+                out += &stream.overdue();
+                assert_eq!(stream.overdue(), "", "once");
+                out += &stream.push(&text[at..]);
+                out += &stream.finish();
+                assert_eq!(out, whole, "cut at {at}");
+            }
+        }
+        let mut stream = StreamRedactor::new(&Redactor::default());
+        for (text, early) in [
+            ("Password: ", "Password: "),
+            ("'", "'"),
+            ("open", ""),
+            ("' API_KEY", "API_KEY"),
+        ] {
+            stream.push(text);
+            assert_eq!(stream.overdue(), early, "{text}");
+        }
+    }
+
+    #[test]
+    fn ordinary_text_is_shown_at_once() {
+        let mut stream = StreamRedactor::new(&redactor());
+        assert_eq!(stream.push("compiling 1 of 9\n"), "compiling 1 of 9\n");
+        assert_eq!(stream.held(), 0);
+        assert_eq!(stream.longest_secret(), "hunter2-hunter2-long".len());
+    }
+
+    #[test]
+    fn a_hold_that_grows_too_long_ends_the_stream_and_is_not_let_go() {
+        let mut stream = StreamRedactor::new(&redactor());
+        let mut out = stream.push("before token = \"");
+        for _ in 0..MAX_HELD / 1000 + 2 {
+            out += &stream.push(&"v".repeat(1000));
+        }
+        assert!(stream.is_stopped());
+        out += &stream.push("\" after");
+        out += &stream.finish();
+        assert_eq!(out, "before ");
+    }
+
+    #[test]
+    fn what_is_held_can_be_dropped() {
+        let mut stream = StreamRedactor::new(&redactor());
+        assert_eq!(stream.push("a hunter2-"), "a ");
+        assert_eq!(stream.discard(), "hunter2-".len());
+        assert_eq!(stream.push("new\n"), "new\n");
+    }
+
+    #[test]
+    fn what_is_masked_is_not_masked_again() {
+        for text in TEXTS {
+            let once = redactor().mask(text);
+            assert_eq!(redactor().mask(&once), once);
+            assert!(!redactor().finds(&once), "{once}");
+        }
+    }
+
+    #[test]
+    fn known_values_and_forms_are_hidden_everywhere_in_a_text() {
+        let redactor = Redactor::new(["short".into(), "correct-horse".into()]);
+        assert_eq!(
+            redactor.mask("short correct-horse password='p4ssw0rd!' p4ssw0rd!"),
+            "short [redacted] password='[redacted]' [redacted]"
+        );
+        let key = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----";
+        assert_eq!(redactor.mask(&format!("a {key} b")), "a [redacted] b");
+        let cut = format!("-----BEGIN PRIVATE KEY-----\n{}\n", "Ab1+".repeat(16));
+        assert!(!redactor.mask(&cut).contains("Ab1+"));
+        let code = "if text.contains(\"-----BEGIN PRIVATE KEY-----\") { found() }";
+        assert_eq!(redactor.mask(code), code);
+        let mut value = serde_json::json!({"a": ["correct-horse", 1], "b": {"c": "x"}});
+        assert!(redactor.mask_value(&mut value));
+        assert_eq!(
+            value,
+            serde_json::json!({"a": [REDACTED, 1], "b": {"c": "x"}})
+        );
+        assert!(!redactor.mask_value(&mut value));
+        assert!(!format!("{redactor:?}").contains("horse"));
+    }
+
+    #[test]
+    fn a_text_masked_in_place_keeps_its_length() {
+        let known = "correct-horse";
+        let form = format!("sk-{}", "a1".repeat(12));
+        let redactor = Redactor::new([known.to_string()]);
+        let text = format!("é {known} and {form}, password = 'p4ssw0rd' {known}.");
+        assert_eq!(
+            redactor.mask_in_place(&text),
+            format!(
+                "é {k} and {f}, password = '********' {k}.",
+                k = "*".repeat(known.len()),
+                f = "*".repeat(form.len())
+            )
+        );
+        assert_eq!(redactor.mask_in_place("plain words"), "plain words");
+        assert_eq!(redactor.cut_secret_at_start(b"horse and"), 5);
+        assert_eq!(redactor.cut_secret_at_end(b"a corr"), 4);
+        assert!(!redactor.holds_known(b"correct-horse"));
+        redactor.learn(["a-value-of-many-bytes".into()]);
+        assert!(redactor.holds_known(b"\xffa-value-of-many-bytes"));
+        assert_eq!(redactor.longest_known(), 21);
+    }
+}

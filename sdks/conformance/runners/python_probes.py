@@ -1228,9 +1228,20 @@ def _http_server_socket_results(case: dict) -> dict:
         before_cancel = len(socket_host().cancelled)
     disconnect = spec.get("disconnect")
     raw = latin1(disconnect if isinstance(disconnect, str) else "")
-    with socket.create_connection(("127.0.0.1", port)) as conn:
-        conn.sendall(raw)
-        time.sleep(0.2)
+    # Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+    admitted_by = time.monotonic() + 5
+    while True:
+        with socket.create_connection(("127.0.0.1", port)) as conn:
+            conn.sendall(raw)
+            conn.settimeout(0.2)
+            try:
+                conn.recv(1)
+            except TimeoutError:
+                break
+            except ConnectionError:
+                pass
+        if time.monotonic() > admitted_by:
+            break
 
     def cancelled_count() -> int:
         with socket_host().lock:
@@ -1969,6 +1980,26 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     }
 
 
+def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
+    secret = "correct-horse-battery"
+    sandbox = Sandbox(root_dir=_simple_storage(test_case))
+    sandbox.write_file("log.txt", f"found {secret} {'word ' * 30}\n" * 100)
+    shown: list[str] = []
+
+    def look(_arguments: Any, _cancellation: Any) -> str:
+        shown.append(sandbox.grep("found"))
+        return "looked"
+
+    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"),
+                  secret_masker=SecretMasker(known_secrets=[secret]))
+    content = agent.run(_simple_prompt_of(test_case)).content
+    # the answer names the file with all of the output
+    named = next(word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out"))
+    stored = Path(named.rstrip(".")).read_text(encoding="utf-8")
+    sandbox.close()
+    return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
+
+
 def _simple_names(member: str, error: dict) -> Any:
     message = error.get("message") or ""
     return member if member in message else message
@@ -2412,6 +2443,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
+    "sandbox_call_of_a_host_tool": _simple_sandbox_call_of_a_host_tool,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
     "host_subagent_usage": _simple_host_subagent_usage,

@@ -2,8 +2,9 @@
 //! `session/new` / `session/load`, `AgentSessionOptions.mcp_servers`, HTTP `load`), mounted as tools
 //! of that session only and stopped when it closes.
 
+use super::rules::{McpCall, ServerOrigin};
 use async_trait::async_trait;
-use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient};
+use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient, StdioServer};
 use ish_caps::mcp::{
     mcp_output_reader_schema, tool_parts_text, AddressGuard, MCP_OUTPUT_READER,
     MCP_OUTPUT_READER_DESCRIPTION,
@@ -12,6 +13,7 @@ use ish_data_plane::events::McpServerSpec;
 use ish_data_plane::events::MCP_URL_CUT;
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError, ToolOutput};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +24,9 @@ const MAX_TOOL_NAME: usize = 64;
 /// One running MCP server and the tools it listed.
 pub struct McpConnection {
     pub spec: McpServerSpec,
+    /// The settings file it is from; `None`: the host or the client named it.
+    pub(crate) file: Option<crate::settings::resolve::Server>,
+    from_host: bool,
     pub client: Arc<NativeMcpClient>,
     pub tools: Vec<Arc<McpTool>>,
     /// The names the server's tools were last offered under ([`session_tools`]), each with the
@@ -32,48 +37,51 @@ pub struct McpConnection {
     pub rejected: Vec<(String, String)>,
 }
 
-/// The key a session keeps an "always" permission decision under for the tool a turn offers as
-/// `offered`. For a tool of one of the session's MCP servers it is the server (its name,
-/// transport, command and arguments or URL) and the tool's own name, so the decision is about
-/// that tool of that server: a different server that comes to offer a tool under the same name
-/// (after `session/load` with another server list) does not inherit it. For any other tool it is
-/// the tool's name ([`named_tool_key`](super::gate::named_tool_key)). `None` for an MCP tool's name (`mcp__...`) that no connection offers in a
-/// session that has MCP servers (`has_servers`), as while the server list is being replaced: no
-/// decision about it is looked up or kept. The key is saved with the session, so it names a URL
-/// as that is saved ([`mcp_url_cut`](ish_data_plane::events::mcp_url_cut)).
-pub fn always_key(
-    connections: &[McpConnection],
-    offered: &str,
-    has_servers: bool,
-) -> Option<String> {
-    let has_servers = has_servers || !connections.is_empty();
-    connections
-        .iter()
-        .find_map(|connection| {
-            let names = connection.offered.lock().unwrap_or_else(|e| e.into_inner());
-            let own = names.get(offered)?;
-            let spec = &connection.spec;
-            Some(format!(
-                "mcp:{}",
-                json!([
-                    spec.name,
-                    spec.transport,
-                    spec.command,
-                    spec.args,
-                    spec.url.as_deref().map(|url| {
-                        ish_data_plane::events::mcp_url_cut(url).unwrap_or_else(|| url.to_string())
-                    }),
-                    own
-                ])
-            ))
-        })
-        .or_else(|| {
-            (!has_servers || !offered.starts_with("mcp__"))
-                .then(|| super::gate::named_tool_key(offered))
-        })
+/// The server a permission rule about an MCP tool names (`Rule.server`): the name of the server
+/// and a hash of what makes it this one (name, transport, command and arguments or URL), so
+/// another server that comes under the same name does not inherit the rule. Arguments can hold a
+/// credential, so only their hash is there; of the URL it is what is saved
+/// ([`mcp_url_cut`](ish_data_plane::events::mcp_url_cut)), so a session's servers have the same
+/// identity before and after a load. Values of environment variables and headers have no part in it.
+pub(crate) fn rule_server(spec: &McpServerSpec) -> String {
+    let url = spec
+        .url
+        .as_deref()
+        .map(|url| ish_data_plane::events::mcp_url_cut(url).unwrap_or_else(|| url.to_string()));
+    let whole = json!([spec.name, spec.transport, spec.command, spec.args, url]);
+    let hash = format!("{:x}", Sha256::digest(whole.to_string()));
+    format!("{}#{}", spec.name, &hash[..32])
 }
 
 impl McpConnection {
+    /// The tools as [`session_tools`] last offered them, for the rules: by the name of each.
+    pub(crate) fn calls(&self) -> Vec<(String, McpCall)> {
+        let origin = match &self.file {
+            Some(server) => server.origin(),
+            None if self.from_host => ServerOrigin::Host,
+            None => ServerOrigin::Client,
+        };
+        let identity = match &self.file {
+            Some(server) => server.identity(),
+            None => rule_server(&self.spec),
+        };
+        let names = self.offered.lock().unwrap_or_else(|e| e.into_inner());
+        let call = |tool: &String| McpCall {
+            server: self.spec.name.clone(),
+            tool: tool.clone(),
+            origin: origin.clone(),
+            identity: identity.clone(),
+            read_only_hint: self
+                .tools
+                .iter()
+                .any(|listed| listed.remote_name == *tool && listed.read_only),
+        };
+        names
+            .iter()
+            .map(|(name, tool)| (name.clone(), call(tool)))
+            .collect()
+    }
+
     /// Keeps the server's cut results in `store`, the session's, so that the paths they name stay
     /// readable when the servers are started anew.
     pub fn keep_results_in(&self, store: Arc<ish_caps::mcp::McpOutputStore>) {
@@ -503,19 +511,59 @@ pub fn saved_values_missing(
     )))
 }
 
+/// The values of a server's variables and headers, which are hidden wherever the session shows or
+/// stores a text. A variable that names a file or folder of this machine is no secret.
+pub(super) fn secrets(server: &McpServerSpec) -> Vec<String> {
+    let is_path = |value: &str| {
+        let mut paths = std::env::split_paths(value);
+        paths.any(|path| path.is_absolute() && path.exists())
+    };
+    let variables = server.env.iter().map(|variable| variable.value.as_str());
+    let headers = server.headers.iter().flat_map(|header| {
+        // `Bearer <token>`: the token by itself too.
+        let token = header.value.rsplit(' ').next();
+        [Some(header.value.as_str()), token].into_iter().flatten()
+    });
+    variables
+        .filter(|value| !is_path(value))
+        .chain(headers)
+        .map(str::to_string)
+        .collect()
+}
+
+/// A server to start: its definition, and what only the core says about the start. The rest is not
+/// saved, sent or taken from a client.
+#[derive(Clone)]
+pub struct ServerStart {
+    pub spec: McpServerSpec,
+    /// The folder a `stdio` server starts in.
+    pub cwd: Option<String>,
+    /// The name a `stdio` server is told it was started by (`StdioServer::argv0`).
+    pub argv0: Option<String>,
+}
+
+impl ServerStart {
+    pub fn new(spec: McpServerSpec, cwd: Option<&str>) -> Self {
+        Self {
+            spec,
+            cwd: cwd.map(str::to_string),
+            argv0: None,
+        }
+    }
+}
+
 /// Starts every server at once (a slow or unreachable one does not hold up the others) and
-/// lists each one's tools; the outcomes are in the order of `specs`. `from_host` and `guard`:
+/// lists each one's tools; the outcomes are in the order of `servers`. `from_host` and `guard`:
 /// see [`start_server`].
 pub async fn start_all(
-    specs: &[McpServerSpec],
-    cwd: Option<&str>,
+    servers: &[ServerStart],
     from_host: bool,
     guard: Option<&AddressGuard>,
 ) -> Vec<Result<McpConnection, String>> {
     futures::future::join_all(
-        specs
+        servers
             .iter()
-            .map(|spec| start_server(spec, cwd, from_host, guard)),
+            .map(|server| start_server(server, from_host, guard)),
     )
     .await
 }
@@ -529,11 +577,11 @@ pub async fn start_all(
 /// With a `guard`, an HTTP server is connected to only at the addresses the guard gives for its
 /// host, for every connection of the server's lifetime.
 pub async fn start_server(
-    spec: &McpServerSpec,
-    cwd: Option<&str>,
+    server: &ServerStart,
     from_host: bool,
     guard: Option<&AddressGuard>,
 ) -> Result<McpConnection, String> {
+    let spec = &server.spec;
     // The spec's own limit for every request; without one, 30 s to start the server and list its
     // tools and 300 s for a tool call.
     let timeouts = McpTimeouts::of(spec.timeout)?;
@@ -546,15 +594,13 @@ pub async fn start_server(
                 .iter()
                 .map(|p| (p.name.clone(), p.value.clone()))
                 .collect();
-            NativeMcpClient::start_stdio_with_client_info(
+            let start = StdioServer {
                 command,
-                cwd.map(str::to_string),
-                if env.is_empty() { None } else { Some(env) },
-                timeouts,
-                None,
-                None,
-            )
-            .await?
+                argv0: server.argv0.clone(),
+                cwd: server.cwd.clone(),
+                env: (!env.is_empty()).then_some(env),
+            };
+            NativeMcpClient::start_stdio_server(start, timeouts, None, None).await?
         }
         "sse" => {
             return Err(format!(
@@ -613,6 +659,8 @@ pub async fn start_server(
         .collect();
     Ok(McpConnection {
         spec: spec.clone(),
+        file: None,
+        from_host,
         rejected: client.rejected_tools(),
         client,
         tools,
@@ -903,7 +951,9 @@ for line in sys.stdin:
     async fn probe(mode: &str) -> Option<(tempfile::TempDir, McpConnection)> {
         let dir = tempfile::tempdir().unwrap();
         let spec = fake_spec(&dir, mode, None)?;
-        let connection = start_server(&spec, None, true, None).await.unwrap();
+        let connection = start_server(&ServerStart::new(spec.clone(), None), true, None)
+            .await
+            .unwrap();
         Some((dir, connection))
     }
 
@@ -920,7 +970,12 @@ for line in sys.stdin:
             name: "second".into(),
             ..first.clone()
         };
-        let outcomes = start_all(&[first, second], None, true, None).await;
+        let outcomes = start_all(
+            &[first, second].map(|spec| ServerStart::new(spec, None)),
+            true,
+            None,
+        )
+        .await;
         let connections: Vec<McpConnection> = outcomes.into_iter().map(Result::unwrap).collect();
         let names: Vec<String> = connections
             .iter()
@@ -951,11 +1006,15 @@ for line in sys.stdin:
             name: "second".into(),
             ..first.clone()
         };
-        let connections: Vec<McpConnection> = start_all(&[first, second], None, true, None)
-            .await
-            .into_iter()
-            .map(Result::unwrap)
-            .collect();
+        let connections: Vec<McpConnection> = start_all(
+            &[first, second].map(|spec| ServerStart::new(spec, None)),
+            true,
+            None,
+        )
+        .await
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
         assert!(session_tools(&[], &HashSet::new()).is_empty());
         let taken: HashSet<String> = [MCP_OUTPUT_READER.to_string()].into();
         let tools = session_tools(&connections, &taken);
@@ -1018,7 +1077,9 @@ for line in sys.stdin:
             return;
         };
         assert!(spec.validate().is_ok());
-        let connection = start_server(&spec, None, true, None).await.unwrap();
+        let connection = start_server(&ServerStart::new(spec.clone(), None), true, None)
+            .await
+            .unwrap();
         let tool = connection.tools[0].clone();
         let outcome = tool.call_parts(json!({}), context()).await;
         stop_all(vec![connection]).await;
@@ -1212,9 +1273,8 @@ for line in sys.stdin:
             host.clone(),
             ApiPolicy {
                 allow_agent_options: false,
-                legacy_session_routes: false,
             },
-            crate::http_api::ClientLimits::default(),
+            crate::http_api::ClientLimits::trusted_clients(),
         );
         let post = |path: String, body: Value| {
             let request = ApiRequest {
@@ -1223,6 +1283,7 @@ for line in sys.stdin:
                 query: None,
                 headers: vec![],
                 body: body.to_string().into_bytes(),
+                origin: None,
             };
             let api = &api;
             async move {
@@ -1281,80 +1342,6 @@ for line in sys.stdin:
         for id in [&now_remote, &now_own] {
             host.close_session(id).await.unwrap();
         }
-    }
-
-    /// An "always" decision is about one tool of one server. After a load with another server
-    /// list, a different server that offers a tool under the same name does not inherit it; when
-    /// the first server is back, the decision about its tool still stands.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_always_decision_is_about_one_tool_of_one_server() {
-        use crate::session::tests::{call, host_with, response, text, ScriptModel, TestFactory};
-        let (first_dir, second_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let Some(first) = fake_spec(&first_dir, "long", None) else {
-            return;
-        };
-        let second = fake_spec(&second_dir, "long", None).unwrap();
-        assert_eq!(first.name, second.name);
-        let script = (0..4)
-            .flat_map(|n| {
-                [
-                    response(
-                        None,
-                        vec![call(&format!("c{n}"), "mcp__fake__probe", json!({}))],
-                    ),
-                    response(Some("ok"), vec![]),
-                ]
-            })
-            .collect();
-        let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(script), vec![]));
-        let session = host
-            .start_session(SessionOptions {
-                mode: Some("ask".into()),
-                mcp_servers: vec![first.clone()],
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        // One prompt in which the model calls the tool: was the user asked, and did it run?
-        let asked_and_ran = |answer: &'static str| {
-            let session = session.clone();
-            async move {
-                let mut turn = session.prompt(text("go")).await.unwrap();
-                let (mut asked, mut ran) = (false, false);
-                while let Some(event) = turn.next().await {
-                    if event.kind == "permission_requested" {
-                        asked = true;
-                        assert_eq!(event.payload_str("tool"), Some("mcp__fake__probe"));
-                        session
-                            .answer_permission(event.payload_str("request_id").unwrap(), answer)
-                            .unwrap();
-                    }
-                    if event.kind == "tool_call_end" || event.kind == "tool_end" {
-                        ran |= event.payload.to_string().contains("line 3000");
-                    }
-                }
-                // the session takes the next prompt once the turn's task has ended
-                turn.finish().await;
-                (asked, ran)
-            }
-        };
-        assert_eq!(asked_and_ran("allow_always").await, (true, true));
-        assert_eq!(asked_and_ran("reject_once").await, (false, true));
-        let key = session.always_decisions().into_keys().next().unwrap();
-        assert!(key.starts_with("mcp:[\"fake\",\"stdio\","), "{key}");
-        assert!(key.ends_with(",\"probe\"]"), "{key}");
-
-        host.load_session(session.id(), Some(vec![second]))
-            .await
-            .unwrap();
-        assert_eq!(asked_and_ran("reject_once").await, (true, false));
-        host.load_session(session.id(), Some(vec![first]))
-            .await
-            .unwrap();
-        assert_eq!(asked_and_ran("reject_once").await, (false, true));
-        assert_eq!(session.always_decisions().len(), 1);
-        // the stored results of a session stay until it is deleted
-        host.delete_session(session.id()).await.unwrap();
     }
 
     /// What the one tool of the session's first server answers.
@@ -1639,16 +1626,36 @@ for line in sys.stdin:
         assert!(!row.contains("q-93ab"), "{row}");
     }
 
-    /// While the server list is being replaced, a call of the turn before can ask about a tool
-    /// that no connection offers any more. Its answer is kept under nothing: an entry under the
-    /// offered name would never be looked up.
+    /// The identity a rule keeps of a server: the same before and after it is saved, another for
+    /// another server under the same name, and without any credential.
     #[test]
-    fn an_mcp_tool_no_server_offers_has_no_key_for_an_always_decision() {
-        let key = |offered, has_servers| super::always_key(&[], offered, has_servers);
-        assert_eq!(key("mcp__docs__search", true), None);
-        assert_eq!(key("bash", true).as_deref(), Some("bash"));
-        // a session without MCP servers: the name is a host tool's, asked about once
-        assert_eq!(key("mcp__x__y", false).as_deref(), Some("mcp__x__y"));
+    fn a_rule_names_a_server_by_what_makes_it_that_server() {
+        let spec =
+            |value: serde_json::Value| -> McpServerSpec { serde_json::from_value(value).unwrap() };
+        let http = |url: &str| {
+            super::rule_server(&spec(
+                json!({"name": "docs", "transport": "http", "url": url}),
+            ))
+        };
+        let plain = http("https://docs.example/mcp");
+        assert!(plain.starts_with("docs#"), "{plain}");
+        assert_ne!(plain, http("https://other.example/mcp"));
+        let keyed = "https://me:pass-51c@docs.example/mcp?key=q-93ab";
+        let saved = ish_data_plane::events::mcp_url_cut(keyed).unwrap();
+        assert_eq!(http(keyed), http(&saved));
+
+        let stdio = |args: serde_json::Value, token: &str| {
+            super::rule_server(&spec(json!({
+                "name": "docs", "transport": "stdio", "command": "serve", "args": args,
+                "env": [{"name": "TOKEN", "value": token}],
+            })))
+        };
+        let named = stdio(json!(["--key=arg-77d0"]), "env-1");
+        assert_eq!(named, stdio(json!(["--key=arg-77d0"]), "env-2"));
+        assert_ne!(named, stdio(json!([]), "env-1"));
+        for secret in ["pass-51c", "q-93ab", "arg-77d0", "env-1"] {
+            assert!(!format!("{named}{}", http(keyed)).contains(secret));
+        }
     }
 
     /// The path a cut result names stays readable when the session's server list is replaced,
@@ -1689,104 +1696,6 @@ for line in sys.stdin:
             page.as_deref().unwrap_or_default().contains("line 2000"),
             "{page:?}"
         );
-    }
-
-    /// The key of an "always" decision is saved with the session: it names an HTTP server by its
-    /// URL as that is saved, so that no credential in the URL reaches the database, and the
-    /// decision stands after the session is loaded with the server again.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_always_decision_saves_no_credential_of_the_servers_url() {
-        use crate::session::tests::{call, response, text, ScriptModel, TestFactory};
-        use std::io::BufRead as _;
-        let Some(python) = crate::test_python::python_for("session mcp") else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("http_server.py");
-        std::fs::write(&script, HTTP_SERVER).unwrap();
-        let mut server = std::process::Command::new(&python[0])
-            .args(&python[1..])
-            .arg(&script)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut port = String::new();
-        std::io::BufReader::new(server.stdout.take().unwrap())
-            .read_line(&mut port)
-            .unwrap();
-        let spec = McpServerSpec {
-            timeout: None,
-            name: "routes".into(),
-            transport: "http".into(),
-            command: None,
-            args: Vec::new(),
-            env: Vec::new(),
-            url: Some(format!(
-                "http://me:pw-7d1e@127.0.0.1:{}/mcp?key=q-93ab",
-                port.trim()
-            )),
-            headers: Vec::new(),
-        };
-        let routed = || {
-            response(
-                None,
-                vec![call(
-                    "c",
-                    "mcp__routes__routed",
-                    json!({"region": "eu-north1"}),
-                )],
-            )
-        };
-        let model = ScriptModel::new(vec![
-            routed(),
-            response(Some("ok"), vec![]),
-            routed(),
-            response(Some("ok"), vec![]),
-        ]);
-        let database = dir.path().join("sessions.db");
-        let host = SessionHost::new(SessionHostConfig {
-            store: Arc::new(SessionStore::open(&database).unwrap()),
-            factory: TestFactory::new(model, vec![]),
-            jobs: crate::session::ProcessJobs::new(),
-        });
-        let session = host
-            .start_session(SessionOptions {
-                mode: Some("ask".into()),
-                mcp_servers: vec![spec.clone()],
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let mut asked = Vec::new();
-        for round in 0..2 {
-            if round == 1 {
-                host.load_session(session.id(), Some(vec![spec.clone()]))
-                    .await
-                    .unwrap();
-            }
-            let mut turn = session.prompt(text("go")).await.unwrap();
-            while let Some(event) = turn.next().await {
-                if event.kind == "permission_requested" {
-                    asked.push(round);
-                    session
-                        .answer_permission(event.payload_str("request_id").unwrap(), "allow_always")
-                        .unwrap();
-                }
-            }
-            turn.finish().await;
-        }
-        let decisions = session.always_decisions();
-        let saved = file_bytes(&database);
-        host.close_session(session.id()).await.unwrap();
-        let _ = server.kill();
-        let _ = server.wait();
-        assert_eq!(asked, [0]);
-        assert_eq!(decisions.len(), 1);
-        for secret in ["pw-7d1e", "q-93ab"] {
-            assert!(!format!("{decisions:?}").contains(secret), "{decisions:?}");
-            assert!(!holds(&saved, secret), "{secret} is in the database");
-        }
     }
 
     /// A checkpoint that another process holds off is all a later open has left to do: the file
@@ -2335,7 +2244,7 @@ server.serve_forever()
         assert_sse_refused(&loaded.err().expect("refused").message);
         // Starting the server directly.
         assert_sse_refused(
-            &start_server(&sse_spec(), None, true, None)
+            &start_server(&ServerStart::new(sse_spec(), None), true, None)
                 .await
                 .err()
                 .expect("refused"),

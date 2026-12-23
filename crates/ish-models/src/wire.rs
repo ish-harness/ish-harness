@@ -28,6 +28,10 @@ pub mod field {
     pub const GEMINI_SIGNATURE: &str = "gemini_thought_signature";
 }
 
+/// The member of a reasoning part's `provider_data` that says it holds a secret (`true`): it goes
+/// back to the provider it came from and nowhere else.
+pub const HOLDS_SECRET: &str = "holds_secret";
+
 /// One piece of a reply's reasoning.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReasoningPart {
