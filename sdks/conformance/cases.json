@@ -49350,6 +49350,314 @@
       }
     },
     {
+      "id": "a_copy_made_after_a_restore_keeps_the_numbers_of_its_checkpoints",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.log",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A copy made after a restore has the source's checkpoints under their numbers, a turn in it gets the next one, and the copy can take the restore back. The same in every SDK.",
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "one"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "two"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "three"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "one_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "first"
+          },
+          "record": false
+        },
+        {
+          "key": "one",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:one_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "one_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:one_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "two_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "second"
+          },
+          "record": false
+        },
+        {
+          "key": "two",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:two_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "two_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:two_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "back",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "cp-2",
+            "restore": "conversation"
+          },
+          "fields": [
+            "undo_checkpoint_id"
+          ]
+        },
+        {
+          "key": "copy",
+          "operation": "session.fork",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "title"
+          ]
+        },
+        {
+          "key": "copied",
+          "operation": "session.checkpoints",
+          "payload": {
+            "handle": "$ref:copy.handle"
+          },
+          "fields": [
+            "checkpoints.0.checkpoint_id",
+            "checkpoints.1.checkpoint_id",
+            "checkpoints.2.checkpoint_id"
+          ]
+        },
+        {
+          "key": "three_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:copy.handle",
+            "text": "third"
+          },
+          "record": false
+        },
+        {
+          "key": "three",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:three_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "three_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:three_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "after",
+          "operation": "session.checkpoints",
+          "payload": {
+            "handle": "$ref:copy.handle"
+          },
+          "fields": [
+            "checkpoints.0.checkpoint_id",
+            "checkpoints.1.checkpoint_id",
+            "checkpoints.2.checkpoint_id"
+          ]
+        },
+        {
+          "key": "taken_back",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:copy.handle",
+            "checkpoint_id": "cp-3",
+            "restore": "conversation"
+          },
+          "fields": [
+            "undo_checkpoint_id",
+            "conversation.turns"
+          ]
+        },
+        {
+          "key": "copy_end",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:copy.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "session_end",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_end",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 4,
+        "operation_sequence_results": {
+          "one": {
+            "content": "one"
+          },
+          "two": {
+            "content": "two"
+          },
+          "back": {
+            "undo_checkpoint_id": "cp-3"
+          },
+          "copy": {
+            "title": "first (fork)"
+          },
+          "copied": {
+            "checkpoints.0.checkpoint_id": "cp-3",
+            "checkpoints.1.checkpoint_id": "cp-1"
+          },
+          "three": {
+            "content": "three"
+          },
+          "after": {
+            "checkpoints.0.checkpoint_id": "cp-4",
+            "checkpoints.1.checkpoint_id": "cp-3",
+            "checkpoints.2.checkpoint_id": "cp-1"
+          },
+          "taken_back": {
+            "undo_checkpoint_id": "cp-5",
+            "conversation.turns": 1
+          }
+        }
+      }
+    },
+    {
       "id": "a_session_is_compacted_on_request_in_every_sdk",
       "kind": "basic",
       "level": "sdk",

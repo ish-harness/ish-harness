@@ -59,7 +59,7 @@ mod tracker;
 pub(crate) use diff::{Asked, ChangedFile, FileStatus};
 pub(crate) use journal::{
     checkpoint_id, forget_left_files, fork_rows, has_record, workspaces, write_rows,
-    CheckpointWrite, NewCheckpoint,
+    CheckpointWrite, CopiedConversation, NewCheckpoint, NO_CONVERSATION,
 };
 pub(crate) use objects::{Notice, NoticeCode};
 pub(crate) use paths::shown;
