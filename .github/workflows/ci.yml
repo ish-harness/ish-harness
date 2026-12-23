@@ -363,6 +363,15 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked --no-fail-fast
+      - name: Store, list and remove a key in the system's own credential store
+        # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.
+        if: matrix.platform == 'windows-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key 2>&1 | tee "$RUNNER_TEMP/system-store-test.log"
+          # A filter that matches no test must not pass.
+          grep -Eq 'test result: ok\. 1 passed' "$RUNNER_TEMP/system-store-test.log"
       - name: Test the ABI test hooks, which only a build with their feature has
         run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
       - run: cargo build --workspace --locked
