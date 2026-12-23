@@ -179,6 +179,8 @@ struct Owned {
     state: Mutex<OwnedState>,
     reaper: AtomicBool,
     stop: CancellationToken,
+    /// Told whenever a slot is given back.
+    slot_freed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -204,6 +206,7 @@ impl Reservation {
     fn release(&self) {
         if !self.released.swap(true, Ordering::SeqCst) {
             self.owned.state.lock().reserved -= 1;
+            self.owned.slot_freed.notify_waiters();
         }
     }
 }
@@ -613,8 +616,10 @@ impl SessionApi {
 
     /// Close the server's sessions (reason `server_closed`): the ones it started or loaded that no
     /// SDK handle holds; their turns are cancelled, jobs ended and MCP servers stopped, as a
-    /// `DELETE` does. Waits for them at most `deadline` (each close still runs to its end).
-    /// Afterwards the API starts and loads no session.
+    /// `DELETE` does. Creates and loads in progress are waited for too: the session they make is
+    /// closed. Waits at most `deadline` (each close still runs to its end); a close that ended in
+    /// time leaves every session free for the next server. The API starts and loads no session
+    /// from then on.
     pub async fn close_sessions(&self, deadline: Duration) {
         let sessions: Vec<Arc<Session>> = {
             let mut state = self.owned.state.lock();
@@ -626,7 +631,20 @@ impl SessionApi {
             .into_iter()
             .filter(|session| !session.is_held())
             .map(|session| async move { session.close_with("server_closed").await });
-        let _ = tokio::time::timeout(deadline, futures::future::join_all(closes)).await;
+        let ended = async {
+            futures::future::join_all(closes).await;
+            loop {
+                let freed = self.owned.slot_freed.notified();
+                tokio::pin!(freed);
+                // registered before the look, so a change after it is not missed
+                freed.as_mut().enable();
+                if self.owned.state.lock().reserved == 0 {
+                    break;
+                }
+                freed.await;
+            }
+        };
+        let _ = tokio::time::timeout(deadline, ended).await;
     }
 
     /// A slot for one more live session, or the 503 refusal.
@@ -670,7 +688,7 @@ impl SessionApi {
     }
 
     /// Record a session this server made live; it holds the slot of `reservation` from now on.
-    fn adopt(&self, reservation: &Reservation, session: &Arc<Session>) {
+    fn adopt(&self, reservation: &Arc<Reservation>, session: &Arc<Session>) {
         let closed = {
             let mut state = self.owned.state.lock();
             if !state.closed {
@@ -680,12 +698,16 @@ impl SessionApi {
             }
             state.closed
         };
-        reservation.release();
         if closed {
-            let session = session.clone();
-            tokio::spawn(async move { session.close_with("server_closed").await });
+            // the slot goes with the session: the close of the server waits for it
+            let (session, reservation) = (session.clone(), reservation.clone());
+            tokio::spawn(async move {
+                session.close_with("server_closed").await;
+                reservation.release();
+            });
             return;
         }
+        reservation.release();
         if let Some(idle) = self.limits.idle_timeout {
             self.start_reaper(idle);
         }

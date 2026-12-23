@@ -486,6 +486,9 @@ pub struct CompactionEnded {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SessionMeter {
     pub context_used: Option<u64>,
+    /// `context_used` was estimated, not reported by the model (after a compaction).
+    #[serde(default)]
+    pub context_estimated: bool,
     pub context_window: Option<u64>,
     pub session_cost_usd: Option<f64>,
 }

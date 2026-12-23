@@ -906,6 +906,8 @@ impl Session {
         let now = self.meter.read();
         let stands = json!(SessionMeter {
             context_used: now.used,
+            // the number is the one the model reported
+            context_estimated: false,
             context_window: now.window,
             session_cost_usd: now.cost_usd(),
         });

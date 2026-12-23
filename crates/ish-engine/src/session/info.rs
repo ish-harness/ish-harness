@@ -86,6 +86,8 @@ fn usage(state: &SessionState) -> SessionUsage {
     SessionUsage {
         session_cost_usd: state.meter().cost_usd(),
         context_used: state.meter().used,
+        // the number is the one the model reported
+        context_estimated: false,
         context_window: state.meter().window,
         ..SessionUsage::default()
     }

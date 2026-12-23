@@ -451,7 +451,7 @@ impl CoreRunner {
         let mut arguments = call.arguments.clone();
         if let Some(schema) = schema.as_ref() {
             use ish_data_plane::tool_arguments::{COMMON_SPELLINGS, OWN_SPELLINGS};
-            let spellings = if tool.own_tool() {
+            let spellings = if tool.takes_every_spelling() {
                 OWN_SPELLINGS
             } else {
                 COMMON_SPELLINGS
