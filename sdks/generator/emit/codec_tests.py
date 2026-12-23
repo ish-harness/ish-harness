@@ -512,6 +512,17 @@ func TestACallersOwnTypeKeepsItsMembers(t *testing.T) {{
 	}}
 }}
 
+func TestASinglePrecisionFloatFollowsTheFloatRules(t *testing.T) {{
+	text, err := core.Encode(map[string]any{{"whole": float32(150)}})
+	if err != nil || text != `{{"whole":{WHOLE_FLOAT_TEXT}}}` {{
+		t.Fatalf("encoded %s, %v", text, err)
+	}}
+	context := codecContext(t)
+	if _, err := context.Set("k", float32(math.NaN())); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set NaN = %v", err)
+	}}
+}}
+
 func TestAWholeFloatKeepsItsFractionPart(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", map[string]any{{"whole": {WHOLE_FLOAT_TEXT}}}); err != nil {{
@@ -900,6 +911,16 @@ class GeneratedCodecTest {{
   void aNumberNoFloatCanHoldIsRefusedByRust() {{
     try (Context context = new Context(new ContextOptions())) {{
       assertEquals("invalid_argument", code(() -> context.set("k", java.math.BigInteger.TEN.pow(400))));
+    }}
+  }}
+
+  @Test
+  void aSinglePrecisionFloatFollowsTheFloatRules() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", Map.of("whole", 150f));
+      Object value = ((Map<?, ?>) context.get("k").getValue()).get("whole");
+      assertTrue(value instanceof Double && (Double) value == {WHOLE_FLOAT_TEXT}, String.valueOf(value));
+      assertEquals("invalid_argument", code(() -> context.set("k", Float.NaN)));
     }}
   }}
 
