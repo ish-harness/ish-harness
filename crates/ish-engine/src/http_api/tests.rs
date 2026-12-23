@@ -1823,3 +1823,102 @@ async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server
     assert!(seen[1].history.contains("B: hi"), "{}", seen[1].history);
     assert!(!seen[1].history.contains("A: hi"), "{}", seen[1].history);
 }
+
+/// The messages that wait, through the routes: two sessions at once, and a load.
+#[tokio::test]
+async fn messages_are_left_changed_and_run_through_the_routes() {
+    let (started, release) = (Arc::default(), Arc::default());
+    let tool = WaitTool {
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    };
+    let (api, _, _) = api_with(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![Arc::new(tool)],
+        serve_policy(),
+    );
+    let id = create(&api, json!({})).await;
+    let other = create(&api, json!({})).await;
+    let ask = |method: &str, id: &str, rest: &str, body: Option<Value>| {
+        json(
+            &api,
+            request(method, &format!("/api/sessions/{id}{rest}"), body),
+        )
+    };
+    let message = |id: &str, words: &str| {
+        Some(json!({"message_id": id, "parts": [{"type": "text", "text": words}]}))
+    };
+    let entered = started.notified();
+    let go = Some(json!({"text": "go"}));
+    let running = sse(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/prompt"), go),
+    )
+    .await;
+    entered.await;
+    for name in ["a", "b"] {
+        let (status, answer) = ask("POST", &id, "/queue", message(name, name)).await;
+        assert_eq!(
+            (status, &answer["state"]),
+            (200, &json!("waiting")),
+            "{answer}"
+        );
+    }
+    let edit = Some(json!({"parts": [{"type": "text", "text": "b2"}], "position": 0}));
+    let (status, edited) = ask("PATCH", &id, "/queue/b", edit).await;
+    assert_eq!((status, &edited["position"]), (200, &json!(0)), "{edited}");
+    assert_eq!(ask("DELETE", &id, "/queue/a", None).await.0, 200);
+    let refusals = [
+        (
+            ask("DELETE", &id, "/queue/a", None).await,
+            404,
+            "item_not_found",
+        ),
+        (
+            ask("POST", &id, "/queue", message("b", "other")).await,
+            409,
+            "conflict",
+        ),
+        (
+            ask("POST", &id, "/queue", message("b c", "x")).await,
+            400,
+            "invalid_argument",
+        ),
+    ];
+    for ((status, answer), expected, code) in refusals {
+        assert_eq!(
+            (status, &answer["code"]),
+            (expected, &json!(code)),
+            "{answer}"
+        );
+    }
+    let (_, none) = ask("GET", &other, "/queue", None).await;
+    assert_eq!(none, json!({"held": false, "messages": []}));
+    let (_, own) = ask("POST", &other, "/queue", message("a", "mine")).await;
+    assert_eq!(own["state"], "started");
+
+    assert_eq!(ask("POST", &id, "/cancel", None).await.0, 200);
+    let ended = drain(running).await;
+    let held = ended.iter().rev().nth(1).map(data).unwrap()["payload"].take();
+    assert_eq!(
+        (&held["change"], &held["held"]),
+        (&json!("held"), &json!(true)),
+        "{held}"
+    );
+    assert_eq!(ask("DELETE", &id, "", None).await.0, 200);
+    assert_eq!(ask("POST", &id, "/load", Some(json!({}))).await.0, 200);
+    let (_, view) = ask("GET", &id, "/queue", None).await;
+    assert_eq!(
+        (&view["reason"], view["messages"].as_array().unwrap().len()),
+        (&json!("cancelled"), 1)
+    );
+    let (status, resumed) = ask("POST", &id, "/queue/resume", None).await;
+    assert_eq!(
+        (status, &resumed["held"]),
+        (200, &json!(false)),
+        "{resumed}"
+    );
+    assert!(resumed["turn_id"].is_string(), "{resumed}");
+    let (_, view) = ask("GET", &id, "/queue", None).await;
+    assert_eq!(view, json!({"held": false, "messages": []}));
+}

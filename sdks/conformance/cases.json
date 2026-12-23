@@ -28943,6 +28943,849 @@
       }
     },
     {
+      "id": "session_messages_wait_are_changed_and_run_after_the_turn",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "While a turn runs, messages are left with ids of the client's own: a repeat adds nothing, the same id with other words is a conflict, a bad id and an empty message are invalid_argument. A waiting message is edited, moved and removed. A cancel ends the turn and holds the queue, also in the session loaded again; resumed, the message runs as a turn that names it. Same answers, events and codes in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "ask",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the note"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "e3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "first",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first"
+              }
+            ],
+            "delivery": "queue",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "second",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second"
+              }
+            ],
+            "message_id": "m2"
+          }
+        },
+        {
+          "key": "second_again",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second"
+              }
+            ],
+            "message_id": "m2"
+          }
+        },
+        {
+          "key": "second_with_other_words",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "other"
+              }
+            ],
+            "message_id": "m2"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "bad_id",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ],
+            "message_id": "m 3"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "nothing_said",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": []
+          },
+          "expect_error": true
+        },
+        {
+          "key": "moved_and_edited",
+          "operation": "session.update_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m2",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second, edited"
+              }
+            ],
+            "position": 0
+          },
+          "fields": [
+            "message_id",
+            "position",
+            "delivery",
+            "parts.0.text"
+          ]
+        },
+        {
+          "key": "waiting",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "held",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "removed",
+          "operation": "session.remove_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "removed_again",
+          "operation": "session.remove_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m1"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind"
+          ]
+        },
+        {
+          "key": "cancelled",
+          "operation": "session.cancel",
+          "payload": {
+            "handle": "$ref:started.handle"
+          }
+        },
+        {
+          "key": "c0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          }
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "held",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "held",
+            "reason",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "held_after_a_load",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "held",
+            "reason",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "log",
+          "operation": "session.events",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "after_sequence": "$ref:loaded.last_sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "resumed",
+          "operation": "session.resume_queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "held"
+          ]
+        },
+        {
+          "key": "l0",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l1",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l2",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l4",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l5",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "empty",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          }
+        },
+        {
+          "key": "resumed_with_nothing",
+          "operation": "session.resume_queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          }
+        },
+        {
+          "key": "close_log",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:log.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write_1",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "written"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "first": {
+            "message_id": "m1",
+            "state": "waiting",
+            "held": false,
+            "position": 0
+          },
+          "second": {
+            "message_id": "m2",
+            "state": "waiting",
+            "held": false,
+            "position": 1
+          },
+          "second_again": {
+            "message_id": "m2",
+            "state": "waiting",
+            "held": false,
+            "position": 1
+          },
+          "second_with_other_words": {
+            "error": "the message 'm2' was sent already with other content",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "bad_id": {
+            "error": "a message id has 1 to 128 characters of A-Z, a-z, 0-9, '.', '_' and '-'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "nothing_said": {
+            "error": "a message needs at least one content part",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "moved_and_edited": {
+            "message_id": "m2",
+            "position": 0,
+            "delivery": "queue",
+            "parts.0.text": "second, edited"
+          },
+          "waiting": {
+            "held": false,
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited",
+            "messages.1.message_id": "m1"
+          },
+          "removed": {},
+          "removed_again": {
+            "error": "no queued message 'm1'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "queued_message"
+          },
+          "cancelled": {},
+          "c0": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m1",
+            "event.data.held": false
+          },
+          "c1": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m2",
+            "event.data.held": false
+          },
+          "c2": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "updated",
+            "event.data.message_id": "m2",
+            "event.data.held": false
+          },
+          "c3": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "removed",
+            "event.data.message_id": "m1",
+            "event.data.held": false
+          },
+          "c4": {
+            "event.event_type": "permission_resolved"
+          },
+          "c5": {
+            "event.event_type": "tool_end"
+          },
+          "c6": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "held",
+            "event.data.held": true,
+            "event.data.reason": "cancelled"
+          },
+          "c7": {
+            "event.event_type": "turn_end"
+          },
+          "end_of_stream": {},
+          "turn_result": {
+            "stop_reason": "cancelled"
+          },
+          "held": {
+            "held": true,
+            "reason": "cancelled",
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited"
+          },
+          "held_after_a_load": {
+            "held": true,
+            "reason": "cancelled",
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited"
+          },
+          "resumed": {
+            "held": false
+          },
+          "l0": {
+            "event.kind": "queue_changed",
+            "event.payload.change": "released"
+          },
+          "l1": {
+            "event.kind": "queue_changed",
+            "event.payload.change": "delivered",
+            "event.payload.delivered_as": "prompt",
+            "event.payload.message_id": "m2"
+          },
+          "l2": {
+            "event.kind": "turn_start",
+            "event.payload.source": "queue",
+            "event.payload.message_id": "m2",
+            "event.payload.prompt.0.text": "second, edited"
+          },
+          "l3": {
+            "event.kind": "token"
+          },
+          "l4": {
+            "event.kind": "usage"
+          },
+          "l5": {
+            "event.kind": "turn_end",
+            "event.payload.stop_reason": "end_turn"
+          },
+          "empty": {
+            "held": false,
+            "messages": []
+          },
+          "resumed_with_nothing": {
+            "held": false
+          }
+        }
+      }
+    },
+    {
       "id": "handles_are_made_at_construction_and_storage_directory_is_a_method",
       "kind": "basic",
       "level": "sdk",
@@ -32640,72 +33483,6 @@
           ]
         },
         {
-          "key": "enqueue",
-          "operation": "session.enqueue",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "parts": [
-              {
-                "type": "text",
-                "text": "later"
-              }
-            ],
-            "delivery": "queue",
-            "message_id": "message-1"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "queue",
-          "operation": "session.queue",
-          "payload": {
-            "handle": "$ref:session.handle"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "update_queued",
-          "operation": "session.update_queued",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "message_id": "message-1",
-            "position": 0
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "remove_queued",
-          "operation": "session.remove_queued",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "message_id": "message-1"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "resume_queue",
-          "operation": "session.resume_queue",
-          "payload": {
-            "handle": "$ref:session.handle"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
           "key": "answer_question",
           "operation": "session.answer_question",
           "payload": {
@@ -33215,36 +33992,6 @@
         "operation_sequence_results": {
           "turn_result": {
             "content": "ok"
-          },
-          "enqueue": {
-            "error": "session.enqueue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "queue": {
-            "error": "session.queue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "update_queued": {
-            "error": "session.update_queued is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "remove_queued": {
-            "error": "session.remove_queued is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "resume_queue": {
-            "error": "session.resume_queue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
           },
           "answer_question": {
             "error": "session.answer_question is not part of this build yet",

@@ -4578,3 +4578,93 @@ async fn a_client_that_leaves_without_reading_does_not_hold_up_the_end() {
     drop(client_read);
     s.client.finish().await;
 }
+
+/// The messages that wait, through the extension requests: two sessions at once, and a load.
+#[tokio::test]
+async fn messages_are_left_changed_and_run_over_the_wire() {
+    let (started, release) = (Arc::default(), Arc::default());
+    let wait = WaitTool {
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    };
+    let s = setup(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![Arc::new(wait)],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let other = s.client.new_session(json!([])).await;
+    let ask = |method: &str, id: &str, mut params: Value| {
+        params["sessionId"] = json!(id);
+        s.client.start_request(method, params).wait()
+    };
+    let text = |words: &str| json!([{"type": "text", "text": words}]);
+    let entered = started.notified();
+    let turn = s.client.start_prompt(&id, "go");
+    tokio::time::timeout(WAIT, entered).await.unwrap();
+    for name in ["a", "b"] {
+        let message = json!({"parts": text(name), "message_id": name});
+        let answer = ask("_ish/session/queue/add", &id, message).await.unwrap();
+        assert_eq!(answer["state"], "waiting");
+    }
+    let edit = json!({"message_id": "b", "parts": text("b2"), "position": 0});
+    let edited = ask("_ish/session/queue/update", &id, edit).await.unwrap();
+    assert_eq!(edited["position"], 0);
+    let gone = json!({"message_id": "a"});
+    ask("_ish/session/queue/remove", &id, gone.clone())
+        .await
+        .unwrap();
+    let (code, name) = error_code(
+        &ask("_ish/session/queue/remove", &id, gone)
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!((code, name.as_str()), (-32602, "item_not_found"));
+    let bad = json!({"parts": text("x"), "message_id": "not an id"});
+    let (code, name) = error_code(&ask("_ish/session/queue/add", &id, bad).await.unwrap_err());
+    assert_eq!((code, name.as_str()), (-32602, "invalid_argument"));
+    // The other session has none of them, and runs its own at once.
+    let none = ask("_ish/session/queue/list", &other, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(none, json!({"held": false, "messages": []}));
+    let own = json!({"parts": text("mine"), "message_id": "a"});
+    let own = ask("_ish/session/queue/add", &other, own).await.unwrap();
+    assert_eq!(own["state"], "started");
+
+    s.client.notify("session/cancel", json!({"sessionId": id}));
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "cancelled");
+    let close = |id: &str| ask("session/close", id, json!({}));
+    close(&id).await.unwrap();
+    let load = json!({"cwd": tmp(), "mcpServers": []});
+    ask("session/load", &id, load).await.unwrap();
+    let held = ask("_ish/session/queue/list", &id, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&held["held"], &held["reason"]),
+        (&json!(true), &json!("cancelled"))
+    );
+    assert_eq!(held["messages"][0]["parts"], text("b2"));
+    let resumed = ask("_ish/session/queue/resume", &id, json!({}))
+        .await
+        .unwrap();
+    let turn_id = resumed["turn_id"].as_str().expect("a turn began");
+    let of = |id: &str| -> Vec<(String, Value)> {
+        let events = s.host.stored_events(id, 0).unwrap();
+        let events = events
+            .into_iter()
+            .filter(|e| e.kind == "queue_changed" || e.kind == "turn_start");
+        events.map(|e| (e.kind, e.payload)).collect()
+    };
+    let events = of(&id);
+    let (kind, start) = events.last().unwrap();
+    assert_eq!(
+        (kind.as_str(), &start["message_id"]),
+        ("turn_start", &json!("b"))
+    );
+    assert_eq!(start["turn_id"], turn_id);
+    assert_eq!(of(&other).len(), 3);
+    s.client.finish().await;
+}
