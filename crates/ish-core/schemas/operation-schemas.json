@@ -48873,7 +48873,7 @@
           "query"
         ],
         "additionalProperties": false,
-        "description": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query."
+        "description": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -49095,7 +49095,7 @@
           "handle"
         ],
         "additionalProperties": false,
-        "description": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then."
+        "description": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

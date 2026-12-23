@@ -1410,7 +1410,8 @@ impl Session {
         self.refuse_closed()?;
         let out = {
             let active = self.active.lock();
-            let owner = active.is_some().then(|| self.turn_owner.lock().clone());
+            let turn = active.as_ref().filter(|turn| !turn.compaction);
+            let owner = turn.map(|_| self.turn_owner.lock().clone());
             self.commit(|state, _| change(&mut state.queue, owner.as_ref()))?
                 .0
         };

@@ -599,6 +599,42 @@ async fn rows_a_delete_could_not_remove_are_removed_later() {
     assert!(host.store().all_events(&id).unwrap().is_empty());
 }
 
+/// The deletes a host was told of.
+#[derive(Default)]
+struct Told(parking_lot::Mutex<Vec<String>>);
+
+impl SessionFactory for Told {
+    fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        Err(UiError::invalid_request("no turn runs in these tests"))
+    }
+    fn session_deleted(&self, id: &str) {
+        self.0.lock().push(id.to_string());
+    }
+}
+
+/// The host is told of a delete once, when the rows are gone, also where that is only later.
+#[tokio::test]
+async fn a_delete_that_is_finished_later_is_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let told = Arc::new(Told::default());
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        factory: told.clone(),
+        jobs: Arc::new(crate::session::NoJobs),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let lock = locked_rows(&host, &db);
+    host.delete_session(&id).await.unwrap();
+    let _ = lock.lock().as_ref().unwrap().execute_batch("ROLLBACK");
+    settle(|| host.store().holder(&id).unwrap().is_none()).await;
+    host.inner.finish_deletes(&host.factory, None);
+    settle(|| host.store().unfinished_deletes().unwrap().is_empty()).await;
+    settle(|| !told.0.lock().is_empty()).await;
+    assert_eq!(*told.0.lock(), [id]);
+}
+
 /// Nothing goes while the row cannot say that a delete was begun: the session stays, closed.
 #[tokio::test]
 async fn a_delete_the_store_refuses_from_the_start_removes_nothing() {

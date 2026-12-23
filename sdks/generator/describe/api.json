@@ -61649,7 +61649,7 @@
   "SessionCompactRequest": {
    "kind": "struct",
    "name": "SessionCompactRequest",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "fields": [
     {
      "key": "handle",
@@ -68335,7 +68335,7 @@
   "SessionSearchRequest": {
    "kind": "struct",
    "name": "SessionSearchRequest",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "fields": [
     {
      "key": "agent",
@@ -93290,7 +93290,7 @@
   "session.compact": {
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -93747,7 +93747,7 @@
   "session.search": {
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -100441,7 +100441,7 @@
    "op": "session.compact",
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -100748,7 +100748,7 @@
    "op": "session.search",
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -108053,7 +108053,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
      "carried": []
     },
     {
@@ -143134,7 +143134,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
      "carried": []
     },
     {
@@ -146406,7 +146406,7 @@
     "codes": [
      "unavailable"
     ],
-    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
     "details": {
      "reason": {
       "type": "string"

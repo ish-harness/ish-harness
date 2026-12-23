@@ -1530,6 +1530,7 @@ impl SessionHost {
             }
         };
         let mark = session.open_mark.lock().take();
+        let rows_removed = rows.is_ok();
         if draining {
             let host = host.clone();
             let id = id.to_string();
@@ -1555,7 +1556,10 @@ impl SessionHost {
             drop(mark);
             host.give_back(id, &session.runtime);
         }
-        self.factory.session_deleted(id);
+        // (rows that are left are removed later, and the host is told then)
+        if draining || rows_removed {
+            self.factory.session_deleted(id);
+        }
         // what another delete left may be free by now
         let (host, factory, id) = (self.inner.clone(), self.factory.clone(), id.to_string());
         drop(tokio::task::spawn_blocking(move || {
@@ -1668,6 +1672,8 @@ struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
+    /// A compaction on request holds the slot: no turn that a message could steer.
+    compaction: bool,
 }
 
 impl ActiveTurn {
@@ -1676,6 +1682,7 @@ impl ActiveTurn {
         let turn = Self {
             cancel: cancel.clone(),
             done: done.clone(),
+            compaction: false,
         };
         (turn, turn::Slot { cancel, done })
     }
@@ -1731,6 +1738,7 @@ async fn turn_ended(done: &CancellationToken) {
 
 /// One session.
 pub struct Session {
+    // Lock order, where more than one is held: `active`, `save`, `state`, `log`.
     pub(crate) host: Arc<HostInner>,
     /// Builds its turns: the factory of the host value that started or loaded it.
     factory: Mutex<Arc<dyn SessionFactory>>,

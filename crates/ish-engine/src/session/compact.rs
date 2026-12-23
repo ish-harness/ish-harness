@@ -8,6 +8,7 @@
 //! The log has `compaction_started` when the model is asked, and exactly one `compaction` after it,
 //! however it ends.
 
+use super::queue::HoldReason;
 use super::turn::{mask_value, masked_history, SessionScope};
 use super::{shutting_down, ActiveTurn, Session};
 use crate::turn_loop::{CompactReport, CompactRequest};
@@ -79,7 +80,8 @@ impl Session {
             if active.is_some() {
                 return Err(UiError::turn_running());
             }
-            let (turn, slot) = ActiveTurn::new(CancellationToken::new());
+            let (mut turn, slot) = ActiveTurn::new(CancellationToken::new());
+            turn.compaction = true;
             *active = Some(turn);
             slot
         };
@@ -92,6 +94,13 @@ impl Session {
             let outcome = std::panic::AssertUnwindSafe(work).catch_unwind().await;
             // (one that ended has ended it)
             session.end_compaction(CompactStatus::Failed, "an internal error");
+            // as after a cancelled turn, the messages that wait stay until the user goes on
+            if slot.cancel.is_cancelled() && session.refuse_closed().is_ok() {
+                let _ = session.commit::<_, UiError>(|state, _| {
+                    state.queue.hold(HoldReason::Cancelled);
+                    Ok(())
+                });
+            }
             session.finish_turn(&slot.done);
             session.run_waiting();
             match outcome {

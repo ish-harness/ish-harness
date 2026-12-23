@@ -28297,11 +28297,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28551,6 +28562,9 @@
         "operation_sequence_results": {
           "e0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "e1": {
             "event.event_type": "usage"
@@ -29648,11 +29662,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30237,6 +30262,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -30434,11 +30462,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30645,6 +30684,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -30770,11 +30812,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30964,6 +31017,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -31078,11 +31134,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31329,6 +31396,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -31472,11 +31542,23 @@
           "record": false
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false,
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "record": false
         },
@@ -42121,6 +42203,15 @@
           "record": false
         },
         {
+          "key": "advance_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:advance_4.sequence"
+          },
+          "record": false
+        },
+        {
           "key": "turn_result",
           "operation": "agent.stream.result",
           "payload": {
@@ -42301,52 +42392,6 @@
           ]
         },
         {
-          "key": "set_title",
-          "operation": "session.set_title",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "title": "A title"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "history",
-          "operation": "session.history",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "limit": 10
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "search",
-          "operation": "session.search",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle"
-            },
-            "query": "hello"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
           "key": "fork",
           "operation": "session.fork",
           "payload": {
@@ -42365,42 +42410,6 @@
             "handle": "$ref:fork.handle"
           },
           "record": false
-        },
-        {
-          "key": "fork_at_checkpoint",
-          "operation": "session.fork",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "checkpoint_id": "checkpoint_missing"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "compact",
-          "operation": "session.compact",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "instructions": "keep the names"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "job_output",
-          "operation": "session.job_output",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "job_id": "job_missing"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
         },
         {
           "key": "info",
@@ -42724,49 +42733,16 @@
             "error_type": "Unavailable",
             "details.reason": "not_built"
           },
-          "set_title": {
-            "error": "session.set_title is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "history": {
-            "error": "session.history is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "search": {
-            "error": "session.search is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
           "fork": {
+            "title": "hello (fork)",
             "files": "unchanged",
-            "last_sequence": 4
-          },
-          "fork_at_checkpoint": {
-            "error": "session.fork is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "compact": {
-            "error": "session.compact is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "job_output": {
-            "error": "session.job_output is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "last_sequence": 6
           },
           "info": {
+            "title": "hello",
+            "title_source": "auto",
             "mode": "ask",
-            "last_sequence": 4,
+            "last_sequence": 5,
             "turn_running": false,
             "queue_held": false,
             "folders": [],
@@ -42779,19 +42755,23 @@
             "options.sandbox": "workspace_network"
           },
           "listed": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.title": "hello (fork)",
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": [],
-            "sessions.1.last_sequence": 4,
+            "sessions.1.title": "hello",
+            "sessions.1.last_sequence": 5,
             "sessions.1.folders": []
           },
           "first_page": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.title": "hello (fork)",
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
           "second_page": {
-            "sessions.0.last_sequence": 4,
+            "sessions.0.title": "hello",
+            "sessions.0.last_sequence": 5,
             "sessions.0.folders": []
           },
           "list_of_none": {
@@ -42804,7 +42784,8 @@
             "warnings": []
           },
           "listed_after_delete": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.title": "hello (fork)",
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },

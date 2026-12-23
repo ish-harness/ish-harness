@@ -332,6 +332,31 @@ async fn a_turn_and_a_compaction_exclude_each_other() {
     assert!(done.messages_after < done.messages_before);
 }
 
+/// A cancelled compaction holds the queue, as a cancelled turn does.
+#[tokio::test]
+async fn a_cancelled_compaction_holds_the_waiting_messages() {
+    let (model, host) = slow();
+    let session = two_turns(&host).await;
+    let compacting = {
+        let session = session.clone();
+        tokio::spawn(async move { session.compact(None).await })
+    };
+    model.asked.notified().await;
+    let request = ish_data_plane::events::EnqueueRequest {
+        parts: text("Meanwhile"),
+        delivery: ish_data_plane::events::Delivery::Queue,
+        message_id: None,
+    };
+    session.enqueue(request).await.unwrap();
+    session.cancel();
+    let done = compacting.await.unwrap().unwrap();
+    assert_eq!(done.status, CompactStatus::Cancelled);
+    let queue = session.queue().unwrap();
+    assert!(queue.held && queue.messages.len() == 1, "{queue:?}");
+    let ended = events(&host, session.id());
+    assert_eq!(ended.iter().filter(|e| e.kind == "turn_start").count(), 2);
+}
+
 /// A message sent while a compaction runs waits for it: its turn comes after, and goes on from the
 /// compacted conversation.
 #[tokio::test]
@@ -346,11 +371,14 @@ async fn a_message_that_waits_for_a_compaction_has_its_turn_after_it() {
     model.asked.notified().await;
     let request = ish_data_plane::events::EnqueueRequest {
         parts: text("Meanwhile"),
-        delivery: ish_data_plane::events::Delivery::Queue,
+        delivery: ish_data_plane::events::Delivery::Steer,
         message_id: Some("m".into()),
     };
     let sent = session.enqueue(request).await.unwrap();
     assert_eq!(sent.state, ish_data_plane::events::EnqueueState::Waiting);
+    // there is no turn to steer: it is queued, and said to be
+    let waiting = session.queue().unwrap().messages;
+    assert_eq!(waiting[0].delivery, ish_data_plane::events::Delivery::Queue);
     model.go.notify_one();
     let done = compacting.await.unwrap().unwrap();
     assert!((done.messages_after as usize) < before);
