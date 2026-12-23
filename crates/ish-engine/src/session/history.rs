@@ -35,7 +35,7 @@ impl SessionStore {
         undone: &[(u64, u64)],
     ) -> Result<EventPage, StoreError> {
         let limit = limit.clamp(1, STORED_PAGE);
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let mut statement = conn.prepare_cached(EVENTS_BEFORE)?;
         let before = before.map_or(i64::MAX, sql_integer);
         let mut rows = statement.query(params![id, before])?;

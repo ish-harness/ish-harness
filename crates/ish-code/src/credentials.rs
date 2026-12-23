@@ -138,23 +138,13 @@ fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
-    unblocked(move || {
+    ish_engine::blocking::off_the_worker(move || {
         let (done, result) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(work()));
         result
             .recv_timeout(limit)
             .unwrap_or(Err(Refusal::NoAnswer(limit)))
     })
-}
-
-/// Runs `wait`, which blocks its thread, so that the caller's runtime goes on with its other tasks.
-pub(crate) fn unblocked<T>(wait: impl FnOnce() -> T) -> T {
-    let runtime = tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor());
-    if matches!(runtime, Ok(tokio::runtime::RuntimeFlavor::MultiThread)) {
-        tokio::task::block_in_place(wait)
-    } else {
-        wait()
-    }
 }
 
 /// The key store of one invocation.

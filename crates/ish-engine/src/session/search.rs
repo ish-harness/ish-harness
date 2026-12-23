@@ -22,7 +22,9 @@
 //! a crash cut off. What such a release deleted leaves the index then too.
 
 use super::fork::FORK_PAGE;
-use super::store::{sql_integer, SessionOwner, SessionState, SessionStore, StoreError};
+use super::store::{
+    immediate, now_or_waiting, sql_integer, SessionOwner, SessionState, SessionStore, StoreError,
+};
 use super::{shutting_down, ui_store_error, SessionHost};
 use ish_data_plane::events::{
     self as contract, kind, limits, rfc3339, ContentPart, CoreEvent, HistoryView, MatchKind,
@@ -31,7 +33,7 @@ use ish_data_plane::events::{
 use ish_data_plane::paths::canonicalize;
 use ish_data_plane::redact::Redactor;
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::path::Path;
@@ -92,6 +94,12 @@ const SLICE_EVENTS: usize = 512;
 const SLICE_LOOK_UP: i64 = 4096;
 /// How long a search waits for another process that writes the store.
 const CATCH_UP_WAIT: Duration = Duration::from_millis(250);
+
+/// A write transaction of a [`SessionStore::hold`]: another process that writes is waited for no
+/// longer than [`CATCH_UP_WAIT`], off the async worker.
+fn begin_soon(conn: &Connection) -> rusqlite::Result<Transaction<'_>> {
+    now_or_waiting(conn, CATCH_UP_WAIT, || (), immediate)
+}
 /// The hits of a page, unless the query asks for fewer or (up to [`MAX_HITS`]) for more.
 pub const DEFAULT_HITS: usize = 50;
 pub const MAX_HITS: usize = 200;
@@ -696,7 +704,7 @@ impl Behind {
             self.mark = next;
             return Ok(());
         }
-        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let tx = begin_soon(conn)?;
         match Mark::of(&tx, &self.id)? {
             // deleted, or to be indexed anew: the next search sees to it
             None => {
@@ -1200,7 +1208,7 @@ impl SessionStore {
     }
 
     fn fault(&self, error: &StoreError) -> Fault {
-        Fault::of(&self.conn.lock(), error)
+        Fault::of(&self.connection(), error)
     }
 
     /// Hold the store for `work`, then let who waits for it go first. A search does not wait long
@@ -1209,7 +1217,7 @@ impl SessionStore {
         &self,
         work: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let _ = conn.busy_timeout(CATCH_UP_WAIT);
         let done = work(&conn);
         let _ = conn.busy_timeout(super::store::BUSY_WAIT);
@@ -1223,7 +1231,7 @@ impl SessionStore {
         work: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
         self.hold(|conn| {
-            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            let tx = begin_soon(conn)?;
             let done = work(&tx)?;
             tx.commit()?;
             Ok(done)
@@ -1282,7 +1290,7 @@ impl SessionStore {
                     .query_map(params![SLICE_EVENTS as i64, after], |r| r.get(0))?
                     .collect::<Result<_, _>>()?;
                 if !changed.is_empty() {
-                    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+                    let tx = begin_soon(conn)?;
                     for id in &changed {
                         if let Err(error) = Self::in_savepoint(&tx, |conn| take_row(conn, id)) {
                             let error = StoreError::from(error);
