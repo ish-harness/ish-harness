@@ -784,7 +784,7 @@
     "not_implemented": {
       "type": "Unimplemented",
       "python_builtin": "NotImplementedError",
-      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. sandbox.execute and the other sandbox command operations refuse a strict CPU or memory limit on a platform without process resource limits (Windows): 'process resource limits are unavailable on this platform'; the limits apply on Unix.",
+      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
       "details": {}
     },
     "feature_disabled": {

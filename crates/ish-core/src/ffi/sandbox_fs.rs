@@ -439,9 +439,6 @@ async fn get_with_validated_redirects(
 fn sandbox_error_code(error: String) -> String {
     if error.starts_with("Access denied") {
         super::coded_error("permission_denied", error)
-    } else if error.starts_with("process resource limits are unavailable") {
-        // A platform without per-process resource limits (Windows) refuses a strict limit: the catalogued `not_implemented`.
-        super::coded_error("not_implemented", error)
     } else {
         error
     }
