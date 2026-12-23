@@ -4637,6 +4637,33 @@ async fn a_client_that_leaves_without_reading_does_not_hold_up_the_end() {
     s.client.finish().await;
 }
 
+/// A folder inside a sandbox is not looked for on this machine: the session's own rule says whether it is one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_inside_a_sandbox_is_left_to_the_agents_rule() {
+    let here = tempfile::tempdir().unwrap();
+    let mut factory = crate::session::FnSessionFactory::new(|_| {
+        Err(UiError::invalid_request("no turns in this test"))
+    });
+    factory.files = crate::session::SessionFiles::Several;
+    factory.folder = Some(Arc::new(|cwd: &str| match cwd {
+        "/ish-only-inside" => Ok(cwd.to_string()),
+        _ => Err(UiError::new(UiErrorCode::InvalidArgument, "outside")),
+    }));
+    let (host, _) = host_with(Arc::new(factory));
+    let client = MockClient::start(AcpServerConfig::new(host.clone()));
+    client.initialize(no_caps()).await;
+    let ask = |cwd: &str| json!({"cwd": cwd, "mcpServers": []});
+    let opened = client.request("session/new", ask("/ish-only-inside")).await;
+    let mut load = ask("/ish-only-inside");
+    load["sessionId"] = opened.unwrap()["sessionId"].clone();
+    client.request("session/load", load).await.unwrap();
+    for cwd in [here.path().to_str().unwrap(), "relative"] {
+        let refused = client.request_unchecked("session/new", ask(cwd)).await;
+        assert_eq!(refused.unwrap_err()["code"], -32602, "{cwd}");
+    }
+    client.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_the_agent_refuses_is_invalid_params_for_a_new_and_a_loaded_session() {
     let allowed = tempfile::tempdir().unwrap();

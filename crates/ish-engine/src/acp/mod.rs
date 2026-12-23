@@ -29,7 +29,7 @@ mod tests;
 pub use client::{AcpClientBackend, ANSWER_WAIT};
 pub use link::{Link, MAX_QUEUED_BYTES};
 
-use crate::session::{LoadOptions, Session, SessionHost};
+use crate::session::{LoadOptions, Session, SessionFiles, SessionHost};
 use ish_data_plane::acp::client::ClientCaps;
 use ish_data_plane::acp::jsonrpc::{self, Incoming, RpcError};
 use ish_data_plane::acp::{mapping, method};
@@ -481,7 +481,7 @@ struct LoadedHere {
 }
 
 /// `additionalDirectories`: the complete list of the folders added to `cwd`. Left out: none.
-fn additional_folders(params: &Value) -> Result<Vec<String>, RpcError> {
+fn additional_folders(params: &Value, files: &SessionFiles) -> Result<Vec<String>, RpcError> {
     let wrong =
         || RpcError::invalid_params("'additionalDirectories' must be an array of absolute paths");
     let Some(given) = params.get("additionalDirectories").filter(|v| !v.is_null()) else {
@@ -492,17 +492,19 @@ fn additional_folders(params: &Value) -> Result<Vec<String>, RpcError> {
         .iter()
         .map(|path| {
             let path = path.as_str().ok_or_else(wrong)?;
-            let absolute = std::path::Path::new(path).is_absolute();
-            absolute.then(|| path.to_string()).ok_or_else(wrong)
+            files
+                .is_absolute(path)
+                .then(|| path.to_string())
+                .ok_or_else(wrong)
         })
         .collect()
 }
 
 /// The start options of a session whose client is on this connection: it answers requests.
-fn client_settings(params: &Value) -> Result<SettingsChange, RpcError> {
+fn client_settings(params: &Value, files: &SessionFiles) -> Result<SettingsChange, RpcError> {
     Ok(SettingsChange {
         interactive: Some(true),
-        additional_folders: Some(additional_folders(params)?),
+        additional_folders: Some(additional_folders(params, files)?),
         ..SettingsChange::default()
     })
 }
@@ -518,15 +520,15 @@ fn lost_to_close(session: &Session, error: UiError) -> UiError {
     }
 }
 
-/// `cwd` of `session/new` and `session/load`: ACP requires an absolute path.
-fn cwd_param(params: &Value) -> Result<String, RpcError> {
+/// `cwd` of `session/new` and `session/load`: ACP requires an absolute path. Whether it is a folder can be seen here
+/// only when the session works on this machine; the session's own rule decides about one inside a sandbox.
+fn cwd_param(params: &Value, files: &SessionFiles) -> Result<String, RpcError> {
     let cwd = string_param(params, "cwd")?;
-    let path = std::path::Path::new(cwd);
-    if !path.is_absolute() {
+    if !files.is_absolute(cwd) {
         Err(RpcError::invalid_params(format!(
             "'cwd' must be an absolute path, not '{cwd}'"
         )))
-    } else if !path.is_dir() {
+    } else if matches!(files, SessionFiles::Machine) && !std::path::Path::new(cwd).is_dir() {
         Err(RpcError::invalid_params(format!(
             "'cwd' is not an existing folder: '{cwd}'"
         )))
@@ -855,9 +857,10 @@ impl Server {
 
     async fn session_new(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
-        let cwd = cwd_param(params)?;
+        let files = self.host.factory().files();
+        let cwd = cwd_param(params, &files)?;
         let mcp_servers = Self::mcp_servers(params)?;
-        let settings = client_settings(params)?;
+        let settings = client_settings(params, &files)?;
         let session = self
             .host
             .start_session(SessionOptions {
@@ -890,7 +893,8 @@ impl Server {
     ) -> Result<(), RpcError> {
         require_object(params)?;
         let id = string_param(params, "sessionId")?.to_string();
-        let cwd = cwd_param(params)?;
+        let files = self.host.factory().files();
+        let cwd = cwd_param(params, &files)?;
         let mcp_servers = match params.get("mcpServers") {
             // a resume may leave them out
             None | Some(Value::Null) if resumed => Vec::new(),
@@ -899,7 +903,7 @@ impl Server {
         let options = LoadOptions {
             cwd: Some(cwd),
             mcp_servers: Some(mcp_servers),
-            settings: client_settings(params)?,
+            settings: client_settings(params, &files)?,
         };
         let loaded = self
             .host

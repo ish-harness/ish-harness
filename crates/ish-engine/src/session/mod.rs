@@ -3440,6 +3440,17 @@ pub enum SessionFiles {
     Several,
 }
 
+impl SessionFiles {
+    /// Whether `path` is an absolute path where the files are: inside a sandbox paths are POSIX paths, whatever this
+    /// machine is.
+    pub(crate) fn is_absolute(&self, path: &str) -> bool {
+        match self {
+            SessionFiles::Machine => std::path::Path::new(path).is_absolute(),
+            SessionFiles::Sandbox(_) | SessionFiles::Several => path.starts_with('/'),
+        }
+    }
+}
+
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
 
 impl FnSessionFactory {
