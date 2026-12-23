@@ -1650,13 +1650,13 @@ async fn each_reason_of_a_folder_is_named_once() {
     ];
     let set = |conn: &rusqlite::Connection| {
         let ids: Vec<i64> = conn
-            .prepare("SELECT id FROM ui_command_periods ORDER BY id")?
+            .prepare("SELECT period_id FROM ui_command_periods ORDER BY started_ms, period_id")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         assert_eq!(ids.len(), details.len());
         for (id, detail) in ids.iter().zip(&details) {
             conn.execute(
-                "UPDATE ui_command_periods SET detail_json=json_patch(detail_json,?2) WHERE id=?1",
+                "UPDATE ui_command_periods SET detail_json=json_patch(detail_json,?2) WHERE period_id=?1",
                 rusqlite::params![id, detail],
             )?;
         }
