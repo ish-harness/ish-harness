@@ -379,6 +379,14 @@ function toolThenDone() {
   return () => (++calls === 1 ? { tool_calls: [{ id: "call_1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
 }
 
+test("a cancel that arrives as a wait begins, and whose call then ends, is reported", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The state read as not cancelled, then as cancelled (another thread cancelled the call), then as not cancelled (its token was released).
+  const cancellation = new ish.Cancellation();
+  const reads = [false, true];
+  cancellation.isCancelled = () => reads.shift() ?? false;
+  assert.equal(await cancellation.wait(0.01), true);
+});
+
 test("a handler's wait and onCancel see a call that is already cancelled", { timeout: TEST_TIMEOUT_MS }, async () => {
   // The Cancellation a handler receives reads its call's token too: once the call is cancelled, wait returns at once and onCancel runs at
   // once, before (or without) the request's own cancel notice.

@@ -1160,6 +1160,7 @@ def mask_wall_clock(value):
 
 
 TRACES = {}
+CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 
 
 def case_library(case):
@@ -1481,7 +1482,9 @@ def run_one(sdk, case):
                 f"{sdk}/{case['id']} wrote into the working directory ({', '.join(stray)}): a case writes under its own temporary directory "
                 f"(declare temporary_directory in the case and use the case's storage path), never relative to the working directory")
         if trace_file.exists():
-            TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
+            trace_text = trace_file.read_text(encoding="utf-8", errors="replace")
+            TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_text)
+            CORE_CALLS[(case["id"], sdk)] = operation_exercise.core_calls(trace_text)
             trace_file.unlink()
         if completed.returncode != 0:
             raise RuntimeError(f"{sdk}/{case['id']} exited {completed.returncode}\nSTDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}")
@@ -2714,7 +2717,7 @@ def main():
         Path(os.environ["ISH_OPERATION_TRACE_DUMP"]).write_text(json.dumps(
             {f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
     if args.sdk == "all" and not args.case:
-        for message in operation_exercise.evaluate(TRACES):
+        for message in operation_exercise.evaluate(TRACES, CORE_CALLS):
             report["errors"].append({"case": "operation_exercise", "sdk": "all", "error": message})
             print(f"FAIL operation_exercise: {message}", file=sys.stderr, flush=True)
         (HERE / "operation-differential.json").write_text(

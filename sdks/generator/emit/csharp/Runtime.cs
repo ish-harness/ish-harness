@@ -233,8 +233,7 @@ public sealed class Cancellation
     public bool Wait(double? timeout = null)
     {
         var limit = TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout));
-        if (!IsCancelled()) _signal.Wait(limit);
-        return IsCancelled();
+        return IsCancelled() || _signal.Wait(limit) || IsCancelled(); // a cancel once read stays: the call may end meanwhile
     }
 
     /// <summary>Runs `callback` when cancelled (at once when it already is); returns the action that unregisters it.</summary>

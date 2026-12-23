@@ -433,6 +433,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # an older Python queues 5: a connection over that is reset on macOS
+
     def handle_error(self, request, client_address):
         pass  # a client that gave up on a reply (the size-cap and timeout cases)
 

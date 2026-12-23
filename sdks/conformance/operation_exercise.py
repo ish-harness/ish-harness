@@ -4,7 +4,8 @@
 Rust dispatcher appends ``operation<TAB>request JSON`` there, so the trace comes from
 the core and cannot be faked by an SDK. This module turns those traces into
 
-* ``operation-conformance.json``: which host SDKs reached each operation, and
+* ``operation-conformance.json``: which host SDKs reached each operation (``operations``), and in which SDKs' runs the core
+  itself called an operation no SDK calls (``core_operations``), and
 * a gate: every ABI operation must be reached by every host SDK, be ``rust_internal``,
   or carry a reasoned ``untested`` exception in ``operation_exposure.json``. The
   exception list is a ratchet: an entry that is now exercised must be removed.
@@ -46,7 +47,31 @@ def parse_trace(text: str) -> list[tuple[str, str]]:
     return rows
 
 
-def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool = True) -> list[str]:
+def core_calls(text: str) -> set[str]:
+    """The operations of an ABI trace that the core called itself."""
+    return {line.partition("\t")[0].removeprefix(CORE_CALL) for line in text.splitlines() if line.startswith(CORE_CALL)}
+
+
+def core_operations(internal: dict[str, str]) -> list[str]:
+    """The operations no SDK calls because the core does (`internal:` in operation_exposure.json; an `abi_only:` one has no caller at all)."""
+    return sorted(op for op, reason in internal.items() if reason.startswith("internal:"))
+
+
+def matrix_problems(matrix: dict, operations: list[str], internal: dict[str, str]) -> list[str]:
+    """The operations a complete run's matrix does not show in all six SDKs: called by the SDK, or, for one no SDK calls, by the core
+    in that SDK's run. An operation that loses its SDKs is one of them, whatever its kind."""
+    problems = []
+    for op in operations:
+        if internal.get(op, "").startswith("abi_only:"):
+            continue
+        kind, who = ("core_operations", "the core did not call it") if op in internal else ("operations", "no case called it")
+        absent = [sdk for sdk in HOST_SDKS if sdk not in matrix.get(kind, {}).get(op, [])]
+        if absent:
+            problems.append(f"operation '{op}': {who} in the runs of {', '.join(absent)}")
+    return problems
+
+
+def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], core: dict[tuple[str, str], set[str]] | None = None, write: bool = True) -> list[str]:
     operations = json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
     exposure = json.loads((HERE / "operation_exposure.json").read_text())
     internal = set(exposure.get("rust_internal", {}))
@@ -62,7 +87,12 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
             reached[sdk].add(op)
     # Only the cross-SDK conformance traces count: an SDK's own unit tests do not prove cross-SDK behaviour.
     matrix = {op: sorted(sdk for sdk in HOST_SDKS if op in reached[sdk]) for op in operations}
+    core_reached: dict[str, set[str]] = defaultdict(set)
+    for (_case, sdk), called in (core or {}).items():
+        core_reached[sdk] |= called
+    core_matrix = {op: [sdk for sdk in sorted(HOST_SDKS) if op in core_reached[sdk]] for op in core_operations(exposure.get("rust_internal", {}))}
     errors: list[str] = list(errors_pre)
+    errors += matrix_problems({"core_operations": core_matrix}, list(core_matrix), exposure.get("rust_internal", {}))
     for sdk in HOST_SDKS:
         entries = untested.get(sdk, {})
         for op in entries:
@@ -88,7 +118,7 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
     errors.extend(differential_errors(traces))
     errors.extend(null_member_errors(traces))
     if write:
-        MATRIX.write_text(json.dumps({"schema_version": 1, "operations": matrix}, indent=2) + "\n", encoding="utf-8")
+        MATRIX.write_text(json.dumps({"schema_version": 2, "operations": matrix, "core_operations": core_matrix}, indent=2) + "\n", encoding="utf-8")
     return errors
 
 

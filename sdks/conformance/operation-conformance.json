@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "operations": {
     "a2a.clear": [
       "csharp",
@@ -4221,6 +4221,40 @@
       "typescript"
     ],
     "workflow.step_key": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ]
+  },
+  "core_operations": {
+    "context.format_host_entries": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.export_payload": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.lifecycle_span": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.resolve_exporter": [
       "csharp",
       "go",
       "java",

@@ -21,6 +21,8 @@ mod client;
 pub mod embedded;
 #[cfg(unix)]
 mod fallback;
+#[cfg(windows)]
+pub(crate) mod job_object;
 mod launch;
 #[cfg(unix)]
 pub(crate) use launch::memory_limit_where;

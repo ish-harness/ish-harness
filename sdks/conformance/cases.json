@@ -13145,6 +13145,26 @@
           "expect_error": true
         },
         {
+          "key": "plan_host_context_entries",
+          "operation": "agent.request.compose",
+          "payload": {
+            "request": {
+              "instructions": "Base.",
+              "context_host_entries": [
+                {
+                  "key": "plan",
+                  "text": "ship it"
+                }
+              ],
+              "name": "planner"
+            },
+            "host": {}
+          },
+          "fields": [
+            "request.instructions"
+          ]
+        },
+        {
           "key": "plan_skill_and_context_prompt",
           "operation": "agent.request.compose",
           "payload": {
@@ -13450,6 +13470,9 @@
             "error": "timeout must be a positive finite number",
             "code": "unclassified_error",
             "error_type": "Unclassified"
+          },
+          "plan_host_context_entries": {
+            "request.instructions": "Base.\n\n[Host Context Active (1 items)]:\n- `plan`: ship it"
           },
           "plan_skill_and_context_prompt": {
             "request.instructions": "Base.\n\nKnown context.\n\nUse the skills."
@@ -34995,7 +35018,7 @@
               },
               {
                 "code": "tool_not_mounted",
-                "message": "tool 'wipe' is not mounted in read-only mode: it is not declared read-only"
+                "message": "tool 'wipe' is not mounted in read-only mode: it is declared to change things"
               },
               {
                 "code": "tool_not_mounted",

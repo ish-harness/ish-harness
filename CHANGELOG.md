@@ -103,7 +103,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `write` and `edit` replace a file in one step, so a crash or a full disk does not leave it half written. They keep its owner, group, mode, ACLs and extended attributes; when a new file cannot carry them, or the folder refuses one, the file is written in place, which is not crash-safe. Set-user and set-group-ID bits are kept only for root. Outside isolated mode, a file with hard links is never written in place: the call fails and the file is unchanged.
 - `read` of an image gives the model the image; one over 20 MiB is refused.
 - On Windows `bash` is also found through `git --exec-path`, in the other usual Git for Windows folders and in MSYS2. Without a bash the tool fails with an error that says what to install. An `ISH_BASH` path that is not a file is refused.
-- Windows: ending a shell of Git for Windows, MSYS2 or Cygwin that is still starting (a `bash` call that is cancelled or times out, a stdio MCP server that is stopped) could make other shells hang for 15 seconds and fail. ish now ends it only while a second shell keeps their shared state whole; when that shell is not ready within 2.5 seconds, the call or server is ended all the same. For an MCP server this holds when its own program is that shell or another program of the same installation; a shell that the server starts through `cmd`, `npx` or any other program is ended as before. When the process that runs ish exits or is killed, Windows ends its MCP servers at once and no shell is held.
+- Windows: ending a shell of Git for Windows, MSYS2 or Cygwin that is still starting (a `bash` call that is cancelled or times out, a stdio MCP server that is stopped) could make other shells hang for 15 seconds and fail. ish now ends it only while a second shell keeps their shared state whole; when that shell is not ready within 2.5 seconds, the call or server is ended all the same. For an MCP server this covers its own program and every program that still runs below it, also a shell started through `cmd` or `npx`. When the process that runs ish exits or is killed, Windows ends its MCP servers at once and no shell is held.
 
 ### Server (`ish-server`)
 
@@ -128,6 +128,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### SDKs and packaging
 
+- `Cancellation.wait` no longer answers "not cancelled" at once when the cancelled call ends while it reads the state (Python, TypeScript, Java, C#, Rust). In TypeScript a cancel that arrived as the wait began could also reject it with a `ReferenceError`.
 - C# and Java: ish calls none of your functions once the process exits (`ProcessExit`, a JVM shutdown hook), as in Python. Before, a call that came while the JVM shut down could crash it. A run that is still alive at that point ends with the error `spawn_failed`, so an exit handler that waits for it does not hang (in Python too): let runs end before the process does.
 - A session that was started, but whose start then fails, is closed before the error is raised.
 - Debug text shows `<redacted>` for more members: model configurations, subagents, MCP servers with their URLs, `webhook_url`, and the agent inside session and run requests.
