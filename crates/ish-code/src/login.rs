@@ -6,7 +6,7 @@ use crate::cli::Options;
 use crate::config::{KeySource, ProviderApi, RunSettings};
 use crate::credentials::{address, provider_name, Credentials, Place, Secret};
 use ish_data_plane::types::ChatMessage;
-use ish_engine::acp::{SignIn, TerminalAuth};
+use ish_engine::session::{SignIn, TerminalAuth};
 use serde_json::{json, Value};
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::Path;

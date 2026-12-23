@@ -6,11 +6,11 @@ use crate::agent::{create_coding_agent, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
-use ish_data_plane::events::{ConfigOption, Mode, UiError, UiErrorCode};
-use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig, SignIn};
+use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
+use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent,
-    TurnBuild,
+    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs,
+    TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -23,7 +23,6 @@ pub type EnvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 struct CodingSessionFactory {
     options: Options,
     env: EnvFn,
-    effort_values: Vec<Value>,
     /// The job controller every session's `bash` calls run under, followed by the host's job host.
     jobs: Option<ish_caps::jobs::JobController>,
     /// The mode every new session starts in: `--mode`.
@@ -124,39 +123,43 @@ impl CodingSessionFactory {
                 values.push(json!(model));
             }
         }
-        Some(ConfigOption {
-            key: "model".into(),
-            name: "Model".into(),
-            description: "Model of the next turn".into(),
-            value_type: "enum".into(),
-            value: json!(settings.model),
-            allowed_values: values,
-        })
+        Some(ConfigOption::model(
+            "Model of the next turn",
+            &settings.model,
+            values,
+        ))
     }
 }
 
 impl SessionFactory for CodingSessionFactory {
+    /// Reads the key before the session's MCP servers start: what was read is kept out of the
+    /// environment a server gets, whatever variable has a copy of it. A key that cannot be read
+    /// is the turn's error, not the session's.
+    fn admit(&self, _agent: Option<&Value>, servers: &[McpServerSpec]) -> Result<(), UiError> {
+        if servers.iter().any(|server| server.transport == "stdio") {
+            let _ = RunSettings::resolve(
+                &self.options.flags,
+                &|name| (self.env)(name),
+                std::path::Path::new("/"),
+                true,
+            );
+        }
+        Ok(())
+    }
+
+    fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
+        Some(Arc::new(crate::login::CodeSignIn {
+            options: self.options.clone(),
+            env: Arc::clone(&self.env),
+        }))
+    }
+
     fn config_options(&self) -> Vec<ConfigOption> {
         let current = self.started();
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();
-        let effort = json!(current
-            .and_then(|s| s.effort)
-            .unwrap_or_else(|| "default".into()));
-        // The values do not depend on the model: the model layer maps a level a model does not
-        // take to its nearest. Some APIs take any word, so the configured one may be another.
-        let mut allowed_values = self.effort_values.clone();
-        if !allowed_values.contains(&effort) {
-            allowed_values.push(effort.clone());
-        }
-        options.push(ConfigOption {
-            key: "effort".into(),
-            name: "Reasoning effort".into(),
-            description: "Reasoning effort sent to the provider".into(),
-            value_type: "enum".into(),
-            value: effort,
-            allowed_values,
-        });
+        let effort = current.and_then(|s| s.effort);
+        options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
         options
     }
 
@@ -261,12 +264,6 @@ fn host(
     model: Option<Arc<dyn ish_models::ModelBackend>>,
 ) -> Result<SessionHost, String> {
     let mode = start_mode(options)?;
-    let effort_values = [
-        "default", "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
-    ]
-    .iter()
-    .map(|v| json!(v))
-    .collect();
     // One job controller for every session of this host: the host lists and ends each session's background
     // jobs through it and, after a restart, takes over the ones a session recorded.
     let isolated = matches!(
@@ -282,7 +279,6 @@ fn host(
         factory: Arc::new(CodingSessionFactory {
             options: options.clone(),
             env,
-            effort_values,
             jobs: Some(controller),
             mode,
             model,
@@ -327,11 +323,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let host = host(options, Arc::clone(&env), store, model)?;
-    let sign_in = Arc::new(crate::login::CodeSignIn {
-        options: options.clone(),
-        env: Arc::clone(&env),
-    });
-    serve_host(reader, writer, host, env, Some(sign_in), CLOSE_DEADLINE).await
+    serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
 }
 
 /// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left.
@@ -340,16 +332,14 @@ async fn serve_host<R, W>(
     writer: W,
     host: SessionHost,
     env: EnvFn,
-    sign_in: Option<Arc<dyn SignIn>>,
     close_deadline: std::time::Duration,
 ) -> Result<(), String>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let mut config =
+    let config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
-    config.sign_in = sign_in;
     let served = serve_acp(reader, writer, config).await;
     if tokio::time::timeout(close_deadline, host.shutdown())
         .await
@@ -520,7 +510,6 @@ mod tests {
             server_write,
             host.clone(),
             env_of(&[]),
-            None,
             std::time::Duration::from_secs(2),
         ));
         let (client_read, mut client_write) = tokio::io::split(client);
@@ -618,7 +607,6 @@ mod tests {
         let factory = CodingSessionFactory {
             options,
             env: env_of(&[]),
-            effort_values: Vec::new(),
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -632,7 +620,6 @@ mod tests {
         let default_factory = CodingSessionFactory {
             options: default_options,
             env: env_of(&[("ISH_API_KEY_ENV", "ENV_CUSTOM_KEY")]),
-            effort_values: Vec::new(),
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -659,7 +646,6 @@ mod tests {
         let factory = CodingSessionFactory {
             options,
             env: env_of(&[]),
-            effort_values: Vec::new(),
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -700,7 +686,6 @@ mod tests {
         let factory = CodingSessionFactory {
             options,
             env: env_of(&[("OPENAI_API_KEY", "fake-key-for-the-test")]),
-            effort_values: Vec::new(),
             jobs: None,
             mode: Mode::Auto,
             model: None,

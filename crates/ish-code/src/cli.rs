@@ -172,6 +172,15 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                 }
                 prompt = Some(operand.to_string());
             }
+            // not repeated: it may be the key
+            _ if matches!(out.command.as_str(), "login" | "logout" | "status")
+                && !flag.starts_with('-') =>
+            {
+                return Err(format!(
+                    "{} takes no argument but flags; `ish code login` asks for the key",
+                    out.command
+                ))
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }

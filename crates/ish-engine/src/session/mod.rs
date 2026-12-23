@@ -12,6 +12,7 @@ pub mod mcp;
 mod open_mark;
 #[cfg(test)]
 pub(crate) mod process_jobs;
+mod sign_in;
 pub mod store;
 pub mod supervised_jobs;
 mod turn;
@@ -20,6 +21,7 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
+pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
     SessionStore, SessionSummary,
@@ -100,6 +102,10 @@ pub trait SessionFactory: Send + Sync {
     /// The credential environment variables the provider reads (ACP `authMethods`).
     fn auth_env_names(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// The program's own sign-in, when it has one.
+    fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
+        None
     }
     /// `(name, version)` for ACP `agentInfo`.
     fn agent_info(&self) -> (String, String) {

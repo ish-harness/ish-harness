@@ -699,7 +699,11 @@ fn a_logout_lets_the_running_turn_end_and_stops_the_next() {
 
 /// A login at a pseudo-terminal: what was typed, and everything the terminal showed.
 #[cfg(unix)]
-fn typed_login(mut command: Command, steps: &[(&str, &str)]) -> (std::process::ExitStatus, String) {
+fn typed_login(
+    mut command: Command,
+    steps: &[(&str, &str)],
+    closes: bool,
+) -> (std::process::ExitStatus, String) {
     use std::io::Read;
     use std::os::fd::FromRawFd;
     use std::os::unix::process::CommandExt;
@@ -757,7 +761,12 @@ fn typed_login(mut command: Command, steps: &[(&str, &str)]) -> (std::process::E
         }
         keyboard.write_all(answer.as_bytes()).unwrap();
     }
-    while read(&mut shown) {}
+    if closes {
+        drop((keyboard, terminal));
+    } else {
+        while read(&mut shown) {}
+    }
+    wait_until("the login ends", || child.try_wait().unwrap().is_some());
     (child.wait().unwrap(), shown)
 }
 
@@ -773,21 +782,44 @@ fn a_key_typed_at_a_terminal_is_not_shown() {
         command
     };
     // Ctrl-D and Ctrl-C at the key end the login; a half typed key is not stored
-    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", "\x04")]);
+    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", "\x04")], false);
     assert_eq!(ended.code(), Some(1), "{shown}");
     assert!(shown.contains("nothing was stored"), "{shown}");
     let half = "half-typed-key\x03";
-    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", half)]);
+    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", half)], false);
     assert!(!ended.success(), "{shown}");
     assert!(!shown.contains("half-typed"), "{shown}");
     assert!(!stored.exists());
 
     let key = format!("{KEY}\r");
-    let (ended, shown) = typed_login(login(), &[("[openai]", "openai\r"), ("not shown", &key)]);
+    let (ended, shown) = typed_login(
+        login(),
+        &[("[openai]", "openai\r"), ("not shown", &key)],
+        false,
+    );
     assert!(ended.success(), "{shown}");
     assert!(shown.contains("Stored the key"), "{shown}");
     assert!(!shown.contains(KEY), "{shown}");
     // a control: what is typed at the first question is echoed
     assert!(shown.contains("[openai]: openai"), "{shown}");
     assert!(holds(&std::fs::read(&stored).unwrap(), KEY));
+}
+
+/// The window is closed at either question, or with half a key typed.
+#[cfg(unix)]
+#[test]
+fn a_terminal_that_closes_during_the_login_ends_it_and_stores_nothing() {
+    let dir = Scratch::new("signin-hangup");
+    let stub = Stub::start(vec![]);
+    let provider = ("[openai]", "openai\r");
+    for steps in [
+        &[("[openai]", "")][..],
+        &[provider, ("not shown", "")],
+        &[provider, ("not shown", "half-typed-key")],
+    ] {
+        let (ended, shown) = typed_login(ish_code(&dir, &stub, "login"), steps, true);
+        assert!(!ended.success(), "{shown}");
+        assert!(!shown.contains("half-typed"), "{shown}");
+        assert!(!dir.path("config").join("credentials.json").exists());
+    }
 }

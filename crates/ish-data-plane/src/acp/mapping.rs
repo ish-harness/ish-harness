@@ -1122,11 +1122,8 @@ pub fn config_options_acp(options: &[ConfigOption]) -> Value {
             }
             _ => continue,
         }
-        // the category a client places the option by
-        match option.key.as_str() {
-            "model" => entry["category"] = json!("model"),
-            "effort" | "reasoning_effort" => entry["category"] = json!("thought_level"),
-            _ => {}
+        if let Some(category) = &option.category {
+            entry["category"] = json!(category);
         }
         out.push(entry);
     }
@@ -1208,6 +1205,38 @@ mod tests {
             time_ms: 1,
             parent_tool_call_id: None,
             child_sequence: None,
+        }
+    }
+
+    #[test]
+    fn a_free_text_option_is_a_select_with_its_current_value() {
+        let option = |key: &str, value: Value, allowed: Vec<Value>| ConfigOption {
+            key: key.into(),
+            name: key.into(),
+            description: String::new(),
+            value_type: "string".into(),
+            value,
+            allowed_values: allowed,
+            category: Some("thought_level".into()),
+        };
+        let shown = config_options_acp(&[
+            option("model", json!("b"), vec![json!("a"), json!("b")]),
+            option("effort", json!("mine"), vec![json!("a")]),
+            option("unset", json!(""), vec![json!("a")]),
+            option("null", Value::Null, vec![]),
+        ]);
+        let shown = shown.as_array().unwrap();
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        let values = |entry: &Value| -> Vec<Value> {
+            let options = entry["options"].as_array().unwrap();
+            options.iter().map(|o| o["value"].clone()).collect()
+        };
+        assert_eq!(values(&shown[0]), ["a", "b"]);
+        assert_eq!(values(&shown[1]), ["mine", "a"]);
+        for entry in shown {
+            assert_eq!(entry["type"], "select");
+            assert_eq!(entry["category"], "thought_level");
+            assert_eq!(entry["_meta"]["ish"]["freeText"], true);
         }
     }
 

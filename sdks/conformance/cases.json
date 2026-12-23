@@ -26854,8 +26854,10 @@
           },
           "fields": [
             "options.0.key",
+            "options.0.category",
             "options.1.key",
-            "options.1.value"
+            "options.1.value",
+            "options.1.category"
           ]
         },
         {
@@ -26863,7 +26865,7 @@
           "operation": "session.set_config",
           "payload": {
             "handle": "$ref:started.handle",
-            "key": "reasoning_effort",
+            "key": "effort",
             "value": "high"
           },
           "fields": [
@@ -26886,7 +26888,7 @@
           "operation": "session.set_config",
           "payload": {
             "handle": "$ref:started.handle",
-            "key": "reasoning_effort",
+            "key": "effort",
             "value": "extreme"
           },
           "expect_error": true
@@ -27068,11 +27070,13 @@
           },
           "config": {
             "options.0.key": "model",
-            "options.1.key": "reasoning_effort",
-            "options.1.value": "default"
+            "options.0.category": "model",
+            "options.1.key": "effort",
+            "options.1.value": "default",
+            "options.1.category": "thought_level"
           },
           "config_set": {
-            "option.key": "reasoning_effort",
+            "option.key": "effort",
             "option.value": "high"
           },
           "config_unknown": {
@@ -27081,7 +27085,7 @@
             "error_type": "UnknownOption"
           },
           "config_bad_value": {
-            "error": "invalid value for option 'reasoning_effort'",
+            "error": "invalid value for option 'effort'",
             "code": "invalid_option_value",
             "error_type": "InvalidOptionValue"
           },

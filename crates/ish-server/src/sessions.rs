@@ -447,6 +447,9 @@ impl ServerSessionFactory {
         if let Some(limit) = options.max_output_tokens {
             config.insert("max_output_tokens".into(), json!(limit));
         }
+        if let Some(effort) = build.config.get("effort").filter(|v| *v != "default") {
+            config.insert("reasoning_effort".into(), effort.clone());
+        }
         ish_models::model_backend_from_config(&Value::Object(config), None)
             .map_err(|error| invalid(format!("model configuration: {error}")))
     }
@@ -553,16 +556,16 @@ impl SessionFactory for ServerSessionFactory {
     }
 
     fn config_options(&self) -> Vec<ConfigOption> {
-        vec![ConfigOption {
-            key: "model".into(),
-            name: "Model".into(),
-            description: format!(
-                "Model name for the next turn. Empty uses the session's agent.model, then {DEFAULT_MODEL}."
+        vec![
+            ConfigOption::model(
+                format!(
+                    "Model name for the next turn. Empty uses the session's agent.model, then {DEFAULT_MODEL}."
+                ),
+                "",
+                vec![],
             ),
-            value_type: "string".into(),
-            value: json!(""),
-            allowed_values: Vec::new(),
-        }]
+            ConfigOption::effort("default"),
+        ]
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {

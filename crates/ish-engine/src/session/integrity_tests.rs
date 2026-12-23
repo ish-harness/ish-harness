@@ -357,6 +357,7 @@ impl SessionFactory for Defined {
             value_type: "enum".into(),
             value: json!(self.model),
             allowed_values: self.models.iter().map(|m| json!(m)).collect(),
+            category: None,
         });
         options
     }

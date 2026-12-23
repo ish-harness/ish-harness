@@ -240,6 +240,7 @@ impl SessionFactory for TestFactory {
             value_type: "enum".into(),
             value: json!("medium"),
             allowed_values: vec![json!("low"), json!("medium"), json!("high")],
+            category: None,
         }]
     }
     fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {

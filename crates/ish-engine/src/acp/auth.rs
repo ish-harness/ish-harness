@@ -1,32 +1,14 @@
-//! Sign-in an ACP server offers when its program keeps credentials of its own: the `terminal`
+//! The program's own sign-in over ACP, when it has one: the `terminal`
 //! auth method, `auth/status` with `auth/status_update`, and `logout`.
 
 use super::{require_object, rpc, string_param, RpcError, Server};
 
 use ish_data_plane::acp::jsonrpc;
-pub use ish_data_plane::acp::mapping::TerminalAuth;
 use ish_data_plane::acp::method;
 use ish_data_plane::events::{UiError, UiErrorCode};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-
-/// The program's sign-in. A server without one offers only the `env_var:` methods.
-///
-/// `status` and `logout` run on the blocking pool: a credential store may take its time.
-pub trait SignIn: Send + Sync {
-    /// The interactive sign-in, offered to a client that runs terminal sign-ins.
-    fn terminal(&self) -> TerminalAuth;
-    /// The `auth/status` result: `state` (`authenticated`, `unauthenticated`, `not_required` or
-    /// `unknown`) and `accounts` for display. It never holds a credential.
-    fn status(&self) -> Value;
-    /// Removes what the sign-in stored.
-    fn logout(&self) -> Result<(), String>;
-    /// Whether a turn has what it needs to call the provider.
-    fn signed_in(&self) -> bool {
-        self.status()["state"] != "unauthenticated"
-    }
-}
 
 impl Server {
     /// Answers `authenticate`, `auth/status` or `logout` of a program with a sign-in of its own.

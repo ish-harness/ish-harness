@@ -15,6 +15,8 @@
 //! * the client's `fs` / `terminal` capabilities are used only when `initialize` advertised them.
 
 mod auth;
+#[cfg(test)]
+mod auth_tests;
 mod client;
 mod link;
 mod pump;
@@ -23,7 +25,6 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
-pub use auth::{SignIn, TerminalAuth};
 pub use client::{AcpClientBackend, ANSWER_WAIT};
 pub use link::{Link, MAX_QUEUED_BYTES};
 
@@ -65,8 +66,6 @@ pub struct AcpServerConfig {
     pub stall_limit: Duration,
     /// How long the client has to answer `terminal/kill` and `terminal/output`.
     pub answer_wait: Duration,
-    /// The program's own sign-in, when it has one.
-    pub sign_in: Option<Arc<dyn SignIn>>,
 }
 
 /// The default of [`AcpServerConfig::max_message_bytes`]: room for the largest file the `edit`
@@ -88,7 +87,6 @@ impl AcpServerConfig {
             answer_wait: ANSWER_WAIT,
             max_queued_bytes: MAX_QUEUED_BYTES,
             stall_limit: STALL_LIMIT,
-            sign_in: None,
         };
         config.add_auth_env_names(names);
         config
@@ -408,7 +406,7 @@ const LIST_PAGE: usize = 100;
 type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
 pub(crate) struct Server {
-    sign_in: Option<Arc<dyn SignIn>>,
+    sign_in: Option<Arc<dyn crate::session::SignIn>>,
     /// The sign-in status the client knows of ([`Server::report_auth`]).
     auth_reported: Mutex<Option<Value>>,
     host: SessionHost,
@@ -518,11 +516,11 @@ fn require_object(params: &Value) -> Result<(), RpcError> {
 impl Server {
     fn new(config: AcpServerConfig, link: Link) -> Self {
         Self {
+            sign_in: config.host.factory().sign_in(),
             host: config.host,
             auth_env_names: config.auth_env_names,
             env_lookup: config.env_lookup,
             link,
-            sign_in: config.sign_in,
             auth_reported: Mutex::new(None),
             answer_wait: config.answer_wait,
             caps: Mutex::new(ClientCaps::default()),
