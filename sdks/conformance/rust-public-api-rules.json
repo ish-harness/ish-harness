@@ -1227,6 +1227,14 @@
     },
     {
       "crate": "ish_engine",
+      "source": "blocking.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|session."
+      }
+    },
+    {
+      "crate": "ish_engine",
       "source": "steering.rs",
       "link": {
         "kind": "operation_group",
@@ -1364,6 +1372,30 @@
     {
       "crate": "ish_caps",
       "source": "output_fork.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "session_outputs.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "session_reach.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "confine/",
       "link": {
         "kind": "operation_group",
         "id": "sandbox.|session."
