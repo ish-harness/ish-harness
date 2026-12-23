@@ -132,6 +132,32 @@ PLANTED = [
      "impl Agent {\n    fn schema(&mut self, name: &str) -> Schema {\n        if let Some(hit) = self.schemas.get(name) {\n"
      "            return hit.clone();\n        }\n        let hit = build(name);\n        self.schemas.insert(name.to_string(), hit.clone());\n"
      "        hit\n    }\n}\n"),
+    # ---- the unset value chosen in other shapes: a return, a setter, an arm, a spread
+    ('a decided return under an unset test', 'python', 'DEFAULT', 3, 'def turns(max_turns):\n    if not max_turns:\n        return 20\n    return max_turns\n'),
+    ('a case None arm', 'python', 'DEFAULT', 4, 'def turns(max_turns):\n    match max_turns:\n        case None:\n            return 20\n    return max_turns\n'),
+    ('a decided member beside a spread', 'python', 'DEFAULT', 2, 'def request(r):\n    return {"max_turns": 20, **r}\n'),
+    ('a value chosen where the key is missing', 'python', 'DEFAULT', 5, 'def turns(o):\n    try:\n        n = o["max_turns"]\n    except KeyError:\n        n = 20\n    return n\n'),
+    ('a bounded retry loop', 'python', 'POLICY', 2, 'def call(send):\n    for _ in range(3):\n        try:\n            return send()\n        except OSError:\n            continue\n'),
+    ('a decided member beside a spread', 'typescript', 'DEFAULT', 2, 'function request(o: Options) {\n  return { maxTurns: 20, ...o };\n}\n'),
+    ('a decided return under an unset test', 'typescript', 'DEFAULT', 2, 'function turns(o: Options) {\n  if (o.maxTurns === undefined) return 20;\n  return o.maxTurns;\n}\n'),
+    ('a value assigned where the key is missing', 'typescript', 'DEFAULT', 2, 'function fill(o: Options) {\n  if (!("maxTurns" in o)) o.maxTurns = 20;\n}\n'),
+    ('a case undefined arm', 'typescript', 'DEFAULT', 4, 'function turns(o: Options) {\n  switch (o.maxTurns) {\n    case undefined:\n      return 20;\n  }\n  return o.maxTurns;\n}\n'),
+    ('a wrapped value assigned under a nil test', 'go', 'DEFAULT', 5, 'package ish\n\nfunc run(o *Options) {\n\tif o.MaxTurns == nil {\n\t\to.MaxTurns = Ptr(20)\n\t}\n}\n'),
+    ('a decided return under a nil test', 'go', 'DEFAULT', 5, 'package ish\n\nfunc turns(o *Options) int {\n\tif o.MaxTurns == nil {\n\t\treturn 20\n\t}\n\treturn *o.MaxTurns\n}\n'),
+    ('a zero case of a switch', 'go', 'DEFAULT', 6, 'package ish\n\nfunc turns(o *Options) int {\n\tswitch {\n\tcase o.MaxTurns == 0:\n\t\treturn 20\n\t}\n\treturn o.MaxTurns\n}\n'),
+    ('a decided member of a literal outside a constructor', 'go', 'DEFAULT', 4, 'package ish\n\nfunc run() {\n\tsend(&O{MaxTurns: 20})\n}\n'),
+    ('a null arm of a switch', 'csharp', 'DEFAULT', 3, 'class Calls {\n  int Turns(Options o) {\n    return o.MaxTurns switch { null => 20, var v => v.Value };\n  }\n}\n'),
+    ('a value chosen where there is none', 'csharp', 'DEFAULT', 3, 'class Calls {\n  int Turns(Options o) {\n    return o.MaxTurns.HasValue ? o.MaxTurns.Value : 20;\n  }\n}\n'),
+    ('a decided return under a null test', 'csharp', 'DEFAULT', 3, 'class Calls {\n  int Turns(Options o) {\n    if (o.MaxTurns is null) return 20;\n    return o.MaxTurns.Value;\n  }\n}\n'),
+    ('a setter call under a null test', 'java', 'DEFAULT', 3, 'class Calls {\n  void run(Options o) {\n    if (o.getMaxTurns() == null) o.setMaxTurns(20);\n  }\n}\n'),
+    ('a with call in the unset arm', 'java', 'DEFAULT', 3, 'class Calls {\n  Options run(Options o) {\n    return o.getMaxTurns() == null ? o.withMaxTurns(20) : o;\n  }\n}\n'),
+    ('a decided return under a null test', 'java', 'DEFAULT', 3, 'class Calls {\n  int turns(Options o) {\n    if (o.maxTurns == null) return 20;\n    return o.maxTurns;\n  }\n}\n'),
+    ('a put where the key is missing', 'java', 'DEFAULT', 3, 'class Calls {\n  void run(ObjectNode n) {\n    if (!n.has("max_turns")) n.put("max_turns", 20);\n  }\n}\n'),
+    ('a value assigned where the member is none', 'rust', 'DEFAULT', 3, 'fn fill(o: &mut Options) {\n    if o.max_turns.is_none() {\n        o.max_turns = Some(20);\n    }\n}\n'),
+    ('an or fallback', 'rust', 'DEFAULT', 2, 'fn turns(o: &Options) -> Option<u32> {\n    o.max_turns.or(Some(20))\n}\n'),
+    ('an if let with a decided else', 'rust', 'DEFAULT', 2, 'fn turns(o: &Options) -> u32 {\n    if let Some(turns) = o.max_turns { turns } else { 20 }\n}\n'),
+    ('a wildcard arm of an option match', 'rust', 'DEFAULT', 4, 'fn turns(o: &Options) -> u32 {\n    match o.max_turns {\n        Some(turns) => turns,\n        _ => 20,\n    }\n}\n'),
+    ('a let else that returns a value', 'rust', 'DEFAULT', 2, 'fn turns(o: &Options) -> u32 {\n    let Some(turns) = o.max_turns else { return 20 };\n    turns\n}\n'),
 ]
 
 
@@ -170,6 +196,10 @@ QUIET = [
                "    def handler(self, request):\n        return self._handlers.get(request)\n"),
     # a text replaced by what the caller gave, and a comparison without respelling, rewrite nothing
     ("python", "def render(text, name, value):\n    return text.replace(name, value)\n"),
+    # a catalogue code or message is Rust's word, not a value of the SDK's; JSON's own null and a rendering of the input choose nothing
+    ("go", "package ish\n\nfunc fail(err error) error {\n\treturn &Failure{Code: \"encode_failed\", Cause: err}\n}\n"),
+    ("csharp", "class W {\n  string Encode(object? value) {\n    return value is null ? \"null\" : Write(value);\n  }\n}\n"),
+    ("csharp", "class W {\n  string Payload(string subject, string? name) {\n    return name is null ? $\"{subject}\" : $\"{subject} {name}\";\n  }\n}\n"),
 ]
 
 

@@ -290,8 +290,66 @@ class Source:
             return False
         return any(SCREAMING.match(part) or (canon(part).startswith("default") and len(canon(part)) > len("default")) for part in parts[-2:])
 
+    def member_of(self, operand: str) -> str:
+        """The member of the description an operand reads (`o.maxTurns`, `getMaxTurns()`, `o["max_turns"]`, `self.max_turns`), else ""."""
+        keyed = re.search(r"""(?:\[\s*["'](\w+)["']\s*\]|\.get\(\s*["'](\w+)["']\s*\))$""", operand)
+        if keyed:
+            name = keyed.group(1) or keyed.group(2)
+        else:
+            operand = re.sub(r"(?:\.(?:Value|unwrap\(\)|get\(\))|[!?])+$", "", operand.lstrip("*&"))
+            found = re.search(r"(\w+)(\(\))?$", operand)
+            name = found.group(1) if found else ""
+            if found and found.group(2):
+                name = re.sub(r"^get_?(?=\w)", "", name)
+        return name if self.is_member(name) else ""
+
+    def unset_branches(self, condition) -> dict[str, str]:
+        """branch ("then" / "else") -> the member that is unset when that branch runs."""
+        tested = squeeze(text_of(condition)) if condition is not None else ""
+        out: dict[str, str] = {}
+        for operand, branch in unset_operands(tested):
+            member = self.member_of(operand)
+            if member:
+                out.setdefault(branch, member)
+        return out
+
+    def chosen(self, branch) -> list:
+        """(node, what) for every value a branch that runs for an unset member chooses: returned, assigned to a member, set by a setter,
+        a `with` or a `put`, or the branch's own value."""
+        out = []
+        for node in descendants(branch, stop=CALLABLES | IFS):
+            if node.type in RETURNS:
+                value = node.named_children[0] if node.named_children else None
+                if value is not None and self.decided(value, truth=False):
+                    out.append((node, "a value returned where a member is unset"))
+            elif node.type in ASSIGNMENTS and operator_of(node) in ("=", ""):
+                left, right = sides(node)
+                if left is not None and right is not None and self.member_of(squeeze(text_of(left))) and self.decided(right):
+                    out.append((node, "a value assigned where a member is unset"))
+            elif node.type in CALLS and self.sets_member(node):
+                out.append((node, "a value set where a member is unset"))
+        value = branch
+        while value is not None and value.type in ("else_clause", "block", "expression_statement") and value.named_children:
+            value = value.named_children[-1]
+        if value is not None and self.decided(value, truth=False) and not renders_input(value):
+            out.append((value, "a value chosen when a member is absent"))
+        return out
+
+    def sets_member(self, call) -> bool:
+        name, _ = callee(self.lang, call)
+        given = arguments(call)
+        setter = re.match(r"(?:set|with|Set|With)_?([A-Za-z]\w*)$", name)
+        if setter and len(given) == 1 and given[0] is not None:
+            return self.is_member(setter.group(1)) and self.decided(given[0])
+        if re.match(r"(?:put|set|add|insert|Add|Set|Put)$", name) and len(given) == 2 and given[0] is not None and given[1] is not None:
+            key = re.fullmatch(r"""["'](\w+)["'](?:\.\w+\(\))?""", text_of(given[0]))
+            return bool(key) and self.is_member(key.group(1)) and self.decided(given[1])
+        return False
+
     def decided(self, node, constants: bool = True, truth: bool = True) -> bool:
-        """Whether the expression is a value the SDK decides: a number other than zero, a text that is not empty, `true`, a named constant."""
+        """Whether the expression is a value the SDK decides: a number other than zero, a text that is not empty, `true`, a named constant;
+        looked at through one-argument wrappers."""
+        node = handed_on(self.lang, node)
         return nonzero_number(node) or filled_string(node) or (truth and is_true(node)) or (constants and self.named_constant(node))
 
     def is_member(self, name: str) -> bool:
@@ -330,6 +388,123 @@ def arguments(call) -> list:
             child = child.child_by_field_name("value") or child
         out.append(unwrap(child))
     return out
+
+
+# calls that only hand their one argument on (`Some(20)`, `Ptr(20)`, `Optional.of(20)`), and the no-argument conversions of a literal
+WRAPPING_CALL = re.compile(r"^(?:Some|Ok|Ptr|ptr|PtrTo|of|Of|ofNullable|valueOf|from|boxed|Box)$")
+CONVERSION_CALL = re.compile(r"^(?:into|to_string|to_owned)$")
+
+
+def handed_on(lang: str, node):
+    """The expression a value stands for, looked at through one-argument wrappers and address-of."""
+    while node is not None:
+        node = unwrap(node)
+        if node is None:
+            return node
+        if node.type == "unary_expression" and text_of(node).startswith("&") and node.named_children:
+            node = node.named_children[-1]
+        elif node.type in CALLS:
+            name, _ = callee(lang, node)
+            given = arguments(node)
+            function = node.child_by_field_name("function")
+            if WRAPPING_CALL.match(name) and len(given) == 1:
+                node = given[0]
+            elif CONVERSION_CALL.match(name) and not given and function is not None and function.type == "field_expression":
+                node = function.child_by_field_name("value")
+            else:
+                return node
+        else:
+            return node
+    return node
+
+
+# one operand of a condition: a name, a field, an element or a getter's answer
+CHAIN = r"""[*&]?[A-Za-z_]\w*(?:(?:\?\.|\.|::|->)\w+(?:\(\))?|\[[^\[\]]*\]|\.get\(\s*["']\w+["']\s*\)|!(?!=)|\?(?!\.))*"""
+ABSENT = r"""(?:None|null|undefined|nil|0(?:\.0)?|""|'')"""
+# (pattern of one atom of a condition, the branch that runs when the operand it names is unset)
+UNSET_ATOMS = (
+    (rf"(?P<x>{CHAIN})\s*(?:===?|\bis\b(?!\s+not\b))\s*{ABSENT}", "then"),
+    (rf"{ABSENT}\s*===?\s*(?P<x>{CHAIN})", "then"),
+    (rf"(?P<x>{CHAIN})\s*(?:!==?|\bis\s+not\b)\s*{ABSENT}", "else"),
+    (rf"{ABSENT}\s*!==?\s*(?P<x>{CHAIN})", "else"),
+    (rf"(?P<x>{CHAIN})\.(?:is_none|is_empty|isEmpty|isBlank)\(\)", "then"),
+    (rf"(?P<x>{CHAIN})\.(?:is_some\(\)|HasValue|isPresent\(\))", "else"),
+    (rf"(?:\w+\.)?IsNullOr(?:Empty|WhiteSpace)\((?P<x>{CHAIN})\)", "then"),
+    (rf"""["'](?P<key>\w+)["']\s*not\s+in\b.*""", "then"),
+    (rf"""["'](?P<key>\w+)["']\s*in\b.*""", "else"),
+    (rf"""{CHAIN}\.(?:has|containsKey|ContainsKey|contains_key|hasOwnProperty|TryGetValue|TryGetProperty)\(\s*["'](?P<key>\w+)["'].*\)""", "else"),
+    (rf"(?P<x>{CHAIN})", "else"),
+)
+
+
+def split_condition(text: str) -> list[str]:
+    """The operands of the `or` / `and` chain of a condition, outside any parentheses."""
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        c = text[i]
+        depth += c in "([{"
+        depth -= c in ")]}"
+        joined = re.match(r"\|\||&&|(?<=\W)(?:or|and)(?=\W)", text[i:]) if depth == 0 and i else None
+        if joined:
+            parts.append(text[start:i])
+            i += len(joined.group(0))
+            start = i
+        else:
+            i += 1
+    parts.append(text[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def unset_operands(condition: str) -> list[tuple[str, str]]:
+    """(operand, branch) for every operand the condition tests for being unset: the branch is the one that runs when it is."""
+    out = []
+    for atom in split_condition(condition):
+        flipped = False
+        while True:
+            negated = re.match(r"(?:!(?!=)|not\b)\s*(.*)$", atom, re.S)
+            grouped = atom.startswith("(") and atom.endswith(")")
+            if negated:
+                atom, flipped = negated.group(1).strip(), not flipped
+            elif grouped:
+                atom = atom[1:-1].strip()
+            else:
+                break
+        inner = split_condition(atom)
+        if len(inner) > 1:
+            found = unset_operands(atom)
+        else:
+            found = []
+            for pattern, branch in UNSET_ATOMS:
+                matched = re.fullmatch(pattern, atom, re.S)
+                if matched:
+                    named = matched.groupdict()
+                    found = [(named.get("x") or "." + named["key"], branch)]
+                    break
+        out.extend((operand, {"then": "else", "else": "then"}[branch] if flipped else branch) for operand, branch in found)
+    return out
+
+
+@cache
+def catalogue_words(root: Path) -> frozenset:
+    """The codes and messages of the error catalogue: an SDK that writes one refers to Rust's text (ERR-CODE and ERR-TEXT judge
+    where), it chooses no value."""
+    words: set = set()
+    try:
+        codes = json.loads((root / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))
+        words |= set(codes.get("codes", {})) | set(codes.get("host_codes", {}))
+        host = json.loads((root / "sdks/generator/describe/api.json").read_text(encoding="utf-8")).get("errors", {}).get("host", {})
+    except (OSError, ValueError):
+        return frozenset(words)
+    for name, entry in host.items():
+        words.add(name)
+        if isinstance(entry, dict):
+            words |= {entry[k] for k in ("code", "message") if k in entry}
+    return frozenset(words)
+
+
+def renders_input(node) -> bool:
+    """Whether the expression writes out what it was given: a text with interpolations, or the absent marker of JSON itself."""
+    return text_of(node).strip("\"'`") == "null" or any(d.type in ("interpolation", "template_substitution") for d in descendants(node, stop=CALLABLES))
 
 
 def descendants(node, stop=frozenset()):
@@ -448,6 +623,83 @@ def cache_stores(lang: str, function) -> list[tuple[str, object]]:
 
 
 
+def unset_branch_nodes(source: "Source", node) -> list:
+    """(member, branch) for every branch under `node` that runs when a member is unset: of an `if`, a conditional expression, a
+    switch or a match, an `if let` and a `let else`."""
+    kind, lang = node.type, source.lang
+    out: list = []
+    if kind in IFS or kind == "elif_clause" or kind in CONDITIONALS:
+        named = node.named_children
+        condition = node.child_by_field_name("condition") or (named[1] if lang == "python" and len(named) == 3 else named[0] if named else None)
+        if condition is None:
+            return out
+        if lang == "python" and kind == "conditional_expression" and len(named) == 3:
+            branches = {"then": named[0], "else": named[2]}
+        elif kind in CONDITIONALS:
+            arms = [c for c in named if not same(c, condition)]
+            branches = dict(zip(("then", "else"), arms))
+        else:
+            branches = {"then": node.child_by_field_name("consequence") or node.child_by_field_name("body") or (named[1] if len(named) > 1 else None),
+                        "else": node.child_by_field_name("alternative")}
+        if condition.type == "let_condition":
+            pattern, value = condition.child_by_field_name("pattern"), condition.child_by_field_name("value")
+            member = source.member_of(squeeze(text_of(value))) if value is not None else ""
+            tested = {"else": member} if member and pattern is not None and text_of(pattern).startswith("Some") else {}
+        else:
+            tested = source.unset_branches(condition)
+        out.extend((member, branches[side]) for side, member in tested.items() if branches.get(side) is not None)
+    elif kind == "let_declaration" and node.child_by_field_name("alternative") is not None:
+        pattern, value = node.child_by_field_name("pattern"), node.child_by_field_name("value")
+        member = source.member_of(squeeze(text_of(value))) if value is not None else ""
+        if member and pattern is not None and text_of(pattern).startswith("Some"):
+            out.append((member, node.child_by_field_name("alternative")))
+    elif kind == "match_expression":
+        subject, body = node.child_by_field_name("value"), node.child_by_field_name("body")
+        arms = [a for a in (body.named_children if body is not None else []) if a.type == "match_arm"]
+        patterns = [text_of(a.child_by_field_name("pattern")).strip() for a in arms]
+        member = source.member_of(squeeze(text_of(subject))) if subject is not None else ""
+        if member and any(p.startswith("Some") for p in patterns):
+            out.extend((member, a.child_by_field_name("value")) for a, p in zip(arms, patterns) if p in ("_", "None"))
+    elif kind == "match_statement":
+        subject = node.child_by_field_name("subject")
+        member = source.member_of(squeeze(text_of(subject))) if subject is not None else ""
+        if member:
+            for case in descendants(node, stop=CALLABLES):
+                if case.type == "case_clause" and re.match(r"case\s+None\b", text_of(case)):
+                    out.append((member, case.child_by_field_name("consequence")))
+    elif kind == "switch_statement" and lang == "typescript":
+        subject, body = node.child_by_field_name("value"), node.child_by_field_name("body")
+        member = source.member_of(squeeze(text_of(subject)).strip("()")) if subject is not None else ""
+        if member and body is not None:
+            for case in body.named_children:
+                value = case.child_by_field_name("value")
+                if value is not None and text_of(value) in ("undefined", "null"):
+                    out.extend((member, statement) for statement in case.named_children if not same(statement, value))
+    elif kind == "expression_switch_statement":
+        subject = node.child_by_field_name("value")
+        member = source.member_of(squeeze(text_of(subject))) if subject is not None else ""
+        for case in node.named_children:
+            if case.type != "expression_case":
+                continue
+            value = case.child_by_field_name("value")
+            tests = [text_of(v) for v in (value.named_children if value is not None else [])]
+            if member and any(re.fullmatch(ABSENT, t) for t in tests):
+                out.append((member, case))
+            elif subject is None:
+                for test in tests:
+                    for operand, side in unset_operands(squeeze(test)):
+                        if side == "then" and source.member_of(operand):
+                            out.append((source.member_of(operand), case))
+    elif kind == "switch_expression" and lang == "csharp":
+        named = node.named_children
+        member = source.member_of(squeeze(text_of(named[0]))) if named else ""
+        if member:
+            for arm in named[1:]:
+                if arm.type == "switch_expression_arm" and len(arm.named_children) >= 2 and text_of(arm.named_children[0]) == "null":
+                    out.append((member, arm.named_children[-1]))
+    return [(member, branch) for member, branch in out if branch is not None]
+
+
 def scan(lang: str, text: str, root: Path = ROOT) -> list[tuple[str, int, str]]:
     """(rule, line, what) for every decision the syntax tree of `text` shows."""
     source = Source(lang, text, root)
@@ -558,6 +810,39 @@ def scan(lang: str, text: str, root: Path = ROOT) -> list[tuple[str, int, str]]:
                                 any(re.search(re.escape(target) + r"\)? ?" + p, tested) for p in UNSET_TEST[:2])
                                 or re.search(r"(?:!|\bnot )\(?" + re.escape(target), tested) or any(re.search(p + r"\(?" + re.escape(target), tested) for p in UNSET_TEST[2:])):
                             add("DEFAULT", inner, f"a value assigned when `{text_of(left)}` is unset")
+        # ---- DEFAULT: what a branch chooses when a member is unset
+        for branch, what_node in unset_branch_nodes(source, node):
+            for found, what in source.chosen(what_node):
+                add("DEFAULT", found, what)
+        # ---- DEFAULT: a decided member beside a spread (the caller's members and one of the SDK's own)
+        if kind in ("dictionary", "object", "field_initializer_list") and any(c.type in ("dictionary_splat", "spread_element", "base_field_initializer") for c in node.named_children):
+            for entry in node.named_children:
+                if entry.type in ("pair", "field_initializer") and len(entry.named_children) >= 2:
+                    key = text_of(entry.named_children[0]).strip("\"'")
+                    if source.is_member(key) and source.decided(entry.named_children[-1]):
+                        add("DEFAULT", entry, f"a value of member `{key}` beside a spread")
+        # ---- DEFAULT: a member of a literal whose address is taken (Go)
+        if lang == "go" and kind == "unary_expression" and text_of(node).startswith("&") and node.named_children and node.named_children[-1].type == "composite_literal":
+            body = node.named_children[-1].child_by_field_name("body")
+            for entry in (body.named_children if body is not None else []):
+                if entry.type == "keyed_element" and len(entry.named_children) >= 2:
+                    key = last_name(entry.named_children[0])
+                    value = entry.named_children[-1]
+                    if source.is_member(key) and source.decided(value) and text_of(unwrap(value)).strip('"`') not in catalogue_words(root):
+                        add("DEFAULT", entry, f"a value of member `{key}`")
+        # ---- DEFAULT: what a missing key is replaced by
+        if kind == "except_clause" and re.match(r"except\s*\(?[\w\s,.]*\bKeyError\b", text_of(node)):
+            for inner in descendants(node, stop=CALLABLES):
+                if inner.type == "assignment" and inner.child_by_field_name("right") is not None and source.decided(inner.child_by_field_name("right"), truth=False):
+                    add("DEFAULT", inner, "a value chosen when a key is missing")
+                if inner.type in RETURNS and inner.named_children and source.decided(inner.named_children[0], truth=False):
+                    add("DEFAULT", inner, "a value chosen when a key is missing")
+        # ---- POLICY: a bounded retry
+        if lang == "python" and kind == "for_statement":
+            over, body = node.child_by_field_name("right"), node.child_by_field_name("body")
+            if over is not None and over.type == "call" and callee(lang, over)[0] == "range" and body is not None and any(
+                    nonzero_number(a) or source.named_constant(a) for a in arguments(over)) and any(d.type == "try_statement" for d in descendants(body, stop=CALLABLES)):
+                add("POLICY", node, "a number of attempts the SDK chooses")
         # ---- calls
         if kind in CALLS:
             name, whole = callee(lang, node)
@@ -568,6 +853,8 @@ def scan(lang: str, text: str, root: Path = ROOT) -> list[tuple[str, int, str]]:
                 candidates = values[:1] if first_only else values[2:] if name == "getattr" else values[1:] if name in ("getOrDefault", "setdefault", "requireNonNullElse", "requireNonNullElseGet") else values
                 if any(v is not None and source.decided(v, truth=not first_only) for v in candidates):
                     add("DEFAULT", node, "a fallback value")
+            if lang == "rust" and name == "or" and any(a is not None and source.decided(a, truth=False) for a in given):
+                add("DEFAULT", node, "a fallback value")
             if CLAMP_CALL.match(name) and any(nonzero_number(a) or source.named_constant(a) for a in given):
                 add("POLICY", node, "a limit the SDK chooses")
             if (WAIT_CALL.match(name) or DURATION_CALL.match(name)) and any(

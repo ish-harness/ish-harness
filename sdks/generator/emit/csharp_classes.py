@@ -646,7 +646,7 @@ class ClassesMixin:
         for p in c.get("close_properties", []):
             pr = self.fld(p["response"], p["field"])
             out.append(f"    /// <summary>`{p['field']}` of Rust's answer to the close; none before it, and when it holds none.</summary>\n"
-                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseAnswer is {{ }} answer ? Codec.Decode<Ish.Harness.Types.{p['response']}>(answer).{member(pr['name'], p['response'])} : null;\n    }}\n\n")
+                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseAnswer.HasValue ? Codec.Decode<Ish.Harness.Types.{p['response']}>(_cell.CloseAnswer.Value).{member(pr['name'], p['response'])} : null;\n    }}\n\n")
         if closable:
             out.append(self.close_cs(name, noop=ckind == "borrowed" or not has_handle))
         for m in c["methods"]:
