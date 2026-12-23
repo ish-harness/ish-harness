@@ -1376,6 +1376,35 @@ fn a_look_up_whose_time_is_up_goes_on_without_gaps() {
     assert_eq!(step_by_step(&store, &ask).0, whole.hits);
 }
 
+/// A look-up that took all its time leaves the texts theirs, and is not made again for the next page.
+#[test]
+fn the_texts_are_read_in_their_own_time_and_the_index_is_asked_once() {
+    let store = memory();
+    let _log = Log::new(&store, "s", &state("/w"));
+    fill(&store, SLICE_TEXTS, "needle");
+    fill(&store, 2 * SLICE_TEXTS, "other");
+    let mut ask = SearchQuery {
+        limit: Some(MAX_HITS),
+        ..query("needle")
+    };
+    let mut slices = 0;
+    let first = store.search_within(AGENT, &ask, &PLAIN, &mut || false, &mut || {
+        slices += 1;
+        true
+    });
+    let first = first.unwrap().unwrap();
+    assert_eq!((first.hits.len(), first.truncated), (MAX_HITS, false));
+    assert!(slices > 1);
+    let next = first.next.unwrap();
+    assert!(next.by_text);
+    assert_eq!(SearchCursor::parse(&next.text()), Some(next));
+    ask.after = Some(next);
+    let last = store.search_within(AGENT, &ask, &PLAIN, &mut || true, &mut || true);
+    let last = last.unwrap().unwrap();
+    assert_eq!(last.hits.len(), SLICE_TEXTS - MAX_HITS);
+    assert!(last.scanned > 0, "the index was asked again");
+}
+
 /// Of the matches that are not on the page not a text is read: one that cannot be read does not
 /// matter there.
 #[test]

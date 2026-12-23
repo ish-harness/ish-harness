@@ -120,17 +120,24 @@ const BEST_FIRST: [MatchKind; 3] = [MatchKind::Title, MatchKind::Prompt, MatchKi
 /// The place of a text's kind in [`BEST_FIRST`].
 const RANK: &str = "CASE d.source WHEN 'title' THEN 0 WHEN 'prompt' THEN 1 ELSE 2 END";
 
+/// Ends the text of a cursor with [`SearchCursor::by_text`].
+const BY_TEXT: &str = ".texts";
+
 /// Hides the secrets that are known in a text.
 pub(crate) type Mask<'a> = &'a dyn Fn(&str) -> String;
 
 /// Where the next page of a search starts, as text `rank.time.text id`: the texts are in the order of
-/// their kinds ([`BEST_FIRST`]), those of one kind from the newest to the oldest.
+/// their kinds ([`BEST_FIRST`]), those of one kind from the newest to the oldest. `.texts` behind it:
+/// [`Self::by_text`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchCursor {
     /// The place of the text's kind in [`BEST_FIRST`].
     pub rank: usize,
     pub time_ms: i64,
     pub doc: i64,
+    /// The page before read the texts themselves, and so does this one: an index that took too long
+    /// once is not asked again for each page.
+    pub by_text: bool,
 }
 
 impl SearchCursor {
@@ -140,20 +147,27 @@ impl SearchCursor {
             rank,
             time_ms: i64::MAX,
             doc: i64::MAX,
+            by_text: false,
         }
     }
 
     fn text(self) -> String {
-        format!("{}.{}.{}", self.rank, self.time_ms, self.doc)
+        let by_text = if self.by_text { BY_TEXT } else { "" };
+        format!("{}.{}.{}{by_text}", self.rank, self.time_ms, self.doc)
     }
 
     fn parse(text: &str) -> Option<Self> {
+        let (text, by_text) = match text.strip_suffix(BY_TEXT) {
+            Some(place) => (place, true),
+            None => (text, false),
+        };
         let (rank, place) = text.split_once('.')?;
         let (time_ms, doc) = place.split_once('.')?;
         Some(Self {
             rank: rank.parse().ok().filter(|rank| *rank < BEST_FIRST.len())?,
             time_ms: time_ms.parse().ok()?,
             doc: doc.parse().ok()?,
+            by_text,
         })
     }
 
@@ -940,6 +954,7 @@ impl StoredText {
             doc: row.get(0)?,
             time_ms: row.get(1)?,
             rank: row.get(2)?,
+            by_text: false,
         })
     }
 
@@ -1522,17 +1537,47 @@ impl SessionStore {
         mask: Mask,
     ) -> Result<Result<SearchPage, QueryError>, StoreError> {
         let started = Instant::now();
-        self.search_while(owner, query, mask, &mut || started.elapsed() < SEARCH_TIME)
+        // the texts get their own time, which starts when they are read: what the index took is
+        // not missing there
+        let mut reading = None;
+        self.search_within(
+            owner,
+            query,
+            mask,
+            &mut || started.elapsed() < SEARCH_TIME,
+            &mut || reading.get_or_insert_with(Instant::now).elapsed() < SEARCH_TIME,
+        )
     }
 
-    /// [`Self::search`], bounded by `go_on`: asked before each step but the first, with the store
-    /// free. One step is always made, so that asking again from `next` comes to an end.
+    /// [`Self::search_within`] with one bound for all.
+    #[cfg(test)]
     fn search_while(
         &self,
         owner: &str,
         query: &SearchQuery,
         mask: Mask,
         go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Result<SearchPage, QueryError>, StoreError> {
+        let go_on = std::cell::RefCell::new(go_on);
+        self.search_within(
+            owner,
+            query,
+            mask,
+            &mut || (*go_on.borrow_mut())(),
+            &mut || (*go_on.borrow_mut())(),
+        )
+    }
+
+    /// [`Self::search`], bounded by `go_on` and, where the texts themselves are read, by `read_on`:
+    /// asked before each step but the first, with the store free. One step is always made, so that
+    /// asking again from `next` comes to an end.
+    fn search_within(
+        &self,
+        owner: &str,
+        query: &SearchQuery,
+        mask: Mask,
+        go_on: &mut dyn FnMut() -> bool,
+        read_on: &mut dyn FnMut() -> bool,
     ) -> Result<Result<SearchPage, QueryError>, StoreError> {
         let terms = match terms(&query.text) {
             Ok(terms) => terms,
@@ -1541,10 +1586,10 @@ impl SessionStore {
         if query.cwd.as_deref().is_some_and(|cwd| !is_absolute(cwd)) {
             return Ok(Err(QueryError::RelativeFolder));
         }
-        let mut page = self.search_stored(owner, query, &terms, mask, go_on);
+        let mut page = self.search_stored(owner, query, &terms, mask, go_on, read_on);
         if matches!(&page, Err(error) if self.fault(error) == Fault::Index) {
             page = if self.hold(|conn| Ok(self.rebuild(conn)))? {
-                self.search_stored(owner, query, &terms, mask, go_on)
+                self.search_stored(owner, query, &terms, mask, go_on, read_on)
             } else {
                 Ok(SearchPage {
                     truncated: true,
@@ -1562,6 +1607,7 @@ impl SessionStore {
         terms: &[String],
         mask: Mask,
         go_on: &mut dyn FnMut() -> bool,
+        read_on: &mut dyn FnMut() -> bool,
     ) -> Result<SearchPage, StoreError> {
         let caught_up = self.catch_up(owner, mask, go_on)?;
         let from = query.after.unwrap_or(SearchCursor::start(0));
@@ -1593,14 +1639,21 @@ impl SessionStore {
             terms,
             page_size: query.page_size(),
         };
-        let looked_up = if terms.iter().all(|term| is_indexable(term)) {
+        let looked_up = if !from.by_text && terms.iter().all(|term| is_indexable(term)) {
             self.look_up(&search, go_on)?
         } else {
             None
         };
         let mut page = match looked_up {
             Some(page) => page,
-            None => self.scan(&search, go_on)?,
+            None => {
+                let mut page = self.scan(&search, read_on)?;
+                page.next = page.next.map(|next| SearchCursor {
+                    by_text: true,
+                    ..next
+                });
+                page
+            }
         };
         page.truncated |= caught_up == CaughtUp::Blocked;
         Ok(page)
@@ -1826,6 +1879,7 @@ impl SessionHost {
 fn by_session(page: SearchPage, most: usize) -> contract::SearchPage {
     let mut results: Vec<SearchResult> = Vec::new();
     let mut next = page.next;
+    let by_text = page.scanned > 0;
     let mut last = None;
     for hit in page.hits {
         let known = results.iter().position(|r| r.session_id == hit.session_id);
@@ -1846,7 +1900,7 @@ fn by_session(page: SearchPage, most: usize) -> contract::SearchPage {
                 results.len() - 1
             }
         };
-        last = Some(hit.at);
+        last = Some(SearchCursor { by_text, ..hit.at });
         if results[at].matches.len() == SESSION_MATCHES {
             continue;
         }
