@@ -1874,7 +1874,9 @@ mod unix {
                 } else {
                     mem.iter().map(|e| format!("{}@{}", e.pid, e.start)).collect::<Vec<_>>().join(",")
                 };
-                let ex = j.exit.unwrap_or_default();
+                // A job ish ended reports the kill, not what its first process gave: that one may have exited before the
+                // others were killed, and only a subreaper (Linux) reaps it, so elsewhere its status is never seen.
+                let ex = j.signal_sent.map(|s| Exit { code: None, signal: Some(s) }).or(j.exit).unwrap_or_default();
                 let _ = writeln!(
                     s,
                     "JOB id={} pid={} pgid={} start={} state={} code={} signal={} unattributed={} members={} procs={} cmd={}",
@@ -1884,7 +1886,7 @@ mod unix {
                     j.started_ms,
                     if j.exited { "exited" } else { "running" },
                     opt(ex.shown_code()),
-                    opt(j.signal_sent.or(ex.signal)),
+                    opt(ex.signal),
                     j.unattributed as u8,
                     members,
                     procs,

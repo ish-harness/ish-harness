@@ -209,7 +209,13 @@ async fn load_and_end_the_whole_job(
     assert!(listed[0].log_path.is_some(), "{listed:?}");
     assert!(!listed[0].command.is_empty());
     let end = loaded.session.end_job(&listed[0].job_id).await.unwrap();
-    assert!(end.signal.is_some(), "{end:?}");
+    // How a job ended by ish is reported does not depend on who controls it, or on which of its processes still ran.
+    let killed = if cfg!(windows) {
+        (Some(1), Some("TERMINATE"))
+    } else {
+        (Some(137), Some("SIGKILL"))
+    };
+    assert_eq!((end.exit_code, end.signal.as_deref()), killed, "{end:?}");
     wait_for(
         "every process of the job is gone",
         Duration::from_secs(10),
