@@ -1310,7 +1310,7 @@ mod tests {
         let there = Place::System("test keyring");
         assert_eq!(
             store.place("openai_responses", OPENAI).unwrap(),
-            there.clone()
+            Some(there.clone())
         );
         assert_eq!(store.place("gemini", OPENAI).unwrap(), None);
         assert_eq!(
