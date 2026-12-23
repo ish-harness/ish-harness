@@ -336,6 +336,14 @@ class InstallerTest(Base):
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["ish"])
         self.assertEqual((self.bin / "ish").read_bytes(), before)
 
+    def test_refuses_a_folder_named_ish(self):
+        self.release_archive()
+        (self.bin / "ish").mkdir(parents=True)
+        done = self.install()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("ish is a folder", done.stderr)
+        self.assertEqual([p.name for p in self.bin.rglob("*")], ["ish"])
+
 
 if __name__ == "__main__":
     unittest.main()

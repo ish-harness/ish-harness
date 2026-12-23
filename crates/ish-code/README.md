@@ -20,7 +20,7 @@ ish code --help
 ### Released binaries
 
 Each `ish-harness` GitHub release also carries the `ish` binary, so no Rust toolchain is needed. Every archive has a
-`.sha256` file beside it.
+`.sha256` file beside it. `<arch>` is `x86_64` (also for Intel Macs) or `aarch64` (also for Apple silicon and Windows ARM64).
 
 | System | Archive |
 | --- | --- |
@@ -35,12 +35,16 @@ and only then installs `ish` to `~/.local/bin` (`ISH_INSTALL_DIR` changes the fo
 curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/scripts/install_ish.sh | ISH_VERSION=<version> sh
 ```
 
-**Windows.** Download the `.zip` and its `.sha256` from the release page, then in PowerShell:
+If the shell then does not find `ish`, add that folder to your `PATH`; macOS does not have `~/.local/bin` on it by default.
+
+**Windows.** Download the `.zip` and its `.sha256` from the release page, then in PowerShell, in the folder that holds both
+(on ARM64 write `aarch64` for `x86_64`):
 
 ```powershell
 $zip = "ish-<version>-x86_64-pc-windows-msvc.zip"
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne (-split (Get-Content "$zip.sha256"))[0]) { throw "checksum mismatch" }
-Expand-Archive $zip -DestinationPath "$env:LOCALAPPDATA\Programs\ish"
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -eq (-split (Get-Content "$zip.sha256"))[0]) {
+  Expand-Archive $zip -DestinationPath "$env:LOCALAPPDATA\Programs\ish"
+} else { throw "checksum mismatch" }
 ```
 
 Add the folder that holds `ish.exe` (`%LOCALAPPDATA%\Programs\ish\ish-<version>-x86_64-pc-windows-msvc`) to your `PATH`.

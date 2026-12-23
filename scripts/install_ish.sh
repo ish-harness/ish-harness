@@ -99,6 +99,8 @@ main() {
     fi
 
     mkdir -p "$INSTALL_DIR"
+    # mv would put the binary inside a folder of that name and still succeed.
+    [ ! -d "$INSTALL_DIR/ish" ] || fail "$INSTALL_DIR/ish is a folder; move it away or set ISH_INSTALL_DIR"
     PART="$INSTALL_DIR/.ish.install.$$"
     cp "$BIN" "$PART"
     chmod 755 "$PART"
