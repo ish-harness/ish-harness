@@ -22,15 +22,22 @@
 //! own ([`ForkedOutputs`]), and every path in the copy names those. Which files is decided by the
 //! names in what is copied, the conversation, its archives, the log and the ended jobs: a file that
 //! only a turn left out of the copy wrote is named by none of them and is not taken along. They are
-//! brought before the transaction that writes the copy; inside it only what changed meanwhile is
-//! brought, so rows and folders agree when it is committed. Folders whose copy a dying process did
-//! not store are removed when a host next opens the store.
+//! brought before the rows that name them are written: all of them are named by what the source held
+//! when the copying began. Folders whose copy a dying process did not
+//! store are removed when a host next opens the store.
+//!
+//! **A long log.** The copy ends where the source did when the copying began, and is written in
+//! pieces, one short transaction each, so that other sessions go on writing the store meanwhile. The
+//! session's row is written last: until then there is no such session. The copy is marked open while
+//! it is made, so that no process takes its rows for the leftovers of a delete; those of a process
+//! that died are removed as such.
 //!
 //! A turn that runs is not part of any copy: a whole copy ends before its prompt too.
 //!
 //! The conversation before a point is read from its rows: those of a rewritten one stay
 //! ([`SessionStore::history_head`]).
 
+use super::open_mark::OpenMark;
 use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreError};
 use super::{ui_store_error, Session};
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
@@ -45,9 +52,13 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Events copied at a time by [`SessionStore::fork`].
 pub(super) const FORK_PAGE: usize = 512;
+
+/// The bytes of events that one transaction of a copy writes, but for a single longer event.
+const FORK_PIECE_BYTES: usize = 1 << 20;
 
 /// What a copy's title has behind the source's.
 const FORK_SUFFIX: &str = " (fork)";
@@ -366,8 +377,8 @@ fn copy_checkpoints(
 }
 
 impl SessionStore {
-    /// Copy a session under a new id, whole or up to a checkpoint (see the module's description), in
-    /// one transaction: the copy is there complete, or not at all. No host owns it yet.
+    /// Copy a session under a new id, whole or up to a checkpoint (see the module's description):
+    /// the copy is there complete, or not at all. No host owns it yet.
     pub(super) fn fork(
         &self,
         id: &str,
@@ -378,38 +389,37 @@ impl SessionStore {
         let roots = super::open_mark::output_roots(self);
         let kept = roots.each_ref().map(|root| root.as_deref());
         let mut outputs = ForkedOutputs::of_session(id, new_id, self.path(), kept)?;
-        let mut looked = Looked::default();
-        // Bringing files can take long, so it is done before the store is held for the copy.
-        let plan = Self::plan(&self.conn.lock(), id, point)?;
+        // the source as it is now: what it gets from here on is not of the copy
+        let (plan, last) = {
+            let conn = self.conn.lock();
+            // what a writer of another process is just committing is part of the source: wait for it,
+            // and read without holding the lock
+            rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?
+                .commit()?;
+            let tx = conn.unchecked_transaction()?;
+            (
+                Self::plan(&tx, id, point)?,
+                Self::last_sequence_on(&tx, id)?,
+            )
+        };
         let plan = match plan {
             Ok(plan) => plan,
             Err(refused) => return Ok(refused),
         };
-        plan.take_logs(&mut outputs);
-        while looked.page(&self.conn.lock(), id, plan.before, &outputs)? {}
-        outputs.take(&looked.and(&plan.state, &outputs)?)?;
-        #[cfg(test)]
-        tests::files_brought(self);
-
-        let now = Self::now_ms();
-        let conn = self.conn.lock();
-        // State and log are read in the transaction that writes the copy. It takes the write lock first
-        // (waiting up to the busy timeout): a deferred transaction that reads and then writes fails at once
-        // with "database is locked" when another connection commits between the read and the write.
-        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
-        let plan = match Self::plan(&tx, id, point)? {
-            Ok(plan) => plan,
-            Err(refused) => return Ok(refused),
-        };
         let logs = plan.take_logs(&mut outputs);
-        while looked.page(&tx, id, plan.before, &outputs)? {}
-        outputs.take(&looked.and(&plan.state, &outputs)?)?;
         let Plan {
             mut state,
             before,
             epoch,
             jobs,
         } = plan;
+        let before = before.min(last.saturating_add(1));
+        // Bringing files can take long, so it is done before the store is written.
+        let mut looked = Looked::default();
+        while looked.page(&self.conn.lock(), id, before, &outputs)? {}
+        outputs.take(&looked.and(&state, &outputs)?)?;
+        #[cfg(test)]
+        tests::files_brought(self);
         let renames = match outputs.is_empty() {
             true => Renames::default(),
             false => state.rename(&outputs)?,
@@ -417,43 +427,41 @@ impl SessionStore {
         for (job, log) in state.jobs.iter_mut().zip(logs) {
             job.log_path = log;
         }
+
+        // Held until the copy is there or gone again (and given back after `unfinished`).
+        let _mark = OpenMark::take(self, new_id).map_err(|()| taken(new_id))?;
+        if self.exists(new_id)? || self.last_sequence(new_id)? != 0 {
+            return Err(taken(new_id));
+        }
+        let mut unfinished = Unfinished {
+            store: self,
+            id: new_id,
+            keep: false,
+        };
+        let now = Self::now_ms();
+        let copied = self.copy_events((id, new_id), before, &jobs, &outputs, &renames)?;
+        let indexed = self.copy_index((id, new_id), before)?;
+
+        let conn = self.conn.lock();
+        // The write lock first (waiting up to the busy timeout): a deferred transaction that reads and
+        // then writes fails at once with "database is locked" when another connection commits between
+        // the read and the write.
+        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        // a source deleted meanwhile may have taken events and files the copy does not have yet
+        let source = Self::load_state_on(&tx, id)?;
+        if source.is_none_or(|source| source.closed_reason.as_deref() == Some("deleted")) {
+            return Ok(Copied::NoSession);
+        }
         self.insert_session(&tx, new_id, &state, now)?;
         copy_checkpoints(&tx, id, new_id, before, (epoch, state.history.len()))?;
-        // the log is copied a page at a time: it is never held whole
-        let mut last = 0;
-        'pages: loop {
-            let events = Self::events_after_on(&tx, id, last, FORK_PAGE)?;
-            if events.is_empty() {
-                break;
-            }
-            for event in events {
-                if event.sequence >= before {
-                    break 'pages;
-                }
-                last = event.sequence;
-                if jobs.leaves_out(event.sequence) {
-                    continue;
-                }
-                let mut payload = serde_json::to_string(&event.payload)?;
-                if !outputs.is_empty() {
-                    payload = renames.of(&outputs, &payload);
-                }
-                let copy = CoreEvent {
-                    event_id: CoreEvent::event_id_for(new_id, event.sequence),
-                    session_id: new_id.to_string(),
-                    ..event
-                };
-                put_event(&tx, &copy, &payload)?;
-            }
-        }
         let forked = payload(&SessionForked {
             from_session_id: id.to_string(),
             checkpoint_id: point.checkpoint(),
         });
         let forked = CoreEvent {
-            event_id: CoreEvent::event_id_for(new_id, last + 1),
+            event_id: CoreEvent::event_id_for(new_id, copied + 1),
             session_id: new_id.to_string(),
-            sequence: last + 1,
+            sequence: copied + 1,
             kind: kind::SESSION_FORKED.to_string(),
             payload: forked,
             time_ms: now,
@@ -461,10 +469,102 @@ impl SessionStore {
             child_sequence: None,
         };
         put_event(&tx, &forked, &serde_json::to_string(&forked.payload)?)?;
-        self.index_fork(&tx, id, (new_id, &state, now), last + 1)?;
+        self.index_fork(
+            &tx,
+            id,
+            (new_id, &state, now),
+            (before, copied + 1),
+            indexed,
+        )?;
         tx.commit()?;
+        unfinished.keep = true;
         outputs.keep();
         Ok(Copied::Made)
+    }
+
+    /// Write the events of session `id` before event `before` into the log of its copy, a piece at a
+    /// time: the log is never held whole. The sequence of the last one.
+    fn copy_events(
+        &self,
+        (id, new_id): (&str, &str),
+        before: u64,
+        jobs: &LoggedJobs,
+        outputs: &ForkedOutputs,
+        renames: &Renames,
+    ) -> Result<u64, StoreError> {
+        let mut last = 0;
+        loop {
+            let mut events = self.events_after(id, last, FORK_PAGE)?;
+            events.retain(|event| event.sequence < before);
+            let Some(end) = events.last().map(|event| event.sequence) else {
+                return Ok(last);
+            };
+            let texts = events
+                .iter()
+                .map(|event| serde_json::to_string(&event.payload));
+            let texts = texts.collect::<Result<Vec<_>, _>>()?;
+            let mut rows = events.into_iter().zip(texts).peekable();
+            while rows.peek().is_some() {
+                let started = Instant::now();
+                {
+                    let conn = self.conn.lock();
+                    let tx = rusqlite::Transaction::new_unchecked(
+                        &conn,
+                        TransactionBehavior::Immediate,
+                    )?;
+                    let mut bytes = 0;
+                    while bytes < FORK_PIECE_BYTES {
+                        let Some((event, mut text)) = rows.next() else {
+                            break;
+                        };
+                        if jobs.leaves_out(event.sequence) {
+                            continue;
+                        }
+                        if !outputs.is_empty() {
+                            text = renames.of(outputs, &text);
+                        }
+                        bytes += text.len();
+                        let copy = CoreEvent {
+                            event_id: CoreEvent::event_id_for(new_id, event.sequence),
+                            session_id: new_id.to_string(),
+                            ..event
+                        };
+                        put_event(&tx, &copy, &text)?;
+                    }
+                    tx.commit()?;
+                }
+                pause(self, new_id, started)?;
+            }
+            last = end;
+        }
+    }
+
+    /// Give the copy the searched texts of its source, a piece at a time. How many, or `None` when
+    /// the index did not take them.
+    fn copy_index(
+        &self,
+        (id, new_id): (&str, &str),
+        before: u64,
+    ) -> Result<Option<u64>, StoreError> {
+        let (mut after, mut copied) = (0, 0);
+        loop {
+            let started = Instant::now();
+            {
+                let conn = self.conn.lock();
+                let tx =
+                    rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+                let piece = self.index_fork_piece(&tx, (id, new_id), before, after);
+                match piece {
+                    Ok(Some((last, count))) => (after, copied) = (last, copied + count),
+                    Ok(None) => return Ok(Some(copied)),
+                    // the copy is indexed from its own log instead
+                    Err(_) if !tx.is_autocommit() => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                }
+                tx.commit()?;
+            }
+            pause(self, new_id, started)?;
+        }
     }
 
     /// The first `messages` of the conversation's `epoch`.
@@ -568,6 +668,44 @@ impl ForkPoint<'_> {
         match self {
             Self::Whole => None,
             Self::Checkpoint(id) => Some(id.to_string()),
+        }
+    }
+}
+
+/// Between two pieces of a copy: stand back for as long as the piece took, so that a writer of
+/// another process, which only looks now and then, finds the store free.
+fn pause(_store: &SessionStore, _new_id: &str, started: Instant) -> Result<(), StoreError> {
+    #[cfg(test)]
+    tests::piece_copied(_store, _new_id)?;
+    let spent = started.elapsed();
+    std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
+    Ok(())
+}
+
+fn taken(id: &str) -> StoreError {
+    std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!("session {id} is there already"),
+    )
+    .into()
+}
+
+/// The rows of a copy whose session is not stored yet: removed again when this is dropped before
+/// `keep` is set. What cannot be removed now is found later as the leftovers of a delete.
+struct Unfinished<'a> {
+    store: &'a SessionStore,
+    id: &'a str,
+    keep: bool,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        if tests::abandoned() {
+            return;
+        }
+        if !self.keep && self.store.delete_events(self.id).is_ok() {
+            super::open_mark::remove_mark(self.store, self.id);
         }
     }
 }

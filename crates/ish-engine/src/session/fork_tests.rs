@@ -511,6 +511,166 @@ fn a_whole_copy_stops_before_a_compaction_that_runs() {
     assert_eq!(log.store.last_sequence("copy").unwrap(), ended + 1);
 }
 
+// ----- long logs -----
+
+/// A store in a file with a session `s` of `events` chunks of a reply, each about `bytes` long.
+fn long_log(path: &std::path::Path, events: usize, bytes: usize) -> Log {
+    let store = SessionStore::open(path).unwrap();
+    store.create_session("s", &SessionState::default()).unwrap();
+    let owner = SessionOwner {
+        host: HOST.into(),
+        pid: 1,
+        start_token: None,
+    };
+    store.claim("s", &owner, |_| false).unwrap();
+    let mut log = Log { store, last: 0 };
+    log.prompt("needle");
+    for _ in 0..events {
+        log.put("token", json!({"text": "x".repeat(bytes)}));
+    }
+    log.end("end_turn", "answer");
+    log
+}
+
+/// The rows that a session id has in the tables a copy writes.
+fn rows(path: &std::path::Path, id: &str) -> i64 {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    [
+        "ui_sessions WHERE id",
+        "ui_events WHERE session_id",
+        "ui_history WHERE session_id",
+        "ui_checkpoints WHERE session_id",
+        "ui_search_docs WHERE session_id",
+        "ui_search_sessions WHERE session_id",
+    ]
+    .into_iter()
+    .map(|of| {
+        let count = format!("SELECT COUNT(*) FROM {of}=?1");
+        conn.query_row(&count, [id], |row| row.get::<_, i64>(0))
+            .unwrap()
+    })
+    .sum()
+}
+
+/// Between its pieces a copy holds no lock: another process writes without waiting, also in the source,
+/// and the copy ends where the source did when it began.
+#[test]
+fn a_long_copy_is_written_in_pieces_between_which_others_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let last = log.last;
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let written = std::rc::Rc::new(std::cell::Cell::new(Vec::new()));
+    let seen = written.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let tx = "BEGIN IMMEDIATE;
+            INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms)
+            SELECT 's', MAX(sequence) + 1, 'later' || MAX(sequence), 'usage', '{}', 1 FROM ui_events WHERE session_id='s';
+            COMMIT;";
+        let mut pieces = seen.take();
+        // (an end: a copy that follows its source would follow these for ever)
+        if pieces.len() < 8 {
+            other.execute_batch(tx).expect("a second writer does not wait");
+        }
+        pieces.push(store.last_sequence(copy).unwrap());
+        seen.set(pieces);
+        Ok(())
+    })));
+    assert_eq!(
+        log.store.fork("s", "copy", ForkPoint::Whole).unwrap(),
+        Copied::Made
+    );
+    BETWEEN.set(None);
+    let pieces = written.take();
+    // a megabyte of chunks, the chunk that passes it and the short prompt
+    let piece = (FORK_PIECE_BYTES / 100_000 + 2) as u64;
+    let mut reached = 0;
+    for sequence in pieces.iter().copied().take_while(|sequence| *sequence > 0) {
+        assert!(sequence - reached <= piece, "{pieces:?}");
+        reached = sequence;
+    }
+    assert!(pieces.len() >= 4, "{pieces:?}");
+    assert!(log.store.last_sequence("s").unwrap() >= last + 4);
+    assert_eq!(log.store.last_sequence("copy").unwrap(), last + 1);
+    let kinds = log.store.all_events("copy").unwrap();
+    assert_eq!(kinds.last().unwrap().kind, "session_forked");
+    assert!(kinds.iter().all(|event| event.kind != "usage"));
+}
+
+/// A copy that stops in the middle is no session: nothing of it is listed, searched or loaded, and no
+/// row of it stays. What a dead process left goes with the unfinished deletes.
+#[tokio::test]
+async fn a_copy_stopped_in_the_middle_leaves_nothing() {
+    // stopped while the events are copied, and once all of them and the searched texts are
+    for (abandoned, late) in [(false, false), (true, false), (false, true), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        let log = long_log(&path, 40, 100_000);
+        let mut pieces = 0;
+        let stopped = path.clone();
+        BETWEEN.set(Some(Box::new(move |_, copy| {
+            pieces += 1;
+            let stored = rows(&stopped, copy);
+            let conn = rusqlite::Connection::open(&stopped).unwrap();
+            let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+            let texts: i64 = conn.query_row(texts, [copy], |row| row.get(0)).unwrap();
+            if (!late && pieces == 2) || (late && texts > 0) {
+                assert!(stored > 0);
+                // another process that looks for leftovers leaves a copy that runs alone
+                let other = host_at(&stopped, ScriptModel::new(Vec::new()));
+                assert!(other.inner.unfinished(None).unwrap().is_empty());
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                assert_eq!(rows(&stopped, copy), stored, "the running copy was removed");
+                return Err(stop());
+            }
+            Ok(())
+        })));
+        ABANDON.set(abandoned);
+        let failed = log.store.fork("s", "copy", ForkPoint::Whole);
+        ABANDON.set(false);
+        BETWEEN.set(None);
+        assert!(failed.is_err());
+        assert!(!log.store.exists("copy").unwrap());
+        assert_eq!(rows(&path, "copy") > 0, abandoned);
+        let host = host_at(&path, ScriptModel::new(Vec::new()));
+        let listed = host.list_sessions().unwrap();
+        assert!(listed.iter().all(|s| s.session_id != "copy"));
+        assert!(host.load_session("copy", None).await.is_err());
+        for _ in 0..200 {
+            if rows(&path, "copy") == 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            rows(&path, "copy"),
+            0,
+            "abandoned: {abandoned}, late: {late}"
+        );
+    }
+}
+
+/// A source deleted while it is copied gives no copy.
+#[test]
+fn a_source_deleted_while_it_is_copied_gives_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let mut once = false;
+    BETWEEN.set(Some(Box::new(move |store, _| {
+        if !std::mem::replace(&mut once, true) {
+            store.delete_record("s", HOST).unwrap();
+        }
+        Ok(())
+    })));
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!(answer, Copied::NoSession);
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
 // ----- sessions -----
 
 fn host_at(path: &std::path::Path, model: Arc<dyn ModelBackend>) -> SessionHost {
@@ -871,6 +1031,32 @@ pub(super) fn files_brought(store: &SessionStore) {
     }
 }
 
+/// What a test does between two pieces of a copy; an error stops the copy there.
+type Between = Box<dyn FnMut(&SessionStore, &str) -> Result<(), StoreError>>;
+
+thread_local! {
+    static BETWEEN: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
+    /// The copy that stops is left as it is, as by a process that dies.
+    static ABANDON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn piece_copied(store: &SessionStore, new_id: &str) -> Result<(), StoreError> {
+    let Some(mut work) = BETWEEN.take() else {
+        return Ok(());
+    };
+    let answer = work(store, new_id);
+    BETWEEN.set(Some(work));
+    answer
+}
+
+pub(super) fn abandoned() -> bool {
+    ABANDON.get()
+}
+
+fn stop() -> StoreError {
+    std::io::Error::other("stopped here").into()
+}
+
 fn exited(job_id: &str, log: &str) -> JobRecord {
     serde_json::from_value(json!({
         "job_id": job_id, "pid": 1, "command": "serve", "started_at": 1, "state": "exited",
@@ -949,9 +1135,10 @@ fn a_copy_takes_only_the_files_of_the_turns_it_has() {
     assert_eq!(has(&before), [true, false, false]);
 }
 
-/// Files are brought before the store is held; what is stored until then still goes along.
+/// Files are brought before the store is written; what is stored after the copying began is not of the
+/// copy, and neither is a file that only it names.
 #[test]
-fn what_is_new_since_the_files_were_brought_goes_along() {
+fn what_the_source_stores_while_it_is_copied_stays_out() {
     let (source, copy) = (Folders::new(), Folders::new());
     let first = source.put(false, "bash-1.out", "first");
     let second = source.put(false, "bash-2.out", "second");
@@ -976,12 +1163,13 @@ fn what_is_new_since_the_files_were_brought_goes_along() {
         .unwrap();
     assert!(looked.get(), "the first file was not brought before");
     let events = log.store.all_events(&copy.id).unwrap();
-    let texts = events[..2].iter().map(|event| {
-        let path = event.payload["raw_output_path"].as_str().unwrap();
-        assert!(path.contains(&copy.id));
-        std::fs::read_to_string(path).unwrap()
-    });
-    assert_eq!(texts.collect::<Vec<_>>(), ["first", "second"]);
+    let kinds: Vec<_> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds, ["tool_end", "session_forked"]);
+    assert_eq!(log.store.last_sequence(&source.id).unwrap(), 2);
+    let path = events[0].payload["raw_output_path"].as_str().unwrap();
+    assert!(path.contains(&copy.id));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "first");
+    assert!(!copy.path(&copy.id).join("bash-2.out").exists());
 }
 
 #[test]

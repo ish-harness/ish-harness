@@ -67,6 +67,9 @@ curl "$URL/api/sessions/$ID/history?limit=50&before=1200"
 messages, the cost so far and running jobs stay with the source; a job that ended can still be read in the copy. A turn
 that runs, or a compaction, is not copied and goes on.
 
+The copy holds what the source had when the call began. A long log is copied in short pieces, so other
+sessions go on working meanwhile; the new session appears only when all of it is there.
+
 ```python
 copy = session.fork()
 ```

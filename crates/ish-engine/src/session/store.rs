@@ -1242,9 +1242,11 @@ impl SessionStore {
     }
 
     pub fn last_sequence(&self, id: &str) -> Result<u64, StoreError> {
-        let value: Option<i64> = self
-            .conn
-            .lock()
+        Self::last_sequence_on(&self.conn.lock(), id)
+    }
+
+    pub(super) fn last_sequence_on(conn: &Connection, id: &str) -> Result<u64, StoreError> {
+        let value: Option<i64> = conn
             .query_row(
                 "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1",
                 [id],
@@ -1519,12 +1521,14 @@ impl SessionStore {
     }
 
     /// Remove the log and the owner of a session whose record is gone ([`Self::delete_record`]) or
-    /// is a stub.
+    /// is a stub, and all other rows left under its id, as by a copy that was never finished.
     pub fn delete_events(&self, id: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
         tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+        remove_rows(&tx, id)?;
+        self.unindex(&tx, id)?;
         tx.commit()?;
         Ok(())
     }
