@@ -192,7 +192,7 @@ class ClassesMixin:
             params, inits = [], []
             for m in pos:
                 host = m.get("host") or {}
-                p = self.param_sig({"kind": host["kind"], "item": host.get("item"), **m} if host.get("kind") in ("tools", "subagents") else {"kind": "member", **m})
+                p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
                 params.append(f"{p['name']}: {p['sig']}")
                 inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
             if opt:
@@ -236,7 +236,7 @@ class ClassesMixin:
         inits = []
         for m in pos:
             host = m.get("host") or {}
-            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), **m} if host.get("kind") in ("tools", "subagents") else {"kind": "member", **m})
+            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
             params.append(f"{p['name']}: {p['sig']}")
             inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
         positional_names = {ident(m["name"]) for m in pos}
@@ -327,12 +327,19 @@ class ClassesMixin:
             inner = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}", "nested") for m in c["members"] if m.get("wire_parent") == parent and not m.get("host"))
             offers += (f"        let mut nested = serde_json::Map::new();\n{inner}"
                        f"        crate::runtime::offer_plain(&mut members, {json.dumps(parent)}, &nested)?;\n")
-        member = next(m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents"))
+        member = next((m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents")), None)
+        if member:
+            table = (f"        for tool in self.{ident(member['name'])}.iter().flatten() {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n"
+                     "                names.push(name.clone());\n                map.insert(name, handler);\n            }\n        }\n")
+        else:  # named functions, each under its own name
+            rows = ", ".join(f"({json.dumps(m['host']['route'])}, &self.{ident(m['name'])})" for m in c["members"] if m.get("host"))
+            table = (f"        for (name, function) in [{rows}] {{\n            if let Some(handler) = function.clone() {{\n"
+                     "                names.push(name.to_string());\n                map.insert(name.to_string(), handler);\n            }\n        }\n")
         entry = sess["entry"].removeprefix("ish_ffi_")
         return (f"    fn create(&self) -> Result<(String, Json), Error> {{\n        let mut members = serde_json::Map::new();\n{offers}"
                 f"        let mut map: BTreeMap<String, ToolHandler> = BTreeMap::new();\n"
                 f"        let mut names: Vec<String> = Vec::new();\n"
-                f"        for tool in self.{ident(member['name'])}.iter().flatten() {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                names.push(name.clone());\n                map.insert(name, handler);\n            }}\n        }}\n"
+                f"{table}"
                 f"        members.insert({json.dumps(h['names_field'])}.to_string(), serde_json::json!(names));\n"
                 f"        let session = crate::runtime::Session::new(HashMap::new(), Some(ToolHandler::table(map)), true, vec![{json.dumps(sess['close_notice'])}.to_string()]);\n"
                 f"        let response = crate::runtime::open_retained(ish_core::ffi::{sess['entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"

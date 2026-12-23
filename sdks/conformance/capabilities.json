@@ -12,7 +12,7 @@
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
     "abi_version": "6.0",
-    "operation_count": 502,
+    "operation_count": 504,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -378,6 +378,7 @@
       "sandbox.bash",
       "sandbox.create",
       "sandbox.delete",
+      "sandbox.download_files",
       "sandbox.edit",
       "sandbox.edit_file",
       "sandbox.eval_expression",
@@ -392,6 +393,7 @@
       "sandbox.read_file",
       "sandbox.resolve",
       "sandbox.tools",
+      "sandbox.upload_files",
       "sandbox.wasm.execute",
       "sandbox.write",
       "sandbox.write_file",
@@ -3138,9 +3140,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 63147,
-    "public_type_count": 8860,
-    "public_member_count": 32133
+    "api_item_count": 64123,
+    "public_type_count": 8999,
+    "public_member_count": 32613
   },
   "rust_public_api_inventory": {
     "status": "incomplete",

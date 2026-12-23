@@ -40,6 +40,8 @@ class Emitter(ClassesMixin):
 
         params = ", ".join(f"{param(p['name'])}: {one(p['type'])}" for p in sig["params"])
         ret = "void" if sig["returns"] is None else one(sig["returns"])
+        if sig.get("awaitable"):  # called on the event loop for as long as the object lives: an async function serves it as well
+            return f"({params}) => {ret} | Promise<{ret}>"
         return f"({params}) => {'Promise<' + ret + '>' if is_async else ret}"
 
     def tty(self, t: dict) -> str:

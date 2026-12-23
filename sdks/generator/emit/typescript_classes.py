@@ -154,6 +154,10 @@ class ClassesMixin(AgentMixin):
         """The arrow function that gives the internal handler's parameters to the public function (the callback name is dropped)."""
         fn = f"({fn}){'!' if fn.startswith('options?.') else ''}"
         a = "async " if deferred else ""
+        sig = self.d["runtime"]["functions"]["kinds"][signature]
+        if sig.get("typed"):
+            asked, answered = (json.dumps(self.shape_ref(t)) if t else "undefined" for t in (sig["params"][0]["type"], sig["returns"]))
+            return f"typedFunction({fn}, {asked}, {answered})"
         return {
             "tool": f"{a}(_name: string, args: unknown, cancellation: Cancellation) => {fn}(args as JsonObject, cancellation)",
             "tool_stage": f"{a}(_name: string, args: unknown, cancellation: Cancellation) => {fn}(args as JsonObject, cancellation)",
@@ -187,7 +191,7 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
+                "  callWithHandlers, callWithHandlersAsync, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
                 "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withHandle, withHandleAsync, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
@@ -464,10 +468,18 @@ class ClassesMixin(AgentMixin):
         cr = c["creator"]
         sess = cr["session"]
         h = sess["handlers"]
-        host = next(m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents"))
+        host = next((m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents")), None)
         names_field = h["names_field"]
         body = self.creator_request(c, False)
-        body += (f"    const handlers = Object.fromEntries(this.m.{prop(host['name'])}.map((item): [string, ToolHandler] => [item.name, item[HANDLER]()])) as Handlers;\n"
+        if host:
+            table = f"    const handlers = Object.fromEntries(this.m.{prop(host['name'])}.map((item): [string, ToolHandler] => [item.name, item[HANDLER]()])) as Handlers;\n"
+        else:  # named functions, each under its own name
+            table = "    const handlers: Handlers = {};\n"
+            for m in (m for m in c["members"] if m.get("host")):
+                given = f"this.m.{prop(m['name'])}"
+                put = f"handlers[{lit(m['host']['route'])}] = {self.wrap_function({'signature': m['host']['signature']}, given, False)};"
+                table += f"    {put}\n" if m["positional"] else f"    if ({given} !== undefined) {put}\n"
+        body += (table +
                  f"    request[{lit(names_field)}] = namesOf(handlers);\n"
                  f"    const session = new Session(core(), new Map(), tableRoute(handlers), [{lit(cr['close_notice'])}]);\n"
                  f"    const response = retain({lit(cr['completion_entry'])}, request, session) as unknown as {cr['response']};\n"

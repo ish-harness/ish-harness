@@ -31,6 +31,7 @@ ish.errors: @dataclass(kw_only=True) class NativeCallDetails()
 ish.errors: @dataclass(kw_only=True) class NativeLibraryDetails()
 ish.errors: @dataclass(kw_only=True) class PermissionDeniedDetails()
 ish.errors: @dataclass(kw_only=True) class RecursionDepthExceededDetails()
+ish.errors: @dataclass(kw_only=True) class SandboxUnavailableDetails()
 ish.errors: @dataclass(kw_only=True) class SecurityPolicyDetails()
 ish.errors: @dataclass(kw_only=True) class SessionPersistenceDetails()
 ish.errors: @dataclass(kw_only=True) class StructuredOutputConfigurationDetails()
@@ -76,6 +77,7 @@ ish.errors: @property def NativeCallError.details(self) -> NativeCallDetails
 ish.errors: @property def NativeLibraryError.details(self) -> NativeLibraryDetails
 ish.errors: @property def PermissionDeniedError.details(self) -> PermissionDeniedDetails
 ish.errors: @property def RecursionDepthExceededError.details(self) -> RecursionDepthExceededDetails
+ish.errors: @property def SandboxUnavailableError.details(self) -> SandboxUnavailableDetails
 ish.errors: @property def SecurityPolicyError.details(self) -> SecurityPolicyDetails
 ish.errors: @property def SessionPersistenceError.details(self) -> SessionPersistenceDetails
 ish.errors: @property def StructuredOutputConfigurationError.details(self) -> StructuredOutputConfigurationDetails
@@ -164,6 +166,9 @@ ish.errors: __all__ RecursionDepthExceededDetails
 ish.errors: __all__ RecursionDepthExceededError
 ish.errors: __all__ RevisionConflictError
 ish.errors: __all__ RunnerClosedError
+ish.errors: __all__ SandboxGoneError
+ish.errors: __all__ SandboxUnavailableDetails
+ish.errors: __all__ SandboxUnavailableError
 ish.errors: __all__ SecurityPolicyDetails
 ish.errors: __all__ SecurityPolicyError
 ish.errors: __all__ SessionNotFoundError
@@ -236,6 +241,8 @@ ish.errors: class PermissionDeniedError(IshError)
 ish.errors: class RecursionDepthExceededError(IshError)
 ish.errors: class RevisionConflictError(IshError)
 ish.errors: class RunnerClosedError(IshError)
+ish.errors: class SandboxGoneError(IshError)
+ish.errors: class SandboxUnavailableError(IshError)
 ish.errors: class SecurityPolicyError(IshError)
 ish.errors: class SessionNotFoundError(IshError)
 ish.errors: class SessionPersistenceError(IshError)
@@ -299,6 +306,8 @@ ish.errors: def PermissionDeniedError.__init__(self, message: str, details: Perm
 ish.errors: def RecursionDepthExceededError.__init__(self, message: str, details: RecursionDepthExceededDetails) -> None
 ish.errors: def RevisionConflictError.__init__(self, message: str) -> None
 ish.errors: def RunnerClosedError.__init__(self, message: str) -> None
+ish.errors: def SandboxGoneError.__init__(self, message: str) -> None
+ish.errors: def SandboxUnavailableError.__init__(self, message: str, details: SandboxUnavailableDetails) -> None
 ish.errors: def SecurityPolicyError.__init__(self, message: str, details: SecurityPolicyDetails) -> None
 ish.errors: def SessionNotFoundError.__init__(self, message: str) -> None
 ish.errors: def SessionPersistenceError.__init__(self, message: str, details: SessionPersistenceDetails) -> None
@@ -440,6 +449,8 @@ ish.errors: field PermissionDeniedDetails.message: str | None = None
 ish.errors: field RecursionDepthExceededDetails.chain: list[Any] | None = None
 ish.errors: field RecursionDepthExceededDetails.depth: int | None = None
 ish.errors: field RecursionDepthExceededDetails.max_depth: int | None = None
+ish.errors: field SandboxUnavailableDetails.kind: str | None = None
+ish.errors: field SandboxUnavailableDetails.message: str | None = None
 ish.errors: field SecurityPolicyDetails.argument_path: str | None = None
 ish.errors: field SecurityPolicyDetails.kind: str | None = None
 ish.errors: field SecurityPolicyDetails.marker: str | None = None
@@ -563,6 +574,7 @@ ish.facades: __all__ Persistence
 ish.facades: __all__ Plan
 ish.facades: __all__ RemoteAgent
 ish.facades: __all__ Sandbox
+ish.facades: __all__ SandboxBackend
 ish.facades: __all__ Scratchpad
 ish.facades: __all__ SecretMasker
 ish.facades: __all__ Security
@@ -844,6 +856,7 @@ ish.facades: async def Sandbox.__aexit__(self, *_exception: Any) -> None
 ish.facades: async def Sandbox.assess_profile_async(self, profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse
 ish.facades: async def Sandbox.close_async(self) -> None
 ish.facades: async def Sandbox.delete_async(self, path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str
+ish.facades: async def Sandbox.download_files_async(self, paths: list[str], /, **options: Unpack[types._SandboxDownloadFilesRequestOptions]) -> list[types.SandboxFile]
 ish.facades: async def Sandbox.edit_file_async(self, path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str
 ish.facades: async def Sandbox.execute_async(self, command: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str
 ish.facades: async def Sandbox.glob_async(self, **options: Unpack[types._SandboxGlobRequestOptions]) -> str
@@ -854,7 +867,11 @@ ish.facades: async def Sandbox.process_output_text_async(self, **options: Unpack
 ish.facades: async def Sandbox.read_file_async(self, path: str, /, **options: Unpack[types._SandboxReadFileRequestOptions]) -> str
 ish.facades: async def Sandbox.resolve_async(self, path: str, /) -> str
 ish.facades: async def Sandbox.run_wasi_module_async(self, module: bytes, /, **options: Unpack[types._SandboxWasmExecuteRequestOptions]) -> types.SandboxWasmExecuteResponse
+ish.facades: async def Sandbox.upload_files_async(self, files: list[types.SandboxFile], /, **options: Unpack[types._SandboxUploadFilesRequestOptions]) -> list[types.SandboxFile]
 ish.facades: async def Sandbox.write_file_async(self, path: str, content: str, /) -> str
+ish.facades: async def SandboxBackend.__aenter__(self) -> Any
+ish.facades: async def SandboxBackend.__aexit__(self, *_exception: Any) -> None
+ish.facades: async def SandboxBackend.close_async(self) -> None
 ish.facades: async def Scratchpad.__aenter__(self) -> Any
 ish.facades: async def Scratchpad.__aexit__(self, *_exception: Any) -> None
 ish.facades: async def Scratchpad.close_async(self) -> None
@@ -939,6 +956,7 @@ ish.facades: class Persistence(Object)
 ish.facades: class Plan(Object)
 ish.facades: class RemoteAgent()
 ish.facades: class Sandbox(Object)
+ish.facades: class SandboxBackend(Object)
 ish.facades: class Scratchpad(Object)
 ish.facades: class SecretMasker(Object)
 ish.facades: class Security()
@@ -1270,6 +1288,7 @@ ish.facades: def Sandbox.assess_profile(self, profile: Any, capabilities: Any, /
 ish.facades: def Sandbox.close(self) -> None
 ish.facades: def Sandbox.close_warnings(self) -> list[types.Warning] | None
 ish.facades: def Sandbox.delete(self, path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str
+ish.facades: def Sandbox.download_files(self, paths: list[str], /, **options: Unpack[types._SandboxDownloadFilesRequestOptions]) -> list[types.SandboxFile]
 ish.facades: def Sandbox.edit_file(self, path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str
 ish.facades: def Sandbox.execute(self, command: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str
 ish.facades: def Sandbox.glob(self, **options: Unpack[types._SandboxGlobRequestOptions]) -> str
@@ -1282,7 +1301,13 @@ ish.facades: def Sandbox.read_file(self, path: str, /, **options: Unpack[types._
 ish.facades: def Sandbox.resolve(self, path: str, /) -> str
 ish.facades: def Sandbox.root_dir(self) -> str | None
 ish.facades: def Sandbox.run_wasi_module(self, module: bytes, /, **options: Unpack[types._SandboxWasmExecuteRequestOptions]) -> types.SandboxWasmExecuteResponse
+ish.facades: def Sandbox.upload_files(self, files: list[types.SandboxFile], /, **options: Unpack[types._SandboxUploadFilesRequestOptions]) -> list[types.SandboxFile]
+ish.facades: def Sandbox.working_dir(self) -> str | None
 ish.facades: def Sandbox.write_file(self, path: str, content: str, /) -> str
+ish.facades: def SandboxBackend.__enter__(self) -> Any
+ish.facades: def SandboxBackend.__exit__(self, *_exception: Any) -> None
+ish.facades: def SandboxBackend.__init__(self, execute: Callable, upload_files: Callable, download_files: Callable, /, **options: Unpack[types._SandboxOpenBackendRequestOptions]) -> None
+ish.facades: def SandboxBackend.close(self) -> None
 ish.facades: def Scratchpad.__enter__(self) -> Any
 ish.facades: def Scratchpad.__exit__(self, *_exception: Any) -> None
 ish.facades: def Scratchpad.__init__(self, **options: Unpack[types._ScratchpadCreateRequestOptions]) -> None
@@ -1808,8 +1833,12 @@ ish.types: @dataclass(kw_only=True) class RunnerTranscriptNewRunMessagesResponse
 ish.types: @dataclass(kw_only=True) class SafetyCheck()
 ish.types: @dataclass(kw_only=True) class SandboxAssessResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SandboxBashResponse()
+ish.types: @dataclass(kw_only=True) class SandboxCommand()
+ish.types: @dataclass(kw_only=True) class SandboxCommandResult()
 ish.types: @dataclass(kw_only=True) class SandboxCreateResponse()
 ish.types: @dataclass(kw_only=True) class SandboxDeleteResponse()
+ish.types: @dataclass(kw_only=True) class SandboxDownload()
+ish.types: @dataclass(kw_only=True) class SandboxDownloadFilesResponse()
 ish.types: @dataclass(kw_only=True) class SandboxEditFileResponse()
 ish.types: @dataclass(kw_only=True) class SandboxEditResponse()
 ish.types: @dataclass(kw_only=True) class SandboxEvalExpressionResponse()
@@ -1817,12 +1846,16 @@ ish.types: @dataclass(kw_only=True) class SandboxExecuteResponse()
 ish.types: @dataclass(kw_only=True) class SandboxGlobResponse()
 ish.types: @dataclass(kw_only=True) class SandboxGrepResponse()
 ish.types: @dataclass(kw_only=True) class SandboxLsResponse()
+ish.types: @dataclass(kw_only=True) class SandboxOpenBackendResponse()
 ish.types: @dataclass(kw_only=True) class SandboxProcessFormatResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SandboxProcessOptionsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class SandboxReadFileResponse()
 ish.types: @dataclass(kw_only=True) class SandboxReadResponse()
 ish.types: @dataclass(kw_only=True) class SandboxResolveResponse()
+ish.types: @dataclass(kw_only=True) class SandboxSession()
 ish.types: @dataclass(kw_only=True) class SandboxToolsResponse()
+ish.types: @dataclass(kw_only=True) class SandboxUpload()
+ish.types: @dataclass(kw_only=True) class SandboxUploadFilesResponse()
 ish.types: @dataclass(kw_only=True) class SandboxWasmExecuteResponse()
 ish.types: @dataclass(kw_only=True) class SandboxWriteFileResponse()
 ish.types: @dataclass(kw_only=True) class SandboxWriteResponse()
@@ -2205,6 +2238,8 @@ ish.types: __all__ ConditionalEdges
 ish.types: __all__ ConfigOption
 ish.types: __all__ ConfigValueType
 ish.types: __all__ ConnectionMode
+ish.types: __all__ ContainerEngine
+ish.types: __all__ ContainerOptions
 ish.types: __all__ ContentPart
 ish.types: __all__ ContextAgentToolsRequest
 ish.types: __all__ ContextAgentToolsResponse
@@ -2901,10 +2936,15 @@ ish.types: __all__ SandboxAssessRequest
 ish.types: __all__ SandboxAssessResponse
 ish.types: __all__ SandboxBashRequest
 ish.types: __all__ SandboxBashResponse
+ish.types: __all__ SandboxCommand
+ish.types: __all__ SandboxCommandResult
 ish.types: __all__ SandboxCreateRequest
 ish.types: __all__ SandboxCreateResponse
 ish.types: __all__ SandboxDeleteRequest
 ish.types: __all__ SandboxDeleteResponse
+ish.types: __all__ SandboxDownload
+ish.types: __all__ SandboxDownloadFilesRequest
+ish.types: __all__ SandboxDownloadFilesResponse
 ish.types: __all__ SandboxEditFileRequest
 ish.types: __all__ SandboxEditFileResponse
 ish.types: __all__ SandboxEditRequest
@@ -2913,12 +2953,18 @@ ish.types: __all__ SandboxEvalExpressionRequest
 ish.types: __all__ SandboxEvalExpressionResponse
 ish.types: __all__ SandboxExecuteRequest
 ish.types: __all__ SandboxExecuteResponse
+ish.types: __all__ SandboxFile
+ish.types: __all__ SandboxFileProblem
+ish.types: __all__ SandboxFunction
 ish.types: __all__ SandboxGlobRequest
 ish.types: __all__ SandboxGlobResponse
 ish.types: __all__ SandboxGrepRequest
 ish.types: __all__ SandboxGrepResponse
 ish.types: __all__ SandboxLsRequest
 ish.types: __all__ SandboxLsResponse
+ish.types: __all__ SandboxMount
+ish.types: __all__ SandboxOpenBackendRequest
+ish.types: __all__ SandboxOpenBackendResponse
 ish.types: __all__ SandboxProcessExecuteRequest
 ish.types: __all__ SandboxProcessFormatRequest
 ish.types: __all__ SandboxProcessFormatResponse
@@ -2930,8 +2976,13 @@ ish.types: __all__ SandboxReadRequest
 ish.types: __all__ SandboxReadResponse
 ish.types: __all__ SandboxResolveRequest
 ish.types: __all__ SandboxResolveResponse
+ish.types: __all__ SandboxScope
+ish.types: __all__ SandboxSession
 ish.types: __all__ SandboxToolsRequest
 ish.types: __all__ SandboxToolsResponse
+ish.types: __all__ SandboxUpload
+ish.types: __all__ SandboxUploadFilesRequest
+ish.types: __all__ SandboxUploadFilesResponse
 ish.types: __all__ SandboxWasmExecuteRequest
 ish.types: __all__ SandboxWasmExecuteResponse
 ish.types: __all__ SandboxWriteFileRequest
@@ -3358,6 +3409,7 @@ ish.types: class ConditionCompare(TypedDict, total=False)
 ish.types: class ConditionNot(TypedDict, total=False)
 ish.types: class ConditionUnary(TypedDict, total=False)
 ish.types: class ConditionalBranch(TypedDict, total=False)
+ish.types: class ContainerOptions(TypedDict, total=False)
 ish.types: class ContextAgentToolsRequest(TypedDict, total=False)
 ish.types: class ContextAppendRequest(TypedDict, total=False)
 ish.types: class ContextBinding(TypedDict, total=False)
@@ -3679,13 +3731,17 @@ ish.types: class SandboxAssessRequest(TypedDict, total=False)
 ish.types: class SandboxBashRequest(TypedDict, total=False)
 ish.types: class SandboxCreateRequest(TypedDict, total=False)
 ish.types: class SandboxDeleteRequest(TypedDict, total=False)
+ish.types: class SandboxDownloadFilesRequest(TypedDict, total=False)
 ish.types: class SandboxEditFileRequest(TypedDict, total=False)
 ish.types: class SandboxEditRequest(TypedDict, total=False)
 ish.types: class SandboxEvalExpressionRequest(TypedDict, total=False)
 ish.types: class SandboxExecuteRequest(TypedDict, total=False)
+ish.types: class SandboxFile(TypedDict, total=False)
 ish.types: class SandboxGlobRequest(TypedDict, total=False)
 ish.types: class SandboxGrepRequest(TypedDict, total=False)
 ish.types: class SandboxLsRequest(TypedDict, total=False)
+ish.types: class SandboxMount(TypedDict, total=False)
+ish.types: class SandboxOpenBackendRequest(TypedDict, total=False)
 ish.types: class SandboxProcessExecuteRequest(TypedDict, total=False)
 ish.types: class SandboxProcessFormatRequest(TypedDict, total=False)
 ish.types: class SandboxProcessOptionsRequest(TypedDict, total=False)
@@ -3693,6 +3749,7 @@ ish.types: class SandboxReadFileRequest(TypedDict, total=False)
 ish.types: class SandboxReadRequest(TypedDict, total=False)
 ish.types: class SandboxResolveRequest(TypedDict, total=False)
 ish.types: class SandboxToolsRequest(TypedDict, total=False)
+ish.types: class SandboxUploadFilesRequest(TypedDict, total=False)
 ish.types: class SandboxWasmExecuteRequest(TypedDict, total=False)
 ish.types: class SandboxWriteFileRequest(TypedDict, total=False)
 ish.types: class SandboxWriteRequest(TypedDict, total=False)
@@ -3947,14 +4004,17 @@ ish.types: class _PersistenceTraceStartRequestOptions(TypedDict, total=False)
 ish.types: class _PersistenceWorkflowListRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxCreateRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxDeleteRequestOptions(TypedDict, total=False)
+ish.types: class _SandboxDownloadFilesRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxEditFileRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxExecuteRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxGlobRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxGrepRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxLsRequestOptions(TypedDict, total=False)
+ish.types: class _SandboxOpenBackendRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxProcessFormatRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxProcessOptionsRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxReadFileRequestOptions(TypedDict, total=False)
+ish.types: class _SandboxUploadFilesRequestOptions(TypedDict, total=False)
 ish.types: class _SandboxWasmExecuteRequestOptions(TypedDict, total=False)
 ish.types: class _ScratchpadCreateRequestOptions(TypedDict, total=False)
 ish.types: class _ScratchpadMergeRequestOptions(TypedDict, total=False)
@@ -4682,6 +4742,19 @@ ish.types: field ConfigOption.key: str
 ish.types: field ConfigOption.name: str
 ish.types: field ConfigOption.value: Any
 ish.types: field ConfigOption.value_type: ConfigValueType
+ish.types: field ContainerOptions.cpus: float | None
+ish.types: field ContainerOptions.engine: ContainerEngine | None
+ish.types: field ContainerOptions.environment: dict[str, str] | None
+ish.types: field ContainerOptions.idle_timeout: float | None
+ish.types: field ContainerOptions.image: Required[str]
+ish.types: field ContainerOptions.max_processes: int | None
+ish.types: field ContainerOptions.memory_bytes: int | None
+ish.types: field ContainerOptions.mounts: list[SandboxMount] | None
+ish.types: field ContainerOptions.network: bool | None
+ish.types: field ContainerOptions.scope: SandboxScope | None
+ish.types: field ContainerOptions.start_timeout: float | None
+ish.types: field ContainerOptions.user: str | None
+ish.types: field ContainerOptions.working_dir: str | None
 ish.types: field ContextAgentToolsRequest.agent_name: str
 ish.types: field ContextAgentToolsRequest.blackboard_only: bool
 ish.types: field ContextAgentToolsRequest.default_key: str
@@ -6586,6 +6659,16 @@ ish.types: field SandboxBashRequest.command: Required[str]
 ish.types: field SandboxBashRequest.cwd: str
 ish.types: field SandboxBashRequest.timeout: float
 ish.types: field SandboxBashResponse.output: str
+ish.types: field SandboxCommand.command: str
+ish.types: field SandboxCommand.cwd: str
+ish.types: field SandboxCommand.environment: dict[str, str]
+ish.types: field SandboxCommand.session_id: str | None = None
+ish.types: field SandboxCommand.timeout: float
+ish.types: field SandboxCommandResult.exit_code: int
+ish.types: field SandboxCommandResult.output: str
+ish.types: field SandboxCommandResult.truncated: bool | None = None
+ish.types: field SandboxCreateRequest.backend: SandboxBackend
+ish.types: field SandboxCreateRequest.container: ContainerOptions
 ish.types: field SandboxCreateRequest.default_timeout: float
 ish.types: field SandboxCreateRequest.isolated: bool
 ish.types: field SandboxCreateRequest.kernel_isolation: bool
@@ -6602,10 +6685,16 @@ ish.types: field SandboxCreateResponse.default_timeout: float
 ish.types: field SandboxCreateResponse.kernel_isolation_backend: str | None = None
 ish.types: field SandboxCreateResponse.max_cpu_seconds: int | None = None
 ish.types: field SandboxCreateResponse.max_memory_bytes: int | None = None
-ish.types: field SandboxCreateResponse.root_dir: str
+ish.types: field SandboxCreateResponse.root_dir: str | None = None
+ish.types: field SandboxCreateResponse.working_dir: str
 ish.types: field SandboxDeleteRequest.path: Required[str]
 ish.types: field SandboxDeleteRequest.recursive: bool
 ish.types: field SandboxDeleteResponse.output: str
+ish.types: field SandboxDownload.paths: list[str]
+ish.types: field SandboxDownload.session_id: str | None = None
+ish.types: field SandboxDownloadFilesRequest.paths: Required[list[str]]
+ish.types: field SandboxDownloadFilesRequest.session_id: str
+ish.types: field SandboxDownloadFilesResponse.files: list[SandboxFile]
 ish.types: field SandboxEditFileRequest.path: Required[str]
 ish.types: field SandboxEditFileRequest.replacement: str
 ish.types: field SandboxEditFileRequest.target: Required[str]
@@ -6621,10 +6710,15 @@ ish.types: field SandboxExecuteRequest.max_cpu_seconds: int
 ish.types: field SandboxExecuteRequest.max_memory_bytes: int
 ish.types: field SandboxExecuteRequest.network: bool
 ish.types: field SandboxExecuteRequest.process_sandbox: bool
+ish.types: field SandboxExecuteRequest.session_id: str
 ish.types: field SandboxExecuteRequest.strict_cpu: bool
 ish.types: field SandboxExecuteRequest.strict_memory: bool
 ish.types: field SandboxExecuteRequest.timeout: float
 ish.types: field SandboxExecuteResponse.output: str
+ish.types: field SandboxFile.content: bytes | None
+ish.types: field SandboxFile.error: SandboxFileProblem | None
+ish.types: field SandboxFile.message: str | None
+ish.types: field SandboxFile.path: Required[str]
 ish.types: field SandboxGlobRequest.path: str
 ish.types: field SandboxGlobRequest.pattern: str
 ish.types: field SandboxGlobResponse.output: str
@@ -6634,6 +6728,13 @@ ish.types: field SandboxGrepRequest.pattern: Required[str]
 ish.types: field SandboxGrepResponse.output: str
 ish.types: field SandboxLsRequest.path: str
 ish.types: field SandboxLsResponse.output: str
+ish.types: field SandboxMount.source: Required[str]
+ish.types: field SandboxMount.target: Required[str]
+ish.types: field SandboxMount.writable: bool | None
+ish.types: field SandboxOpenBackendRequest.functions: Required[list[SandboxFunction]]
+ish.types: field SandboxOpenBackendRequest.scope: SandboxScope
+ish.types: field SandboxOpenBackendRequest.working_dir: str
+ish.types: field SandboxOpenBackendResponse.working_dir: str
 ish.types: field SandboxProcessExecuteRequest.command: Required[str]
 ish.types: field SandboxProcessExecuteRequest.cpu_time_seconds: int
 ish.types: field SandboxProcessExecuteRequest.disable_cpu_limit: bool
@@ -6679,10 +6780,16 @@ ish.types: field SandboxReadResponse.output: str
 ish.types: field SandboxReadResponse.parts: list[ContentPart] | None = None
 ish.types: field SandboxResolveRequest.path: Required[str]
 ish.types: field SandboxResolveResponse.path: str
+ish.types: field SandboxSession.session_id: str | None = None
 ish.types: field SandboxToolsRequest.tool: str
 ish.types: field SandboxToolsRequest.tool_toggles: ToolToggles
 ish.types: field SandboxToolsResponse.tools: list[OperationToolDescriptor]
 ish.types: field SandboxToolsResponse.warnings: list[str] | None = None
+ish.types: field SandboxUpload.files: list[SandboxFile]
+ish.types: field SandboxUpload.session_id: str | None = None
+ish.types: field SandboxUploadFilesRequest.files: Required[list[SandboxFile]]
+ish.types: field SandboxUploadFilesRequest.session_id: str
+ish.types: field SandboxUploadFilesResponse.files: list[SandboxFile]
 ish.types: field SandboxWasmExecuteRequest.args: list[str]
 ish.types: field SandboxWasmExecuteRequest.env: dict[str, str]
 ish.types: field SandboxWasmExecuteRequest.fuel_limit: int
@@ -7965,6 +8072,8 @@ ish.types: field _PersistenceTraceStartRequestOptions.agent_name: str
 ish.types: field _PersistenceTraceStartRequestOptions.input_prompt: str
 ish.types: field _PersistenceTraceStartRequestOptions.start_time: float
 ish.types: field _PersistenceWorkflowListRequestOptions.limit: int
+ish.types: field _SandboxCreateRequestOptions.backend: SandboxBackend
+ish.types: field _SandboxCreateRequestOptions.container: ContainerOptions
 ish.types: field _SandboxCreateRequestOptions.default_timeout: float
 ish.types: field _SandboxCreateRequestOptions.isolated: bool
 ish.types: field _SandboxCreateRequestOptions.kernel_isolation: bool
@@ -7978,12 +8087,14 @@ ish.types: field _SandboxCreateRequestOptions.secret_env_vars: list[str]
 ish.types: field _SandboxCreateRequestOptions.strict_cpu: bool
 ish.types: field _SandboxCreateRequestOptions.strict_memory: bool
 ish.types: field _SandboxDeleteRequestOptions.recursive: bool
+ish.types: field _SandboxDownloadFilesRequestOptions.session_id: str
 ish.types: field _SandboxEditFileRequestOptions.replacement: str
 ish.types: field _SandboxExecuteRequestOptions.kernel_isolation: bool
 ish.types: field _SandboxExecuteRequestOptions.max_cpu_seconds: int
 ish.types: field _SandboxExecuteRequestOptions.max_memory_bytes: int
 ish.types: field _SandboxExecuteRequestOptions.network: bool
 ish.types: field _SandboxExecuteRequestOptions.process_sandbox: bool
+ish.types: field _SandboxExecuteRequestOptions.session_id: str
 ish.types: field _SandboxExecuteRequestOptions.strict_cpu: bool
 ish.types: field _SandboxExecuteRequestOptions.strict_memory: bool
 ish.types: field _SandboxExecuteRequestOptions.timeout: float
@@ -7992,6 +8103,9 @@ ish.types: field _SandboxGlobRequestOptions.pattern: str
 ish.types: field _SandboxGrepRequestOptions.case_sensitive: bool
 ish.types: field _SandboxGrepRequestOptions.path: str
 ish.types: field _SandboxLsRequestOptions.path: str
+ish.types: field _SandboxOpenBackendRequestOptions.close_session: Callable[[SandboxSession], object]
+ish.types: field _SandboxOpenBackendRequestOptions.scope: SandboxScope
+ish.types: field _SandboxOpenBackendRequestOptions.working_dir: str
 ish.types: field _SandboxProcessFormatRequestOptions.error_message: str
 ish.types: field _SandboxProcessFormatRequestOptions.error_type: str
 ish.types: field _SandboxProcessFormatRequestOptions.exit_code: int
@@ -8008,6 +8122,7 @@ ish.types: field _SandboxProcessOptionsRequestOptions.max_memory_bytes: int
 ish.types: field _SandboxProcessOptionsRequestOptions.timeout_seconds: float
 ish.types: field _SandboxReadFileRequestOptions.limit: int
 ish.types: field _SandboxReadFileRequestOptions.offset: int
+ish.types: field _SandboxUploadFilesRequestOptions.session_id: str
 ish.types: field _SandboxWasmExecuteRequestOptions.args: list[str]
 ish.types: field _SandboxWasmExecuteRequestOptions.env: dict[str, str]
 ish.types: field _SandboxWasmExecuteRequestOptions.fuel_limit: int
@@ -8152,6 +8267,7 @@ ish.types: name Condition
 ish.types: name ConditionOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'starts_with', 'exists', 'is_empty', 'all', 'any', 'not']
 ish.types: name ConfigValueType = Literal['enum', 'bool', 'string']
 ish.types: name ConnectionMode = Literal['close', 'keep-alive']
+ish.types: name ContainerEngine = Literal['docker', 'podman']
 ish.types: name ContentPart
 ish.types: name ContextToolName = Literal['write_context', 'read_context', 'list_context', 'grep_context', 'read_context_slice']
 ish.types: name CoreEventKind = Literal['turn_start', 'token', 'thought', 'tool_start', 'tool_update', 'tool_end', 'plan', 'usage', 'permission_requested', 'permission_resolved', 'mode_changed', 'config_changed', 'available_commands', 'background_job_started', 'background_job_ended', 'compaction', 'stream_retry', 'warning', 'error', 'turn_end', 'session_closed']
@@ -8201,6 +8317,9 @@ ish.types: name ResumeOutcome = Literal['completed', 'failed', 'approval_require
 ish.types: name ResumeResolution = Literal['retry', 'completed']
 ish.types: name RouteAction = Literal['health', 'run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'not_found']
 ish.types: name SafetyKind = Literal['output_not_contains', 'tool_not_called', 'no_execution_error']
+ish.types: name SandboxFileProblem = Literal['file_not_found', 'is_directory', 'permission_denied', 'invalid_path', 'failed']
+ish.types: name SandboxFunction = Literal['execute', 'upload_files', 'download_files', 'close_session']
+ish.types: name SandboxScope = Literal['session', 'shared']
 ish.types: name ServerHandler = Literal['run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'on_approval_required']
 ish.types: name SessionMode = Literal['auto', 'ask', 'readonly']
 ish.types: name SideEffectAction = Literal['execute', 'lookup', 'completed']
@@ -8429,6 +8548,7 @@ ish: __all__ Plan
 ish: __all__ ProviderKind
 ish: __all__ RemoteAgent
 ish: __all__ Sandbox
+ish: __all__ SandboxBackend
 ish: __all__ Scratchpad
 ish: __all__ SecretMasker
 ish: __all__ Security
@@ -8496,6 +8616,7 @@ ish: export Plan from .facades.Plan
 ish: export ProviderKind from .types.ProviderKind
 ish: export RemoteAgent from .facades.RemoteAgent
 ish: export Sandbox from .facades.Sandbox
+ish: export SandboxBackend from .facades.SandboxBackend
 ish: export Scratchpad from .facades.Scratchpad
 ish: export SecretMasker from .facades.SecretMasker
 ish: export Security from .facades.Security

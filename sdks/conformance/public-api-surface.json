@@ -1,51 +1,51 @@
 {
-  "api_item_count": 63147,
+  "api_item_count": 64123,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
-  "public_member_count": 32133,
-  "public_type_count": 8860,
+  "public_member_count": 32613,
+  "public_type_count": 8999,
   "schema_version": 2,
   "sdk_locks": {
     "csharp": {
-      "declarations": 7552,
+      "declarations": 7691,
       "lock": "sdks/generator/api/csharp.txt",
-      "members": 4941,
-      "sha256": "a0515b8a6f79634669b8e2f21a17dc5d51bef92375e0e08c8781f6ca9c2a42a7",
-      "types": 1432
+      "members": 5015,
+      "sha256": "657bcf0ec39ba4848bf77e9cf754f4393517ee0728c254b07b3adca26a6c1d6b",
+      "types": 1454
     },
     "go": {
-      "declarations": 8969,
+      "declarations": 9113,
       "lock": "sdks/generator/api/go.txt",
-      "members": 5440,
-      "sha256": "4f1261c4e5b3ce8f77bd8edabf1eec0fb9838b0da1e051208439b37336a563d4",
-      "types": 1456
+      "members": 5527,
+      "sha256": "bc6d75f390721e952b2c1278025a891ff97a66613a4d4fe81070e9ead6eeb582",
+      "types": 1479
     },
     "java": {
-      "declarations": 17551,
+      "declarations": 17807,
       "lock": "sdks/generator/api/java.txt",
-      "members": 5164,
-      "sha256": "cc40d43f5a93f08098e649abbe2008f9ac206ea8ca3adba399427197e803ed47",
-      "types": 1458
+      "members": 5250,
+      "sha256": "bf0365784dc7a9befe14d555934d0b13590bf1581d4531df44a840a2b62ab93f",
+      "types": 1481
     },
     "python": {
-      "declarations": 8513,
+      "declarations": 8634,
       "lock": "sdks/generator/api/python.txt",
-      "members": 5199,
-      "sha256": "a31a1efa2e5ba9a800c760e9f818281662d5a3e8042df38104350e17965376db",
-      "types": 1598
+      "members": 5267,
+      "sha256": "1ded9fb07c98b6e531ab2a8ea9e5e00d439590f92f65a220f4d1dc4823b55f97",
+      "types": 1623
     },
     "rust": {
-      "declarations": 13746,
+      "declarations": 13954,
       "lock": "sdks/generator/api/rust.txt",
-      "members": 6584,
-      "sha256": "1ae52fcefb139c8997410ad4f20f773a23ccaa623100cd3ff69b180830babf0c",
-      "types": 1458
+      "members": 6681,
+      "sha256": "e2925cda649d9ffdfca4fb5ffb8d6602309b861113d0253abda1a288587f0713",
+      "types": 1481
     },
     "typescript": {
-      "declarations": 6816,
+      "declarations": 6924,
       "lock": "sdks/generator/api/typescript.txt",
-      "members": 4805,
-      "sha256": "b05df4354472785b5618ebd830254269379dd9d130b62e0800aeb2e76390d47b",
-      "types": 1458
+      "members": 4873,
+      "sha256": "fb6a24087e4d90383472ffdb46dbcf6b9124cd19802f34a025daf11b6b3d798b",
+      "types": 1481
     }
   }
 }

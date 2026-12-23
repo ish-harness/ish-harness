@@ -65,7 +65,7 @@ FORBIDDEN_VERBS = {"get_": "no get_ prefix (rule 11)", "remove_": "delete is the
                    "log_": "save is the one verb for storing a record", "record_": "save is the one verb for storing a record"}
 EXEMPT_VERB_METHODS = {("EvalRun", "record_case"), ("Metrics", "record_call"), ("Metrics", "record_error"), ("Persistence", "record_diagnostic"),
                        ("Persistence", "record_commit_latency")}
-PUBLIC_TOP_LEVEL_COUNT = 56
+PUBLIC_TOP_LEVEL_COUNT = 57
 EXTRA_TOP_LEVEL = ["Cancellation", "AgentRunResponse", "StreamEvent", "ModelConfig", "ProviderKind", "ModelChunks"]
 VALUE_TOP_LEVEL = ["Agent", "Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Model", "Trace"]
 ROLE_SUFFIXES = ("Manager", "Handler", "Helper", "Wrapper", "Factory", "Util", "Utils")
@@ -304,8 +304,14 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
         if ce:
             if ce.get("entry") not in entries:
                 err(f"{where}: creator_entry {ce.get('entry')!r} is not an entry point")
+            named = props(entries.get(ce.get("entry"), {}).get("request_schema", {})).get(ce.get("names_member"), {})
+            if ce.get("names_member") and not named:
+                err(f"{where}: creator names_member {ce['names_member']!r} is not a request member")
             for fn in ce.get("functions", []):
-                if fn.get("request_member") not in props(entries.get(ce.get("entry"), {}).get("request_schema", {})):
+                if ce.get("names_member"):  # the request names the functions given; each goes by its own name
+                    if fn.get("name") not in named.get("items", {}).get("enum", []) or not fn.get("signature"):
+                        err(f"{where}: creator function {fn.get('name')!r} is not a name of {ce['names_member']!r}, or has no signature")
+                elif fn.get("request_member") not in props(entries.get(ce.get("entry"), {}).get("request_schema", {})):
                     err(f"{where}: creator function {fn.get('name')!r} request_member {fn.get('request_member')!r} is not a request member")
         for car in c.get("carried", []):
             key = car["key"] if isinstance(car, dict) else car

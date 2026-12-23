@@ -712,14 +712,24 @@ class ClassesMixin:
         req, resp = cr["request"], cr["response"]
         hf = next(f for f in self.T[resp]["fields"] if f["key"] == "handle")
         hm = member(hf["name"], resp)
-        fn = next(m for m in c["members"] if m.get("host"))
+        hosts = [m for m in c["members"] if m.get("host")]
+        fn = hosts[0]
         prop = names[fn["name"]]
         item = "tool" if fn["host"]["kind"] == "tools" else "subagent"
         names_ty = self.fld(req, h["names_field"])["type"]["of"]
+        table = f"        foreach (var {item} in {prop})\n        {{\n            table[{item}.Name] = {item}.Handler();\n        }}\n"
+        if fn["host"].get("route"):  # named functions, each under its own name
+            table = ""
+            for m in hosts:
+                sig, given = self.d["runtime"]["functions"]["kinds"][m["host"]["signature"]], names[m["name"]]
+                call = f"{given}!(Codec.Decode<{self.cs(sig['params'][0]['type'])}>(arguments_))"
+                run = f"Codec.ToElement({call})" if sig["returns"] else f"{{ {call}; return Codec.ToElement(null); }}"
+                put = f"table[{lit(m['host']['route'])}] = ToolHandler.Blocking((name_, arguments_, cancel_) => {run});\n"
+                table += f"        {put}" if m["positional"] else f"        if ({given} != null)\n        {{\n            {put}        }}\n"
         wrap = "n" if names_ty["k"] == "string" else f"new {self.qn(names_ty['name'])}(n)"
         return (f"    internal HandleCell Cell() => _cell;\n\n"
                 f"    private HandleCell Create()\n    {{\n        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, req)}"
-                f"        var table = new Dictionary<string, ToolHandler>();\n        foreach (var {item} in {prop})\n        {{\n            table[{item}.Name] = {item}.Handler();\n        }}\n"
+                f"        var table = new Dictionary<string, ToolHandler>();\n{table}"
                 f"        body[{lit(h['names_field'])}] = table.Keys.Select(n => {wrap}).ToList();\n"
                 f"        var session = new Session(null, ToolHandler.Table(table), true, {lit(cr['close_notice'])});\n"
                 f"        var response = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(cr['completion_entry'])}, Codec.Encode(body), session), session);\n"

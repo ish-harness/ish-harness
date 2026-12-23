@@ -31518,6 +31518,7 @@
               "object",
               "null"
             ],
+            "x-ish-empty-is-a-value": true,
             "title": "ContainerOptions",
             "description": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
             "properties": {
@@ -31667,7 +31668,8 @@
               "string",
               "null"
             ],
-            "description": "Run the tools in a sandbox the application supplies (ish_ffi_sandbox_open_backend). Not together with root_dir, container or the limits and isolation options of a folder."
+            "x-ish-handle": "sandbox_backend",
+            "description": "Run the tools in a sandbox the application supplies. Not together with root_dir, container or the limits and isolation options of a folder."
           }
         },
         "additionalProperties": false
@@ -31811,7 +31813,7 @@
                     "failed",
                     null
                   ],
-                  "title": "SandboxFileError",
+                  "title": "SandboxFileProblem",
                   "description": "Why the file was not read or written; null when it was."
                 },
                 "message": {
@@ -31885,7 +31887,7 @@
                     "failed",
                     null
                   ],
-                  "title": "SandboxFileError",
+                  "title": "SandboxFileProblem",
                   "description": "Why the file was not read or written; null when it was."
                 },
                 "message": {
@@ -31983,7 +31985,7 @@
                     "failed",
                     null
                   ],
-                  "title": "SandboxFileError",
+                  "title": "SandboxFileProblem",
                   "description": "Why the file was not read or written; null when it was."
                 },
                 "message": {

@@ -373,7 +373,7 @@ def split_params(text: str) -> list[str]:
         if ch in "<([{":
             depth += 1
         elif ch in ">)]}":
-            depth -= 1 if not (ch == ">" and cur.endswith("-")) else 0
+            depth -= 1 if not (ch == ">" and cur.endswith(("-", "="))) else 0
         if ch == "," and depth == 0:
             out.append(cur.strip())
             cur = ""

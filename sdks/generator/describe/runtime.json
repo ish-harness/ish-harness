@@ -227,13 +227,248 @@
     ],
     "placeholder": "<redacted>",
     "reviewed_members": {
-      "a typed value whose own debug text hides its secret members": ["AgentSessionOptions.mcp_servers", "EventsDurableMailboxClaimResponse.claim", "HttpServerOpenRequest.options", "ModelConfigResponse.config", "SessionLoadRequest.mcp_servers", "SessionServeHttpRequest.options", "SessionStartRequest.options"],
-      "a message of a protocol or a notice from Rust, not a configuration": ["McpClientCatalogPageRequest.result", "McpClientCatalogRequest.result", "McpClientNotificationRequest.params", "McpClientRequestRequest.params", "McpClientResultRequest.response", "McpClientRouteResponseRequest.response", "McpClientToolTextRequest.result", "McpClientToolsRequest.result", "McpServerDispatchRequest.request", "McpServerHandleRequest.request", "McpTransportCallRequest.params", "McpTransportNotifyRequest.params", "McpTransportRequestRequest.params", "MetricsOnLifecycleRequest.request", "OtelExporterOnLifecycleRequest.request", "StorageCallbackPlanRequest.request"],
-      "a JSON Schema: names, types and descriptions": ["Agent.structured_output_schema", "AgentRunRequest.structured_output_schema", "EvalAssertRequest.expected_output_schema", "EvalCase.expected_output_schema", "EvalCaseRequest.expected_output_schema", "McpResultAction.output_schema", "McpServerCompleteToolRequest.output_schema", "OperationTool.schema", "SchemaMinifyRequest.schema", "SchemaProviderNormalizeRequest.schema", "SecurityMaskerUnmaskNestedHostRequest.tool_schema", "SecurityMaskerUnmaskNestedRequest.tool_schema", "SignatureParameter.annotation", "Tool.output_schema", "Tool.schema", "ToolAcceptsSecretPathRequest.schema", "ToolOpenaiToolRequest.parameters_schema", "ToolSchemaFromSignatureRequest.parameters_schema"],
-      "names, descriptions and schemas of tools and other catalogue entries, or a class's own value; the arguments Rust fixed for a tool's operation are handles and limits": ["Agent.context_host_entries", "Agent.context_tools", "Agent.host_persistence", "Agent.host_subagents", "Agent.tools", "Agent.workflows", "AgentHostRunnerPrepareRequest.tools", "AgentRunRequest.context_host_entries", "AgentRunRequest.context_tools", "AgentRunRequest.host_persistence", "AgentRunRequest.host_subagents", "AgentRunRequest.tools", "AgentRunRequest.workflows", "Fleet.subagents", "HostPrimitive.descriptor", "HttpServer.handlers", "McpServerDispatchRequest.prompts", "McpServerDispatchRequest.resource_templates", "McpServerDispatchRequest.resources", "McpServerDispatchRequest.tools", "McpServerRegisterRequest.descriptor", "Model.tools", "ModelGenerateRequest.tools", "OperationResultTool.base_payload", "OperationTool.base_payload", "SkillsBindToolRequest.tool", "Tool.base_payload", "Tool.inputSchema", "ToolExecutionMetadataNormalizeRequest.descriptor", "ToolNamesValidateRequest.tools"],
-      "a number, flag, id or name that is any-JSON only so that Rust can refuse the wrong type": ["AgentHostRunnerPrepareRequest.max_artifact_retries", "AgentHostRunnerPrepareRequest.max_turns", "AgentHostRunnerPrepareRequest.model_timeout_override", "ApprovalResumeFinishRequest.status", "ApprovalResumeInspectRequest.on_drift", "DocumentIndexReadRequest.end_line", "EvalArtifact.artifact_version", "McpClientRequestRequest.id", "McpClientResultRequest.expected_id", "McpResultAction.id", "McpServerCompleteResultRequest.id", "McpServerCompleteToolRequest.id", "McpServerErrorRequest.id", "McpToolError.kind", "ModelProviderNormalizeRequest.anthropic_prompt_caching", "ModelProviderNormalizeRequest.store", "ModelProviderNormalizeRequest.stream_options_include_usage", "ModelProviderNormalizeRequest.temperature", "WorkflowCallbackStepFinishRequest.status"],
-      "a rule or a profile (policy, sandbox, condition, budget): no member of it takes a credential": ["Agent.data_plane_policy", "Agent.delegation", "AgentHostRunnerPrepareRequest.expected_artifacts", "AgentRunRequest.data_plane_policy", "AgentRunRequest.delegation", "DataPolicySanitizeNestedRequest.opaque_paths", "EnvVerifyRequest.file_hashes", "EvalQualityGateRequest.policy", "HostDescription.ambient_delegation", "SandboxAssessRequest.capabilities", "SandboxAssessRequest.profile", "SandboxWasmExecuteRequest.profile", "SecurityFindForgedSecretRequest.opaque_paths", "SecurityMaskerUnmaskNestedHostRequest.opaque_paths", "SecurityMaskerUnmaskNestedRequest.opaque_paths", "WorkflowConditionBuildRequest.condition", "WorkflowConditionBuildRequest.conditions"],
-      "the caller's own data (a value, an argument, a result, a record), shown as the caller wrote it: a credential in it belongs in a secret member or in SecretMasker": ["A2aMessageCreateRequest.payload", "A2aMessageInput.payload", "AgentResumePlanRequest.snapshot", "AguiEvent.data", "AguiEventSseRequest.data", "AguiEventValidateRequest.data", "AguiStreamEmitRequest.data", "ApprovalActionsIndexRequest.arguments", "ApprovalResumePersistReapprovalRequest.inherited_source_data", "ApprovalResumePersistReapprovalRequest.source_data", "ApprovalResumeSessionSettleRequest.inherited_source_data", "ApprovalResumeSessionSettleRequest.source_data", "ApprovalResumeSettleRequest.inherited_source_data", "ApprovalResumeSettleRequest.source_data", "AsyncFleetToolActionRequest.arguments", "AsyncJobFormatRequest.job", "AsyncJobFormatRequest.jobs", "AsyncJobsToolActionRequest.arguments", "Bm25AddRequest.metadata", "CaseCapture.observed", "ConditionCompare.value", "ContextDeleteRequest.snapshot", "ContextPatchRequest.content", "ContextPromptProjectionRequest.value", "ContextSetRequest.value", "CycleDetectorBeforeToolRequest.payload", "CycleDetectorRecordRequest.payload", "DataPolicyEngineUnmaskRequest.value", "DataPolicyNormalizeCallbackResultRequest.result", "DataPolicySanitizeNestedRequest.value", "EvalAggregateRequest.results", "EvalArtifactCase.expected", "EvalArtifactCase.observed", "EvalCaseRequest.agent_result", "EvalCaseRequest.case", "EvalDiffRequest.after_cases", "EvalDiffRequest.before_cases", "EvalFormatScoreboardRequest.suite", "EvalRunFinishRequest.captures", "EvalRunFinishRequest.cases", "EvalRunRecordCaseRequest.agent_result", "EvalRunRecordCaseRequest.case", "EvalValidateCasesRequest.cases", "EventDraft.payload", "EventsMailboxSendRequest.payload", "EventsPublishRequest.payload", "EventsRecordFailureRequest.failure", "EventsToolActionRequest.arguments", "IdentifiedToolInvocation.arguments", "McpResultAction.arguments", "McpServerCompleteResultRequest.result", "McpServerCompleteToolRequest.tool_result", "McpServerCompleteToolRequest.tool_value", "McpTransportCallToolRequest.arguments", "OtelBuildSpanRequest.attributes", "OtelExportPayloadRequest.spans", "OtelLifecycleSpanRequest.attributes", "OtelLifecycleSpanRequest.context", "OtelProjectRequest.value", "PermissionsCheckToolCallRequest.input_payload", "PersistenceIntentUpdateRequest.result", "PersistencePlanRunSpansRequest.model_usages", "PersistenceSessionSaveMessageRequest.tool_calls", "PersistenceSideEffectFinishRequest.result", "PersistenceSideEffectPrepareRequest.intent", "PersistenceSideEffectResolveStatusRequest.result", "PersistenceSnapshotSaveClaimedRequest.payload", "PersistenceSnapshotSaveRequest.payload", "PersistenceSpanLogRequest.output", "PersistenceStepSaveRequest.input", "PersistenceStepSaveRequest.output", "ReasoningPart.provider_data", "RunnerCheckpointReconcileRequest.state", "RunnerRegisters.inherited", "RunnerRegisters.source", "RunnerRegistersCreateRequest.inherited", "RunnerRegistersCreateRequest.source", "RunnerRegistersDeferRequest.value", "RunnerRegistersPublishRequest.value", "RunnerRegistersSetRequest.value", "RunnerTranscriptAfterPersistedPrefixRequest.caller_history", "RunnerTranscriptAfterPersistedPrefixRequest.persisted_session_history", "RunnerTranscriptNewRunMessagesRequest.previous_history", "ScratchpadMergeRequest.entries", "ScratchpadNormalizeEntriesRequest.entries", "ScratchpadSetRequest.value", "SecurityFindForgedSecretRequest.value", "SecurityMaskerUnmaskNestedHostRequest.value", "SecurityMaskerUnmaskNestedRequest.value", "ServerJsonBodyRequest.data", "ServerNotifyWebhookRequest.action", "ServerNotifyWebhookRequest.data", "ServerResponsePlanRequest.action", "ServerResponsePlanRequest.data", "ServerSseFrameRequest.data", "ServerStreamRecordRequest.data", "SessionSetConfigRequest.value", "SideEffectIntent.arguments", "SideEffectIntent.result", "SignatureParameter.default", "SubagentTaskNormalizeRequest.arguments", "ToolCall.arguments", "ToolInvocation.arguments", "ToolOperationRequestRequest.arguments", "ToolOperationResultRequest.data", "TransactionalSideEffectRunRequest.arguments", "WorkflowCallbackStepFinishRequest.input", "WorkflowCallbackStepFinishRequest.output", "WorkflowCallbackStepPrepareRequest.input", "WorkflowCallbackStepRunRequest.input", "WorkflowConditionBuildRequest.value", "WorkflowGraphRunRequest.initial_state", "WorkflowGraphRunRequest.state_overrides", "WorkflowReconcileClaimRequest.output", "WorkflowStepCacheKeyRequest.input", "WorkflowStepDecisionRequest.input", "WorkflowStepDecisionRequest.stored_input", "WorkflowStepDecisionRequest.stored_output", "WorkflowStepInputMatchesRequest.current", "WorkflowStepInputMatchesRequest.stored", "WorkflowStepKeyRequest.input"]
+      "a typed value whose own debug text hides its secret members": [
+        "AgentSessionOptions.mcp_servers",
+        "EventsDurableMailboxClaimResponse.claim",
+        "HttpServerOpenRequest.options",
+        "ModelConfigResponse.config",
+        "SessionLoadRequest.mcp_servers",
+        "SessionServeHttpRequest.options",
+        "SessionStartRequest.options"
+      ],
+      "a message of a protocol or a notice from Rust, not a configuration": [
+        "McpClientCatalogPageRequest.result",
+        "McpClientCatalogRequest.result",
+        "McpClientNotificationRequest.params",
+        "McpClientRequestRequest.params",
+        "McpClientResultRequest.response",
+        "McpClientRouteResponseRequest.response",
+        "McpClientToolTextRequest.result",
+        "McpClientToolsRequest.result",
+        "McpServerDispatchRequest.request",
+        "McpServerHandleRequest.request",
+        "McpTransportCallRequest.params",
+        "McpTransportNotifyRequest.params",
+        "McpTransportRequestRequest.params",
+        "MetricsOnLifecycleRequest.request",
+        "OtelExporterOnLifecycleRequest.request",
+        "StorageCallbackPlanRequest.request"
+      ],
+      "a JSON Schema: names, types and descriptions": [
+        "Agent.structured_output_schema",
+        "AgentRunRequest.structured_output_schema",
+        "EvalAssertRequest.expected_output_schema",
+        "EvalCase.expected_output_schema",
+        "EvalCaseRequest.expected_output_schema",
+        "McpResultAction.output_schema",
+        "McpServerCompleteToolRequest.output_schema",
+        "OperationTool.schema",
+        "SchemaMinifyRequest.schema",
+        "SchemaProviderNormalizeRequest.schema",
+        "SecurityMaskerUnmaskNestedHostRequest.tool_schema",
+        "SecurityMaskerUnmaskNestedRequest.tool_schema",
+        "SignatureParameter.annotation",
+        "Tool.output_schema",
+        "Tool.schema",
+        "ToolAcceptsSecretPathRequest.schema",
+        "ToolOpenaiToolRequest.parameters_schema",
+        "ToolSchemaFromSignatureRequest.parameters_schema"
+      ],
+      "names, descriptions and schemas of tools and other catalogue entries, or a class's own value; the arguments Rust fixed for a tool's operation are handles and limits": [
+        "Agent.context_host_entries",
+        "Agent.context_tools",
+        "Agent.host_persistence",
+        "Agent.host_subagents",
+        "Agent.tools",
+        "Agent.workflows",
+        "AgentHostRunnerPrepareRequest.tools",
+        "AgentRunRequest.context_host_entries",
+        "AgentRunRequest.context_tools",
+        "AgentRunRequest.host_persistence",
+        "AgentRunRequest.host_subagents",
+        "AgentRunRequest.tools",
+        "AgentRunRequest.workflows",
+        "Fleet.subagents",
+        "HostPrimitive.descriptor",
+        "HttpServer.handlers",
+        "McpServerDispatchRequest.prompts",
+        "McpServerDispatchRequest.resource_templates",
+        "McpServerDispatchRequest.resources",
+        "McpServerDispatchRequest.tools",
+        "McpServerRegisterRequest.descriptor",
+        "Model.tools",
+        "ModelGenerateRequest.tools",
+        "OperationResultTool.base_payload",
+        "OperationTool.base_payload",
+        "SkillsBindToolRequest.tool",
+        "Tool.base_payload",
+        "Tool.inputSchema",
+        "ToolExecutionMetadataNormalizeRequest.descriptor",
+        "ToolNamesValidateRequest.tools"
+      ],
+      "a number, flag, id or name that is any-JSON only so that Rust can refuse the wrong type": [
+        "AgentHostRunnerPrepareRequest.max_artifact_retries",
+        "AgentHostRunnerPrepareRequest.max_turns",
+        "AgentHostRunnerPrepareRequest.model_timeout_override",
+        "ApprovalResumeFinishRequest.status",
+        "ApprovalResumeInspectRequest.on_drift",
+        "DocumentIndexReadRequest.end_line",
+        "EvalArtifact.artifact_version",
+        "McpClientRequestRequest.id",
+        "McpClientResultRequest.expected_id",
+        "McpResultAction.id",
+        "McpServerCompleteResultRequest.id",
+        "McpServerCompleteToolRequest.id",
+        "McpServerErrorRequest.id",
+        "McpToolError.kind",
+        "ModelProviderNormalizeRequest.anthropic_prompt_caching",
+        "ModelProviderNormalizeRequest.store",
+        "ModelProviderNormalizeRequest.stream_options_include_usage",
+        "ModelProviderNormalizeRequest.temperature",
+        "WorkflowCallbackStepFinishRequest.status"
+      ],
+      "a rule or a profile (policy, sandbox, condition, budget): no member of it takes a credential": [
+        "Agent.data_plane_policy",
+        "Agent.delegation",
+        "AgentHostRunnerPrepareRequest.expected_artifacts",
+        "AgentRunRequest.data_plane_policy",
+        "AgentRunRequest.delegation",
+        "DataPolicySanitizeNestedRequest.opaque_paths",
+        "EnvVerifyRequest.file_hashes",
+        "EvalQualityGateRequest.policy",
+        "HostDescription.ambient_delegation",
+        "SandboxAssessRequest.capabilities",
+        "SandboxAssessRequest.profile",
+        "SandboxWasmExecuteRequest.profile",
+        "SecurityFindForgedSecretRequest.opaque_paths",
+        "SecurityMaskerUnmaskNestedHostRequest.opaque_paths",
+        "SecurityMaskerUnmaskNestedRequest.opaque_paths",
+        "WorkflowConditionBuildRequest.condition",
+        "WorkflowConditionBuildRequest.conditions"
+      ],
+      "the caller's own data (a value, an argument, a result, a record), shown as the caller wrote it: a credential in it belongs in a secret member or in SecretMasker": [
+        "A2aMessageCreateRequest.payload",
+        "A2aMessageInput.payload",
+        "AgentResumePlanRequest.snapshot",
+        "AguiEvent.data",
+        "AguiEventSseRequest.data",
+        "AguiEventValidateRequest.data",
+        "AguiStreamEmitRequest.data",
+        "ApprovalActionsIndexRequest.arguments",
+        "ApprovalResumePersistReapprovalRequest.inherited_source_data",
+        "ApprovalResumePersistReapprovalRequest.source_data",
+        "ApprovalResumeSessionSettleRequest.inherited_source_data",
+        "ApprovalResumeSessionSettleRequest.source_data",
+        "ApprovalResumeSettleRequest.inherited_source_data",
+        "ApprovalResumeSettleRequest.source_data",
+        "AsyncFleetToolActionRequest.arguments",
+        "AsyncJobFormatRequest.job",
+        "AsyncJobFormatRequest.jobs",
+        "AsyncJobsToolActionRequest.arguments",
+        "Bm25AddRequest.metadata",
+        "CaseCapture.observed",
+        "ConditionCompare.value",
+        "ContextDeleteRequest.snapshot",
+        "ContextPatchRequest.content",
+        "ContextPromptProjectionRequest.value",
+        "ContextSetRequest.value",
+        "CycleDetectorBeforeToolRequest.payload",
+        "CycleDetectorRecordRequest.payload",
+        "DataPolicyEngineUnmaskRequest.value",
+        "DataPolicyNormalizeCallbackResultRequest.result",
+        "DataPolicySanitizeNestedRequest.value",
+        "EvalAggregateRequest.results",
+        "EvalArtifactCase.expected",
+        "EvalArtifactCase.observed",
+        "EvalCaseRequest.agent_result",
+        "EvalCaseRequest.case",
+        "EvalDiffRequest.after_cases",
+        "EvalDiffRequest.before_cases",
+        "EvalFormatScoreboardRequest.suite",
+        "EvalRunFinishRequest.captures",
+        "EvalRunFinishRequest.cases",
+        "EvalRunRecordCaseRequest.agent_result",
+        "EvalRunRecordCaseRequest.case",
+        "EvalValidateCasesRequest.cases",
+        "EventDraft.payload",
+        "EventsMailboxSendRequest.payload",
+        "EventsPublishRequest.payload",
+        "EventsRecordFailureRequest.failure",
+        "EventsToolActionRequest.arguments",
+        "IdentifiedToolInvocation.arguments",
+        "McpResultAction.arguments",
+        "McpServerCompleteResultRequest.result",
+        "McpServerCompleteToolRequest.tool_result",
+        "McpServerCompleteToolRequest.tool_value",
+        "McpTransportCallToolRequest.arguments",
+        "OtelBuildSpanRequest.attributes",
+        "OtelExportPayloadRequest.spans",
+        "OtelLifecycleSpanRequest.attributes",
+        "OtelLifecycleSpanRequest.context",
+        "OtelProjectRequest.value",
+        "PermissionsCheckToolCallRequest.input_payload",
+        "PersistenceIntentUpdateRequest.result",
+        "PersistencePlanRunSpansRequest.model_usages",
+        "PersistenceSessionSaveMessageRequest.tool_calls",
+        "PersistenceSideEffectFinishRequest.result",
+        "PersistenceSideEffectPrepareRequest.intent",
+        "PersistenceSideEffectResolveStatusRequest.result",
+        "PersistenceSnapshotSaveClaimedRequest.payload",
+        "PersistenceSnapshotSaveRequest.payload",
+        "PersistenceSpanLogRequest.output",
+        "PersistenceStepSaveRequest.input",
+        "PersistenceStepSaveRequest.output",
+        "ReasoningPart.provider_data",
+        "RunnerCheckpointReconcileRequest.state",
+        "RunnerRegisters.inherited",
+        "RunnerRegisters.source",
+        "RunnerRegistersCreateRequest.inherited",
+        "RunnerRegistersCreateRequest.source",
+        "RunnerRegistersDeferRequest.value",
+        "RunnerRegistersPublishRequest.value",
+        "RunnerRegistersSetRequest.value",
+        "RunnerTranscriptAfterPersistedPrefixRequest.caller_history",
+        "RunnerTranscriptAfterPersistedPrefixRequest.persisted_session_history",
+        "RunnerTranscriptNewRunMessagesRequest.previous_history",
+        "ScratchpadMergeRequest.entries",
+        "ScratchpadNormalizeEntriesRequest.entries",
+        "ScratchpadSetRequest.value",
+        "SecurityFindForgedSecretRequest.value",
+        "SecurityMaskerUnmaskNestedHostRequest.value",
+        "SecurityMaskerUnmaskNestedRequest.value",
+        "ServerJsonBodyRequest.data",
+        "ServerNotifyWebhookRequest.action",
+        "ServerNotifyWebhookRequest.data",
+        "ServerResponsePlanRequest.action",
+        "ServerResponsePlanRequest.data",
+        "ServerSseFrameRequest.data",
+        "ServerStreamRecordRequest.data",
+        "SessionSetConfigRequest.value",
+        "SideEffectIntent.arguments",
+        "SideEffectIntent.result",
+        "SignatureParameter.default",
+        "SubagentTaskNormalizeRequest.arguments",
+        "ToolCall.arguments",
+        "ToolInvocation.arguments",
+        "ToolOperationRequestRequest.arguments",
+        "ToolOperationResultRequest.data",
+        "TransactionalSideEffectRunRequest.arguments",
+        "WorkflowCallbackStepFinishRequest.input",
+        "WorkflowCallbackStepFinishRequest.output",
+        "WorkflowCallbackStepPrepareRequest.input",
+        "WorkflowCallbackStepRunRequest.input",
+        "WorkflowConditionBuildRequest.value",
+        "WorkflowGraphRunRequest.initial_state",
+        "WorkflowGraphRunRequest.state_overrides",
+        "WorkflowReconcileClaimRequest.output",
+        "WorkflowStepCacheKeyRequest.input",
+        "WorkflowStepDecisionRequest.input",
+        "WorkflowStepDecisionRequest.stored_input",
+        "WorkflowStepDecisionRequest.stored_output",
+        "WorkflowStepInputMatchesRequest.current",
+        "WorkflowStepInputMatchesRequest.stored",
+        "WorkflowStepKeyRequest.input"
+      ]
     }
   },
   "json_codec": {
@@ -410,6 +645,85 @@
         "returns": null,
         "handler_kind": "storage_close",
         "doc": "Persistence.connect(storage_close): called once when the connector's handle is released."
+      },
+      "sandbox_execute": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "SandboxCommand"
+            }
+          }
+        ],
+        "returns": {
+          "k": "type",
+          "name": "SandboxCommandResult"
+        },
+        "handler_kind": "tool",
+        "doc": "SandboxBackend.execute: runs one command.",
+        "typed": true,
+        "awaitable": true
+      },
+      "sandbox_upload": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "SandboxUpload"
+            }
+          }
+        ],
+        "returns": {
+          "k": "list",
+          "of": {
+            "k": "type",
+            "name": "SandboxFile"
+          }
+        },
+        "handler_kind": "tool",
+        "doc": "SandboxBackend.upload_files: writes files and answers with those that failed.",
+        "typed": true,
+        "awaitable": true
+      },
+      "sandbox_download": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "SandboxDownload"
+            }
+          }
+        ],
+        "returns": {
+          "k": "list",
+          "of": {
+            "k": "type",
+            "name": "SandboxFile"
+          }
+        },
+        "handler_kind": "tool",
+        "doc": "SandboxBackend.download_files: reads files, one entry per path.",
+        "typed": true,
+        "awaitable": true
+      },
+      "sandbox_close": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "SandboxSession"
+            }
+          }
+        ],
+        "returns": null,
+        "handler_kind": "tool",
+        "doc": "SandboxBackend.close_session: a sandbox is not needed any more.",
+        "typed": true,
+        "awaitable": true
       }
     },
     "chunk_sink": {
@@ -641,6 +955,27 @@
       "owns_handle": "http_server",
       "creator_response": "handle",
       "doc": "The agent HTTP server: Rust owns the socket, the host serves the routes."
+    },
+    "SandboxBackend": {
+      "entry": "ish_ffi_sandbox_open_backend_completion",
+      "spec_entry": "ish_ffi_sandbox_open_backend",
+      "handlers": {
+        "field": "functions",
+        "kind": "tool",
+        "map": true,
+        "names_field": "functions",
+        "fixed": [
+          "execute",
+          "upload_files",
+          "download_files",
+          "close_session"
+        ],
+        "doc": "The functions of the application's sandbox by name; their names are the request's functions."
+      },
+      "close_notice": "__ish_sandbox_closed",
+      "owns_handle": "sandbox_backend",
+      "creator_response": "handle",
+      "doc": "A sandbox of the application's own functions."
     }
   },
   "connector": {

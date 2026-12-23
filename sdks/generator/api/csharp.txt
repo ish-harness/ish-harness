@@ -853,21 +853,27 @@ Classes.g/RemoteAgent: public string? ApiKey { get; set; }
 Classes.g/RemoteAgent: public string? Url { get; set; }
 Classes.g/RemoteAgent: public void Close()
 Classes.g/RemoteAgent: public void Dispose()
+Classes.g/Sandbox: public IReadOnlyList<Ish.Harness.Types.SandboxFile> DownloadFiles(IReadOnlyList<string> paths, string? sessionId = default)
+Classes.g/Sandbox: public IReadOnlyList<Ish.Harness.Types.SandboxFile> UploadFiles(IReadOnlyList<Ish.Harness.Types.SandboxFile> files, string? sessionId = default)
 Classes.g/Sandbox: public IReadOnlyList<Ish.Harness.Types.Warning>? CloseWarnings()
 Classes.g/Sandbox: public IReadOnlyList<string>? SecretEnvVars { get; internal set; }
+Classes.g/Sandbox: public Ish.Harness.SandboxBackend? Backend { get; internal set; }
+Classes.g/Sandbox: public Ish.Harness.Types.ContainerOptions? Container { get; internal set; }
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxAssessResponse AssessProfile(object profile, object capabilities)
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxProcessFormatResponse ProcessOutputText(long? exitCode = default, string? stderr = default, string? stdout = default, string? style = default, bool? timedOut = default, double? timeoutSeconds = default, string? errorType = default, string? errorMessage = default)
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxProcessOptionsResponse ProcessOptions(double? defaultTimeout = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, double? timeoutSeconds = default)
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxWasmExecuteResponse RunWasiModule(byte[] module, object? profile = default, IReadOnlyList<string>? args = default, IReadOnlyDictionary<string, string>? env = default, byte[]? stdin = default, long? fuelLimit = default)
-Classes.g/Sandbox: public Sandbox(double? defaultTimeout = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, string? rootDir = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default, bool? network = default, bool? isolated = default, bool? readOnly = default, IReadOnlyList<string>? secretEnvVars = default)
+Classes.g/Sandbox: public Sandbox(double? defaultTimeout = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, string? rootDir = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default, bool? network = default, bool? isolated = default, bool? readOnly = default, IReadOnlyList<string>? secretEnvVars = default, Ish.Harness.Types.ContainerOptions? container = default, Ish.Harness.SandboxBackend? backend = default)
 Classes.g/Sandbox: public Task CloseAsync()
+Classes.g/Sandbox: public Task<IReadOnlyList<Ish.Harness.Types.SandboxFile>> DownloadFilesAsync(IReadOnlyList<string> paths, string? sessionId = default)
+Classes.g/Sandbox: public Task<IReadOnlyList<Ish.Harness.Types.SandboxFile>> UploadFilesAsync(IReadOnlyList<Ish.Harness.Types.SandboxFile> files, string? sessionId = default)
 Classes.g/Sandbox: public Task<Ish.Harness.Types.SandboxAssessResponse> AssessProfileAsync(object profile, object capabilities)
 Classes.g/Sandbox: public Task<Ish.Harness.Types.SandboxProcessFormatResponse> ProcessOutputTextAsync(long? exitCode = default, string? stderr = default, string? stdout = default, string? style = default, bool? timedOut = default, double? timeoutSeconds = default, string? errorType = default, string? errorMessage = default)
 Classes.g/Sandbox: public Task<Ish.Harness.Types.SandboxProcessOptionsResponse> ProcessOptionsAsync(double? defaultTimeout = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, double? timeoutSeconds = default)
 Classes.g/Sandbox: public Task<Ish.Harness.Types.SandboxWasmExecuteResponse> RunWasiModuleAsync(byte[] module, object? profile = default, IReadOnlyList<string>? args = default, IReadOnlyDictionary<string, string>? env = default, byte[]? stdin = default, long? fuelLimit = default)
 Classes.g/Sandbox: public Task<string> DeleteAsync(string path, bool? recursive = default)
 Classes.g/Sandbox: public Task<string> EditFileAsync(string path, string target, string? replacement = default)
-Classes.g/Sandbox: public Task<string> ExecuteAsync(string command, Cancellation? cancellation = default, double? timeout = default, bool? network = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default, CancellationToken cancellationToken = default)
+Classes.g/Sandbox: public Task<string> ExecuteAsync(string command, Cancellation? cancellation = default, double? timeout = default, bool? network = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default, string? sessionId = default, CancellationToken cancellationToken = default)
 Classes.g/Sandbox: public Task<string> GlobAsync(string? pattern = default, string? path = default)
 Classes.g/Sandbox: public Task<string> GrepAsync(string pattern, string? path = default, bool? caseSensitive = default)
 Classes.g/Sandbox: public Task<string> ListAsync(string? path = default)
@@ -887,7 +893,7 @@ Classes.g/Sandbox: public long? MaxCpuSeconds { get; internal set; }
 Classes.g/Sandbox: public long? MaxMemoryBytes { get; internal set; }
 Classes.g/Sandbox: public string Delete(string path, bool? recursive = default)
 Classes.g/Sandbox: public string EditFile(string path, string target, string? replacement = default)
-Classes.g/Sandbox: public string Execute(string command, Cancellation? cancellation = default, double? timeout = default, bool? network = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default)
+Classes.g/Sandbox: public string Execute(string command, Cancellation? cancellation = default, double? timeout = default, bool? network = default, long? maxCpuSeconds = default, long? maxMemoryBytes = default, bool? processSandbox = default, bool? strictCpu = default, bool? strictMemory = default, bool? kernelIsolation = default, string? sessionId = default)
 Classes.g/Sandbox: public string Glob(string? pattern = default, string? path = default)
 Classes.g/Sandbox: public string Grep(string pattern, string? path = default, bool? caseSensitive = default)
 Classes.g/Sandbox: public string List(string? path = default)
@@ -896,8 +902,16 @@ Classes.g/Sandbox: public string Resolve(string path)
 Classes.g/Sandbox: public string WriteFile(string path, string content)
 Classes.g/Sandbox: public string? KernelIsolationBackend()
 Classes.g/Sandbox: public string? RootDir
+Classes.g/Sandbox: public string? WorkingDir()
 Classes.g/Sandbox: public void Close()
 Classes.g/Sandbox: public void Dispose()
+Classes.g/SandboxBackend: public Ish.Harness.Types.SandboxScope? Scope { get; internal set; }
+Classes.g/SandboxBackend: public SandboxBackend(Func<Ish.Harness.Types.SandboxCommand, Ish.Harness.Types.SandboxCommandResult> execute, Func<Ish.Harness.Types.SandboxUpload, IReadOnlyList<Ish.Harness.Types.SandboxFile>> uploadFiles, Func<Ish.Harness.Types.SandboxDownload, IReadOnlyList<Ish.Harness.Types.SandboxFile>> downloadFiles, Action<Ish.Harness.Types.SandboxSession>? closeSession = default, string? workingDir = default, Ish.Harness.Types.SandboxScope? scope = default)
+Classes.g/SandboxBackend: public Task CloseAsync()
+Classes.g/SandboxBackend: public ValueTask DisposeAsync()
+Classes.g/SandboxBackend: public string? WorkingDir { get; internal set; }
+Classes.g/SandboxBackend: public void Close()
+Classes.g/SandboxBackend: public void Dispose()
 Classes.g/Scratchpad: public Ish.Harness.Types.ScratchpadExportResponse Entries()
 Classes.g/Scratchpad: public Ish.Harness.Types.ScratchpadGetResponse Get(string key)
 Classes.g/Scratchpad: public Ish.Harness.Types.ScratchpadMergeResponse Merge(object entries, string? nodeId = default)
@@ -1064,6 +1078,7 @@ Classes.g: public sealed class Persistence : IDisposable, IAsyncDisposable
 Classes.g: public sealed class Plan : IDisposable, IAsyncDisposable
 Classes.g: public sealed class RemoteAgent : IDisposable, IAsyncDisposable
 Classes.g: public sealed class Sandbox : IDisposable, IAsyncDisposable
+Classes.g: public sealed class SandboxBackend : IDisposable, IAsyncDisposable
 Classes.g: public sealed class Scratchpad : IDisposable, IAsyncDisposable
 Classes.g: public sealed class SecretMasker : IDisposable, IAsyncDisposable
 Classes.g: public sealed class SessionEventStream : IEnumerable<Ish.Harness.Types.CoreEvent>, IAsyncEnumerable<Ish.Harness.Types.CoreEvent>, IDisposable, IAsyncDisposable
@@ -1323,6 +1338,13 @@ Errors.g/RevisionConflictError: public RevisionConflictError(string message)
 Errors.g/RevisionConflictError: public override string Type
 Errors.g/RunnerClosedError: public RunnerClosedError(string message)
 Errors.g/RunnerClosedError: public override string Type
+Errors.g/SandboxGoneError: public SandboxGoneError(string message)
+Errors.g/SandboxGoneError: public override string Type
+Errors.g/SandboxUnavailableDetails: public string? Kind { get; set; }
+Errors.g/SandboxUnavailableDetails: public string? Message { get; set; }
+Errors.g/SandboxUnavailableError: public SandboxUnavailableError(string message, SandboxUnavailableDetails details)
+Errors.g/SandboxUnavailableError: public new SandboxUnavailableDetails? Details
+Errors.g/SandboxUnavailableError: public override string Type
 Errors.g/SecurityPolicyDetails: public string? ArgumentPath { get; set; }
 Errors.g/SecurityPolicyDetails: public string? Kind { get; set; }
 Errors.g/SecurityPolicyDetails: public string? Marker { get; set; }
@@ -1440,6 +1462,8 @@ Errors.g: public sealed class PermissionDeniedError : IshException
 Errors.g: public sealed class RecursionDepthExceededError : IshException
 Errors.g: public sealed class RevisionConflictError : IshException
 Errors.g: public sealed class RunnerClosedError : IshException
+Errors.g: public sealed class SandboxGoneError : IshException
+Errors.g: public sealed class SandboxUnavailableError : IshException
 Errors.g: public sealed class SecurityPolicyError : IshException
 Errors.g: public sealed class SessionNotFoundError : IshException
 Errors.g: public sealed class SessionPersistenceError : IshException
@@ -1490,6 +1514,7 @@ Errors.g: public sealed record NativeCallDetails
 Errors.g: public sealed record NativeLibraryDetails
 Errors.g: public sealed record PermissionDeniedDetails
 Errors.g: public sealed record RecursionDepthExceededDetails
+Errors.g: public sealed record SandboxUnavailableDetails
 Errors.g: public sealed record SecurityPolicyDetails
 Errors.g: public sealed record SessionPersistenceDetails
 Errors.g: public sealed record StructuredOutputConfigurationDetails
@@ -2451,6 +2476,30 @@ Types.g/ConnectionMode: public static implicit operator ConnectionMode(string va
 Types.g/ConnectionMode: public static readonly ConnectionMode Close
 Types.g/ConnectionMode: public static readonly ConnectionMode KeepAlive
 Types.g/ConnectionMode: public string Value { get; }
+Types.g/ContainerEngine: public ContainerEngine(string value)
+Types.g/ContainerEngine: public bool Equals(ContainerEngine other)
+Types.g/ContainerEngine: public override bool Equals(object? obj)
+Types.g/ContainerEngine: public override int GetHashCode()
+Types.g/ContainerEngine: public override string ToString()
+Types.g/ContainerEngine: public static bool operator !=(ContainerEngine left, ContainerEngine right)
+Types.g/ContainerEngine: public static bool operator ==(ContainerEngine left, ContainerEngine right)
+Types.g/ContainerEngine: public static implicit operator ContainerEngine(string value)
+Types.g/ContainerEngine: public static readonly ContainerEngine Docker
+Types.g/ContainerEngine: public static readonly ContainerEngine Podman
+Types.g/ContainerEngine: public string Value { get; }
+Types.g/ContainerOptions: public IReadOnlyDictionary<string, string>? Environment { get; set; }
+Types.g/ContainerOptions: public IReadOnlyList<Ish.Harness.Types.SandboxMount>? Mounts { get; set; }
+Types.g/ContainerOptions: public Ish.Harness.Types.ContainerEngine? Engine { get; set; }
+Types.g/ContainerOptions: public Ish.Harness.Types.SandboxScope? Scope { get; set; }
+Types.g/ContainerOptions: public bool? Network { get; set; }
+Types.g/ContainerOptions: public double? Cpus { get; set; }
+Types.g/ContainerOptions: public double? IdleTimeout { get; set; }
+Types.g/ContainerOptions: public double? StartTimeout { get; set; }
+Types.g/ContainerOptions: public long? MaxProcesses { get; set; }
+Types.g/ContainerOptions: public long? MemoryBytes { get; set; }
+Types.g/ContainerOptions: public string Image { get; set; } = default!
+Types.g/ContainerOptions: public string? User { get; set; }
+Types.g/ContainerOptions: public string? WorkingDir { get; set; }
 Types.g/ContextAgentToolsRequest: public bool? BlackboardOnly { get; set; }
 Types.g/ContextAgentToolsRequest: public bool? SpecsOnlyWithArtifacts { get; set; }
 Types.g/ContextAgentToolsRequest: public string? AgentName { get; set; }
@@ -5000,7 +5049,17 @@ Types.g/SandboxBashRequest: public double? Timeout { get; set; }
 Types.g/SandboxBashRequest: public string Command { get; set; } = default!
 Types.g/SandboxBashRequest: public string? Cwd { get; set; }
 Types.g/SandboxBashResponse: public string Output { get; set; } = default!
+Types.g/SandboxCommand: public IReadOnlyDictionary<string, string> Environment { get; set; } = default!
+Types.g/SandboxCommand: public double Timeout { get; set; }
+Types.g/SandboxCommand: public string Command { get; set; } = default!
+Types.g/SandboxCommand: public string Cwd { get; set; } = default!
+Types.g/SandboxCommand: public string? SessionId { get; set; }
+Types.g/SandboxCommandResult: public bool? Truncated { get; set; }
+Types.g/SandboxCommandResult: public long ExitCode { get; set; }
+Types.g/SandboxCommandResult: public string Output { get; set; } = default!
 Types.g/SandboxCreateRequest: public IReadOnlyList<string>? SecretEnvVars { get; set; }
+Types.g/SandboxCreateRequest: public Ish.Harness.SandboxBackend? Backend { get; set; }
+Types.g/SandboxCreateRequest: public Ish.Harness.Types.ContainerOptions? Container { get; set; }
 Types.g/SandboxCreateRequest: public bool? Isolated { get; set; }
 Types.g/SandboxCreateRequest: public bool? KernelIsolation { get; set; }
 Types.g/SandboxCreateRequest: public bool? Network { get; set; }
@@ -5015,11 +5074,17 @@ Types.g/SandboxCreateRequest: public string? RootDir { get; set; }
 Types.g/SandboxCreateResponse: public double DefaultTimeout { get; set; }
 Types.g/SandboxCreateResponse: public long? MaxCpuSeconds { get; set; }
 Types.g/SandboxCreateResponse: public long? MaxMemoryBytes { get; set; }
-Types.g/SandboxCreateResponse: public string RootDir { get; set; } = default!
+Types.g/SandboxCreateResponse: public string WorkingDir { get; set; } = default!
 Types.g/SandboxCreateResponse: public string? KernelIsolationBackend { get; set; }
+Types.g/SandboxCreateResponse: public string? RootDir { get; set; }
 Types.g/SandboxDeleteRequest: public bool? Recursive { get; set; }
 Types.g/SandboxDeleteRequest: public string Path { get; set; } = default!
 Types.g/SandboxDeleteResponse: public string Output { get; set; } = default!
+Types.g/SandboxDownload: public IReadOnlyList<string> Paths { get; set; } = default!
+Types.g/SandboxDownload: public string? SessionId { get; set; }
+Types.g/SandboxDownloadFilesRequest: public IReadOnlyList<string> Paths { get; set; } = default!
+Types.g/SandboxDownloadFilesRequest: public string? SessionId { get; set; }
+Types.g/SandboxDownloadFilesResponse: public IReadOnlyList<Ish.Harness.Types.SandboxFile> Files { get; set; } = default!
 Types.g/SandboxEditFileRequest: public string Path { get; set; } = default!
 Types.g/SandboxEditFileRequest: public string Target { get; set; } = default!
 Types.g/SandboxEditFileRequest: public string? Replacement { get; set; }
@@ -5038,7 +5103,39 @@ Types.g/SandboxExecuteRequest: public double? Timeout { get; set; }
 Types.g/SandboxExecuteRequest: public long? MaxCpuSeconds { get; set; }
 Types.g/SandboxExecuteRequest: public long? MaxMemoryBytes { get; set; }
 Types.g/SandboxExecuteRequest: public string Command { get; set; } = default!
+Types.g/SandboxExecuteRequest: public string? SessionId { get; set; }
 Types.g/SandboxExecuteResponse: public string Output { get; set; } = default!
+Types.g/SandboxFile: public Ish.Harness.Types.SandboxFileProblem? Error { get; set; }
+Types.g/SandboxFile: public byte[]? Content { get; set; }
+Types.g/SandboxFile: public string Path { get; set; } = default!
+Types.g/SandboxFile: public string? Message { get; set; }
+Types.g/SandboxFileProblem: public SandboxFileProblem(string value)
+Types.g/SandboxFileProblem: public bool Equals(SandboxFileProblem other)
+Types.g/SandboxFileProblem: public override bool Equals(object? obj)
+Types.g/SandboxFileProblem: public override int GetHashCode()
+Types.g/SandboxFileProblem: public override string ToString()
+Types.g/SandboxFileProblem: public static bool operator !=(SandboxFileProblem left, SandboxFileProblem right)
+Types.g/SandboxFileProblem: public static bool operator ==(SandboxFileProblem left, SandboxFileProblem right)
+Types.g/SandboxFileProblem: public static implicit operator SandboxFileProblem(string value)
+Types.g/SandboxFileProblem: public static readonly SandboxFileProblem Failed
+Types.g/SandboxFileProblem: public static readonly SandboxFileProblem FileNotFound
+Types.g/SandboxFileProblem: public static readonly SandboxFileProblem InvalidPath
+Types.g/SandboxFileProblem: public static readonly SandboxFileProblem IsDirectory
+Types.g/SandboxFileProblem: public static readonly SandboxFileProblem PermissionDenied
+Types.g/SandboxFileProblem: public string Value { get; }
+Types.g/SandboxFunction: public SandboxFunction(string value)
+Types.g/SandboxFunction: public bool Equals(SandboxFunction other)
+Types.g/SandboxFunction: public override bool Equals(object? obj)
+Types.g/SandboxFunction: public override int GetHashCode()
+Types.g/SandboxFunction: public override string ToString()
+Types.g/SandboxFunction: public static bool operator !=(SandboxFunction left, SandboxFunction right)
+Types.g/SandboxFunction: public static bool operator ==(SandboxFunction left, SandboxFunction right)
+Types.g/SandboxFunction: public static implicit operator SandboxFunction(string value)
+Types.g/SandboxFunction: public static readonly SandboxFunction CloseSession
+Types.g/SandboxFunction: public static readonly SandboxFunction DownloadFiles
+Types.g/SandboxFunction: public static readonly SandboxFunction Execute
+Types.g/SandboxFunction: public static readonly SandboxFunction UploadFiles
+Types.g/SandboxFunction: public string Value { get; }
 Types.g/SandboxGlobRequest: public string? Path { get; set; }
 Types.g/SandboxGlobRequest: public string? Pattern { get; set; }
 Types.g/SandboxGlobResponse: public string Output { get; set; } = default!
@@ -5048,6 +5145,13 @@ Types.g/SandboxGrepRequest: public string? Path { get; set; }
 Types.g/SandboxGrepResponse: public string Output { get; set; } = default!
 Types.g/SandboxLsRequest: public string? Path { get; set; }
 Types.g/SandboxLsResponse: public string Output { get; set; } = default!
+Types.g/SandboxMount: public bool? Writable { get; set; }
+Types.g/SandboxMount: public string Source { get; set; } = default!
+Types.g/SandboxMount: public string Target { get; set; } = default!
+Types.g/SandboxOpenBackendRequest: public IReadOnlyList<Ish.Harness.Types.SandboxFunction> Functions { get; set; } = default!
+Types.g/SandboxOpenBackendRequest: public Ish.Harness.Types.SandboxScope? Scope { get; set; }
+Types.g/SandboxOpenBackendRequest: public string? WorkingDir { get; set; }
+Types.g/SandboxOpenBackendResponse: public string WorkingDir { get; set; } = default!
 Types.g/SandboxProcessExecuteRequest: public bool? DisableCpuLimit { get; set; }
 Types.g/SandboxProcessExecuteRequest: public bool? DisableMemoryLimit { get; set; }
 Types.g/SandboxProcessExecuteRequest: public bool? KernelIsolation { get; set; }
@@ -5093,10 +5197,27 @@ Types.g/SandboxReadResponse: public IReadOnlyList<Ish.Harness.Types.ContentPart>
 Types.g/SandboxReadResponse: public string Output { get; set; } = default!
 Types.g/SandboxResolveRequest: public string Path { get; set; } = default!
 Types.g/SandboxResolveResponse: public string Path { get; set; } = default!
+Types.g/SandboxScope: public SandboxScope(string value)
+Types.g/SandboxScope: public bool Equals(SandboxScope other)
+Types.g/SandboxScope: public override bool Equals(object? obj)
+Types.g/SandboxScope: public override int GetHashCode()
+Types.g/SandboxScope: public override string ToString()
+Types.g/SandboxScope: public static bool operator !=(SandboxScope left, SandboxScope right)
+Types.g/SandboxScope: public static bool operator ==(SandboxScope left, SandboxScope right)
+Types.g/SandboxScope: public static implicit operator SandboxScope(string value)
+Types.g/SandboxScope: public static readonly SandboxScope Session
+Types.g/SandboxScope: public static readonly SandboxScope Shared
+Types.g/SandboxScope: public string Value { get; }
+Types.g/SandboxSession: public string? SessionId { get; set; }
 Types.g/SandboxToolsRequest: public Ish.Harness.Types.ToolToggles? ToolToggles { get; set; }
 Types.g/SandboxToolsRequest: public string? Tool { get; set; }
 Types.g/SandboxToolsResponse: public IReadOnlyList<Ish.Harness.Types.OperationToolDescriptor> Tools { get; set; } = default!
 Types.g/SandboxToolsResponse: public IReadOnlyList<string>? Warnings { get; set; }
+Types.g/SandboxUpload: public IReadOnlyList<Ish.Harness.Types.SandboxFile> Files { get; set; } = default!
+Types.g/SandboxUpload: public string? SessionId { get; set; }
+Types.g/SandboxUploadFilesRequest: public IReadOnlyList<Ish.Harness.Types.SandboxFile> Files { get; set; } = default!
+Types.g/SandboxUploadFilesRequest: public string? SessionId { get; set; }
+Types.g/SandboxUploadFilesResponse: public IReadOnlyList<Ish.Harness.Types.SandboxFile> Files { get; set; } = default!
 Types.g/SandboxWasmExecuteRequest: public IReadOnlyDictionary<string, string>? Env { get; set; }
 Types.g/SandboxWasmExecuteRequest: public IReadOnlyList<string>? Args { get; set; }
 Types.g/SandboxWasmExecuteRequest: public byte[] Module { get; set; } = default!
@@ -6295,6 +6416,7 @@ Types.g: public readonly struct CompareOperator : IEquatable<CompareOperator>
 Types.g: public readonly struct ConditionOperator : IEquatable<ConditionOperator>
 Types.g: public readonly struct ConfigValueType : IEquatable<ConfigValueType>
 Types.g: public readonly struct ConnectionMode : IEquatable<ConnectionMode>
+Types.g: public readonly struct ContainerEngine : IEquatable<ContainerEngine>
 Types.g: public readonly struct ContextToolName : IEquatable<ContextToolName>
 Types.g: public readonly struct CoreEventKind : IEquatable<CoreEventKind>
 Types.g: public readonly struct CryptoBackend : IEquatable<CryptoBackend>
@@ -6343,6 +6465,9 @@ Types.g: public readonly struct ResumeOutcome : IEquatable<ResumeOutcome>
 Types.g: public readonly struct ResumeResolution : IEquatable<ResumeResolution>
 Types.g: public readonly struct RouteAction : IEquatable<RouteAction>
 Types.g: public readonly struct SafetyKind : IEquatable<SafetyKind>
+Types.g: public readonly struct SandboxFileProblem : IEquatable<SandboxFileProblem>
+Types.g: public readonly struct SandboxFunction : IEquatable<SandboxFunction>
+Types.g: public readonly struct SandboxScope : IEquatable<SandboxScope>
 Types.g: public readonly struct ServerHandler : IEquatable<ServerHandler>
 Types.g: public readonly struct SessionMode : IEquatable<SessionMode>
 Types.g: public readonly struct SideEffectAction : IEquatable<SideEffectAction>
@@ -6580,6 +6705,7 @@ Types.g: public sealed record ConditionUnary : Ish.Harness.Types.Condition
 Types.g: public sealed record ConditionalBranch
 Types.g: public sealed record ConditionalEdges
 Types.g: public sealed record ConfigOption
+Types.g: public sealed record ContainerOptions
 Types.g: public sealed record ContextAgentToolsRequest
 Types.g: public sealed record ContextAgentToolsResponse
 Types.g: public sealed record ContextAppendRequest
@@ -7225,10 +7351,15 @@ Types.g: public sealed record SandboxAssessRequest
 Types.g: public sealed record SandboxAssessResponse
 Types.g: public sealed record SandboxBashRequest
 Types.g: public sealed record SandboxBashResponse
+Types.g: public sealed record SandboxCommand
+Types.g: public sealed record SandboxCommandResult
 Types.g: public sealed record SandboxCreateRequest
 Types.g: public sealed record SandboxCreateResponse
 Types.g: public sealed record SandboxDeleteRequest
 Types.g: public sealed record SandboxDeleteResponse
+Types.g: public sealed record SandboxDownload
+Types.g: public sealed record SandboxDownloadFilesRequest
+Types.g: public sealed record SandboxDownloadFilesResponse
 Types.g: public sealed record SandboxEditFileRequest
 Types.g: public sealed record SandboxEditFileResponse
 Types.g: public sealed record SandboxEditRequest
@@ -7237,12 +7368,16 @@ Types.g: public sealed record SandboxEvalExpressionRequest
 Types.g: public sealed record SandboxEvalExpressionResponse
 Types.g: public sealed record SandboxExecuteRequest
 Types.g: public sealed record SandboxExecuteResponse
+Types.g: public sealed record SandboxFile
 Types.g: public sealed record SandboxGlobRequest
 Types.g: public sealed record SandboxGlobResponse
 Types.g: public sealed record SandboxGrepRequest
 Types.g: public sealed record SandboxGrepResponse
 Types.g: public sealed record SandboxLsRequest
 Types.g: public sealed record SandboxLsResponse
+Types.g: public sealed record SandboxMount
+Types.g: public sealed record SandboxOpenBackendRequest
+Types.g: public sealed record SandboxOpenBackendResponse
 Types.g: public sealed record SandboxProcessExecuteRequest
 Types.g: public sealed record SandboxProcessFormatRequest
 Types.g: public sealed record SandboxProcessFormatResponse
@@ -7254,8 +7389,12 @@ Types.g: public sealed record SandboxReadRequest
 Types.g: public sealed record SandboxReadResponse
 Types.g: public sealed record SandboxResolveRequest
 Types.g: public sealed record SandboxResolveResponse
+Types.g: public sealed record SandboxSession
 Types.g: public sealed record SandboxToolsRequest
 Types.g: public sealed record SandboxToolsResponse
+Types.g: public sealed record SandboxUpload
+Types.g: public sealed record SandboxUploadFilesRequest
+Types.g: public sealed record SandboxUploadFilesResponse
 Types.g: public sealed record SandboxWasmExecuteRequest
 Types.g: public sealed record SandboxWasmExecuteResponse
 Types.g: public sealed record SandboxWriteFileRequest

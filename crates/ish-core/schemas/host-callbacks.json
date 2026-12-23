@@ -1354,7 +1354,8 @@
       "dispatch": {
         "by": "function",
         "description": "The tool callback is called with the name of one of the declared `functions` and its request: `execute` with a SandboxCommand returns a SandboxCommandResult, `upload_files` with a SandboxUpload returns the SandboxFile entries of the files that failed (or null), `download_files` with a SandboxDownload returns one SandboxFile per path in the same order, `close_session` with a SandboxSession returns anything (value-types.json holds the shapes; bytes are base64). A second `execute` may arrive while one runs. A nonzero status fails the tool call with the result text; a failure with the code sandbox_unavailable ends the run.",
-        "registered_field": "functions"
+        "registered_field": "functions",
+        "missing_handler_error": "a sandbox backend needs the function <name>"
       },
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

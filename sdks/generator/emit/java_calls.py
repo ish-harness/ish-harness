@@ -69,6 +69,7 @@ AITER = """\
 ROUTE_KINDS = {
     # signature -> how the arguments of a request reach the function and how its result goes back
     "tool": "tool", "tool_stage": "tool", "event": "event", "lifecycle": "lifecycle", "model": "model", "policy": "policy", "storage": "storage", "storage_close": "storage_close",
+    "sandbox_execute": "typed", "sandbox_upload": "typed", "sandbox_download": "typed", "sandbox_close": "typed",
 }
 
 
@@ -130,6 +131,13 @@ class CallsMixin:
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> function.apply(" + self.dec_call({"k": "type", "name": "HostModelRequest"}, "arguments") + ", new ModelChunks(Ish.library(), id)).thenApply(response -> " + self.encode_call({"k": "type", "name": "ModelResponse"}, "response") + "), true);\n  }\n\n"
             "  /** The route of a storage connector. */\n  static Session.Route storage(Function<StorageRequest, Object> function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(Wire.fromPlain(function.apply(" + storage + "))), false);\n  }\n\n"
+            "  /** The route of a function whose request and answer have types of their own (a sandbox backend's). */\n"
+            "  static <A, R> Session.Route typed(Function<A, R> function, Function<JsonNode, A> read, Function<R, JsonNode> write) {\n"
+            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> {\n      R answer = function.apply(read.apply(arguments));\n"
+            "      return CompletableFuture.completedFuture(answer == null ? NullNode.getInstance() : write.apply(answer));\n    }, false);\n  }\n\n"
+            "  /** Serves a function of an object of named functions under its name, when it was given. */\n"
+            "  static void named(Map<String, Session.Route> routes, List<String> names, String name, Object function, Session.Route route) {\n"
+            "    if (function != null) {\n      routes.put(name, route);\n      names.add(name);\n    }\n  }\n\n"
             "  /** The route of the connector's close notice. */\n  static Session.Route storageClose(Runnable function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> {\n      function.run();\n      return CompletableFuture.completedFuture(NullNode.getInstance());\n    }, false);\n  }\n\n"
             "  /** The route that serves every callback name from a table (a name not in the table is not registered). */\n  static Session.Route table(Map<String, Session.Route> routes) {\n"
@@ -367,6 +375,15 @@ class CallsMixin:
         lines = ["    ObjectNode body = wire();\n    Map<String, Session.Route> routes = new HashMap<>();\n    List<String> names = new ArrayList<>();\n"]
         for mem in c["members"]:
             h = mem.get("host")
+            if h and h.get("route"):  # a named function, under its own name
+                sig, var = self.d["runtime"]["functions"]["kinds"][h["signature"]], ident(mem["name"])
+                read = self.dec(sig["params"][0]["type"])
+                if sig["returns"]:
+                    route = f"Routes.typed({var}, {read}, {self.enc(sig['returns'])})"
+                else:
+                    route = f"Routes.typed(request -> {{\n        {var}.accept(request);\n        return null;\n      }}, {read}, Wire::fromPlain)"
+                lines.append(f"    Routes.named(routes, names, {lit(h['route'])}, {var}, {route});\n")
+                continue
             if not h or h["kind"] not in ("tools", "subagents"):
                 continue
             var, item = ident(mem["name"]), h["item"]

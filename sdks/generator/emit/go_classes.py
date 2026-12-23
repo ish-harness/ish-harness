@@ -284,10 +284,18 @@ class ClassesMixin:
             lines.append(f"\t\t{{\n\t\t\tgiven := map[string]any{{}}\n{sets}\t\t\tcore.SetMember(extra.Members, {json.dumps(parent)}, given)\n\t\t}}\n")
         for m in hosts:
             field = pascal_words(m["name"])
+            if m["host"].get("route"):  # a named function, under its own name
+                name = json.dumps(m["host"]["route"])
+                route = self.function_route(m["host"]["signature"], f"c.{field}").replace("\n", "\n\t")
+                lines.append(f"\t\tnames = core.NamedRoute(routes, names, {name}, c.{field} != nil, {route})\n")
+                continue
             wire = creator["session"]["handlers"].get("names_field") or m["host"].get("wire") or m["key"]
             lines.append(f"\t\tnames := []string{{}}\n"
                          f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Function, item.IsAsync)\n\t\t\tnames = append(names, {self.item_name()})\n\t\t}}\n"
                          f"\t\textra.Set({json.dumps(wire)}, names)\n")
+        if any(m["host"].get("route") for m in hosts):
+            lines.insert(0, "\t\tnames := []string{}\n")
+            lines.append(f"\t\textra.Set({json.dumps(creator['session']['handlers']['names_field'])}, names)\n")
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
                 + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)

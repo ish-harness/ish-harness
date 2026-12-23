@@ -1202,6 +1202,15 @@ func FunctionRoute[A any](function func(A, *Cancellation) (any, error), isAsync 
 	}
 }
 
+// NamedRoute serves a function of an object of named functions under its name, when it was given, and answers with the names served so far.
+func NamedRoute(routes map[string]Route, names []string, name string, given bool, route Route) []string {
+	if !given {
+		return names
+	}
+	routes[name] = route
+	return append(names, name)
+}
+
 // selectedName is the text of the member `field` of a request's arguments; nil when it has none.
 func selectedName(raw []byte, field string) *string {
 	var members map[string]json.RawMessage

@@ -652,7 +652,8 @@
     "max_memory_bytes": 1,
     "handle": "FILLED:SandboxCreateResponse.handle",
     "kernel_isolation_backend": "sample",
-    "root_dir": "sample"
+    "root_dir": "sample",
+    "working_dir": "sample"
    }
   },
   {
@@ -856,6 +857,20 @@
       "message": "sample"
      }
     ]
+   }
+  },
+  {
+   "type": "SandboxOpenBackendResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SandboxOpenBackendResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SandboxOpenBackendResponse.handle",
+    "working_dir": "sample"
    }
   },
   {

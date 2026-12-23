@@ -432,11 +432,18 @@ class ClassBuilder:
                    "request": req, "response": resp, "handle_response_field": "handle",
                    "close_notice": (e.get("completion_form") or {}).get("closed_notice"), "session": sessions}
         members = []
+        # A class of named functions (SandboxBackend): each is served under its own name, and the request names those given under `names_member`.
         for fn in ce["functions"]:
+            if fn["kind"] == "function":
+                members.append({"key": None, "name": fn["name"], "type": JSON, "required": fn["required"], "nullable": False, "doc": fn["doc"],
+                                "plain": True, "positional": fn["required"], "host": {"kind": "function", "signature": fn["signature"], "route": fn["name"]}})
+                continue
             members.append({"key": fn["request_member"], "name": fn["name"], "type": {"k": "list", "of": JSON}, "required": True, "nullable": False,
                             "doc": sessions.get("doc", ""), "plain": True, "positional": True,
                             "host": {"kind": fn["kind"], "item": "Tool" if fn["kind"] == "tools" else "Subagent", "wire": fn["request_member"]}})
-        replaced = {fn["request_member"] for fn in ce["functions"]}
+        if ce.get("names_member"):
+            creator["names_member"] = ce["names_member"]
+        replaced = {fn["request_member"] for fn in ce["functions"] if fn.get("request_member")} | {ce.get("names_member")}
         for f in self.fields(req):
             if f["key"] in replaced:
                 continue

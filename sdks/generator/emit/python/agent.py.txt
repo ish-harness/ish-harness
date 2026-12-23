@@ -36,6 +36,10 @@ _ADAPTERS: dict[str, Callable[[Any, Cancellation, int], tuple]] = {
     "model": lambda args, cancel, rid: (decode(wire_types.HostModelRequest, args), _model_chunks(rid)),
     "policy": lambda args, cancel, rid: (args,),
     "storage": lambda args, cancel, rid: (decode(wire_types.StorageRequest, args),),
+    "sandbox_execute": lambda args, cancel, rid: (decode(wire_types.SandboxCommand, args),),
+    "sandbox_upload": lambda args, cancel, rid: (decode(wire_types.SandboxUpload, args),),
+    "sandbox_download": lambda args, cancel, rid: (decode(wire_types.SandboxDownload, args),),
+    "sandbox_close": lambda args, cancel, rid: (decode(wire_types.SandboxSession, args),),
     "storage_close": lambda args, cancel, rid: (),
 }
 

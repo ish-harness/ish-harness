@@ -204,7 +204,8 @@ def build() -> dict:
         return seen
 
     response_roots = {t["response"] for t in op_types.values() if t["response"]} | {t["response"] for t in entry_types.values() if t["response"]}
-    rust_sent = reach(response_roots | {"HostModelRequest", "HostSubagentRequest", "FleetSubagentRequest", "HostPersistenceRequest", "LifecycleRequest", "StorageRequest"})
+    rust_sent = reach(response_roots | {"HostModelRequest", "HostSubagentRequest", "FleetSubagentRequest", "HostPersistenceRequest", "LifecycleRequest", "StorageRequest",
+                                   "SandboxCommand", "SandboxUpload", "SandboxDownload", "SandboxSession"})
     for n, t in M.types.items():
         if t["kind"] == "struct":
             t["all_optional"] = n not in rust_sent

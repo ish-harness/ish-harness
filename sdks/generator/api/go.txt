@@ -80,6 +80,8 @@ const types.ConfigValueTypeEnum ConfigValueType = "enum"
 const types.ConfigValueTypeString ConfigValueType = "string"
 const types.ConnectionModeClose ConnectionMode = "close"
 const types.ConnectionModeKeepAlive ConnectionMode = "keep-alive"
+const types.ContainerEngineDocker ContainerEngine = "docker"
+const types.ContainerEnginePodman ContainerEngine = "podman"
 const types.ContextToolNameGrepContext ContextToolName = "grep_context"
 const types.ContextToolNameListContext ContextToolName = "list_context"
 const types.ContextToolNameReadContext ContextToolName = "read_context"
@@ -302,6 +304,17 @@ const types.RouteActionStream RouteAction = "stream"
 const types.SafetyKindNoExecutionError SafetyKind = "no_execution_error"
 const types.SafetyKindOutputNotContains SafetyKind = "output_not_contains"
 const types.SafetyKindToolNotCalled SafetyKind = "tool_not_called"
+const types.SandboxFileProblemFailed SandboxFileProblem = "failed"
+const types.SandboxFileProblemFileNotFound SandboxFileProblem = "file_not_found"
+const types.SandboxFileProblemInvalidPath SandboxFileProblem = "invalid_path"
+const types.SandboxFileProblemIsDirectory SandboxFileProblem = "is_directory"
+const types.SandboxFileProblemPermissionDenied SandboxFileProblem = "permission_denied"
+const types.SandboxFunctionCloseSession SandboxFunction = "close_session"
+const types.SandboxFunctionDownloadFiles SandboxFunction = "download_files"
+const types.SandboxFunctionExecute SandboxFunction = "execute"
+const types.SandboxFunctionUploadFiles SandboxFunction = "upload_files"
+const types.SandboxScopeSession SandboxScope = "session"
+const types.SandboxScopeShared SandboxScope = "shared"
 const types.ServerHandlerApprovalLookup ServerHandler = "approval_lookup"
 const types.ServerHandlerApprovalResume ServerHandler = "approval_resume"
 const types.ServerHandlerEvents ServerHandler = "events"
@@ -573,6 +586,10 @@ field errors.RecursionDepthExceededDetails.MaxDepth int64 `json:"max_depth"`
 field errors.RecursionDepthExceededError.Details *RecursionDepthExceededDetails
 field errors.RevisionConflictError.Details map[string]any
 field errors.RunnerClosedError.Details map[string]any
+field errors.SandboxGoneError.Details map[string]any
+field errors.SandboxUnavailableDetails.Kind *string `json:"kind,omitzero"`
+field errors.SandboxUnavailableDetails.Message *string `json:"message,omitzero"`
+field errors.SandboxUnavailableError.Details *SandboxUnavailableDetails
 field errors.SecurityPolicyDetails.ArgumentPath string `json:"argument_path"`
 field errors.SecurityPolicyDetails.Kind *string `json:"kind,omitzero"`
 field errors.SecurityPolicyDetails.Marker *string `json:"marker,omitzero"`
@@ -954,6 +971,8 @@ field ish.PersistenceOptions.WorkflowAdapter bool `json:"workflow_adapter,omitze
 field ish.RemoteAgent.ApiKey string `json:"api_key,omitzero"`
 field ish.RemoteAgent.Timeout *float64 `json:"timeout,omitzero"`
 field ish.RemoteAgent.URL *string `json:"url,omitzero"`
+field ish.Sandbox.Backend *SandboxBackend `json:"-"`
+field ish.Sandbox.Container *types.ContainerOptions `json:"container,omitzero"`
 field ish.Sandbox.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.Sandbox.Isolated bool `json:"isolated,omitzero"`
 field ish.Sandbox.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -966,6 +985,17 @@ field ish.Sandbox.RootDir *string `json:"root_dir,omitzero"`
 field ish.Sandbox.SecretEnvVars []string `json:"secret_env_vars,omitzero"`
 field ish.Sandbox.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field ish.Sandbox.StrictMemory *bool `json:"strict_memory,omitzero"`
+field ish.SandboxBackend.CloseSession func(types.SandboxSession) error `json:"-"`
+field ish.SandboxBackend.DownloadFiles func(types.SandboxDownload) ([]SandboxFile, error) `json:"-"`
+field ish.SandboxBackend.Execute func(types.SandboxCommand) (types.SandboxCommandResult, error) `json:"-"`
+field ish.SandboxBackend.Scope *types.SandboxScope `json:"scope,omitzero"`
+field ish.SandboxBackend.UploadFiles func(types.SandboxUpload) ([]SandboxFile, error) `json:"-"`
+field ish.SandboxBackend.WorkingDir string `json:"working_dir,omitzero"`
+field ish.SandboxBackendOptions.CloseSession func(types.SandboxSession) error `json:"-"`
+field ish.SandboxBackendOptions.Scope *types.SandboxScope `json:"scope,omitzero"`
+field ish.SandboxBackendOptions.WorkingDir string `json:"working_dir,omitzero"`
+field ish.SandboxOptions.Backend *SandboxBackend `json:"-"`
+field ish.SandboxOptions.Container *types.ContainerOptions `json:"container,omitzero"`
 field ish.SandboxOptions.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.SandboxOptions.Isolated bool `json:"isolated,omitzero"`
 field ish.SandboxOptions.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -1671,6 +1701,19 @@ field types.ConfigOption.Key string `json:"key"`
 field types.ConfigOption.Name string `json:"name"`
 field types.ConfigOption.Value any `json:"value"`
 field types.ConfigOption.ValueType ConfigValueType `json:"value_type"`
+field types.ContainerOptions.Cpus *float64 `json:"cpus,omitzero"`
+field types.ContainerOptions.Engine *ContainerEngine `json:"engine,omitzero"`
+field types.ContainerOptions.Environment map[string]string `json:"environment,omitzero"`
+field types.ContainerOptions.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ContainerOptions.Image string `json:"image"`
+field types.ContainerOptions.MaxProcesses *int `json:"max_processes,omitzero"`
+field types.ContainerOptions.MemoryBytes *int `json:"memory_bytes,omitzero"`
+field types.ContainerOptions.Mounts []SandboxMount `json:"mounts,omitzero"`
+field types.ContainerOptions.Network *bool `json:"network,omitzero"`
+field types.ContainerOptions.Scope *SandboxScope `json:"scope,omitzero"`
+field types.ContainerOptions.StartTimeout *float64 `json:"start_timeout,omitzero"`
+field types.ContainerOptions.User string `json:"user,omitzero"`
+field types.ContainerOptions.WorkingDir string `json:"working_dir,omitzero"`
 field types.ContextAgentToolsRequest.AgentName string `json:"agent_name,omitzero"`
 field types.ContextAgentToolsRequest.BlackboardOnly bool `json:"blackboard_only,omitzero"`
 field types.ContextAgentToolsRequest.DefaultKey string `json:"default_key,omitzero"`
@@ -3585,6 +3628,16 @@ field types.SandboxBashRequest.Command string `json:"command"`
 field types.SandboxBashRequest.Cwd string `json:"cwd,omitzero"`
 field types.SandboxBashRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.SandboxBashResponse.Output string `json:"output"`
+field types.SandboxCommand.Command string `json:"command"`
+field types.SandboxCommand.Cwd string `json:"cwd"`
+field types.SandboxCommand.Environment map[string]string `json:"environment"`
+field types.SandboxCommand.SessionID *string `json:"session_id,omitzero"`
+field types.SandboxCommand.Timeout float64 `json:"timeout"`
+field types.SandboxCommandResult.ExitCode int `json:"exit_code"`
+field types.SandboxCommandResult.Output string `json:"output"`
+field types.SandboxCommandResult.Truncated *bool `json:"truncated,omitzero"`
+field types.SandboxCreateRequest.Backend core.SandboxBackend `json:"-"`
+field types.SandboxCreateRequest.Container *ContainerOptions `json:"container,omitzero"`
 field types.SandboxCreateRequest.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field types.SandboxCreateRequest.Isolated bool `json:"isolated,omitzero"`
 field types.SandboxCreateRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -3601,10 +3654,16 @@ field types.SandboxCreateResponse.DefaultTimeout float64 `json:"default_timeout"
 field types.SandboxCreateResponse.KernelIsolationBackend *string `json:"kernel_isolation_backend,omitzero"`
 field types.SandboxCreateResponse.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field types.SandboxCreateResponse.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
-field types.SandboxCreateResponse.RootDir string `json:"root_dir"`
+field types.SandboxCreateResponse.RootDir *string `json:"root_dir,omitzero"`
+field types.SandboxCreateResponse.WorkingDir string `json:"working_dir"`
 field types.SandboxDeleteRequest.Path string `json:"path"`
 field types.SandboxDeleteRequest.Recursive bool `json:"recursive,omitzero"`
 field types.SandboxDeleteResponse.Output string `json:"output"`
+field types.SandboxDownload.Paths []string `json:"paths"`
+field types.SandboxDownload.SessionID *string `json:"session_id,omitzero"`
+field types.SandboxDownloadFilesRequest.Paths []string `json:"paths"`
+field types.SandboxDownloadFilesRequest.SessionID string `json:"session_id,omitzero"`
+field types.SandboxDownloadFilesResponse.Files []SandboxFile `json:"files"`
 field types.SandboxEditFileRequest.Path string `json:"path"`
 field types.SandboxEditFileRequest.Replacement string `json:"replacement,omitzero"`
 field types.SandboxEditFileRequest.Target string `json:"target"`
@@ -3621,10 +3680,15 @@ field types.SandboxExecuteRequest.MaxCpuSeconds *int `json:"max_cpu_seconds,omit
 field types.SandboxExecuteRequest.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
 field types.SandboxExecuteRequest.Network bool `json:"network,omitzero"`
 field types.SandboxExecuteRequest.ProcessSandbox bool `json:"process_sandbox,omitzero"`
+field types.SandboxExecuteRequest.SessionID string `json:"session_id,omitzero"`
 field types.SandboxExecuteRequest.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field types.SandboxExecuteRequest.StrictMemory *bool `json:"strict_memory,omitzero"`
 field types.SandboxExecuteRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.SandboxExecuteResponse.Output string `json:"output"`
+field types.SandboxFile.Content *[]byte `json:"content,omitzero"`
+field types.SandboxFile.Error *SandboxFileProblem `json:"error,omitzero"`
+field types.SandboxFile.Message *string `json:"message,omitzero"`
+field types.SandboxFile.Path string `json:"path"`
 field types.SandboxGlobRequest.Path *string `json:"path,omitzero"`
 field types.SandboxGlobRequest.Pattern *string `json:"pattern,omitzero"`
 field types.SandboxGlobResponse.Output string `json:"output"`
@@ -3634,6 +3698,13 @@ field types.SandboxGrepRequest.Pattern string `json:"pattern"`
 field types.SandboxGrepResponse.Output string `json:"output"`
 field types.SandboxLsRequest.Path *string `json:"path,omitzero"`
 field types.SandboxLsResponse.Output string `json:"output"`
+field types.SandboxMount.Source string `json:"source"`
+field types.SandboxMount.Target string `json:"target"`
+field types.SandboxMount.Writable *bool `json:"writable,omitzero"`
+field types.SandboxOpenBackendRequest.Functions []SandboxFunction `json:"functions"`
+field types.SandboxOpenBackendRequest.Scope *SandboxScope `json:"scope,omitzero"`
+field types.SandboxOpenBackendRequest.WorkingDir string `json:"working_dir,omitzero"`
+field types.SandboxOpenBackendResponse.WorkingDir string `json:"working_dir"`
 field types.SandboxProcessExecuteRequest.Command string `json:"command"`
 field types.SandboxProcessExecuteRequest.CpuTimeSeconds *int `json:"cpu_time_seconds,omitzero"`
 field types.SandboxProcessExecuteRequest.DisableCpuLimit bool `json:"disable_cpu_limit,omitzero"`
@@ -3679,10 +3750,16 @@ field types.SandboxReadResponse.Output string `json:"output"`
 field types.SandboxReadResponse.Parts *[]ContentPart `json:"parts,omitzero"`
 field types.SandboxResolveRequest.Path string `json:"path"`
 field types.SandboxResolveResponse.Path string `json:"path"`
+field types.SandboxSession.SessionID *string `json:"session_id,omitzero"`
 field types.SandboxToolsRequest.Tool string `json:"tool,omitzero"`
 field types.SandboxToolsRequest.ToolToggles ToolToggles `json:"tool_toggles,omitzero"`
 field types.SandboxToolsResponse.Tools []OperationToolDescriptor `json:"tools"`
 field types.SandboxToolsResponse.Warnings *[]string `json:"warnings,omitzero"`
+field types.SandboxUpload.Files []SandboxFile `json:"files"`
+field types.SandboxUpload.SessionID *string `json:"session_id,omitzero"`
+field types.SandboxUploadFilesRequest.Files []SandboxFile `json:"files"`
+field types.SandboxUploadFilesRequest.SessionID string `json:"session_id,omitzero"`
+field types.SandboxUploadFilesResponse.Files []SandboxFile `json:"files"`
 field types.SandboxWasmExecuteRequest.Args []string `json:"args,omitzero"`
 field types.SandboxWasmExecuteRequest.Env map[string]string `json:"env,omitzero"`
 field types.SandboxWasmExecuteRequest.FuelLimit *int `json:"fuel_limit,omitzero"`
@@ -4898,6 +4975,22 @@ func errors.(*RunnerClosedError) MarshalJSON() ([]byte, error)
 func errors.(*RunnerClosedError) Message() string
 func errors.(*RunnerClosedError) Type() string
 func errors.(*RunnerClosedError) Unwrap() error
+func errors.(*SandboxGoneError) As(target any) bool
+func errors.(*SandboxGoneError) Cause() error
+func errors.(*SandboxGoneError) Code() *string
+func errors.(*SandboxGoneError) Error() string
+func errors.(*SandboxGoneError) MarshalJSON() ([]byte, error)
+func errors.(*SandboxGoneError) Message() string
+func errors.(*SandboxGoneError) Type() string
+func errors.(*SandboxGoneError) Unwrap() error
+func errors.(*SandboxUnavailableError) As(target any) bool
+func errors.(*SandboxUnavailableError) Cause() error
+func errors.(*SandboxUnavailableError) Code() *string
+func errors.(*SandboxUnavailableError) Error() string
+func errors.(*SandboxUnavailableError) MarshalJSON() ([]byte, error)
+func errors.(*SandboxUnavailableError) Message() string
+func errors.(*SandboxUnavailableError) Type() string
+func errors.(*SandboxUnavailableError) Unwrap() error
 func errors.(*SecurityPolicyError) As(target any) bool
 func errors.(*SecurityPolicyError) Cause() error
 func errors.(*SecurityPolicyError) Code() *string
@@ -5079,6 +5172,8 @@ func errors.NewPermissionDeniedError(message string, details PermissionDeniedDet
 func errors.NewRecursionDepthExceededError(message string, details RecursionDepthExceededDetails) *RecursionDepthExceededError
 func errors.NewRevisionConflictError(message string) *RevisionConflictError
 func errors.NewRunnerClosedError(message string) *RunnerClosedError
+func errors.NewSandboxGoneError(message string) *SandboxGoneError
+func errors.NewSandboxUnavailableError(message string, details SandboxUnavailableDetails) *SandboxUnavailableError
 func errors.NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError
 func errors.NewSessionNotFoundError(message string) *SessionNotFoundError
 func errors.NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError
@@ -5748,6 +5843,10 @@ func ish.(*Sandbox) Delete(path string) (result string, err error)
 func ish.(*Sandbox) DeleteAsync(path string) *Future[string]
 func ish.(*Sandbox) DeleteWith(path string, options types.SandboxDeleteRequest) (result string, err error)
 func ish.(*Sandbox) DeleteWithAsync(path string, options types.SandboxDeleteRequest) *Future[string]
+func ish.(*Sandbox) DownloadFiles(paths []string) (result []types.SandboxFile, err error)
+func ish.(*Sandbox) DownloadFilesAsync(paths []string) *Future[[]types.SandboxFile]
+func ish.(*Sandbox) DownloadFilesWith(paths []string, options types.SandboxDownloadFilesRequest) (result []types.SandboxFile, err error)
+func ish.(*Sandbox) DownloadFilesWithAsync(paths []string, options types.SandboxDownloadFilesRequest) *Future[[]types.SandboxFile]
 func ish.(*Sandbox) EditFile(path string, target string) (result string, err error)
 func ish.(*Sandbox) EditFileAsync(path string, target string) *Future[string]
 func ish.(*Sandbox) EditFileWith(path string, target string, options types.SandboxEditFileRequest) (result string, err error)
@@ -5756,7 +5855,7 @@ func ish.(*Sandbox) Execute(command string) (result string, err error)
 func ish.(*Sandbox) ExecuteAsync(command string) *Future[string]
 func ish.(*Sandbox) ExecuteWith(command string, options types.SandboxExecuteRequest) (result string, err error)
 func ish.(*Sandbox) ExecuteWithAsync(command string, options types.SandboxExecuteRequest) *Future[string]
-func ish.(*Sandbox) GetRootDir() (string, error)
+func ish.(*Sandbox) GetRootDir() (*string, error)
 func ish.(*Sandbox) Glob() (result string, err error)
 func ish.(*Sandbox) GlobAsync() *Future[string]
 func ish.(*Sandbox) GlobWith(options types.SandboxGlobRequest) (result string, err error)
@@ -5789,8 +5888,16 @@ func ish.(*Sandbox) RunWasiModuleAsync(module []byte) *Future[types.SandboxWasmE
 func ish.(*Sandbox) RunWasiModuleWith(module []byte, options types.SandboxWasmExecuteRequest) (result types.SandboxWasmExecuteResponse, err error)
 func ish.(*Sandbox) RunWasiModuleWithAsync(module []byte, options types.SandboxWasmExecuteRequest) *Future[types.SandboxWasmExecuteResponse]
 func ish.(*Sandbox) SandboxHandle() (string, error)
+func ish.(*Sandbox) UploadFiles(files []types.SandboxFile) (result []types.SandboxFile, err error)
+func ish.(*Sandbox) UploadFilesAsync(files []types.SandboxFile) *Future[[]types.SandboxFile]
+func ish.(*Sandbox) UploadFilesWith(files []types.SandboxFile, options types.SandboxUploadFilesRequest) (result []types.SandboxFile, err error)
+func ish.(*Sandbox) UploadFilesWithAsync(files []types.SandboxFile, options types.SandboxUploadFilesRequest) *Future[[]types.SandboxFile]
+func ish.(*Sandbox) WorkingDir() (string, error)
 func ish.(*Sandbox) WriteFile(path string, content string) (result string, err error)
 func ish.(*Sandbox) WriteFileAsync(path string, content string) *Future[string]
+func ish.(*SandboxBackend) Close() error
+func ish.(*SandboxBackend) CloseAsync() *Future[struct{}]
+func ish.(*SandboxBackend) SandboxBackendHandle() (string, error)
 func ish.(*Scratchpad) Close() error
 func ish.(*Scratchpad) CloseAsync() *Future[struct{}]
 func ish.(*Scratchpad) Entries() (result types.ScratchpadExportResponse, err error)
@@ -6112,6 +6219,7 @@ func ish.NewPermissions(opts PermissionsOptions) (*Permissions, error)
 func ish.NewPersistence(opts PersistenceOptions) (*Persistence, error)
 func ish.NewPlan() (*Plan, error)
 func ish.NewSandbox(opts SandboxOptions) (*Sandbox, error)
+func ish.NewSandboxBackend(execute func(types.SandboxCommand) (types.SandboxCommandResult, error), uploadFiles func(types.SandboxUpload) ([]SandboxFile, error), downloadFiles func(types.SandboxDownload) ([]SandboxFile, error), opts SandboxBackendOptions) (*SandboxBackend, error)
 func ish.NewScratchpad(opts ScratchpadOptions) (*Scratchpad, error)
 func ish.NewSecretMasker(opts SecretMaskerOptions) (*SecretMasker, error)
 func ish.NewSkills() (*Skills, error)
@@ -6468,6 +6576,7 @@ func ops.SandboxAssess(request any) (types.SandboxAssessResponse, error)
 func ops.SandboxBash(request any) (types.SandboxBashResponse, error)
 func ops.SandboxCreate(request any) (types.SandboxCreateResponse, error)
 func ops.SandboxDelete(request any) (types.SandboxDeleteResponse, error)
+func ops.SandboxDownloadFiles(request any) (types.SandboxDownloadFilesResponse, error)
 func ops.SandboxEdit(request any) (types.SandboxEditResponse, error)
 func ops.SandboxEditFile(request any) (types.SandboxEditFileResponse, error)
 func ops.SandboxEvalExpression(request any) (types.SandboxEvalExpressionResponse, error)
@@ -6482,6 +6591,7 @@ func ops.SandboxRead(request any) (types.SandboxReadResponse, error)
 func ops.SandboxReadFile(request any) (types.SandboxReadFileResponse, error)
 func ops.SandboxResolve(request any) (types.SandboxResolveResponse, error)
 func ops.SandboxTools(request any) (types.SandboxToolsResponse, error)
+func ops.SandboxUploadFiles(request any) (types.SandboxUploadFilesResponse, error)
 func ops.SandboxWasmExecute(request any) (types.SandboxWasmExecuteResponse, error)
 func ops.SandboxWrite(request any) (types.SandboxWriteResponse, error)
 func ops.SandboxWriteFile(request any) (types.SandboxWriteFileResponse, error)
@@ -6718,6 +6828,7 @@ func types.(*ConditionCompare) UnmarshalJSON(raw []byte) error
 func types.(*ConditionNot) UnmarshalJSON(raw []byte) error
 func types.(*ConditionalBranch) UnmarshalJSON(raw []byte) error
 func types.(*ConfigOption) UnmarshalJSON(raw []byte) error
+func types.(*ContainerOptions) UnmarshalJSON(raw []byte) error
 func types.(*ContextAgentToolsRequest) UnmarshalJSON(raw []byte) error
 func types.(*ContextAppendRequest) UnmarshalJSON(raw []byte) error
 func types.(*ContextBlackboardActionRequest) UnmarshalJSON(raw []byte) error
@@ -7058,14 +7169,21 @@ func types.(*RunnerTranscriptAfterPersistedPrefixRequest) UnmarshalJSON(raw []by
 func types.(*RunnerTranscriptNewRunMessagesRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxAssessResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxBashRequest) UnmarshalJSON(raw []byte) error
+func types.(*SandboxCommand) UnmarshalJSON(raw []byte) error
+func types.(*SandboxCommandResult) UnmarshalJSON(raw []byte) error
 func types.(*SandboxCreateRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxCreateResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxDeleteRequest) UnmarshalJSON(raw []byte) error
+func types.(*SandboxDownload) UnmarshalJSON(raw []byte) error
+func types.(*SandboxDownloadFilesRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxEditFileRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxExecuteRequest) UnmarshalJSON(raw []byte) error
+func types.(*SandboxFile) UnmarshalJSON(raw []byte) error
 func types.(*SandboxGlobRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxGrepRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxLsRequest) UnmarshalJSON(raw []byte) error
+func types.(*SandboxMount) UnmarshalJSON(raw []byte) error
+func types.(*SandboxOpenBackendRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxProcessExecuteRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxProcessFormatRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxProcessFormatResponse) UnmarshalJSON(raw []byte) error
@@ -7074,8 +7192,11 @@ func types.(*SandboxProcessOptionsResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxReadFileRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxReadRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxReadResponse) UnmarshalJSON(raw []byte) error
+func types.(*SandboxSession) UnmarshalJSON(raw []byte) error
 func types.(*SandboxToolsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxToolsResponse) UnmarshalJSON(raw []byte) error
+func types.(*SandboxUpload) UnmarshalJSON(raw []byte) error
+func types.(*SandboxUploadFilesRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxWasmExecuteRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxWasmExecuteResponse) UnmarshalJSON(raw []byte) error
 func types.(*SchemaProviderNormalizeRequest) UnmarshalJSON(raw []byte) error
@@ -7581,6 +7702,9 @@ type errors.RecursionDepthExceededDetails struct
 type errors.RecursionDepthExceededError struct
 type errors.RevisionConflictError struct
 type errors.RunnerClosedError struct
+type errors.SandboxGoneError struct
+type errors.SandboxUnavailableDetails struct
+type errors.SandboxUnavailableError struct
 type errors.SecurityPolicyDetails struct
 type errors.SecurityPolicyError struct
 type errors.SessionNotFoundError struct
@@ -7670,6 +7794,8 @@ type ish.Plan struct
 type ish.ProviderKind = types.ProviderKind
 type ish.RemoteAgent struct
 type ish.Sandbox struct
+type ish.SandboxBackend struct
+type ish.SandboxBackendOptions struct
 type ish.SandboxOptions struct
 type ish.Scratchpad struct
 type ish.ScratchpadOptions struct
@@ -7907,6 +8033,8 @@ type types.ConditionalEdges struct
 type types.ConfigOption struct
 type types.ConfigValueType string
 type types.ConnectionMode string
+type types.ContainerEngine string
+type types.ContainerOptions struct
 type types.ContentPart interface
 type types.ContextAgentToolsRequest struct
 type types.ContextAgentToolsResponse struct
@@ -8604,10 +8732,15 @@ type types.SandboxAssessRequest struct
 type types.SandboxAssessResponse struct
 type types.SandboxBashRequest struct
 type types.SandboxBashResponse struct
+type types.SandboxCommand struct
+type types.SandboxCommandResult struct
 type types.SandboxCreateRequest struct
 type types.SandboxCreateResponse struct
 type types.SandboxDeleteRequest struct
 type types.SandboxDeleteResponse struct
+type types.SandboxDownload struct
+type types.SandboxDownloadFilesRequest struct
+type types.SandboxDownloadFilesResponse struct
 type types.SandboxEditFileRequest struct
 type types.SandboxEditFileResponse struct
 type types.SandboxEditRequest struct
@@ -8616,12 +8749,18 @@ type types.SandboxEvalExpressionRequest struct
 type types.SandboxEvalExpressionResponse struct
 type types.SandboxExecuteRequest struct
 type types.SandboxExecuteResponse struct
+type types.SandboxFile struct
+type types.SandboxFileProblem string
+type types.SandboxFunction string
 type types.SandboxGlobRequest struct
 type types.SandboxGlobResponse struct
 type types.SandboxGrepRequest struct
 type types.SandboxGrepResponse struct
 type types.SandboxLsRequest struct
 type types.SandboxLsResponse struct
+type types.SandboxMount struct
+type types.SandboxOpenBackendRequest struct
+type types.SandboxOpenBackendResponse struct
 type types.SandboxProcessExecuteRequest struct
 type types.SandboxProcessFormatRequest struct
 type types.SandboxProcessFormatResponse struct
@@ -8633,8 +8772,13 @@ type types.SandboxReadRequest struct
 type types.SandboxReadResponse struct
 type types.SandboxResolveRequest struct
 type types.SandboxResolveResponse struct
+type types.SandboxScope string
+type types.SandboxSession struct
 type types.SandboxToolsRequest struct
 type types.SandboxToolsResponse struct
+type types.SandboxUpload struct
+type types.SandboxUploadFilesRequest struct
+type types.SandboxUploadFilesResponse struct
 type types.SandboxWasmExecuteRequest struct
 type types.SandboxWasmExecuteResponse struct
 type types.SandboxWriteFileRequest struct

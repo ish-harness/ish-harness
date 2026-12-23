@@ -245,6 +245,13 @@ index.errors: RevisionConflictError.constructor(message: string)
 index.errors: RevisionConflictError.get type(): string
 index.errors: RunnerClosedError.constructor(message: string)
 index.errors: RunnerClosedError.get type(): string
+index.errors: SandboxGoneError.constructor(message: string)
+index.errors: SandboxGoneError.get type(): string
+index.errors: SandboxUnavailableDetails.kind?: string
+index.errors: SandboxUnavailableDetails.message?: string
+index.errors: SandboxUnavailableError.constructor(message: string, details: SandboxUnavailableDetails)
+index.errors: SandboxUnavailableError.get type(): string
+index.errors: SandboxUnavailableError.readonly details: SandboxUnavailableDetails
 index.errors: SecurityPolicyDetails.argument_path?: string
 index.errors: SecurityPolicyDetails.kind?: string
 index.errors: SecurityPolicyDetails.marker?: string
@@ -362,6 +369,8 @@ index.errors: export declare class PermissionDeniedError extends IshError
 index.errors: export declare class RecursionDepthExceededError extends IshError
 index.errors: export declare class RevisionConflictError extends IshError
 index.errors: export declare class RunnerClosedError extends IshError
+index.errors: export declare class SandboxGoneError extends IshError
+index.errors: export declare class SandboxUnavailableError extends IshError
 index.errors: export declare class SecurityPolicyError extends IshError
 index.errors: export declare class SessionNotFoundError extends IshError
 index.errors: export declare class SessionPersistenceError extends IshError
@@ -412,6 +421,7 @@ index.errors: export type NativeCallDetails = { /** The `status` details member.
 index.errors: export type NativeLibraryDetails = { /** The `path` details member. */ path?: string; /** The `symbol` details member. */ symbol?: string; /** The `found` details member. */ found?: string; /** The `major` details member. */ major?: number | bigint; /** The `minor` details member. */ minor?: number | bigint; }
 index.errors: export type PermissionDeniedDetails = { /** The `message` details member. */ message?: string; }
 index.errors: export type RecursionDepthExceededDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; }
+index.errors: export type SandboxUnavailableDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type SecurityPolicyDetails = { /** The `kind` details member. */ kind?: string; /** The `target_tool` details member. */ target_tool?: string; /** The `argument_path` details member. */ argument_path?: string; /** The `marker` details member. */ marker?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type SessionPersistenceDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type StructuredOutputConfigurationDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
@@ -1149,6 +1159,21 @@ index.types: ConfigValueType.readonly ENUM: "enum"
 index.types: ConfigValueType.readonly STRING: "string"
 index.types: ConnectionMode.readonly CLOSE: "close"
 index.types: ConnectionMode.readonly KEEP_ALIVE: "keep-alive"
+index.types: ContainerEngine.readonly DOCKER: "docker"
+index.types: ContainerEngine.readonly PODMAN: "podman"
+index.types: ContainerOptions.cpus?: number
+index.types: ContainerOptions.engine?: ContainerEngine
+index.types: ContainerOptions.environment?: { [key: string]: string; }
+index.types: ContainerOptions.idle_timeout?: number
+index.types: ContainerOptions.image: string
+index.types: ContainerOptions.max_processes?: number | bigint
+index.types: ContainerOptions.memory_bytes?: number | bigint
+index.types: ContainerOptions.mounts?: SandboxMount[]
+index.types: ContainerOptions.network?: boolean
+index.types: ContainerOptions.scope?: SandboxScope
+index.types: ContainerOptions.start_timeout?: number
+index.types: ContainerOptions.user?: string
+index.types: ContainerOptions.working_dir?: string
 index.types: ContextAgentToolsRequest.agent_name?: string
 index.types: ContextAgentToolsRequest.blackboard_only?: boolean
 index.types: ContextAgentToolsRequest.default_key?: string
@@ -3237,6 +3262,16 @@ index.types: SandboxBashRequest.command: string
 index.types: SandboxBashRequest.cwd?: string
 index.types: SandboxBashRequest.timeout?: number
 index.types: SandboxBashResponse.output: string
+index.types: SandboxCommand.command: string
+index.types: SandboxCommand.cwd: string
+index.types: SandboxCommand.environment: { [key: string]: string; }
+index.types: SandboxCommand.session_id?: string
+index.types: SandboxCommand.timeout: number
+index.types: SandboxCommandResult.exit_code: number | bigint
+index.types: SandboxCommandResult.output: string
+index.types: SandboxCommandResult.truncated?: boolean
+index.types: SandboxCreateRequest.backend?: SandboxBackend
+index.types: SandboxCreateRequest.container?: ContainerOptions
 index.types: SandboxCreateRequest.default_timeout?: number
 index.types: SandboxCreateRequest.isolated?: boolean
 index.types: SandboxCreateRequest.kernel_isolation?: boolean
@@ -3253,10 +3288,16 @@ index.types: SandboxCreateResponse.default_timeout: number
 index.types: SandboxCreateResponse.kernel_isolation_backend?: string
 index.types: SandboxCreateResponse.max_cpu_seconds?: number | bigint
 index.types: SandboxCreateResponse.max_memory_bytes?: number | bigint
-index.types: SandboxCreateResponse.root_dir: string
+index.types: SandboxCreateResponse.root_dir?: string
+index.types: SandboxCreateResponse.working_dir: string
 index.types: SandboxDeleteRequest.path: string
 index.types: SandboxDeleteRequest.recursive?: boolean
 index.types: SandboxDeleteResponse.output: string
+index.types: SandboxDownload.paths: string[]
+index.types: SandboxDownload.session_id?: string
+index.types: SandboxDownloadFilesRequest.paths: string[]
+index.types: SandboxDownloadFilesRequest.session_id?: string
+index.types: SandboxDownloadFilesResponse.files: SandboxFile[]
 index.types: SandboxEditFileRequest.path: string
 index.types: SandboxEditFileRequest.replacement?: string
 index.types: SandboxEditFileRequest.target: string
@@ -3272,10 +3313,24 @@ index.types: SandboxExecuteRequest.max_cpu_seconds?: number | bigint
 index.types: SandboxExecuteRequest.max_memory_bytes?: number | bigint
 index.types: SandboxExecuteRequest.network?: boolean
 index.types: SandboxExecuteRequest.process_sandbox?: boolean
+index.types: SandboxExecuteRequest.session_id?: string
 index.types: SandboxExecuteRequest.strict_cpu?: boolean
 index.types: SandboxExecuteRequest.strict_memory?: boolean
 index.types: SandboxExecuteRequest.timeout?: number
 index.types: SandboxExecuteResponse.output: string
+index.types: SandboxFile.content?: Uint8Array
+index.types: SandboxFile.error?: SandboxFileProblem
+index.types: SandboxFile.message?: string
+index.types: SandboxFile.path: string
+index.types: SandboxFileProblem.readonly FAILED: "failed"
+index.types: SandboxFileProblem.readonly FILE_NOT_FOUND: "file_not_found"
+index.types: SandboxFileProblem.readonly INVALID_PATH: "invalid_path"
+index.types: SandboxFileProblem.readonly IS_DIRECTORY: "is_directory"
+index.types: SandboxFileProblem.readonly PERMISSION_DENIED: "permission_denied"
+index.types: SandboxFunction.readonly CLOSE_SESSION: "close_session"
+index.types: SandboxFunction.readonly DOWNLOAD_FILES: "download_files"
+index.types: SandboxFunction.readonly EXECUTE: "execute"
+index.types: SandboxFunction.readonly UPLOAD_FILES: "upload_files"
 index.types: SandboxGlobRequest.path?: string
 index.types: SandboxGlobRequest.pattern?: string
 index.types: SandboxGlobResponse.output: string
@@ -3285,6 +3340,13 @@ index.types: SandboxGrepRequest.pattern: string
 index.types: SandboxGrepResponse.output: string
 index.types: SandboxLsRequest.path?: string
 index.types: SandboxLsResponse.output: string
+index.types: SandboxMount.source: string
+index.types: SandboxMount.target: string
+index.types: SandboxMount.writable?: boolean
+index.types: SandboxOpenBackendRequest.functions: SandboxFunction[]
+index.types: SandboxOpenBackendRequest.scope?: SandboxScope
+index.types: SandboxOpenBackendRequest.working_dir?: string
+index.types: SandboxOpenBackendResponse.working_dir: string
 index.types: SandboxProcessExecuteRequest.command: string
 index.types: SandboxProcessExecuteRequest.cpu_time_seconds?: number | bigint
 index.types: SandboxProcessExecuteRequest.disable_cpu_limit?: boolean
@@ -3330,10 +3392,18 @@ index.types: SandboxReadResponse.output: string
 index.types: SandboxReadResponse.parts?: ContentPart[]
 index.types: SandboxResolveRequest.path: string
 index.types: SandboxResolveResponse.path: string
+index.types: SandboxScope.readonly SESSION: "session"
+index.types: SandboxScope.readonly SHARED: "shared"
+index.types: SandboxSession.session_id?: string
 index.types: SandboxToolsRequest.tool?: string
 index.types: SandboxToolsRequest.tool_toggles?: ToolToggles
 index.types: SandboxToolsResponse.tools: OperationToolDescriptor[]
 index.types: SandboxToolsResponse.warnings?: string[]
+index.types: SandboxUpload.files: SandboxFile[]
+index.types: SandboxUpload.session_id?: string
+index.types: SandboxUploadFilesRequest.files: SandboxFile[]
+index.types: SandboxUploadFilesRequest.session_id?: string
+index.types: SandboxUploadFilesResponse.files: SandboxFile[]
 index.types: SandboxWasmExecuteRequest.args?: string[]
 index.types: SandboxWasmExecuteRequest.env?: { [key: string]: string; }
 index.types: SandboxWasmExecuteRequest.fuel_limit?: number | bigint
@@ -4454,6 +4524,7 @@ index.types: export interface ConditionUnary
 index.types: export interface ConditionalBranch
 index.types: export interface ConditionalEdges
 index.types: export interface ConfigOption
+index.types: export interface ContainerOptions
 index.types: export interface ContextAgentToolsRequest
 index.types: export interface ContextAgentToolsResponse
 index.types: export interface ContextAppendRequest
@@ -5099,10 +5170,15 @@ index.types: export interface SandboxAssessRequest
 index.types: export interface SandboxAssessResponse
 index.types: export interface SandboxBashRequest
 index.types: export interface SandboxBashResponse
+index.types: export interface SandboxCommand
+index.types: export interface SandboxCommandResult
 index.types: export interface SandboxCreateRequest
 index.types: export interface SandboxCreateResponse
 index.types: export interface SandboxDeleteRequest
 index.types: export interface SandboxDeleteResponse
+index.types: export interface SandboxDownload
+index.types: export interface SandboxDownloadFilesRequest
+index.types: export interface SandboxDownloadFilesResponse
 index.types: export interface SandboxEditFileRequest
 index.types: export interface SandboxEditFileResponse
 index.types: export interface SandboxEditRequest
@@ -5111,12 +5187,16 @@ index.types: export interface SandboxEvalExpressionRequest
 index.types: export interface SandboxEvalExpressionResponse
 index.types: export interface SandboxExecuteRequest
 index.types: export interface SandboxExecuteResponse
+index.types: export interface SandboxFile
 index.types: export interface SandboxGlobRequest
 index.types: export interface SandboxGlobResponse
 index.types: export interface SandboxGrepRequest
 index.types: export interface SandboxGrepResponse
 index.types: export interface SandboxLsRequest
 index.types: export interface SandboxLsResponse
+index.types: export interface SandboxMount
+index.types: export interface SandboxOpenBackendRequest
+index.types: export interface SandboxOpenBackendResponse
 index.types: export interface SandboxProcessExecuteRequest
 index.types: export interface SandboxProcessFormatRequest
 index.types: export interface SandboxProcessFormatResponse
@@ -5128,8 +5208,12 @@ index.types: export interface SandboxReadRequest
 index.types: export interface SandboxReadResponse
 index.types: export interface SandboxResolveRequest
 index.types: export interface SandboxResolveResponse
+index.types: export interface SandboxSession
 index.types: export interface SandboxToolsRequest
 index.types: export interface SandboxToolsResponse
+index.types: export interface SandboxUpload
+index.types: export interface SandboxUploadFilesRequest
+index.types: export interface SandboxUploadFilesResponse
 index.types: export interface SandboxWasmExecuteRequest
 index.types: export interface SandboxWasmExecuteResponse
 index.types: export interface SandboxWriteFileRequest
@@ -5438,6 +5522,7 @@ index.types: export type Condition = ConditionAll | ConditionAny | ConditionNot 
 index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not" | (string & {})
 index.types: export type ConfigValueType = "enum" | "bool" | "string" | (string & {})
 index.types: export type ConnectionMode = "close" | "keep-alive" | (string & {})
+index.types: export type ContainerEngine = "docker" | "podman" | (string & {})
 index.types: export type ContentPart = TextPart | ImagePart | ReasoningPart
 index.types: export type ContextToolName = "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice" | (string & {})
 index.types: export type CoreEventKind = "turn_start" | "token" | "thought" | "tool_start" | "tool_update" | "tool_end" | "plan" | "usage" | "permission_requested" | "permission_resolved" | "mode_changed" | "config_changed" | "available_commands" | "background_job_started" | "background_job_ended" | "compaction" | "stream_retry" | "warning" | "error" | "turn_end" | "session_closed" | (string & {})
@@ -5487,6 +5572,9 @@ index.types: export type ResumeOutcome = "completed" | "failed" | "approval_requ
 index.types: export type ResumeResolution = "retry" | "completed" | (string & {})
 index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found" | (string & {})
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
+index.types: export type SandboxFileProblem = "file_not_found" | "is_directory" | "permission_denied" | "invalid_path" | "failed" | (string & {})
+index.types: export type SandboxFunction = "execute" | "upload_files" | "download_files" | "close_session" | (string & {})
+index.types: export type SandboxScope = "session" | "shared" | (string & {})
 index.types: export type ServerHandler = "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "on_approval_required" | (string & {})
 index.types: export type SessionMode = "auto" | "ask" | "readonly" | (string & {})
 index.types: export type SideEffectAction = "execute" | "lookup" | "completed" | (string & {})
@@ -6498,6 +6586,8 @@ index: Sandbox.close_warnings(): Warning[] | undefined
 index: Sandbox.constructor(options?: SandboxOptions)
 index: Sandbox.delete(path: string, options?: SandboxDeleteOptions): string
 index: Sandbox.deleteAsync(path: string, options?: SandboxDeleteOptions): Promise<string>
+index: Sandbox.downloadFiles(paths: string[], options?: SandboxDownloadFilesOptions): SandboxFile[]
+index: Sandbox.downloadFilesAsync(paths: string[], options?: SandboxDownloadFilesOptions): Promise<SandboxFile[]>
 index: Sandbox.editFile(path: string, target: string, options?: SandboxEditFileOptions): string
 index: Sandbox.editFileAsync(path: string, target: string, options?: SandboxEditFileOptions): Promise<string>
 index: Sandbox.execute(command: string, options?: SandboxExecuteOptions): string
@@ -6521,8 +6611,24 @@ index: Sandbox.resolveAsync(path: string): Promise<string>
 index: Sandbox.root_dir(): string | undefined
 index: Sandbox.runWasiModule(module: Uint8Array, options?: SandboxRunWasiModuleOptions): SandboxWasmExecuteResponse
 index: Sandbox.runWasiModuleAsync(module: Uint8Array, options?: SandboxRunWasiModuleOptions): Promise<SandboxWasmExecuteResponse>
+index: Sandbox.uploadFiles(files: SandboxFile[], options?: SandboxUploadFilesOptions): SandboxFile[]
+index: Sandbox.uploadFilesAsync(files: SandboxFile[], options?: SandboxUploadFilesOptions): Promise<SandboxFile[]>
+index: Sandbox.working_dir(): string | undefined
 index: Sandbox.writeFile(path: string, content: string): string
 index: Sandbox.writeFileAsync(path: string, content: string): Promise<string>
+index: SandboxBackend.[HANDLE](): string
+index: SandboxBackend.[HANDLE_ASYNC](): Promise<string>
+index: SandboxBackend.[Symbol.asyncDispose](): Promise<void>
+index: SandboxBackend.[Symbol.dispose](): void
+index: SandboxBackend.close(): void
+index: SandboxBackend.closeAsync(): Promise<void>
+index: SandboxBackend.constructor(execute: (request: SandboxCommand) => SandboxCommandResult | Promise<SandboxCommandResult>, uploadFiles: (request: SandboxUpload) => SandboxFile[] | Promise<SandboxFile[]>, downloadFiles: (request: SandboxDownload) => SandboxFile[] | Promise<SandboxFile[]>, options?: SandboxBackendOptions)
+index: SandboxBackend.readonly [CELL]: HandleCell
+index: SandboxBackendOptions.close_session?: (request: SandboxSession) => void | Promise<void>
+index: SandboxBackendOptions.scope?: SandboxScope
+index: SandboxBackendOptions.working_dir?: string
+index: SandboxOptions.backend?: SandboxBackend
+index: SandboxOptions.container?: ContainerOptions
 index: SandboxOptions.default_timeout?: number
 index: SandboxOptions.isolated?: boolean
 index: SandboxOptions.kernel_isolation?: boolean
@@ -6773,6 +6879,7 @@ index: export declare class Persistence
 index: export declare class Plan
 index: export declare class RemoteAgent
 index: export declare class Sandbox
+index: export declare class SandboxBackend
 index: export declare class Scratchpad
 index: export declare class SecretMasker
 index: export declare class Security
@@ -6808,6 +6915,7 @@ index: export interface ObjectTableOptions
 index: export interface OtelExporterOptions
 index: export interface PermissionsOptions
 index: export interface PersistenceOptions
+index: export interface SandboxBackendOptions
 index: export interface SandboxOptions
 index: export interface ScratchpadOptions
 index: export interface SecretMaskerOptions

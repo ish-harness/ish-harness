@@ -24,6 +24,10 @@ FUNCTIONS = {
     "tool_stage": ("BiFunction<ObjectNode, Cancellation, Object>", None),
     "storage": ("Function<StorageRequest, Object>", None),
     "storage_close": ("Runnable", None),
+    "sandbox_execute": ("Function<SandboxCommand, SandboxCommandResult>", None),
+    "sandbox_upload": ("Function<SandboxUpload, List<SandboxFile>>", None),
+    "sandbox_download": ("Function<SandboxDownload, List<SandboxFile>>", None),
+    "sandbox_close": ("Consumer<SandboxSession>", None),
 }
 
 

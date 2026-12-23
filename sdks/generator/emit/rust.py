@@ -193,6 +193,11 @@ pub(crate) fn storage_function<R: Serialize + 'static>(function: impl Fn(Storage
     StorageHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
 }
 
+/// A function with a request and an answer of its own types (a sandbox backend's).
+pub(crate) fn typed_function<A: serde::de::DeserializeOwned, R: Serialize>(function: impl Fn(A) -> Result<R, Error> + Send + Sync + 'static) -> ToolHandler {
+    ToolHandler::blocking(move |_name, args, _cancel| encode_value(&function(decode(args)?)?))
+}
+
 pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + Send + Sync + 'static) -> StorageCloseHandler {
     StorageCloseHandler::blocking(move |_cancel| function())
 }

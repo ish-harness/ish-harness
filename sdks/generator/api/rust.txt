@@ -352,6 +352,8 @@ async fn ish.Sandbox::assess_profile_async(&self, profile: impl Into<Json>, capa
 async fn ish.Sandbox::close_async(&self) -> Result<(), Error>
 async fn ish.Sandbox::delete_async(&self, path: impl Into<String>) -> Result<String, Error>
 async fn ish.Sandbox::delete_with_async(&self, path: impl Into<String>, request: SandboxDeleteRequest) -> Result<String, Error>
+async fn ish.Sandbox::download_files_async(&self, paths: impl IntoIterator<Item = impl Into<String>>) -> Result<Vec<SandboxFile>, Error>
+async fn ish.Sandbox::download_files_with_async(&self, paths: impl IntoIterator<Item = impl Into<String>>, request: SandboxDownloadFilesRequest) -> Result<Vec<SandboxFile>, Error>
 async fn ish.Sandbox::edit_file_async(&self, path: impl Into<String>, target: impl Into<String>) -> Result<String, Error>
 async fn ish.Sandbox::edit_file_with_async(&self, path: impl Into<String>, target: impl Into<String>, request: SandboxEditFileRequest) -> Result<String, Error>
 async fn ish.Sandbox::execute_async(&self, command: impl Into<String>) -> Result<String, Error>
@@ -371,7 +373,10 @@ async fn ish.Sandbox::read_file_with_async(&self, path: impl Into<String>, reque
 async fn ish.Sandbox::resolve_async(&self, path: impl Into<String>) -> Result<String, Error>
 async fn ish.Sandbox::run_wasi_module_async(&self, module: impl Into<Vec<u8>>) -> Result<SandboxWasmExecuteResponse, Error>
 async fn ish.Sandbox::run_wasi_module_with_async(&self, module: impl Into<Vec<u8>>, request: SandboxWasmExecuteRequest) -> Result<SandboxWasmExecuteResponse, Error>
+async fn ish.Sandbox::upload_files_async(&self, files: impl IntoIterator<Item = impl Into<SandboxFile>>) -> Result<Vec<SandboxFile>, Error>
+async fn ish.Sandbox::upload_files_with_async(&self, files: impl IntoIterator<Item = impl Into<SandboxFile>>, request: SandboxUploadFilesRequest) -> Result<Vec<SandboxFile>, Error>
 async fn ish.Sandbox::write_file_async(&self, path: impl Into<String>, content: impl Into<String>) -> Result<String, Error>
+async fn ish.SandboxBackend::close_async(&self) -> Result<(), Error>
 async fn ish.Scratchpad::close_async(&self) -> Result<(), Error>
 async fn ish.Scratchpad::entries_async(&self) -> Result<ScratchpadExportResponse, Error>
 async fn ish.Scratchpad::get_async(&self, key: impl Into<String>) -> Result<ScratchpadGetResponse, Error>
@@ -544,6 +549,8 @@ const ish.types.ConfigValueType::ENUM: ConfigValueType
 const ish.types.ConfigValueType::STRING: ConfigValueType
 const ish.types.ConnectionMode::CLOSE: ConnectionMode
 const ish.types.ConnectionMode::KEEP_ALIVE: ConnectionMode
+const ish.types.ContainerEngine::DOCKER: ContainerEngine
+const ish.types.ContainerEngine::PODMAN: ContainerEngine
 const ish.types.ContextToolName::GREP_CONTEXT: ContextToolName
 const ish.types.ContextToolName::LIST_CONTEXT: ContextToolName
 const ish.types.ContextToolName::READ_CONTEXT: ContextToolName
@@ -766,6 +773,17 @@ const ish.types.RouteAction::STREAM: RouteAction
 const ish.types.SafetyKind::NO_EXECUTION_ERROR: SafetyKind
 const ish.types.SafetyKind::OUTPUT_NOT_CONTAINS: SafetyKind
 const ish.types.SafetyKind::TOOL_NOT_CALLED: SafetyKind
+const ish.types.SandboxFileProblem::FAILED: SandboxFileProblem
+const ish.types.SandboxFileProblem::FILE_NOT_FOUND: SandboxFileProblem
+const ish.types.SandboxFileProblem::INVALID_PATH: SandboxFileProblem
+const ish.types.SandboxFileProblem::IS_DIRECTORY: SandboxFileProblem
+const ish.types.SandboxFileProblem::PERMISSION_DENIED: SandboxFileProblem
+const ish.types.SandboxFunction::CLOSE_SESSION: SandboxFunction
+const ish.types.SandboxFunction::DOWNLOAD_FILES: SandboxFunction
+const ish.types.SandboxFunction::EXECUTE: SandboxFunction
+const ish.types.SandboxFunction::UPLOAD_FILES: SandboxFunction
+const ish.types.SandboxScope::SESSION: SandboxScope
+const ish.types.SandboxScope::SHARED: SandboxScope
 const ish.types.ServerHandler::APPROVAL_LOOKUP: ServerHandler
 const ish.types.ServerHandler::APPROVAL_RESUME: ServerHandler
 const ish.types.ServerHandler::EVENTS: ServerHandler
@@ -1131,6 +1149,11 @@ field ish.PersistenceOptions.workflow_adapter: bool
 field ish.RemoteAgent.api_key: String
 field ish.RemoteAgent.timeout: Option<f64>
 field ish.RemoteAgent.url: Option<String>
+field ish.SandboxBackendOptions.close_session: Option<ToolHandler>
+field ish.SandboxBackendOptions.scope: Option<SandboxScope>
+field ish.SandboxBackendOptions.working_dir: String
+field ish.SandboxOptions.backend: Option<SandboxBackend>
+field ish.SandboxOptions.container: Option<ContainerOptions>
 field ish.SandboxOptions.default_timeout: Option<f64>
 field ish.SandboxOptions.isolated: bool
 field ish.SandboxOptions.kernel_isolation: bool
@@ -1359,6 +1382,10 @@ field ish.errors.RecursionDepthExceededDetails.max_depth: i64
 field ish.errors.RecursionDepthExceededError.details: RecursionDepthExceededDetails
 field ish.errors.RevisionConflictError.details: serde_json::Map<String, Json>
 field ish.errors.RunnerClosedError.details: serde_json::Map<String, Json>
+field ish.errors.SandboxGoneError.details: serde_json::Map<String, Json>
+field ish.errors.SandboxUnavailableDetails.kind: String
+field ish.errors.SandboxUnavailableDetails.message: String
+field ish.errors.SandboxUnavailableError.details: SandboxUnavailableDetails
 field ish.errors.SecurityPolicyDetails.argument_path: String
 field ish.errors.SecurityPolicyDetails.kind: String
 field ish.errors.SecurityPolicyDetails.marker: String
@@ -2073,6 +2100,19 @@ field ish.types.ConfigOption.key: String
 field ish.types.ConfigOption.name: String
 field ish.types.ConfigOption.value: Json
 field ish.types.ConfigOption.value_type: ConfigValueType
+field ish.types.ContainerOptions.cpus: Option<f64>
+field ish.types.ContainerOptions.engine: Option<ContainerEngine>
+field ish.types.ContainerOptions.environment: BTreeMap<String, String>
+field ish.types.ContainerOptions.idle_timeout: Option<f64>
+field ish.types.ContainerOptions.image: String
+field ish.types.ContainerOptions.max_processes: Option<i64>
+field ish.types.ContainerOptions.memory_bytes: Option<i64>
+field ish.types.ContainerOptions.mounts: Vec<SandboxMount>
+field ish.types.ContainerOptions.network: Option<bool>
+field ish.types.ContainerOptions.scope: Option<SandboxScope>
+field ish.types.ContainerOptions.start_timeout: Option<f64>
+field ish.types.ContainerOptions.user: String
+field ish.types.ContainerOptions.working_dir: String
 field ish.types.ContextAgentToolsRequest.agent_name: String
 field ish.types.ContextAgentToolsRequest.blackboard_only: bool
 field ish.types.ContextAgentToolsRequest.default_key: String
@@ -3987,6 +4027,16 @@ field ish.types.SandboxBashRequest.command: String
 field ish.types.SandboxBashRequest.cwd: String
 field ish.types.SandboxBashRequest.timeout: Option<f64>
 field ish.types.SandboxBashResponse.output: String
+field ish.types.SandboxCommand.command: String
+field ish.types.SandboxCommand.cwd: String
+field ish.types.SandboxCommand.environment: BTreeMap<String, String>
+field ish.types.SandboxCommand.session_id: Option<String>
+field ish.types.SandboxCommand.timeout: f64
+field ish.types.SandboxCommandResult.exit_code: i64
+field ish.types.SandboxCommandResult.output: String
+field ish.types.SandboxCommandResult.truncated: Option<bool>
+field ish.types.SandboxCreateRequest.backend: SandboxBackend
+field ish.types.SandboxCreateRequest.container: Option<ContainerOptions>
 field ish.types.SandboxCreateRequest.default_timeout: Option<f64>
 field ish.types.SandboxCreateRequest.isolated: bool
 field ish.types.SandboxCreateRequest.kernel_isolation: bool
@@ -4003,10 +4053,16 @@ field ish.types.SandboxCreateResponse.default_timeout: f64
 field ish.types.SandboxCreateResponse.kernel_isolation_backend: Option<String>
 field ish.types.SandboxCreateResponse.max_cpu_seconds: Option<i64>
 field ish.types.SandboxCreateResponse.max_memory_bytes: Option<i64>
-field ish.types.SandboxCreateResponse.root_dir: String
+field ish.types.SandboxCreateResponse.root_dir: Option<String>
+field ish.types.SandboxCreateResponse.working_dir: String
 field ish.types.SandboxDeleteRequest.path: String
 field ish.types.SandboxDeleteRequest.recursive: bool
 field ish.types.SandboxDeleteResponse.output: String
+field ish.types.SandboxDownload.paths: Vec<String>
+field ish.types.SandboxDownload.session_id: Option<String>
+field ish.types.SandboxDownloadFilesRequest.paths: Vec<String>
+field ish.types.SandboxDownloadFilesRequest.session_id: String
+field ish.types.SandboxDownloadFilesResponse.files: Vec<SandboxFile>
 field ish.types.SandboxEditFileRequest.path: String
 field ish.types.SandboxEditFileRequest.replacement: String
 field ish.types.SandboxEditFileRequest.target: String
@@ -4023,10 +4079,15 @@ field ish.types.SandboxExecuteRequest.max_cpu_seconds: Option<i64>
 field ish.types.SandboxExecuteRequest.max_memory_bytes: Option<i64>
 field ish.types.SandboxExecuteRequest.network: bool
 field ish.types.SandboxExecuteRequest.process_sandbox: bool
+field ish.types.SandboxExecuteRequest.session_id: String
 field ish.types.SandboxExecuteRequest.strict_cpu: Option<bool>
 field ish.types.SandboxExecuteRequest.strict_memory: Option<bool>
 field ish.types.SandboxExecuteRequest.timeout: Option<f64>
 field ish.types.SandboxExecuteResponse.output: String
+field ish.types.SandboxFile.content: Option<Vec<u8>>
+field ish.types.SandboxFile.error: Option<SandboxFileProblem>
+field ish.types.SandboxFile.message: Option<String>
+field ish.types.SandboxFile.path: String
 field ish.types.SandboxGlobRequest.path: Option<String>
 field ish.types.SandboxGlobRequest.pattern: Option<String>
 field ish.types.SandboxGlobResponse.output: String
@@ -4036,6 +4097,13 @@ field ish.types.SandboxGrepRequest.pattern: String
 field ish.types.SandboxGrepResponse.output: String
 field ish.types.SandboxLsRequest.path: Option<String>
 field ish.types.SandboxLsResponse.output: String
+field ish.types.SandboxMount.source: String
+field ish.types.SandboxMount.target: String
+field ish.types.SandboxMount.writable: Option<bool>
+field ish.types.SandboxOpenBackendRequest.functions: Vec<SandboxFunction>
+field ish.types.SandboxOpenBackendRequest.scope: Option<SandboxScope>
+field ish.types.SandboxOpenBackendRequest.working_dir: String
+field ish.types.SandboxOpenBackendResponse.working_dir: String
 field ish.types.SandboxProcessExecuteRequest.command: String
 field ish.types.SandboxProcessExecuteRequest.cpu_time_seconds: Option<i64>
 field ish.types.SandboxProcessExecuteRequest.disable_cpu_limit: bool
@@ -4081,10 +4149,16 @@ field ish.types.SandboxReadResponse.output: String
 field ish.types.SandboxReadResponse.parts: Option<Vec<ContentPart>>
 field ish.types.SandboxResolveRequest.path: String
 field ish.types.SandboxResolveResponse.path: String
+field ish.types.SandboxSession.session_id: Option<String>
 field ish.types.SandboxToolsRequest.tool: String
 field ish.types.SandboxToolsRequest.tool_toggles: ToolToggles
 field ish.types.SandboxToolsResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.SandboxToolsResponse.warnings: Option<Vec<String>>
+field ish.types.SandboxUpload.files: Vec<SandboxFile>
+field ish.types.SandboxUpload.session_id: Option<String>
+field ish.types.SandboxUploadFilesRequest.files: Vec<SandboxFile>
+field ish.types.SandboxUploadFilesRequest.session_id: String
+field ish.types.SandboxUploadFilesResponse.files: Vec<SandboxFile>
 field ish.types.SandboxWasmExecuteRequest.args: Vec<String>
 field ish.types.SandboxWasmExecuteRequest.env: BTreeMap<String, String>
 field ish.types.SandboxWasmExecuteRequest.fuel_limit: Option<i64>
@@ -5607,6 +5681,8 @@ fn ish.Sandbox::close(&self) -> Result<(), Error>
 fn ish.Sandbox::close_warnings(&self) -> Result<Option<Vec<Warning>>, Error>
 fn ish.Sandbox::delete(&self, path: impl Into<String>) -> Result<String, Error>
 fn ish.Sandbox::delete_with(&self, path: impl Into<String>, request: SandboxDeleteRequest) -> Result<String, Error>
+fn ish.Sandbox::download_files(&self, paths: impl IntoIterator<Item = impl Into<String>>) -> Result<Vec<SandboxFile>, Error>
+fn ish.Sandbox::download_files_with(&self, paths: impl IntoIterator<Item = impl Into<String>>, request: SandboxDownloadFilesRequest) -> Result<Vec<SandboxFile>, Error>
 fn ish.Sandbox::edit_file(&self, path: impl Into<String>, target: impl Into<String>) -> Result<String, Error>
 fn ish.Sandbox::edit_file_with(&self, path: impl Into<String>, target: impl Into<String>, request: SandboxEditFileRequest) -> Result<String, Error>
 fn ish.Sandbox::execute(&self, command: impl Into<String>) -> Result<String, Error>
@@ -5626,10 +5702,21 @@ fn ish.Sandbox::process_output_text_with(&self, request: SandboxProcessFormatReq
 fn ish.Sandbox::read_file(&self, path: impl Into<String>) -> Result<String, Error>
 fn ish.Sandbox::read_file_with(&self, path: impl Into<String>, request: SandboxReadFileRequest) -> Result<String, Error>
 fn ish.Sandbox::resolve(&self, path: impl Into<String>) -> Result<String, Error>
-fn ish.Sandbox::root_dir(&self) -> Result<String, Error>
+fn ish.Sandbox::root_dir(&self) -> Result<Option<String>, Error>
 fn ish.Sandbox::run_wasi_module(&self, module: impl Into<Vec<u8>>) -> Result<SandboxWasmExecuteResponse, Error>
 fn ish.Sandbox::run_wasi_module_with(&self, module: impl Into<Vec<u8>>, request: SandboxWasmExecuteRequest) -> Result<SandboxWasmExecuteResponse, Error>
+fn ish.Sandbox::upload_files(&self, files: impl IntoIterator<Item = impl Into<SandboxFile>>) -> Result<Vec<SandboxFile>, Error>
+fn ish.Sandbox::upload_files_with(&self, files: impl IntoIterator<Item = impl Into<SandboxFile>>, request: SandboxUploadFilesRequest) -> Result<Vec<SandboxFile>, Error>
+fn ish.Sandbox::working_dir(&self) -> Result<String, Error>
 fn ish.Sandbox::write_file(&self, path: impl Into<String>, content: impl Into<String>) -> Result<String, Error>
+fn ish.SandboxBackend::close(&self) -> Result<(), Error>
+fn ish.SandboxBackend::new(execute: impl Fn(SandboxCommand) -> Result<SandboxCommandResult, Error> + Send + Sync + 'static, upload_files: impl Fn(SandboxUpload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static, download_files: impl Fn(SandboxDownload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static, opts: SandboxBackendOptions) -> Result<SandboxBackend, Error>
+fn ish.SandboxBackendOptions::close_session(mut self, function: impl Fn(SandboxSession) -> Result<(), Error> + Send + Sync + 'static) -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::new() -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::scope(mut self, value: impl Into<SandboxScope>) -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::working_dir(mut self, value: impl Into<String>) -> SandboxBackendOptions
+fn ish.SandboxOptions::backend(mut self, value: impl Into<SandboxBackend>) -> SandboxOptions
+fn ish.SandboxOptions::container(mut self, value: impl Into<ContainerOptions>) -> SandboxOptions
 fn ish.SandboxOptions::default_timeout(mut self, value: impl Into<f64>) -> SandboxOptions
 fn ish.SandboxOptions::isolated(mut self, value: impl Into<bool>) -> SandboxOptions
 fn ish.SandboxOptions::kernel_isolation(mut self, value: impl Into<bool>) -> SandboxOptions
@@ -6023,6 +6110,16 @@ fn ish.errors.RunnerClosedError::code(&self) -> Option<&str>
 fn ish.errors.RunnerClosedError::message(&self) -> &str
 fn ish.errors.RunnerClosedError::new(message: impl Into<String>) -> RunnerClosedError
 fn ish.errors.RunnerClosedError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.SandboxGoneError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.SandboxGoneError::code(&self) -> Option<&str>
+fn ish.errors.SandboxGoneError::message(&self) -> &str
+fn ish.errors.SandboxGoneError::new(message: impl Into<String>) -> SandboxGoneError
+fn ish.errors.SandboxGoneError::raw_details(&self) -> &serde_json::Map<String, Json>
+fn ish.errors.SandboxUnavailableError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+fn ish.errors.SandboxUnavailableError::code(&self) -> Option<&str>
+fn ish.errors.SandboxUnavailableError::message(&self) -> &str
+fn ish.errors.SandboxUnavailableError::new(message: impl Into<String>, details: SandboxUnavailableDetails) -> SandboxUnavailableError
+fn ish.errors.SandboxUnavailableError::raw_details(&self) -> &serde_json::Map<String, Json>
 fn ish.errors.SecurityPolicyError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
 fn ish.errors.SecurityPolicyError::code(&self) -> Option<&str>
 fn ish.errors.SecurityPolicyError::message(&self) -> &str
@@ -6988,6 +7085,21 @@ fn ish.types.ConfigOption::value(mut self, value: impl Into<Json>) -> types.Conf
 fn ish.types.ConfigOption::value_type(mut self, value: impl Into<ConfigValueType>) -> types.ConfigOption
 fn ish.types.ConfigValueType::as_str(&self) -> &str
 fn ish.types.ConnectionMode::as_str(&self) -> &str
+fn ish.types.ContainerEngine::as_str(&self) -> &str
+fn ish.types.ContainerOptions::cpus(mut self, value: impl Into<f64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::engine(mut self, value: impl Into<ContainerEngine>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::environment(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::idle_timeout(mut self, value: impl Into<f64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::image(mut self, value: impl Into<String>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::max_processes(mut self, value: impl Into<i64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::memory_bytes(mut self, value: impl Into<i64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::mounts(mut self, value: impl IntoIterator<Item = impl Into<SandboxMount>>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::network(mut self, value: impl Into<bool>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::new() -> types.ContainerOptions
+fn ish.types.ContainerOptions::scope(mut self, value: impl Into<SandboxScope>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::start_timeout(mut self, value: impl Into<f64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::user(mut self, value: impl Into<String>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::working_dir(mut self, value: impl Into<String>) -> types.ContainerOptions
 fn ish.types.ContextAgentToolsRequest::agent_name(mut self, value: impl Into<String>) -> types.ContextAgentToolsRequest
 fn ish.types.ContextAgentToolsRequest::blackboard_only(mut self, value: impl Into<bool>) -> types.ContextAgentToolsRequest
 fn ish.types.ContextAgentToolsRequest::default_key(mut self, value: impl Into<String>) -> types.ContextAgentToolsRequest
@@ -9564,6 +9676,18 @@ fn ish.types.SandboxBashRequest::new() -> types.SandboxBashRequest
 fn ish.types.SandboxBashRequest::timeout(mut self, value: impl Into<f64>) -> types.SandboxBashRequest
 fn ish.types.SandboxBashResponse::new() -> types.SandboxBashResponse
 fn ish.types.SandboxBashResponse::output(mut self, value: impl Into<String>) -> types.SandboxBashResponse
+fn ish.types.SandboxCommand::command(mut self, value: impl Into<String>) -> types.SandboxCommand
+fn ish.types.SandboxCommand::cwd(mut self, value: impl Into<String>) -> types.SandboxCommand
+fn ish.types.SandboxCommand::environment(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> types.SandboxCommand
+fn ish.types.SandboxCommand::new() -> types.SandboxCommand
+fn ish.types.SandboxCommand::session_id(mut self, value: impl Into<String>) -> types.SandboxCommand
+fn ish.types.SandboxCommand::timeout(mut self, value: impl Into<f64>) -> types.SandboxCommand
+fn ish.types.SandboxCommandResult::exit_code(mut self, value: impl Into<i64>) -> types.SandboxCommandResult
+fn ish.types.SandboxCommandResult::new() -> types.SandboxCommandResult
+fn ish.types.SandboxCommandResult::output(mut self, value: impl Into<String>) -> types.SandboxCommandResult
+fn ish.types.SandboxCommandResult::truncated(mut self, value: impl Into<bool>) -> types.SandboxCommandResult
+fn ish.types.SandboxCreateRequest::backend(mut self, value: impl Into<SandboxBackend>) -> types.SandboxCreateRequest
+fn ish.types.SandboxCreateRequest::container(mut self, value: impl Into<ContainerOptions>) -> types.SandboxCreateRequest
 fn ish.types.SandboxCreateRequest::default_timeout(mut self, value: impl Into<f64>) -> types.SandboxCreateRequest
 fn ish.types.SandboxCreateRequest::isolated(mut self, value: impl Into<bool>) -> types.SandboxCreateRequest
 fn ish.types.SandboxCreateRequest::kernel_isolation(mut self, value: impl Into<bool>) -> types.SandboxCreateRequest
@@ -9583,11 +9707,20 @@ fn ish.types.SandboxCreateResponse::max_cpu_seconds(mut self, value: impl Into<i
 fn ish.types.SandboxCreateResponse::max_memory_bytes(mut self, value: impl Into<i64>) -> types.SandboxCreateResponse
 fn ish.types.SandboxCreateResponse::new() -> types.SandboxCreateResponse
 fn ish.types.SandboxCreateResponse::root_dir(mut self, value: impl Into<String>) -> types.SandboxCreateResponse
+fn ish.types.SandboxCreateResponse::working_dir(mut self, value: impl Into<String>) -> types.SandboxCreateResponse
 fn ish.types.SandboxDeleteRequest::new() -> types.SandboxDeleteRequest
 fn ish.types.SandboxDeleteRequest::path(mut self, value: impl Into<String>) -> types.SandboxDeleteRequest
 fn ish.types.SandboxDeleteRequest::recursive(mut self, value: impl Into<bool>) -> types.SandboxDeleteRequest
 fn ish.types.SandboxDeleteResponse::new() -> types.SandboxDeleteResponse
 fn ish.types.SandboxDeleteResponse::output(mut self, value: impl Into<String>) -> types.SandboxDeleteResponse
+fn ish.types.SandboxDownload::new() -> types.SandboxDownload
+fn ish.types.SandboxDownload::paths(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SandboxDownload
+fn ish.types.SandboxDownload::session_id(mut self, value: impl Into<String>) -> types.SandboxDownload
+fn ish.types.SandboxDownloadFilesRequest::new() -> types.SandboxDownloadFilesRequest
+fn ish.types.SandboxDownloadFilesRequest::paths(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SandboxDownloadFilesRequest
+fn ish.types.SandboxDownloadFilesRequest::session_id(mut self, value: impl Into<String>) -> types.SandboxDownloadFilesRequest
+fn ish.types.SandboxDownloadFilesResponse::files(mut self, value: impl IntoIterator<Item = impl Into<SandboxFile>>) -> types.SandboxDownloadFilesResponse
+fn ish.types.SandboxDownloadFilesResponse::new() -> types.SandboxDownloadFilesResponse
 fn ish.types.SandboxEditFileRequest::new() -> types.SandboxEditFileRequest
 fn ish.types.SandboxEditFileRequest::path(mut self, value: impl Into<String>) -> types.SandboxEditFileRequest
 fn ish.types.SandboxEditFileRequest::replacement(mut self, value: impl Into<String>) -> types.SandboxEditFileRequest
@@ -9611,11 +9744,19 @@ fn ish.types.SandboxExecuteRequest::max_memory_bytes(mut self, value: impl Into<
 fn ish.types.SandboxExecuteRequest::network(mut self, value: impl Into<bool>) -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteRequest::new() -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteRequest::process_sandbox(mut self, value: impl Into<bool>) -> types.SandboxExecuteRequest
+fn ish.types.SandboxExecuteRequest::session_id(mut self, value: impl Into<String>) -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteRequest::strict_cpu(mut self, value: impl Into<bool>) -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteRequest::strict_memory(mut self, value: impl Into<bool>) -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteRequest::timeout(mut self, value: impl Into<f64>) -> types.SandboxExecuteRequest
 fn ish.types.SandboxExecuteResponse::new() -> types.SandboxExecuteResponse
 fn ish.types.SandboxExecuteResponse::output(mut self, value: impl Into<String>) -> types.SandboxExecuteResponse
+fn ish.types.SandboxFile::content(mut self, value: impl Into<Vec<u8>>) -> types.SandboxFile
+fn ish.types.SandboxFile::error(mut self, value: impl Into<SandboxFileProblem>) -> types.SandboxFile
+fn ish.types.SandboxFile::message(mut self, value: impl Into<String>) -> types.SandboxFile
+fn ish.types.SandboxFile::new() -> types.SandboxFile
+fn ish.types.SandboxFile::path(mut self, value: impl Into<String>) -> types.SandboxFile
+fn ish.types.SandboxFileProblem::as_str(&self) -> &str
+fn ish.types.SandboxFunction::as_str(&self) -> &str
 fn ish.types.SandboxGlobRequest::new() -> types.SandboxGlobRequest
 fn ish.types.SandboxGlobRequest::path(mut self, value: impl Into<String>) -> types.SandboxGlobRequest
 fn ish.types.SandboxGlobRequest::pattern(mut self, value: impl Into<String>) -> types.SandboxGlobRequest
@@ -9631,6 +9772,16 @@ fn ish.types.SandboxLsRequest::new() -> types.SandboxLsRequest
 fn ish.types.SandboxLsRequest::path(mut self, value: impl Into<String>) -> types.SandboxLsRequest
 fn ish.types.SandboxLsResponse::new() -> types.SandboxLsResponse
 fn ish.types.SandboxLsResponse::output(mut self, value: impl Into<String>) -> types.SandboxLsResponse
+fn ish.types.SandboxMount::new() -> types.SandboxMount
+fn ish.types.SandboxMount::source(mut self, value: impl Into<String>) -> types.SandboxMount
+fn ish.types.SandboxMount::target(mut self, value: impl Into<String>) -> types.SandboxMount
+fn ish.types.SandboxMount::writable(mut self, value: impl Into<bool>) -> types.SandboxMount
+fn ish.types.SandboxOpenBackendRequest::functions(mut self, value: impl IntoIterator<Item = impl Into<SandboxFunction>>) -> types.SandboxOpenBackendRequest
+fn ish.types.SandboxOpenBackendRequest::new() -> types.SandboxOpenBackendRequest
+fn ish.types.SandboxOpenBackendRequest::scope(mut self, value: impl Into<SandboxScope>) -> types.SandboxOpenBackendRequest
+fn ish.types.SandboxOpenBackendRequest::working_dir(mut self, value: impl Into<String>) -> types.SandboxOpenBackendRequest
+fn ish.types.SandboxOpenBackendResponse::new() -> types.SandboxOpenBackendResponse
+fn ish.types.SandboxOpenBackendResponse::working_dir(mut self, value: impl Into<String>) -> types.SandboxOpenBackendResponse
 fn ish.types.SandboxProcessExecuteRequest::command(mut self, value: impl Into<String>) -> types.SandboxProcessExecuteRequest
 fn ish.types.SandboxProcessExecuteRequest::cpu_time_seconds(mut self, value: impl Into<i64>) -> types.SandboxProcessExecuteRequest
 fn ish.types.SandboxProcessExecuteRequest::disable_cpu_limit(mut self, value: impl Into<bool>) -> types.SandboxProcessExecuteRequest
@@ -9685,12 +9836,23 @@ fn ish.types.SandboxResolveRequest::new() -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveRequest::path(mut self, value: impl Into<String>) -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveResponse::new() -> types.SandboxResolveResponse
 fn ish.types.SandboxResolveResponse::path(mut self, value: impl Into<String>) -> types.SandboxResolveResponse
+fn ish.types.SandboxScope::as_str(&self) -> &str
+fn ish.types.SandboxSession::new() -> types.SandboxSession
+fn ish.types.SandboxSession::session_id(mut self, value: impl Into<String>) -> types.SandboxSession
 fn ish.types.SandboxToolsRequest::new() -> types.SandboxToolsRequest
 fn ish.types.SandboxToolsRequest::tool(mut self, value: impl Into<String>) -> types.SandboxToolsRequest
 fn ish.types.SandboxToolsRequest::tool_toggles(mut self, value: impl Into<ToolToggles>) -> types.SandboxToolsRequest
 fn ish.types.SandboxToolsResponse::new() -> types.SandboxToolsResponse
 fn ish.types.SandboxToolsResponse::tools(mut self, value: impl IntoIterator<Item = impl Into<OperationToolDescriptor>>) -> types.SandboxToolsResponse
 fn ish.types.SandboxToolsResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SandboxToolsResponse
+fn ish.types.SandboxUpload::files(mut self, value: impl IntoIterator<Item = impl Into<SandboxFile>>) -> types.SandboxUpload
+fn ish.types.SandboxUpload::new() -> types.SandboxUpload
+fn ish.types.SandboxUpload::session_id(mut self, value: impl Into<String>) -> types.SandboxUpload
+fn ish.types.SandboxUploadFilesRequest::files(mut self, value: impl IntoIterator<Item = impl Into<SandboxFile>>) -> types.SandboxUploadFilesRequest
+fn ish.types.SandboxUploadFilesRequest::new() -> types.SandboxUploadFilesRequest
+fn ish.types.SandboxUploadFilesRequest::session_id(mut self, value: impl Into<String>) -> types.SandboxUploadFilesRequest
+fn ish.types.SandboxUploadFilesResponse::files(mut self, value: impl IntoIterator<Item = impl Into<SandboxFile>>) -> types.SandboxUploadFilesResponse
+fn ish.types.SandboxUploadFilesResponse::new() -> types.SandboxUploadFilesResponse
 fn ish.types.SandboxWasmExecuteRequest::args(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SandboxWasmExecuteRequest
 fn ish.types.SandboxWasmExecuteRequest::env(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> types.SandboxWasmExecuteRequest
 fn ish.types.SandboxWasmExecuteRequest::fuel_limit(mut self, value: impl Into<i64>) -> types.SandboxWasmExecuteRequest
@@ -10881,6 +11043,8 @@ impl ish.Plan: Default
 impl ish.ProviderKind: Default
 impl ish.RemoteAgent: Default
 impl ish.Sandbox: Default
+impl ish.SandboxBackend: Default
+impl ish.SandboxBackendOptions: Default
 impl ish.SandboxOptions: Default
 impl ish.Scratchpad: Default
 impl ish.ScratchpadOptions: Default
@@ -10928,6 +11092,7 @@ impl ish.errors.NativeCallDetails: Default
 impl ish.errors.NativeLibraryDetails: Default
 impl ish.errors.PermissionDeniedDetails: Default
 impl ish.errors.RecursionDepthExceededDetails: Default
+impl ish.errors.SandboxUnavailableDetails: Default
 impl ish.errors.SecurityPolicyDetails: Default
 impl ish.errors.SessionPersistenceDetails: Default
 impl ish.errors.StructuredOutputConfigurationDetails: Default
@@ -11159,6 +11324,8 @@ impl ish.types.ConditionalEdges: Default
 impl ish.types.ConfigOption: Default
 impl ish.types.ConfigValueType: Default
 impl ish.types.ConnectionMode: Default
+impl ish.types.ContainerEngine: Default
+impl ish.types.ContainerOptions: Default
 impl ish.types.ContextAgentToolsRequest: Default
 impl ish.types.ContextAgentToolsResponse: Default
 impl ish.types.ContextAppendRequest: Default
@@ -11854,10 +12021,15 @@ impl ish.types.SandboxAssessRequest: Default
 impl ish.types.SandboxAssessResponse: Default
 impl ish.types.SandboxBashRequest: Default
 impl ish.types.SandboxBashResponse: Default
+impl ish.types.SandboxCommand: Default
+impl ish.types.SandboxCommandResult: Default
 impl ish.types.SandboxCreateRequest: Default
 impl ish.types.SandboxCreateResponse: Default
 impl ish.types.SandboxDeleteRequest: Default
 impl ish.types.SandboxDeleteResponse: Default
+impl ish.types.SandboxDownload: Default
+impl ish.types.SandboxDownloadFilesRequest: Default
+impl ish.types.SandboxDownloadFilesResponse: Default
 impl ish.types.SandboxEditFileRequest: Default
 impl ish.types.SandboxEditFileResponse: Default
 impl ish.types.SandboxEditRequest: Default
@@ -11866,12 +12038,18 @@ impl ish.types.SandboxEvalExpressionRequest: Default
 impl ish.types.SandboxEvalExpressionResponse: Default
 impl ish.types.SandboxExecuteRequest: Default
 impl ish.types.SandboxExecuteResponse: Default
+impl ish.types.SandboxFile: Default
+impl ish.types.SandboxFileProblem: Default
+impl ish.types.SandboxFunction: Default
 impl ish.types.SandboxGlobRequest: Default
 impl ish.types.SandboxGlobResponse: Default
 impl ish.types.SandboxGrepRequest: Default
 impl ish.types.SandboxGrepResponse: Default
 impl ish.types.SandboxLsRequest: Default
 impl ish.types.SandboxLsResponse: Default
+impl ish.types.SandboxMount: Default
+impl ish.types.SandboxOpenBackendRequest: Default
+impl ish.types.SandboxOpenBackendResponse: Default
 impl ish.types.SandboxProcessExecuteRequest: Default
 impl ish.types.SandboxProcessFormatRequest: Default
 impl ish.types.SandboxProcessFormatResponse: Default
@@ -11883,8 +12061,13 @@ impl ish.types.SandboxReadRequest: Default
 impl ish.types.SandboxReadResponse: Default
 impl ish.types.SandboxResolveRequest: Default
 impl ish.types.SandboxResolveResponse: Default
+impl ish.types.SandboxScope: Default
+impl ish.types.SandboxSession: Default
 impl ish.types.SandboxToolsRequest: Default
 impl ish.types.SandboxToolsResponse: Default
+impl ish.types.SandboxUpload: Default
+impl ish.types.SandboxUploadFilesRequest: Default
+impl ish.types.SandboxUploadFilesResponse: Default
 impl ish.types.SandboxWasmExecuteRequest: Default
 impl ish.types.SandboxWasmExecuteResponse: Default
 impl ish.types.SandboxWriteFileRequest: Default
@@ -12274,6 +12457,8 @@ struct ish.Plan
 struct ish.ProviderKind(Cow<'static, str>)
 struct ish.RemoteAgent
 struct ish.Sandbox
+struct ish.SandboxBackend
+struct ish.SandboxBackendOptions
 struct ish.SandboxOptions
 struct ish.Scratchpad
 struct ish.ScratchpadOptions
@@ -12368,6 +12553,9 @@ struct ish.errors.RecursionDepthExceededDetails
 struct ish.errors.RecursionDepthExceededError
 struct ish.errors.RevisionConflictError
 struct ish.errors.RunnerClosedError
+struct ish.errors.SandboxGoneError
+struct ish.errors.SandboxUnavailableDetails
+struct ish.errors.SandboxUnavailableError
 struct ish.errors.SecurityPolicyDetails
 struct ish.errors.SecurityPolicyError
 struct ish.errors.SessionNotFoundError
@@ -12618,6 +12806,8 @@ struct ish.types.ConditionalEdges
 struct ish.types.ConfigOption
 struct ish.types.ConfigValueType(Cow<'static, str>)
 struct ish.types.ConnectionMode(Cow<'static, str>)
+struct ish.types.ContainerEngine(Cow<'static, str>)
+struct ish.types.ContainerOptions
 struct ish.types.ContextAgentToolsRequest
 struct ish.types.ContextAgentToolsResponse
 struct ish.types.ContextAppendRequest
@@ -13313,10 +13503,15 @@ struct ish.types.SandboxAssessRequest
 struct ish.types.SandboxAssessResponse
 struct ish.types.SandboxBashRequest
 struct ish.types.SandboxBashResponse
+struct ish.types.SandboxCommand
+struct ish.types.SandboxCommandResult
 struct ish.types.SandboxCreateRequest
 struct ish.types.SandboxCreateResponse
 struct ish.types.SandboxDeleteRequest
 struct ish.types.SandboxDeleteResponse
+struct ish.types.SandboxDownload
+struct ish.types.SandboxDownloadFilesRequest
+struct ish.types.SandboxDownloadFilesResponse
 struct ish.types.SandboxEditFileRequest
 struct ish.types.SandboxEditFileResponse
 struct ish.types.SandboxEditRequest
@@ -13325,12 +13520,18 @@ struct ish.types.SandboxEvalExpressionRequest
 struct ish.types.SandboxEvalExpressionResponse
 struct ish.types.SandboxExecuteRequest
 struct ish.types.SandboxExecuteResponse
+struct ish.types.SandboxFile
+struct ish.types.SandboxFileProblem(Cow<'static, str>)
+struct ish.types.SandboxFunction(Cow<'static, str>)
 struct ish.types.SandboxGlobRequest
 struct ish.types.SandboxGlobResponse
 struct ish.types.SandboxGrepRequest
 struct ish.types.SandboxGrepResponse
 struct ish.types.SandboxLsRequest
 struct ish.types.SandboxLsResponse
+struct ish.types.SandboxMount
+struct ish.types.SandboxOpenBackendRequest
+struct ish.types.SandboxOpenBackendResponse
 struct ish.types.SandboxProcessExecuteRequest
 struct ish.types.SandboxProcessFormatRequest
 struct ish.types.SandboxProcessFormatResponse
@@ -13342,8 +13543,13 @@ struct ish.types.SandboxReadRequest
 struct ish.types.SandboxReadResponse
 struct ish.types.SandboxResolveRequest
 struct ish.types.SandboxResolveResponse
+struct ish.types.SandboxScope(Cow<'static, str>)
+struct ish.types.SandboxSession
 struct ish.types.SandboxToolsRequest
 struct ish.types.SandboxToolsResponse
+struct ish.types.SandboxUpload
+struct ish.types.SandboxUploadFilesRequest
+struct ish.types.SandboxUploadFilesResponse
 struct ish.types.SandboxWasmExecuteRequest
 struct ish.types.SandboxWasmExecuteResponse
 struct ish.types.SandboxWriteFileRequest
@@ -13712,6 +13918,8 @@ variant ish.errors.Error::PermissionDenied(Box<PermissionDeniedError>)
 variant ish.errors.Error::RecursionDepthExceeded(Box<RecursionDepthExceededError>)
 variant ish.errors.Error::RevisionConflict(Box<RevisionConflictError>)
 variant ish.errors.Error::RunnerClosed(Box<RunnerClosedError>)
+variant ish.errors.Error::SandboxGone(Box<SandboxGoneError>)
+variant ish.errors.Error::SandboxUnavailable(Box<SandboxUnavailableError>)
 variant ish.errors.Error::SecurityPolicy(Box<SecurityPolicyError>)
 variant ish.errors.Error::SessionNotFound(Box<SessionNotFoundError>)
 variant ish.errors.Error::SessionPersistence(Box<SessionPersistenceError>)

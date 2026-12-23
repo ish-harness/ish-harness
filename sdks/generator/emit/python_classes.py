@@ -244,6 +244,10 @@ class ClassesMixin:
         if kind == "borrowed":
             return f"\n    def _handle(self) -> str:\n        return self._members[{json.dumps(creator['member'])}]._handle()\n"
         if kind == "entry":
+            functions = {m["name"]: m["host"]["signature"] for m in c["members"] if m.get("host") and m["host"].get("route")}
+            if functions:
+                return (f"\n    def _open(self) -> None:\n        open_functions(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
+                        f"{functions!r}, {json.dumps(creator['names_member'])}, {json.dumps(creator['close_notice'])})\n")
             item = next(x for x in c["members"] if x.get("host") and x["host"]["kind"] in ("tools", "subagents"))
             nested = {m["name"]: [m["wire_parent"], m["key"]] for m in c["members"] if m.get("wire_parent") and not m.get("host")}
             return (f"\n    def _open(self) -> None:\n        open_entry(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
@@ -290,7 +294,7 @@ class ClassesMixin:
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
                 "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
-                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_functions, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 

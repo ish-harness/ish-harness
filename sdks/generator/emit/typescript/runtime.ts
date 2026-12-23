@@ -589,6 +589,15 @@ export class Work {
   }
 }
 
+/** A typed function of the application as the body of a handler: the request is read as `asked`, the answer (a promise's too) is sent as `answered`. */
+export function typedFunction<A, R>(run: (request: A) => R | Promise<R>, asked: Ref, answered: Ref | undefined): (name: string, args: unknown) => unknown {
+  const send = (answer: unknown): unknown => (answered === undefined || answer == null ? null : encodeShape(answer, answered));
+  return (_name, args) => {
+    const answer = run(decodeShape(args, asked) as A);
+    return isThenable(answer) ? Promise.resolve(answer).then(send) : send(answer);
+  };
+}
+
 /** One request of Rust to the host. */
 export interface Ctx { name: string; args: unknown; cancellation: Cancellation; id: Id; core: Core }
 /** Serves one request under the callback name `name` (the table or selector route that chose the handler gives it). */

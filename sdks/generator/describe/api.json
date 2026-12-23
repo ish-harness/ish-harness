@@ -6,7 +6,7 @@
   "minor": 0,
   "encoded": 393216
  },
- "operation_count": 502,
+ "operation_count": 504,
  "types": {
   "A2aClearRequest": {
    "kind": "struct",
@@ -53830,6 +53830,40 @@
      "doc": "Names of environment variables ish reads secrets from; they are kept out of the shell's environment. Omitted/null keeps none.",
      "plain": true,
      "render": "plain"
+    },
+    {
+     "key": "container",
+     "name": "container",
+     "type": {
+      "k": "type",
+      "name": "ContainerOptions"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "backend_handle",
+     "name": "backend",
+     "type": {
+      "k": "class",
+      "name": "SandboxBackend"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Run the tools in a sandbox the application supplies. Not together with root_dir, container or the limits and isolation options of a folder.",
+     "handle": {
+      "kind": "sandbox_backend",
+      "class": "SandboxBackend",
+      "list": false
+     },
+     "plain": true,
+     "render": "plain",
+     "wire_type": {
+      "k": "string"
+     }
     }
    ],
    "open": false,
@@ -53839,6 +53873,276 @@
    "direction": "request",
    "all_optional": true,
    "extra": null,
+   "public": true
+  },
+  "ContainerOptions": {
+   "kind": "struct",
+   "name": "ContainerOptions",
+   "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
+   "fields": [
+    {
+     "key": "image",
+     "name": "image",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The image, for example `python:3.12-slim`. It needs a POSIX shell and the usual small programs (`cat`, `find`, `mkdir`, ...). It is downloaded when the engine does not have it.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "engine",
+     "name": "engine",
+     "type": {
+      "k": "type",
+      "name": "ContainerEngine"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The program that runs containers. Default: `docker`, else `podman`, whichever is installed and answers.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "network",
+     "name": "network",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "true connects the container to the engine's ordinary network: it then reaches the internet and the local network. Default: false, no network.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "memory_bytes",
+     "name": "memory_bytes",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Memory limit. Default: 2 GiB; 0: no limit.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "cpus",
+     "name": "cpus",
+     "type": {
+      "k": "number"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "CPU limit. Default: 2, or what the engine has if that is less; 0: no limit.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "max_processes",
+     "name": "max_processes",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Most processes at a time. Default: 512; 0: no limit.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "user",
+     "name": "user",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The user commands and file tools run as. Default: the image's user when it is not root, else `1000:1000`; with a writable mount the user that owns it.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
+    },
+    {
+     "key": "environment",
+     "name": "environment",
+     "type": {
+      "k": "map",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The only variables handed in. Names ish reads provider keys from are refused.",
+     "plain": true,
+     "render": "plain"
+    },
+    {
+     "key": "mounts",
+     "name": "mounts",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxMount"
+      }
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Folders and files of this machine inside the container. Default: none.",
+     "plain": true,
+     "render": "plain"
+    },
+    {
+     "key": "working_dir",
+     "name": "working_dir",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Absolute path inside, where relative paths and commands start. Default: `/workspace`.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
+    },
+    {
+     "key": "scope",
+     "name": "scope",
+     "type": {
+      "k": "type",
+      "name": "SandboxScope"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "idle_timeout",
+     "name": "idle_timeout",
+     "type": {
+      "k": "number"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The container stops, with its files kept, after this many seconds without a call or a running job, and starts again at the next call. Default: 1800; 0: never.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "start_timeout",
+     "name": "start_timeout",
+     "type": {
+      "k": "number"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Seconds the start may take, a download of the image included. Default: 600.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "image"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "ContainerEngine": {
+   "kind": "enum",
+   "name": "ContainerEngine",
+   "doc": "The program that runs containers. Default: `docker`, else `podman`, whichever is installed and answers.",
+   "values": [
+    {
+     "name": "docker",
+     "value": "docker"
+    },
+    {
+     "name": "podman",
+     "value": "podman"
+    }
+   ],
+   "public": true
+  },
+  "SandboxMount": {
+   "kind": "struct",
+   "name": "SandboxMount",
+   "doc": "A folder or file of this machine inside a container.",
+   "fields": [
+    {
+     "key": "source",
+     "name": "source",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "An existing folder or file of this machine. The home folder, places where logins and keys lie, sockets and folders that contain one of these are refused.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "target",
+     "name": "target",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The absolute path inside the container.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "writable",
+     "name": "writable",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "true lets the container write to it. Default: false.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "source",
+    "target"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxScope": {
+   "kind": "enum",
+   "name": "SandboxScope",
+   "doc": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all.",
+   "values": [
+    {
+     "name": "session",
+     "value": "session"
+    },
+    {
+     "name": "shared",
+     "value": "shared"
+    }
+   ],
    "public": true
   },
   "SandboxCreateResponse": {
@@ -53915,9 +54219,21 @@
      "type": {
       "k": "string"
      },
+     "required": false,
+     "nullable": true,
+     "doc": "Canonical sandbox root directory; null when the sandbox is not a folder of this machine.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "working_dir",
+     "name": "working_dir",
+     "type": {
+      "k": "string"
+     },
      "required": true,
      "nullable": false,
-     "doc": "Canonical sandbox root directory.",
+     "doc": "Where relative paths and commands start: the root directory, or an absolute path inside the container or the application's sandbox.",
      "plain": false,
      "render": "required"
     }
@@ -53927,7 +54243,7 @@
    "string_shorthand": null,
    "required_order": [
     "handle",
-    "root_dir",
+    "working_dir",
     "default_timeout"
    ],
    "direction": "response",
@@ -54020,6 +54336,194 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "SandboxDownloadFilesRequest": {
+   "kind": "struct",
+   "name": "SandboxDownloadFilesRequest",
+   "doc": "Read whole files out of the sandbox. One file that fails fails no other.",
+   "fields": [
+    {
+     "key": "handle",
+     "name": "handle",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Sandbox handle from sandbox.create",
+     "plain": true,
+     "render": "filled",
+     "filled": true,
+     "shown": false,
+     "filled_by": "the class that holds the handle"
+    },
+    {
+     "key": "paths",
+     "name": "paths",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files. In a container or an application's sandbox the paths are absolute.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
+    }
+   ],
+   "open": false,
+   "root": "request",
+   "string_shorthand": null,
+   "required_order": [
+    "handle",
+    "paths"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxDownloadFilesResponse": {
+   "kind": "struct",
+   "name": "SandboxDownloadFilesResponse",
+   "doc": "",
+   "fields": [
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "One entry per path, in order: its content, or `error`.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "files"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxFile": {
+   "kind": "struct",
+   "name": "SandboxFile",
+   "doc": "One file on its way into or out of a sandbox.",
+   "fields": [
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The file.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "content",
+     "name": "content",
+     "type": {
+      "k": "bytes"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The bytes; null when the file was not read, or in an answer about writing it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "error",
+     "name": "error",
+     "type": {
+      "k": "type",
+      "name": "SandboxFileProblem"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Why the file was not read or written; null when it was.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "More about the error.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "path"
+   ],
+   "direction": "both",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxFileProblem": {
+   "kind": "enum",
+   "name": "SandboxFileProblem",
+   "doc": "Why the file was not read or written; null when it was.",
+   "values": [
+    {
+     "name": "file_not_found",
+     "value": "file_not_found"
+    },
+    {
+     "name": "is_directory",
+     "value": "is_directory"
+    },
+    {
+     "name": "permission_denied",
+     "value": "permission_denied"
+    },
+    {
+     "name": "invalid_path",
+     "value": "invalid_path"
+    },
+    {
+     "name": "failed",
+     "value": "failed"
+    }
+   ],
    "public": true
   },
   "SandboxEditRequest": {
@@ -54444,6 +54948,19 @@
      "default": false,
      "plain": true,
      "render": "plain"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
     }
    ],
    "open": false,
@@ -55715,6 +56232,101 @@
    "string_shorthand": null,
    "required_order": [
     "tools"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxUploadFilesRequest": {
+   "kind": "struct",
+   "name": "SandboxUploadFilesRequest",
+   "doc": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other.",
+   "fields": [
+    {
+     "key": "handle",
+     "name": "handle",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Sandbox handle from sandbox.create",
+     "plain": true,
+     "render": "filled",
+     "filled": true,
+     "shown": false,
+     "filled_by": "the class that holds the handle"
+    },
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files: `path` and `content`. In a container or an application's sandbox the path is absolute.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
+    }
+   ],
+   "open": false,
+   "root": "request",
+   "string_shorthand": null,
+   "required_order": [
+    "handle",
+    "files"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxUploadFilesResponse": {
+   "kind": "struct",
+   "name": "SandboxUploadFilesResponse",
+   "doc": "",
+   "fields": [
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "One entry per file, in order, without content; `error` says why a file was not written.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "files"
    ],
    "direction": "response",
    "all_optional": false,
@@ -72244,6 +72856,134 @@
    "extra": null,
    "public": true
   },
+  "SandboxOpenBackendRequest": {
+   "kind": "struct",
+   "name": "SandboxOpenBackendRequest",
+   "doc": "",
+   "fields": [
+    {
+     "key": "functions",
+     "name": "functions",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFunction"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The functions the host serves; execute, upload_files and download_files are required.",
+     "plain": true,
+     "render": "required"
+    },
+    {
+     "key": "working_dir",
+     "name": "working_dir",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Absolute path inside the sandbox, where relative paths and commands start; it is created. Default: `/workspace`.",
+     "plain": true,
+     "render": "plain",
+     "empty_unset": true
+    },
+    {
+     "key": "scope",
+     "name": "scope",
+     "type": {
+      "k": "type",
+      "name": "SandboxScope"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "request",
+   "string_shorthand": null,
+   "required_order": [
+    "functions"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxFunction": {
+   "kind": "enum",
+   "name": "SandboxFunction",
+   "doc": "",
+   "values": [
+    {
+     "name": "execute",
+     "value": "execute"
+    },
+    {
+     "name": "upload_files",
+     "value": "upload_files"
+    },
+    {
+     "name": "download_files",
+     "value": "download_files"
+    },
+    {
+     "name": "close_session",
+     "value": "close_session"
+    }
+   ],
+   "public": true
+  },
+  "SandboxOpenBackendResponse": {
+   "kind": "struct",
+   "name": "SandboxOpenBackendResponse",
+   "doc": "",
+   "fields": [
+    {
+     "key": "handle",
+     "name": "handle",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Handle for sandbox.create's backend_handle; closed with handle.close.",
+     "plain": false,
+     "render": "filled",
+     "filled": true,
+     "shown": false,
+     "filled_by": "the class that holds the handle"
+    },
+    {
+     "key": "working_dir",
+     "name": "working_dir",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Where relative paths and commands start.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "handle",
+    "working_dir"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
   "TransactionalSideEffectRunRequest": {
    "kind": "struct",
    "name": "TransactionalSideEffectRunRequest",
@@ -74794,6 +75534,259 @@
    ],
    "direction": "response",
    "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxCommand": {
+   "kind": "struct",
+   "name": "SandboxCommand",
+   "doc": "One command for an application's sandbox.",
+   "fields": [
+    {
+     "key": "command",
+     "name": "command",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Text for a POSIX shell (`sh -c`).",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "cwd",
+     "name": "cwd",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The folder it starts in, an absolute path.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "timeout",
+     "name": "timeout",
+     "type": {
+      "k": "number"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Seconds after which the command may be ended.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "environment",
+     "name": "environment",
+     "type": {
+      "k": "map",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Variables to set beside the sandbox's own.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "command",
+    "cwd",
+    "timeout",
+    "environment"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxCommandResult": {
+   "kind": "struct",
+   "name": "SandboxCommandResult",
+   "doc": "How a command ended.",
+   "fields": [
+    {
+     "key": "output",
+     "name": "output",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the command wrote, stdout and stderr together.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "exit_code",
+     "name": "exit_code",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The status it ended with.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "truncated",
+     "name": "truncated",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "true when `output` is not all of it. Default: false.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "output",
+    "exit_code"
+   ],
+   "direction": "response",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "SandboxUpload": {
+   "kind": "struct",
+   "name": "SandboxUpload",
+   "doc": "Files for an application's sandbox.",
+   "fields": [
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files to write, with the folders they lie in.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "files"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxDownload": {
+   "kind": "struct",
+   "name": "SandboxDownload",
+   "doc": "Files asked of an application's sandbox.",
+   "fields": [
+    {
+     "key": "paths",
+     "name": "paths",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files to read, absolute paths.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "paths"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SandboxSession": {
+   "kind": "struct",
+   "name": "SandboxSession",
+   "doc": "A session that is over, whose sandbox is not needed any more.",
+   "fields": [
+    {
+     "key": "session_id",
+     "name": "session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [],
+   "direction": "response",
+   "all_optional": false,
    "extra": null,
    "public": true
   },
@@ -81379,6 +82372,25 @@
    "entry_only": false,
    "cancellable": false
   },
+  "sandbox.download_files": {
+   "request": "SandboxDownloadFilesRequest",
+   "response": "SandboxDownloadFilesResponse",
+   "doc": "Read whole files out of the sandbox. One file that fails fails no other.",
+   "required_order": [
+    "paths"
+   ],
+   "any_of": [],
+   "catalog_internal": false,
+   "public": true,
+   "home": {
+    "class": "Sandbox",
+    "method": "download_files",
+    "internal": false
+   },
+   "internal": false,
+   "entry_only": false,
+   "cancellable": false
+  },
   "sandbox.edit": {
    "request": "SandboxEditRequest",
    "response": "SandboxEditResponse",
@@ -81632,6 +82644,25 @@
     "class": "CodeEvaluator",
     "method": "agent_tools",
     "internal": true
+   },
+   "internal": false,
+   "entry_only": false,
+   "cancellable": false
+  },
+  "sandbox.upload_files": {
+   "request": "SandboxUploadFilesRequest",
+   "response": "SandboxUploadFilesResponse",
+   "doc": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other.",
+   "required_order": [
+    "files"
+   ],
+   "any_of": [],
+   "catalog_internal": false,
+   "public": true,
+   "home": {
+    "class": "Sandbox",
+    "method": "upload_files",
+    "internal": false
    },
    "internal": false,
    "entry_only": false,
@@ -88371,6 +89402,19 @@
    "cancellable": false
   },
   {
+   "name": "sandbox_download_files",
+   "op": "sandbox.download_files",
+   "request": "SandboxDownloadFilesRequest",
+   "response": "SandboxDownloadFilesResponse",
+   "doc": "Read whole files out of the sandbox. One file that fails fails no other.",
+   "required_order": [
+    "paths"
+   ],
+   "any_of": [],
+   "internal": false,
+   "cancellable": false
+  },
+  {
    "name": "sandbox_edit",
    "op": "sandbox.edit",
    "request": "SandboxEditRequest",
@@ -88542,6 +89586,19 @@
    "required_order": [],
    "any_of": [],
    "internal": true,
+   "cancellable": false
+  },
+  {
+   "name": "sandbox_upload_files",
+   "op": "sandbox.upload_files",
+   "request": "SandboxUploadFilesRequest",
+   "response": "SandboxUploadFilesResponse",
+   "doc": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other.",
+   "required_order": [
+    "files"
+   ],
+   "any_of": [],
+   "internal": false,
    "cancellable": false
   },
   {
@@ -90149,6 +91206,16 @@
    "class": "Sandbox",
    "creator_request": "SandboxCreateRequest",
    "creator_response": "SandboxCreateResponse"
+  },
+  "sandbox_backend": {
+   "creator": null,
+   "creator_entry": "ish_ffi_sandbox_open_backend",
+   "close": "handle.close",
+   "owned_prefix": "sandbox_backend.",
+   "request_field": "handle",
+   "class": "SandboxBackend",
+   "creator_request": "SandboxOpenBackendRequest",
+   "creator_response": "SandboxOpenBackendResponse"
   },
   "data_policy": {
    "creator": "data_policy.create",
@@ -114959,7 +116026,7 @@
    "kind": "handle",
    "internal": false,
    "constructible": true,
-   "doc": "A sandbox that executes commands and reads and writes files under a root.",
+   "doc": "A sandbox that executes commands and reads and writes files: a folder of this machine, a container on it (`container`), or a place the application supplies (`backend`).",
    "handle_kind": "sandbox",
    "handle_field": "handle",
    "creator": {
@@ -115136,6 +116203,38 @@
      "plain": true,
      "positional": false,
      "render": "plain"
+    },
+    {
+     "key": "container",
+     "name": "container",
+     "type": {
+      "k": "type",
+      "name": "ContainerOptions"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
+     "plain": false,
+     "positional": false,
+     "render": "optional"
+    },
+    {
+     "key": "backend_handle",
+     "name": "backend",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Run the tools in a sandbox the application supplies. Not together with root_dir, container or the limits and isolation options of a folder.",
+     "plain": true,
+     "handle": {
+      "kind": "sandbox_backend",
+      "class": "SandboxBackend",
+      "list": false
+     },
+     "positional": false,
+     "render": "optional"
     }
    ],
    "close": true,
@@ -115153,6 +116252,14 @@
     {
      "name": "kernel_isolation_backend",
      "field": "kernel_isolation_backend",
+     "type": {
+      "k": "string"
+     },
+     "optional": true
+    },
+    {
+     "name": "working_dir",
+     "field": "working_dir",
      "type": {
       "k": "string"
      },
@@ -115453,6 +116560,147 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
+     "carried": []
+    },
+    {
+     "name": "upload_files",
+     "static": false,
+     "internal": false,
+     "any_of": [],
+     "call": {
+      "op": "sandbox.upload_files",
+      "kind": "operation",
+      "fixed": {},
+      "handle_field": "handle"
+     },
+     "request": "SandboxUploadFilesRequest",
+     "response": "SandboxUploadFilesResponse",
+     "params": [
+      {
+       "kind": "member",
+       "key": "files",
+       "name": "files",
+       "type": {
+        "k": "list",
+        "of": {
+         "k": "type",
+         "name": "SandboxFile"
+        }
+       },
+       "required": true,
+       "nullable": false,
+       "doc": "The files: `path` and `content`. In a container or an application's sandbox the path is absolute.",
+       "plain": true,
+       "render": "required"
+      }
+     ],
+     "options": {
+      "host": [],
+      "members": [
+       {
+        "key": "session_id",
+        "name": "session_id",
+        "type": {
+         "k": "string"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+        "plain": true,
+        "render": "plain",
+        "empty_unset": true
+       }
+      ],
+      "names": [
+       "session_id"
+      ]
+     },
+     "result": {
+      "kind": "bare",
+      "field": "files",
+      "name": "files",
+      "type": {
+       "k": "list",
+       "of": {
+        "k": "type",
+        "name": "SandboxFile"
+       }
+      },
+      "nullable": false
+     },
+     "cancellable": false,
+     "short_form": true,
+     "doc": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other.",
+     "carried": []
+    },
+    {
+     "name": "download_files",
+     "static": false,
+     "internal": false,
+     "any_of": [],
+     "call": {
+      "op": "sandbox.download_files",
+      "kind": "operation",
+      "fixed": {},
+      "handle_field": "handle"
+     },
+     "request": "SandboxDownloadFilesRequest",
+     "response": "SandboxDownloadFilesResponse",
+     "params": [
+      {
+       "kind": "member",
+       "key": "paths",
+       "name": "paths",
+       "type": {
+        "k": "list",
+        "of": {
+         "k": "string"
+        }
+       },
+       "required": true,
+       "nullable": false,
+       "doc": "The files. In a container or an application's sandbox the paths are absolute.",
+       "plain": true,
+       "render": "required"
+      }
+     ],
+     "options": {
+      "host": [],
+      "members": [
+       {
+        "key": "session_id",
+        "name": "session_id",
+        "type": {
+         "k": "string"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+        "plain": true,
+        "render": "plain",
+        "empty_unset": true
+       }
+      ],
+      "names": [
+       "session_id"
+      ]
+     },
+     "result": {
+      "kind": "bare",
+      "field": "files",
+      "name": "files",
+      "type": {
+       "k": "list",
+       "of": {
+        "k": "type",
+        "name": "SandboxFile"
+       }
+      },
+      "nullable": false
+     },
+     "cancellable": false,
+     "short_form": true,
+     "doc": "Read whole files out of the sandbox. One file that fails fails no other.",
      "carried": []
     },
     {
@@ -115780,6 +117028,19 @@
         "plain": true,
         "default": false,
         "render": "plain"
+       },
+       {
+        "key": "session_id",
+        "name": "session_id",
+        "type": {
+         "k": "string"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session.",
+        "plain": true,
+        "render": "plain",
+        "empty_unset": true
        }
       ],
       "names": [
@@ -115790,7 +117051,8 @@
        "process_sandbox",
        "strict_cpu",
        "strict_memory",
-       "kernel_isolation"
+       "kernel_isolation",
+       "session_id"
       ]
      },
      "result": {
@@ -116850,6 +118112,160 @@
      "carried": []
     }
    ],
+   "excluded": {},
+   "value": null,
+   "top_level": true
+  },
+  "SandboxBackend": {
+   "name": "SandboxBackend",
+   "kind": "handle",
+   "internal": false,
+   "constructible": true,
+   "doc": "A sandbox the application supplies: its functions run the commands and carry the files of a `Sandbox`.",
+   "handle_kind": "sandbox_backend",
+   "handle_field": "handle",
+   "creator": {
+    "kind": "entry",
+    "entry": "ish_ffi_sandbox_open_backend",
+    "completion_entry": "ish_ffi_sandbox_open_backend_completion",
+    "request": "SandboxOpenBackendRequest",
+    "response": "SandboxOpenBackendResponse",
+    "handle_response_field": "handle",
+    "close_notice": "__ish_sandbox_closed",
+    "session": {
+     "entry": "ish_ffi_sandbox_open_backend_completion",
+     "spec_entry": "ish_ffi_sandbox_open_backend",
+     "handlers": {
+      "field": "functions",
+      "kind": "tool",
+      "map": true,
+      "names_field": "functions",
+      "fixed": [
+       "execute",
+       "upload_files",
+       "download_files",
+       "close_session"
+      ],
+      "doc": "The functions of the application's sandbox by name; their names are the request's functions."
+     },
+     "close_notice": "__ish_sandbox_closed",
+     "owns_handle": "sandbox_backend",
+     "creator_response": "handle",
+     "doc": "A sandbox of the application's own functions."
+    },
+    "names_member": "functions"
+   },
+   "members": [
+    {
+     "key": null,
+     "name": "execute",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Runs one command to its end and answers with its output and status. It is called again while one runs.",
+     "plain": true,
+     "positional": true,
+     "host": {
+      "kind": "function",
+      "signature": "sandbox_execute",
+      "route": "execute"
+     },
+     "render": "optional"
+    },
+    {
+     "key": null,
+     "name": "upload_files",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Writes files, with the folders they lie in, and answers with the files that failed; an empty list when none did.",
+     "plain": true,
+     "positional": true,
+     "host": {
+      "kind": "function",
+      "signature": "sandbox_upload",
+      "route": "upload_files"
+     },
+     "render": "optional"
+    },
+    {
+     "key": null,
+     "name": "download_files",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Reads files and answers with one entry per path, in the same order.",
+     "plain": true,
+     "positional": true,
+     "host": {
+      "kind": "function",
+      "signature": "sandbox_download",
+      "route": "download_files"
+     },
+     "render": "optional"
+    },
+    {
+     "key": null,
+     "name": "close_session",
+     "type": {
+      "k": "json"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Told once when the sandbox of a session, or of the work outside sessions, is not needed any more.",
+     "plain": true,
+     "positional": false,
+     "host": {
+      "kind": "function",
+      "signature": "sandbox_close",
+      "route": "close_session"
+     },
+     "render": "optional"
+    },
+    {
+     "key": "working_dir",
+     "name": "working_dir",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Absolute path inside the sandbox, where relative paths and commands start; it is created. Default: `/workspace`.",
+     "plain": true,
+     "positional": false,
+     "render": "plain",
+     "empty_unset": true
+    },
+    {
+     "key": "scope",
+     "name": "scope",
+     "type": {
+      "k": "type",
+      "name": "SandboxScope"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all.",
+     "plain": false,
+     "positional": false,
+     "render": "optional"
+    }
+   ],
+   "close": true,
+   "shadowed_properties": [],
+   "properties": [],
+   "internal_properties": [],
+   "prefixes": [
+    "sandbox_backend."
+   ],
+   "methods": [],
+   "internal_methods": [],
    "excluded": {},
    "value": null,
    "top_level": true
@@ -129967,6 +131383,7 @@
    "Plan",
    "RemoteAgent",
    "Sandbox",
+   "SandboxBackend",
    "Scratchpad",
    "SecretMasker",
    "Security",
@@ -130211,6 +131628,8 @@
    "ConfigOption",
    "ConfigValueType",
    "ConnectionMode",
+   "ContainerEngine",
+   "ContainerOptions",
    "ContentPart",
    "ContextAgentToolsRequest",
    "ContextAgentToolsResponse",
@@ -130905,10 +132324,15 @@
    "SandboxAssessResponse",
    "SandboxBashRequest",
    "SandboxBashResponse",
+   "SandboxCommand",
+   "SandboxCommandResult",
    "SandboxCreateRequest",
    "SandboxCreateResponse",
    "SandboxDeleteRequest",
    "SandboxDeleteResponse",
+   "SandboxDownload",
+   "SandboxDownloadFilesRequest",
+   "SandboxDownloadFilesResponse",
    "SandboxEditFileRequest",
    "SandboxEditFileResponse",
    "SandboxEditRequest",
@@ -130917,12 +132341,18 @@
    "SandboxEvalExpressionResponse",
    "SandboxExecuteRequest",
    "SandboxExecuteResponse",
+   "SandboxFile",
+   "SandboxFileProblem",
+   "SandboxFunction",
    "SandboxGlobRequest",
    "SandboxGlobResponse",
    "SandboxGrepRequest",
    "SandboxGrepResponse",
    "SandboxLsRequest",
    "SandboxLsResponse",
+   "SandboxMount",
+   "SandboxOpenBackendRequest",
+   "SandboxOpenBackendResponse",
    "SandboxProcessExecuteRequest",
    "SandboxProcessFormatRequest",
    "SandboxProcessFormatResponse",
@@ -130934,8 +132364,13 @@
    "SandboxReadResponse",
    "SandboxResolveRequest",
    "SandboxResolveResponse",
+   "SandboxScope",
+   "SandboxSession",
    "SandboxToolsRequest",
    "SandboxToolsResponse",
+   "SandboxUpload",
+   "SandboxUploadFilesRequest",
+   "SandboxUploadFilesResponse",
    "SandboxWasmExecuteRequest",
    "SandboxWasmExecuteResponse",
    "SandboxWriteFileRequest",
@@ -131305,6 +132740,8 @@
    "RecursionDepthExceeded",
    "RevisionConflict",
    "RunnerClosed",
+   "SandboxGone",
+   "SandboxUnavailable",
    "SecurityPolicy",
    "SessionNotFound",
    "SessionPersistence",
@@ -131458,6 +132895,22 @@
    "cancellable": false,
    "closed_notice": null
   },
+  "sandbox_open_backend": {
+   "c_function": "ish_ffi_sandbox_open_backend",
+   "callback": "tool",
+   "request": "SandboxOpenBackendRequest",
+   "response": "SandboxOpenBackendResponse",
+   "dispatch": {
+    "by": "function",
+    "description": "The tool callback is called with the name of one of the declared `functions` and its request: `execute` with a SandboxCommand returns a SandboxCommandResult, `upload_files` with a SandboxUpload returns the SandboxFile entries of the files that failed (or null), `download_files` with a SandboxDownload returns one SandboxFile per path in the same order, `close_session` with a SandboxSession returns anything (value-types.json holds the shapes; bytes are base64). A second `execute` may arrive while one runs. A nonzero status fails the tool call with the result text; a failure with the code sandbox_unavailable ends the run.",
+    "registered_field": "functions",
+    "missing_handler_error": "a sandbox backend needs the function <name>"
+   },
+   "retained_until": "storage_close",
+   "completion_entry": "ish_ffi_sandbox_open_backend_completion",
+   "cancellable": false,
+   "closed_notice": "__ish_sandbox_closed"
+  },
   "transactional_side_effect_run": {
    "c_function": "ish_ffi_transactional_side_effect_run",
    "callback": "tool",
@@ -131542,7 +132995,8 @@
     "__ish_fleet_closed",
     "__ish_host_callback_closed",
     "__ish_http_server_closed",
-    "__ish_agent_host_closed"
+    "__ish_agent_host_closed",
+    "__ish_sandbox_closed"
    ],
    "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
   },
@@ -132484,6 +133938,31 @@
      "job_id"
     ]
    },
+   "SandboxUnavailable": {
+    "name": "SandboxUnavailable",
+    "codes": [
+     "sandbox_unavailable"
+    ],
+    "doc": "The sandbox of a tool or call cannot be used: there is no container engine, the engine does not answer, the image or the container cannot start, or an application's own sandbox function raised it. A run that needs the sandbox ends with it. Nothing ran on this machine instead.",
+    "details": {
+     "kind": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "SandboxGone": {
+    "name": "SandboxGone",
+    "codes": [
+     "sandbox_gone"
+    ],
+    "doc": "The sandbox was removed, with the files and processes in it. The next call starts a new, empty one.",
+    "details": {},
+    "required": []
+   },
    "SessionNotFound": {
     "name": "SessionNotFound",
     "codes": [
@@ -132802,6 +134281,8 @@
    "context_overflow": "ContextOverflow",
    "job_not_found": "JobNotFound",
    "job_not_ended": "JobNotEnded",
+   "sandbox_unavailable": "SandboxUnavailable",
+   "sandbox_gone": "SandboxGone",
    "session_not_found": "SessionNotFound",
    "unknown_option": "UnknownOption",
    "invalid_option_value": "InvalidOptionValue",
@@ -133696,6 +135177,85 @@
      "returns": null,
      "handler_kind": "storage_close",
      "doc": "Persistence.connect(storage_close): called once when the connector's handle is released."
+    },
+    "sandbox_execute": {
+     "params": [
+      {
+       "name": "request",
+       "type": {
+        "k": "type",
+        "name": "SandboxCommand"
+       }
+      }
+     ],
+     "returns": {
+      "k": "type",
+      "name": "SandboxCommandResult"
+     },
+     "handler_kind": "tool",
+     "doc": "SandboxBackend.execute: runs one command.",
+     "typed": true,
+     "awaitable": true
+    },
+    "sandbox_upload": {
+     "params": [
+      {
+       "name": "request",
+       "type": {
+        "k": "type",
+        "name": "SandboxUpload"
+       }
+      }
+     ],
+     "returns": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "handler_kind": "tool",
+     "doc": "SandboxBackend.upload_files: writes files and answers with those that failed.",
+     "typed": true,
+     "awaitable": true
+    },
+    "sandbox_download": {
+     "params": [
+      {
+       "name": "request",
+       "type": {
+        "k": "type",
+        "name": "SandboxDownload"
+       }
+      }
+     ],
+     "returns": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SandboxFile"
+      }
+     },
+     "handler_kind": "tool",
+     "doc": "SandboxBackend.download_files: reads files, one entry per path.",
+     "typed": true,
+     "awaitable": true
+    },
+    "sandbox_close": {
+     "params": [
+      {
+       "name": "request",
+       "type": {
+        "k": "type",
+        "name": "SandboxSession"
+       }
+      }
+     ],
+     "returns": null,
+     "handler_kind": "tool",
+     "doc": "SandboxBackend.close_session: a sandbox is not needed any more.",
+     "typed": true,
+     "awaitable": true
     }
    },
    "chunk_sink": {
@@ -133927,6 +135487,27 @@
     "owns_handle": "http_server",
     "creator_response": "handle",
     "doc": "The agent HTTP server: Rust owns the socket, the host serves the routes."
+   },
+   "SandboxBackend": {
+    "entry": "ish_ffi_sandbox_open_backend_completion",
+    "spec_entry": "ish_ffi_sandbox_open_backend",
+    "handlers": {
+     "field": "functions",
+     "kind": "tool",
+     "map": true,
+     "names_field": "functions",
+     "fixed": [
+      "execute",
+      "upload_files",
+      "download_files",
+      "close_session"
+     ],
+     "doc": "The functions of the application's sandbox by name; their names are the request's functions."
+    },
+    "close_notice": "__ish_sandbox_closed",
+    "owns_handle": "sandbox_backend",
+    "creator_response": "handle",
+    "doc": "A sandbox of the application's own functions."
    }
   },
   "connector": {

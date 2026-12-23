@@ -146,6 +146,22 @@ def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any
     owner._own(created_handle(data), created)
 
 
+def open_functions(owner: Object, entry: str, members: dict[str, Any], response: Any, functions: dict[str, str], wire: str, closed: str) -> None:
+    """The creator of a class of named functions (SandboxBackend): each given one is served under its own name until Rust's closed notice; the
+    request names them under `wire`."""
+    plain = dict(members)
+    routes: dict[str, Route] = {}
+    for name, signature in functions.items():
+        function = plain.pop(name, None)
+        if function is not None:
+            routes[name] = function_route(signature, function, is_async_function(function))
+    request = wire_members(plain, {})
+    request[wire] = list(routes)
+    data, session = open_call(entry, request, None, routes, (closed,))
+    created = adopt(response, data, session)
+    owner._own(created_handle(data), created)
+
+
 def open_store(alternative: dict[str, Any], members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
     """The storage creator of Persistence: the records are the host's, the storage function serves every storage operation until Rust's
     closed notice releases it."""

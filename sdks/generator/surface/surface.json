@@ -12,7 +12,7 @@
       "minor": 0,
       "encoded": 393216
     },
-    "operation_count": 502
+    "operation_count": 504
   },
   "agent_request_contract": {
     "type": "agent_request",
@@ -68,6 +68,8 @@
       "permission_denied",
       "revision_conflict",
       "runner_closed",
+      "sandbox_gone",
+      "sandbox_unavailable",
       "security_policy_violation",
       "session_history",
       "session_not_found",

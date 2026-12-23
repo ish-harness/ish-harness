@@ -22,6 +22,10 @@ FUNCTIONS = {
     "policy": "Callable[[Any], Any]",
     "tool_stage": "Callable[[dict[str, Any], Cancellation], Any]",
     "storage": "Callable[[StorageRequest], Any]",
+    "sandbox_execute": "Callable[[SandboxCommand], SandboxCommandResult | Awaitable[SandboxCommandResult]]",
+    "sandbox_upload": "Callable[[SandboxUpload], list[SandboxFile] | None | Awaitable[list[SandboxFile] | None]]",
+    "sandbox_download": "Callable[[SandboxDownload], list[SandboxFile] | Awaitable[list[SandboxFile]]]",
+    "sandbox_close": "Callable[[SandboxSession], object]",
     "storage_close": "Callable[[], None]",
 }
 ENUM_DOC = "The values of the string members of this name; Rust refuses any other string."

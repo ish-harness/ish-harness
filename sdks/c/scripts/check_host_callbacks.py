@@ -64,6 +64,7 @@ def rust_source() -> str:
             "crates/ish-core/src/ffi.rs",
             "crates/ish-core/src/ffi/c_api.rs",
             "crates/ish-core/src/ffi/host_ops.rs",
+            "crates/ish-core/src/ffi/host_sandbox.rs",
             "crates/ish-core/src/ffi/server_host.rs",
             "crates/ish-core/src/ffi/async_fleet.rs",
             "crates/ish-core/src/ffi/completion.rs",

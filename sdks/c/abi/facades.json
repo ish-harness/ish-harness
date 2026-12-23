@@ -31,6 +31,14 @@
       "request_field": "handle",
       "class": "Sandbox"
     },
+    "sandbox_backend": {
+      "creator": null,
+      "creator_entry": "ish_ffi_sandbox_open_backend",
+      "close": "handle.close",
+      "owned_prefix": "sandbox_backend.",
+      "request_field": "handle",
+      "class": "SandboxBackend"
+    },
     "data_policy": {
       "creator": "data_policy.create",
       "close": "handle.close",
@@ -2148,6 +2156,14 @@
           "name": "delete"
         },
         {
+          "op": "sandbox.upload_files",
+          "name": "upload_files"
+        },
+        {
+          "op": "sandbox.download_files",
+          "name": "download_files"
+        },
+        {
           "op": "sandbox.ls",
           "name": "list"
         },
@@ -2220,9 +2236,56 @@
       },
       "properties": {
         "kernel_isolation_backend": "kernel_isolation_backend",
-        "root_dir": "root_dir"
+        "root_dir": "root_dir",
+        "working_dir": "working_dir"
       },
-      "doc": "A sandbox that executes commands and reads and writes files under a root."
+      "doc": "A sandbox that executes commands and reads and writes files: a folder of this machine, a container on it (`container`), or a place the application supplies (`backend`)."
+    },
+    "SandboxBackend": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "sandbox_backend."
+      ],
+      "handle_kind": "sandbox_backend",
+      "methods": [],
+      "internal_methods": [],
+      "excluded": {},
+      "creator_entry": {
+        "entry": "ish_ffi_sandbox_open_backend",
+        "names_member": "functions",
+        "functions": [
+          {
+            "name": "execute",
+            "kind": "function",
+            "signature": "sandbox_execute",
+            "required": true,
+            "doc": "Runs one command to its end and answers with its output and status. It is called again while one runs."
+          },
+          {
+            "name": "upload_files",
+            "kind": "function",
+            "signature": "sandbox_upload",
+            "required": true,
+            "doc": "Writes files, with the folders they lie in, and answers with the files that failed; an empty list when none did."
+          },
+          {
+            "name": "download_files",
+            "kind": "function",
+            "signature": "sandbox_download",
+            "required": true,
+            "doc": "Reads files and answers with one entry per path, in the same order."
+          },
+          {
+            "name": "close_session",
+            "kind": "function",
+            "signature": "sandbox_close",
+            "required": false,
+            "doc": "Told once when the sandbox of a session, or of the work outside sessions, is not needed any more."
+          }
+        ]
+      },
+      "doc": "A sandbox the application supplies: its functions run the commands and carry the files of a `Sandbox`."
     },
     "Scratchpad": {
       "kind": "handle",
