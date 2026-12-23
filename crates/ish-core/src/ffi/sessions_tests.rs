@@ -9,11 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// A model server answering every request with `reply` until dropped.
-struct Model {
-    url: String,
+pub(super) struct Model {
+    pub(super) url: String,
     stop: Arc<AtomicBool>,
     /// The request bodies the server received, in order.
-    requests: Arc<std::sync::Mutex<Vec<String>>>,
+    pub(super) requests: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Model {
@@ -22,7 +22,7 @@ impl Model {
     }
 
     /// Answers the n-th request with the n-th reply (the last one repeats).
-    fn scripted(replies: Vec<String>) -> Self {
+    pub(super) fn scripted(replies: Vec<String>) -> Self {
         let requests: Arc<std::sync::Mutex<Vec<String>>> = Default::default();
         let replies = Arc::new(replies);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -130,7 +130,7 @@ fn agent(model: &Model, persistence: &str) -> Value {
 fn drain(stream: &str) -> Vec<Value> {
     let mut events = Vec::new();
     loop {
-        let taken = data("agent.stream.advance", json!({"stream": stream}));
+        let taken = data("agent.stream.advance", crate::ffi::stream::behind(stream));
         if taken["event"].is_null() {
             return events;
         }
@@ -176,7 +176,11 @@ fn a_session_runs_turns_and_reports_its_log() {
     );
     let log = log["stream"].as_str().unwrap().to_string();
     assert!(log.starts_with("session_events_"));
-    let first = data("session.events.advance", json!({"stream": log}))["event"].clone();
+    let first = data(
+        "session.events.advance",
+        crate::ffi::stream::behind(log.clone()),
+    )["event"]
+        .clone();
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["session_id"], session_id.as_str());
     assert_eq!(first["kind"], "turn_start");
@@ -202,7 +206,12 @@ fn a_session_runs_turns_and_reports_its_log() {
     data("handle.close", json!({"handle": handle}));
     let mut ended = false;
     for _ in 0..200 {
-        if data("session.events.advance", json!({"stream": log}))["event"].is_null() {
+        if data(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )["event"]
+            .is_null()
+        {
             ended = true;
             break;
         }
@@ -822,7 +831,11 @@ fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
         false
     );
     assert!(session_is_open(&handle));
-    let first = data("session.events.advance", json!({"stream": log}))["event"].clone();
+    let first = data(
+        "session.events.advance",
+        crate::ffi::stream::behind(log.clone()),
+    )["event"]
+        .clone();
     assert_eq!(first["kind"], "turn_start");
     // The reader goes away: the session it kept open closes.
     data("handle.release", json!({"handle": log}));
@@ -913,11 +926,75 @@ fn advance_within(log: &str, seconds: u64) -> Value {
     let (taken_tx, taken_rx) = std::sync::mpsc::channel();
     let log = log.to_string();
     std::thread::spawn(move || {
-        let _ = taken_tx.send(call("session.events.advance", json!({ "stream": log })));
+        let _ = taken_tx.send(call(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        ));
     });
     taken_rx
         .recv_timeout(std::time::Duration::from_secs(seconds))
         .expect("session.events.advance never returned")
+}
+
+/// An event whose answer reached nobody (the pull was cancelled as it took it) is answered to the next pull that does not name it.
+#[test]
+fn an_event_of_the_log_is_answered_until_a_pull_names_it() {
+    let model = Model::new("logged");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    run_turn(&handle, "hi");
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let token = tokio_util::sync::CancellationToken::new();
+    let fired = token.clone();
+    super::test_pause::set("session.events.taken", &log, move || {
+        fired.cancel();
+        // Whoever else waits for the token has the time to act on it.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    });
+    let first = json!({ "stream": log });
+    super::with_call_cancellation(Some(token.clone()), || {
+        call("session.events.advance", first.clone())
+    });
+    super::test_pause::clear(&log);
+    let taken = data("session.events.advance", first.clone());
+    assert_eq!(taken["event"]["kind"], "turn_start", "{taken}");
+    assert_eq!(taken["sequence"], taken["event"]["sequence"], "{taken}");
+    assert_eq!(data("session.events.advance", first), taken);
+    let mut ahead = super::stream::behind(log.clone());
+    ahead["after"] = json!(1_000);
+    let refused = call("session.events.advance", ahead);
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    // Two events later the first one is gone: a pull that names nothing would skip it.
+    let second = super::stream::behind(log.clone());
+    let answered = data("session.events.advance", second.clone());
+    assert_eq!(data("session.events.advance", second), answered);
+    let refused = call("session.events.advance", json!({ "stream": log }));
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    // A pull with nothing to take still ends with its token.
+    while advance_within(&log, 10)["data"]["event"]["kind"] != "turn_end" {}
+    let started = std::time::Instant::now();
+    let refused = super::with_call_cancellation(Some(token), || {
+        call(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )
+    });
+    assert_eq!(refused["code"], "stream_cancelled", "{refused}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    data("handle.close", json!({"handle": handle}));
 }
 
 /// An event stream whose session was released ends once no turn runs: `for event in
@@ -1511,7 +1588,11 @@ fn closing_a_session_while_its_turn_waits_on_a_permission_gives_the_stream_the_c
         .unwrap()
         .to_string();
     loop {
-        let event = data("agent.stream.advance", json!({"stream": turn}))["event"].clone();
+        let event = data(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(turn.clone()),
+        )["event"]
+            .clone();
         assert!(!event.is_null(), "the turn ended before it asked");
         if event["event_type"] == "permission_requested" {
             break;
@@ -1530,7 +1611,11 @@ fn closing_a_session_while_its_turn_waits_on_a_permission_gives_the_stream_the_c
     // the session's log reached its reader to the end
     let mut kinds = Vec::new();
     loop {
-        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        let event = data(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )["event"]
+            .clone();
         if event.is_null() {
             break;
         }
@@ -1618,7 +1703,11 @@ fn a_session_open_under_two_handles_closes_with_the_last() {
     data("handle.close", json!({"handle": second}));
     let mut last = Value::Null;
     loop {
-        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        let event = data(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )["event"]
+            .clone();
         if event.is_null() {
             break;
         }
@@ -1713,7 +1802,11 @@ fn closing_the_http_server_closes_the_sessions_its_clients_started() {
     let mut kinds = Vec::new();
     let mut reason = Value::Null;
     for _ in 0..loaded["last_sequence"].as_u64().unwrap() {
-        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        let event = data(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )["event"]
+            .clone();
         if event["kind"] == "session_closed" {
             reason = event["payload"]["reason"].clone();
         }
@@ -1910,7 +2003,11 @@ fn a_session_deleted_over_http_is_closed_under_every_handle() {
         .to_string();
     let mut kinds = Vec::new();
     for _ in 0..reopened["last_sequence"].as_u64().unwrap() {
-        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        let event = data(
+            "session.events.advance",
+            crate::ffi::stream::behind(log.clone()),
+        )["event"]
+            .clone();
         kinds.push(event["kind"].as_str().unwrap().to_string());
     }
     assert_eq!(
@@ -2085,7 +2182,10 @@ fn a_waiting_event_stream_looks_at_its_session_only_when_something_changed() {
     let waiter = {
         let log = log.clone();
         std::thread::spawn(move || {
-            let _ = taken_tx.send(call("session.events.advance", json!({ "stream": log })));
+            let _ = taken_tx.send(call(
+                "session.events.advance",
+                crate::ffi::stream::behind(log.clone()),
+            ));
         })
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

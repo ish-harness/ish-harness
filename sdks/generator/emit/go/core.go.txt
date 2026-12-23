@@ -49,7 +49,7 @@ func redact(to, from reflect.Value) {
 // redactions is how each kind of value is shown; any other kind stays zero.
 func redactions() map[reflect.Kind]func(to, from reflect.Value) {
 	return map[reflect.Kind]func(to, from reflect.Value){
-		reflect.String: func(to, _ reflect.Value) { to.SetString("<redacted>") },
+		reflect.String: func(to, _ reflect.Value) { to.SetString("%%REDACTED%%") },
 		reflect.Pointer: func(to, from reflect.Value) {
 			to.Set(reflect.New(from.Type().Elem()))
 			redact(to.Elem(), from.Elem())
@@ -68,22 +68,38 @@ func redactions() map[reflect.Kind]func(to, from reflect.Value) {
 		},
 		reflect.Interface: func(to, from reflect.Value) {
 			if from.Elem().Kind() != reflect.Map {
-				to.Set(reflect.ValueOf("<redacted>"))
+				to.Set(reflect.ValueOf("%%REDACTED%%"))
 				return
 			}
 			shown := reflect.New(from.Elem().Type()).Elem()
 			redact(shown, from.Elem())
 			to.Set(shown)
 		},
-		// a struct in a secret member is a NameValue: its own debug text hides its value
-		reflect.Struct: func(to, from reflect.Value) { to.Set(from) },
+		reflect.Struct: redactStruct,
+	}
+}
+
+// PairType is types.NameValue, set by the package types, which imports this one.
+var PairType reflect.Type
+
+// redactStruct keeps a name-value pair as it is (its own debug text hides its value) and shows any other struct member by
+// member, so a provider entry names its members and shows no value of them.
+func redactStruct(to, from reflect.Value) {
+	if from.Type() == PairType {
+		to.Set(from)
+		return
+	}
+	for i := range from.NumField() {
+		if from.Type().Field(i).IsExported() {
+			redact(to.Field(i), from.Field(i))
+		}
 	}
 }
 
 // redactedEntry is the value shown under one key of a secret map.
 func redactedEntry(from reflect.Value) reflect.Value {
 	if from.Kind() == reflect.Interface {
-		return reflect.ValueOf("<redacted>")
+		return reflect.ValueOf("%%REDACTED%%")
 	}
 	out := reflect.New(from.Type()).Elem()
 	redact(out, from)
@@ -689,7 +705,19 @@ func (s *Session) untrack(id uint64, cancel *Cancellation) {
 
 func (s *Session) remember(id uint64, err error) {
 	s.mu.Lock()
-	s.failures[id] = err
+	defer s.mu.Unlock()
+	if s.failures != nil {
+		s.failures[id] = err
+	}
+}
+
+// Forget drops the error objects the session keeps, and keeps none from now on: its stream is closed, so no error will name them.
+func (s *Session) Forget() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.failures = nil
 	s.mu.Unlock()
 }
 
@@ -1461,6 +1489,96 @@ func Opened[T any](raw Raw, field string, into **T) (string, error) {
 	return id, DecodeInto(raw, *into)
 }
 
+// Pulls are the pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what
+// Rust needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
+type Pulls struct {
+	operation string
+	stream    *HandleCell
+	mu        sync.Mutex
+	last      <-chan struct{}
+	after     atomic.Pointer[int64]
+}
+
+// NewPulls are the pulls of the stream, made with the operation.
+func NewPulls(operation string, stream *HandleCell) *Pulls {
+	none := make(chan struct{})
+	close(none)
+	return &Pulls{operation: operation, stream: stream, last: none}
+}
+
+// Turn is the turn of one pull: over when mine is closed, which is never before the pulls made before it are over.
+type Turn struct {
+	before <-chan struct{}
+	mine   chan struct{}
+}
+
+// Turn queues a pull.
+func (p *Pulls) Turn() Turn {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	turn := Turn{before: p.last, mine: make(chan struct{})}
+	p.last = turn.mine
+	return turn
+}
+
+// leave ends the turn: now, or for a pull cancelled while it waited, once the pulls before it are over.
+func (t Turn) leave() {
+	select {
+	case <-t.before:
+		close(t.mine)
+	default:
+		Spawn(func() (any, error) {
+			<-t.before
+			close(t.mine)
+			return nil, nil
+		})
+	}
+}
+
+// pulledEvent is an answer of Rust to a pull, its event not decoded yet.
+type pulledEvent struct {
+	Event    json.RawMessage `json:"event"`
+	Sequence *int64          `json:"sequence"`
+}
+
+// NextEvent is the event behind the last one handed out, nil at the end. It is handed out even when it cannot be decoded: its error is returned
+// once, and the next pull goes on behind it.
+func NextEvent[T any](p *Pulls, turn Turn, cancellation *Cancellation, allowAsync bool) (*T, error) {
+	defer turn.leave()
+	event, err := p.ask(turn, cancellation, allowAsync)
+	if err != nil || event == nil {
+		return nil, err
+	}
+	decoded, err := DecodeAs[*T](event)
+	if err != nil {
+		return nil, err
+	}
+	return decoded, nil
+}
+
+// ask waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull), and takes the event of Rust's answer.
+func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (json.RawMessage, error) {
+	either(turn.before, cancellation.doneChan())
+	id, err := p.stream.ID()
+	if err != nil {
+		return nil, err
+	}
+	answer, err := pullOnce(p.operation, map[string]any{"stream": id, "after": p.after.Load()}, cancellation, allowAsync)
+	if err != nil {
+		return nil, err
+	}
+	p.after.Store(answer.Sequence)
+	return answer.Event, nil
+}
+
+// pullOnce asks Rust, through the plain call when there is nothing to cancel.
+func pullOnce(operation string, request any, cancellation *Cancellation, allowAsync bool) (pulledEvent, error) {
+	if cancellation == nil {
+		return Call[pulledEvent](operation, request)
+	}
+	return CallCancellable[pulledEvent](cancellation, operation, request, allowAsync)
+}
+
 // Pull yields the items of a pull stream, each with a nil error, until its end. An error from a pull is yielded once, with the zero item, and
 // closes the stream. A consumer that leaves the loop early (a break, a return or a panic in its body) closes the stream too, which ends its run.
 func Pull[T any](ended *atomic.Bool, next func() (*T, error), yield func(T, error) bool, close func() error) {
@@ -1468,6 +1586,7 @@ func Pull[T any](ended *atomic.Bool, next func() (*T, error), yield func(T, erro
 	defer closeIf(&left, close)
 	for item, err := pulled(ended, next); item != nil || err != nil; item, err = pulled(ended, next) {
 		left = true
+		ended.CompareAndSwap(false, err != nil)
 		if !carried(yield, item, err) {
 			return
 		}
@@ -1666,43 +1785,39 @@ func OwnMembers(value any, objects func() (map[string]any, error)) (map[string]j
 	return WithMembers(value, ids)
 }
 
-// SelfPayload lays a value class's own members, the options (nil for none) and the top members over each other.
+// SelfPayload lays a value class's own members, the options and the top members over each other.
 func SelfPayload(value any, objects func() (map[string]any, error), options any, top map[string]any) (any, error) {
 	own, err := OwnMembers(value, objects)
 	if err != nil {
 		return nil, err
 	}
-	layer, err := optionsLayer(options)
+	layer, err := WithMembers(options, nil)
 	if err != nil {
 		return nil, err
 	}
 	return Layer(own, layer, top)
 }
 
-// LayeredSelf is a value class's own members as Rust layers them alone, for a request that holds them under one member.
-func LayeredSelf(value any, objects func() (map[string]any, error)) (any, error) {
+// AlonePayload is the request with the top members and, under membersKey, a value class's own members as Rust answers them for one layer
+// (a session, a server, a validation: nothing lies over the class's own members).
+func AlonePayload(value any, objects func() (map[string]any, error), membersKey string, request any, top map[string]any) (any, error) {
 	own, err := OwnMembers(value, objects)
 	if err != nil {
 		return nil, err
 	}
-	return Layer(own)
+	if top[membersKey], err = Layer(own); err != nil {
+		return nil, err
+	}
+	return WithMembers(request, top)
 }
 
-// Nested is the layer that holds options under key: nil when no member of the options is set (the call then sends none).
+// Nested is the request that holds options under key: nil when no member of the options is set (the call then sends none).
 func Nested(key string, options any) any {
 	members, err := memberObject(options)
 	if err != nil || len(members) == 0 {
 		return nil
 	}
 	return map[string]any{key: members}
-}
-
-func optionsLayer(options any) (any, error) {
-	if options == nil {
-		return nil, nil
-	}
-	layer, err := WithMembers(options, nil)
-	return layer, err
 }
 
 // ---- routes ------------------------------------------------------------------------------------------------------------

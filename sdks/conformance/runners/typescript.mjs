@@ -15,6 +15,7 @@ import { fromEnvelope } from "../../typescript/dist/error-core.js";
 import { operations as typed_operations } from "../../typescript/dist/operations.js";
 import { decodeShape } from "../../typescript/dist/runtime.js";
 import { inspect } from "node:util";
+import { public_surface } from "./public_surface.mjs";
 import {
   ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
 } from "../../typescript/dist/handlers.js";
@@ -4250,6 +4251,7 @@ async function simple_api_results(kind, test_case) {
         })),
       };
     }
+    case "public_surface": return public_surface(test_case);
     case "mailbox_path": {
       const memory = new ish.Mailbox();
       memory.send("jobs", { id: 1 });
@@ -4625,7 +4627,7 @@ async function late_simple_results(kind, test_case) {
 }
 
 const STREAM_DEFINITION = { pending: null };
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -5256,8 +5258,9 @@ async function run_case() {
       if (kind === "provider_model_name_default") {
         mc = { provider: "openai_chat", base_url: mock_url, api_key: "conformance-test-key" };
       } else {
-        mc = clone(obj(at(test_case, "model_config")));
-        mc.base_url = mock_url;
+        // the case says `model`, the name on the wire; the type's member is `name`
+        const { model: name, ...members } = obj(at(test_case, "model_config"));
+        mc = new ish.ModelConfig({ name, ...members, base_url: mock_url });
       }
       const outcome = attempt(() => invoke("agent.run", {
         agent_name: "provider-default-probe",

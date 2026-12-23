@@ -6,6 +6,7 @@ mod dispatch;
 mod filled;
 mod host;
 mod leftovers;
+mod public_surface;
 mod simple;
 mod uerrors;
 mod usage_021;

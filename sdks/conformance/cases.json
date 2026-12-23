@@ -11265,7 +11265,8 @@
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11275,7 +11276,8 @@
           "key": "e2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11285,7 +11287,8 @@
           "key": "e3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11295,7 +11298,8 @@
           "key": "e4_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
           }
         },
         {
@@ -11376,7 +11380,9 @@
           "e3": {
             "event.event_type": "turn_end"
           },
-          "e4_end_of_stream": {},
+          "e4_end_of_stream": {
+            "sequence": 4
+          },
           "turn_result": {
             "content": "ok",
             "stop_reason": "end_turn"
@@ -11515,7 +11521,8 @@
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11525,7 +11532,8 @@
           "key": "e2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11535,7 +11543,8 @@
           "key": "e3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11545,7 +11554,8 @@
           "key": "e4_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
           }
         },
         {
@@ -11608,7 +11618,9 @@
           "e3": {
             "event.event_type": "turn_end"
           },
-          "e4_end_of_stream": {},
+          "e4_end_of_stream": {
+            "sequence": 4
+          },
           "turn_result": {
             "content": "the whole reply",
             "stop_reason": "end_turn"
@@ -26738,7 +26750,8 @@
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -26748,7 +26761,8 @@
           "key": "e2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -26758,7 +26772,8 @@
           "key": "e3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
           },
           "fields": [
             "event.event_type"
@@ -26768,7 +26783,8 @@
           "key": "e4_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
           }
         },
         {
@@ -26829,7 +26845,8 @@
           "key": "p1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:parts_turn.stream"
+            "stream": "$ref:parts_turn.stream",
+            "after": "$ref:p0.sequence"
           },
           "record": false
         },
@@ -26837,7 +26854,8 @@
           "key": "p2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:parts_turn.stream"
+            "stream": "$ref:parts_turn.stream",
+            "after": "$ref:p1.sequence"
           },
           "record": false
         },
@@ -26845,7 +26863,8 @@
           "key": "p3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:parts_turn.stream"
+            "stream": "$ref:parts_turn.stream",
+            "after": "$ref:p2.sequence"
           },
           "record": false
         },
@@ -26853,7 +26872,8 @@
           "key": "p4_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:parts_turn.stream"
+            "stream": "$ref:parts_turn.stream",
+            "after": "$ref:p3.sequence"
           },
           "record": false
         },
@@ -27094,7 +27114,9 @@
           "e3": {
             "event.event_type": "turn_end"
           },
-          "e4_end_of_stream": {},
+          "e4_end_of_stream": {
+            "sequence": 4
+          },
           "turn_result": {
             "content": "ok",
             "stop_reason": "end_turn",
@@ -27232,7 +27254,8 @@
           "key": "both_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:both.stream"
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_0.sequence"
           },
           "record": false
         },
@@ -27240,7 +27263,8 @@
           "key": "both_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:both.stream"
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_1.sequence"
           },
           "record": false
         },
@@ -27248,7 +27272,8 @@
           "key": "both_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:both.stream"
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_2.sequence"
           },
           "record": false
         },
@@ -27256,7 +27281,8 @@
           "key": "both_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:both.stream"
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_3.sequence"
           },
           "record": false
         },
@@ -27264,7 +27290,8 @@
           "key": "both_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:both.stream"
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_4.sequence"
           },
           "record": false
         },
@@ -27306,7 +27333,8 @@
           "key": "image_only_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:image_only.stream"
+            "stream": "$ref:image_only.stream",
+            "after": "$ref:image_only_drain_0.sequence"
           },
           "record": false
         },
@@ -27314,7 +27342,8 @@
           "key": "image_only_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:image_only.stream"
+            "stream": "$ref:image_only.stream",
+            "after": "$ref:image_only_drain_1.sequence"
           },
           "record": false
         },
@@ -27322,7 +27351,8 @@
           "key": "image_only_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:image_only.stream"
+            "stream": "$ref:image_only.stream",
+            "after": "$ref:image_only_drain_2.sequence"
           },
           "record": false
         },
@@ -27330,7 +27360,8 @@
           "key": "image_only_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:image_only.stream"
+            "stream": "$ref:image_only.stream",
+            "after": "$ref:image_only_drain_3.sequence"
           },
           "record": false
         },
@@ -27338,7 +27369,8 @@
           "key": "image_only_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:image_only.stream"
+            "stream": "$ref:image_only.stream",
+            "after": "$ref:image_only_drain_4.sequence"
           },
           "record": false
         },
@@ -27507,7 +27539,8 @@
           "key": "next_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_0.sequence"
           },
           "record": false
         },
@@ -27515,7 +27548,8 @@
           "key": "next_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_1.sequence"
           },
           "record": false
         },
@@ -27523,7 +27557,8 @@
           "key": "next_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_2.sequence"
           },
           "record": false
         },
@@ -27531,7 +27566,8 @@
           "key": "next_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_3.sequence"
           },
           "record": false
         },
@@ -27539,7 +27575,8 @@
           "key": "next_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_4.sequence"
           },
           "record": false
         },
@@ -27724,7 +27761,8 @@
           "key": "drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_0.sequence"
           },
           "record": false
         },
@@ -27732,7 +27770,8 @@
           "key": "drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_1.sequence"
           },
           "record": false
         },
@@ -27740,7 +27779,8 @@
           "key": "drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_2.sequence"
           },
           "record": false
         },
@@ -27748,7 +27788,8 @@
           "key": "drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_3.sequence"
           },
           "record": false
         },
@@ -27756,7 +27797,8 @@
           "key": "drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_4.sequence"
           },
           "record": false
         },
@@ -27764,7 +27806,8 @@
           "key": "drain_6",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_5.sequence"
           },
           "record": false
         },
@@ -27772,7 +27815,8 @@
           "key": "drain_7",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_6.sequence"
           },
           "record": false
         },
@@ -27780,7 +27824,8 @@
           "key": "drain_8",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_7.sequence"
           },
           "record": false
         },
@@ -27788,7 +27833,8 @@
           "key": "drain_9",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_8.sequence"
           },
           "record": false
         },
@@ -27796,7 +27842,8 @@
           "key": "drain_10",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_9.sequence"
           },
           "record": false
         },
@@ -27804,7 +27851,8 @@
           "key": "drain_11",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_10.sequence"
           },
           "record": false
         },
@@ -27812,7 +27860,8 @@
           "key": "drain_12",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_11.sequence"
           },
           "record": false
         },
@@ -27820,7 +27869,8 @@
           "key": "drain_13",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_12.sequence"
           },
           "record": false
         },
@@ -27828,7 +27878,8 @@
           "key": "drain_14",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_13.sequence"
           },
           "record": false
         },
@@ -27836,7 +27887,8 @@
           "key": "drain_15",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_14.sequence"
           },
           "record": false
         },
@@ -27844,7 +27896,8 @@
           "key": "drain_16",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_15.sequence"
           },
           "record": false
         },
@@ -27852,7 +27905,8 @@
           "key": "drain_17",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_16.sequence"
           },
           "record": false
         },
@@ -27860,7 +27914,8 @@
           "key": "drain_18",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_17.sequence"
           },
           "record": false
         },
@@ -27868,7 +27923,8 @@
           "key": "drain_19",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:drain_18.sequence"
           },
           "record": false
         },
@@ -28099,7 +28155,8 @@
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28109,7 +28166,8 @@
           "key": "e2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28127,7 +28185,8 @@
           "key": "turn_drain_0",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
           },
           "record": false
         },
@@ -28135,7 +28194,8 @@
           "key": "turn_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_0.sequence"
           },
           "record": false
         },
@@ -28143,7 +28203,8 @@
           "key": "turn_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_1.sequence"
           },
           "record": false
         },
@@ -28151,7 +28212,8 @@
           "key": "turn_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_2.sequence"
           },
           "record": false
         },
@@ -28159,7 +28221,8 @@
           "key": "turn_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_3.sequence"
           },
           "record": false
         },
@@ -28167,7 +28230,8 @@
           "key": "turn_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_4.sequence"
           },
           "record": false
         },
@@ -28175,7 +28239,8 @@
           "key": "turn_drain_6",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_5.sequence"
           },
           "record": false
         },
@@ -28183,7 +28248,8 @@
           "key": "turn_drain_7",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_6.sequence"
           },
           "record": false
         },
@@ -28218,7 +28284,8 @@
           "key": "next_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_0.sequence"
           },
           "record": false
         },
@@ -28226,7 +28293,8 @@
           "key": "next_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_1.sequence"
           },
           "record": false
         },
@@ -28234,7 +28302,8 @@
           "key": "next_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_2.sequence"
           },
           "record": false
         },
@@ -28242,7 +28311,8 @@
           "key": "next_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_3.sequence"
           },
           "record": false
         },
@@ -28250,7 +28320,8 @@
           "key": "next_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_4.sequence"
           },
           "record": false
         },
@@ -28258,7 +28329,8 @@
           "key": "next_drain_6",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_5.sequence"
           },
           "record": false
         },
@@ -28266,7 +28338,8 @@
           "key": "next_drain_7",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_6.sequence"
           },
           "record": false
         },
@@ -28829,7 +28902,8 @@
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28839,7 +28913,8 @@
           "key": "e2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28849,7 +28924,8 @@
           "key": "e3_permission",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
           },
           "fields": [
             "event.event_type",
@@ -28882,7 +28958,8 @@
           "key": "e4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3_permission.sequence"
           },
           "fields": [
             "event.event_type",
@@ -28893,7 +28970,8 @@
           "key": "e5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e4.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28903,7 +28981,8 @@
           "key": "e6",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e5.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28913,7 +28992,8 @@
           "key": "e7",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e6.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28923,7 +29003,8 @@
           "key": "e8",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e7.sequence"
           },
           "fields": [
             "event.event_type"
@@ -28933,7 +29014,8 @@
           "key": "e10_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e8.sequence"
           }
         },
         {
@@ -29051,7 +29133,9 @@
           "e8": {
             "event.event_type": "turn_end"
           },
-          "e10_end_of_stream": {},
+          "e10_end_of_stream": {
+            "sequence": 9
+          },
           "turn_result": {
             "content": "written",
             "stop_reason": "end_turn"
@@ -29577,7 +29661,8 @@
           "key": "t1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:t0.sequence"
           },
           "fields": [
             "event.event_type",
@@ -29589,7 +29674,8 @@
           "key": "t2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:t1.sequence"
           },
           "fields": [
             "event.event_type"
@@ -29599,7 +29685,8 @@
           "key": "t3_end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:t2.sequence"
           }
         },
         {
@@ -29630,7 +29717,9 @@
           "t2": {
             "event.event_type": "turn_end"
           },
-          "t3_end_of_stream": {},
+          "t3_end_of_stream": {
+            "sequence": 3
+          },
           "turn_result": {
             "error": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
             "code": "auth_required",
@@ -29695,7 +29784,8 @@
           "key": "turn_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_0.sequence"
           },
           "record": false
         },
@@ -29703,7 +29793,8 @@
           "key": "turn_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_1.sequence"
           },
           "record": false
         },
@@ -29711,7 +29802,8 @@
           "key": "turn_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_2.sequence"
           },
           "record": false
         },
@@ -29719,7 +29811,8 @@
           "key": "turn_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_3.sequence"
           },
           "record": false
         },
@@ -29727,7 +29820,8 @@
           "key": "turn_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:turn.stream"
+            "stream": "$ref:turn.stream",
+            "after": "$ref:turn_drain_4.sequence"
           },
           "record": false
         },
@@ -29762,7 +29856,8 @@
           "key": "log_1",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_0.sequence"
           },
           "fields": [
             "event.kind",
@@ -29775,7 +29870,8 @@
           "key": "log_2",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_1.sequence"
           },
           "fields": [
             "event.kind",
@@ -29949,7 +30045,8 @@
             "key": "turn_drain_1",
             "operation": "agent.stream.advance",
             "payload": {
-              "stream": "$ref:turn.stream"
+              "stream": "$ref:turn.stream",
+              "after": "$ref:turn_drain_0.sequence"
             },
             "record": false
           },
@@ -29957,7 +30054,8 @@
             "key": "turn_drain_2",
             "operation": "agent.stream.advance",
             "payload": {
-              "stream": "$ref:turn.stream"
+              "stream": "$ref:turn.stream",
+              "after": "$ref:turn_drain_1.sequence"
             },
             "record": false
           },
@@ -29965,7 +30063,8 @@
             "key": "turn_drain_3",
             "operation": "agent.stream.advance",
             "payload": {
-              "stream": "$ref:turn.stream"
+              "stream": "$ref:turn.stream",
+              "after": "$ref:turn_drain_2.sequence"
             },
             "record": false
           },
@@ -29973,7 +30072,8 @@
             "key": "turn_drain_4",
             "operation": "agent.stream.advance",
             "payload": {
-              "stream": "$ref:turn.stream"
+              "stream": "$ref:turn.stream",
+              "after": "$ref:turn_drain_3.sequence"
             },
             "record": false
           },
@@ -29981,7 +30081,8 @@
             "key": "turn_drain_5",
             "operation": "agent.stream.advance",
             "payload": {
-              "stream": "$ref:turn.stream"
+              "stream": "$ref:turn.stream",
+              "after": "$ref:turn_drain_4.sequence"
             },
             "record": false
           },
@@ -30046,7 +30147,8 @@
           "key": "log_1",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_0.sequence"
           },
           "fields": [
             "event.kind",
@@ -30074,7 +30176,8 @@
           "key": "next_drain_1",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_0.sequence"
           },
           "record": false
         },
@@ -30082,7 +30185,8 @@
           "key": "next_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_1.sequence"
           },
           "record": false
         },
@@ -30090,7 +30194,8 @@
           "key": "next_drain_3",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_2.sequence"
           },
           "record": false
         },
@@ -30098,7 +30203,8 @@
           "key": "next_drain_4",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_3.sequence"
           },
           "record": false
         },
@@ -30106,7 +30212,8 @@
           "key": "next_drain_5",
           "operation": "agent.stream.advance",
           "payload": {
-            "stream": "$ref:next.stream"
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_4.sequence"
           },
           "record": false
         },
@@ -32649,6 +32756,94 @@
             "loop_code": null,
             "result_code": "model_failure"
           }
+        }
+      }
+    },
+    {
+      "id": "a_model_failure_says_how_long_the_provider_asked_to_wait",
+      "kind": "public_surface",
+      "probe": "refused_with_a_wait",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A provider refuses a run with Retry-After: 3600, longer than the longest wait before a retry, so the call ends at once: the ModelFailure error's typed details name the seconds the provider asked to wait.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "code": "model_failure",
+          "retry_after_seconds": 3600.0
+        }
+      }
+    },
+    {
+      "id": "a_fleet_whose_store_cannot_be_made_private_says_so",
+      "kind": "public_surface",
+      "probe": "fleet_store_warnings",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A Fleet answers the warnings of opening its job store from warnings(): none for a file ish made private, store_not_private for a link, whose target ish leaves as it is (no links on Windows, so no warning there).",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "linked_stores": [
+        "fleet.db"
+      ],
+      "expected_on": {
+        "windows": {
+          "public_surface_results/linked": []
+        }
+      },
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "private": [],
+          "linked": [
+            "store_not_private"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_released_run_claim_lets_the_run_id_be_prepared_again",
+      "kind": "public_surface",
+      "probe": "run_claim",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A run of an evaluation that was prepared and left holds its run id: preparing it again is refused. Evaluation.release_run_claim gives the id back (released is true once and false when nothing is claimed), and the id can be prepared again.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "claimed": true,
+          "released": true,
+          "run_id": "run-1",
+          "released_again": false,
+          "prepared_again": true
+        }
+      }
+    },
+    {
+      "id": "a_cancelled_pull_loses_no_event_and_pulls_at_once_take_one_each",
+      "kind": "public_surface",
+      "probe": "pulls",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A caller cancels an asynchronous pull of a run's events before the next event exists: the pull fails with stream_cancelled. Three events follow: two pulls made at once take the first two, in the order they were made, and a third pull takes the third.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "cancelled": "stream_cancelled",
+          "texts": [
+            "b",
+            "c",
+            "d"
+          ],
+          "content": "abcd"
         }
       }
     }

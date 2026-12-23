@@ -17,7 +17,7 @@
 
 use super::host_ops::HostCall;
 use super::IshCompletionCallback;
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -66,8 +66,10 @@ struct Slot {
     result: Mutex<Option<Result<String, String>>>,
     ready: Condvar,
     /// Set by the first completion, so a second one is `COMPLETION_ALREADY_COMPLETED` even after the waiter took
-    /// the result out of `result`.
+    /// the result out of `result`, and by whoever gives the request up.
     completed: std::sync::atomic::AtomicBool,
+    /// Set by the host's completion alone: a request given up is owed its `__ish_cancel` notice while this is unset.
+    answered: std::sync::atomic::AtomicBool,
     /// Partial output of a streaming request (`ish_ffi_callback_chunk`), when the waiting caller
     /// accepts it.
     chunks: Option<ChunkSink>,
@@ -157,43 +159,85 @@ pub(crate) fn allocate_id() -> u64 {
 
 /// Deliver `outcome` to the request waiting on `id`. Returns a `COMPLETION_*` status.
 pub(crate) fn finish(id: u64, outcome: Result<String, String>) -> i32 {
-    finish_with(id, outcome, false)
+    finish_with(id, outcome, false, None).unwrap_or(COMPLETION_ALREADY_COMPLETED)
+}
+
+/// [`finish`] for a thread's teardown: it waits at most `wait` for each lock, and answers `None` with the request left as it
+/// is when one stays taken (the thread that holds it may be gone).
+pub(crate) fn finish_within(
+    id: u64,
+    outcome: Result<String, String>,
+    wait: Duration,
+) -> Option<i32> {
+    finish_with(id, outcome, false, Some(wait))
+}
+
+/// The host completed request `id` with `text` (`ish_ffi_callback_complete`). An answer with a number no 64-bit float can hold
+/// fails the request as Rust's own refusal. Returns a `COMPLETION_*` status.
+pub(crate) fn complete(id: u64, text: String) -> i32 {
+    let outcome = if super::answer_has_out_of_range_number(&text) {
+        Err(super::out_of_range_answer())
+    } else {
+        Ok(text)
+    };
+    finish(id, outcome)
 }
 
 /// The host failed request `id` with `error` (`ish_ffi_callback_fail`): its error is a host callback
 /// failure with that id. Returns a `COMPLETION_*` status.
 pub(crate) fn fail(id: u64, error: String) -> i32 {
-    finish_with(id, Err(error), true)
+    finish_with(id, Err(error), true, None).unwrap_or(COMPLETION_ALREADY_COMPLETED)
 }
 
-fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i32 {
+/// The guard of `lock`, waited for at most `wait` (`None`: without a limit, so there is always one).
+fn lock_within<T>(lock: &Mutex<T>, wait: Option<Duration>) -> Option<MutexGuard<'_, T>> {
+    match wait {
+        Some(wait) => lock.try_lock_for(wait),
+        None => Some(lock.lock()),
+    }
+}
+
+fn finish_with(
+    id: u64,
+    outcome: Result<String, String>,
+    host_failed: bool,
+    wait: Option<Duration>,
+) -> Option<i32> {
     let registry = registry();
     let slot = {
-        let pending = registry.pending.lock();
+        let pending = lock_within(&registry.pending, wait)?;
         match pending.get(&id) {
             Some(slot) => slot.clone(),
             None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => {
-                return COMPLETION_UNKNOWN_ID
+                return Some(COMPLETION_UNKNOWN_ID)
             }
-            None => return COMPLETION_ALREADY_COMPLETED,
+            None => return Some(COMPLETION_ALREADY_COMPLETED),
         }
     };
     #[cfg(test)]
     super::test_pause::at("completion.finish.slot", &id.to_string());
     // Taken without the lock of every pending request: the slot's lock is held while a chunk of
     // this request is delivered ([`chunk`]), and no other request waits for that.
-    let mut result = slot.result.lock();
+    let mut result = lock_within(&slot.result, wait)?;
     if slot.completed.swap(true, Ordering::SeqCst) {
-        return COMPLETION_ALREADY_COMPLETED;
+        return Some(COMPLETION_ALREADY_COMPLETED);
     }
+    slot.answered.store(true, Ordering::SeqCst);
     slot.host_failed.store(host_failed, Ordering::SeqCst);
     *result = Some(outcome);
     slot.ready.notify_all();
-    if host_failed && slot.failure_answered {
+    Some(if host_failed && slot.failure_answered {
         COMPLETION_FAILURE_ANSWERED
     } else {
         COMPLETION_OK
-    }
+    })
+}
+
+/// Run `body` while this thread holds the lock of every pending request.
+#[cfg(test)]
+pub(crate) fn while_every_request_is_locked<R>(body: impl FnOnce() -> R) -> R {
+    let _pending = registry().pending.lock();
+    body()
 }
 
 /// Bit set in the `handlers` argument of `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn` by a host's
@@ -337,7 +381,8 @@ fn abandon(id: u64, slot: &Slot) -> bool {
     registry().pending.lock().remove(&id);
     // Under the slot's lock: a chunk being delivered now is finished first.
     let _result = slot.result.lock();
-    !slot.completed.swap(true, Ordering::SeqCst)
+    slot.completed.store(true, Ordering::SeqCst);
+    !slot.answered.load(Ordering::SeqCst)
 }
 
 impl Inflight {
@@ -414,7 +459,10 @@ impl CompletionHost {
         // is told that one is over too.
         let notify: Vec<u64> = open
             .into_iter()
-            .filter_map(|(id, sent)| (abandon(id, &sent.slot) && !sent.told).then_some(id))
+            .filter_map(|(id, sent)| {
+                super::test_pause::at("completion.close.taken", &id.to_string());
+                (abandon(id, &sent.slot) && !sent.told).then_some(id)
+            })
             .collect();
         for id in notify {
             let notice = json!({"id": id, "reason": "cancelled"}).to_string();
@@ -495,6 +543,10 @@ impl CompletionHost {
         };
         if cancelled() || request_cancelled() {
             return Err(CANCELLED.into());
+        }
+        // No host reads a number no 64-bit float can hold, a model's tool argument included.
+        if super::has_out_of_range_number(args) {
+            return Err(super::out_of_range_request());
         }
         if cancelled_at_start && run_token_fired() && self.inflight.cancelled_run_deadline_passed()
         {
@@ -1613,6 +1665,39 @@ mod tests {
             serde_json::from_str::<Value>(&notices[0].2).unwrap(),
             json!({"id": id, "reason": "cancelled"})
         );
+    }
+
+    /// `close` owes the notice of a request it took: one whose own thread gives up in between is told too.
+    #[test]
+    fn a_request_given_up_while_its_host_closes_gets_its_cancel_notice() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let token = CancellationToken::new();
+        let closing = Arc::new(host(None, Some(token.clone())));
+        let (over, ended) = std::sync::mpsc::channel();
+        let call = {
+            let host = closing.clone();
+            std::thread::spawn(move || {
+                let answer = host.call("cl_waits", &json!({}));
+                over.send(()).unwrap();
+                answer
+            })
+        };
+        let id = id_of("cl_waits");
+        let ended = Mutex::new(ended);
+        super::super::test_pause::set("completion.close.taken", &id.to_string(), move || {
+            token.cancel();
+            ended.lock().recv_timeout(Duration::from_secs(30)).unwrap();
+        });
+        closing.close();
+        super::super::test_pause::clear(&id.to_string());
+        assert_eq!(call.join().unwrap(), Err(CANCELLED.to_string()));
+        let notices = NOTICES
+            .lock()
+            .iter()
+            .filter(|n| n.1 == CANCEL_NOTICE && n.2.contains(&format!("\"id\":{id}")))
+            .count();
+        assert_eq!(notices, 1);
     }
 
     #[test]

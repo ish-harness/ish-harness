@@ -176,6 +176,23 @@ class HandleLifetimeTest {
   }
 
   @Test
+  void aReleasedRunClaimLetsTheRunIdBePreparedAgain() {
+    try (Persistence persistence = new Persistence(new PersistenceOptions())) {
+      List<EvalCase> cases = List.of(new EvalCase().withId("a").withInput("x"));
+      EvalRunPrepareRequest options = new EvalRunPrepareRequest().withPersistence(persistence).withRunId("run-1");
+      EvalRunReleaseRequest store = new EvalRunReleaseRequest().withPersistence(persistence);
+      try (EvalRun abandoned = Evaluation.prepareRun(cases, options)) {
+        assertThrows(IshError.class, () -> Evaluation.prepareRun(cases, options));
+        EvalRunReleaseResponse released = Evaluation.releaseRunClaim("run-1", store);
+        assertEquals(Boolean.TRUE, released.getReleased());
+        assertEquals("run-1", released.getRunId());
+        assertEquals(Boolean.FALSE, Evaluation.releaseRunClaim("run-1", store).getReleased(), "nothing is claimed any more");
+        Evaluation.prepareRun(cases, options).close();
+      }
+    }
+  }
+
+  @Test
   void closingAContextASessionUsesTakesEffectAtOnce() {
     Context context = new Context(new ContextOptions());
     String handle = context.handleId();

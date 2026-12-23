@@ -173,6 +173,7 @@ index.errors: MissingHandleError.get type(): string
 index.errors: MissingHandleError.readonly details: MissingHandleDetails
 index.errors: ModelFailureDetails.kind?: string
 index.errors: ModelFailureDetails.message?: string
+index.errors: ModelFailureDetails.retry_after_seconds?: number
 index.errors: ModelFailureError.constructor(message: string, details: ModelFailureDetails)
 index.errors: ModelFailureError.get type(): string
 index.errors: ModelFailureError.readonly details: ModelFailureDetails
@@ -366,7 +367,7 @@ index.errors: export type JobNotEndedDetails = { /** The `job_id` details member
 index.errors: export type JobNotFoundDetails = { /** The `job_id` details member. */ job_id?: string; }
 index.errors: export type LifecycleHookFailedDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type MissingHandleDetails = { /** The `kind` details member. */ kind?: string; /** The `resolution` details member. */ resolution?: string; /** The `reference` details member. */ reference?: string; /** The `target_tool` details member. */ target_tool?: string; /** The `error_class` details member. */ error_class?: string; /** The `message` details member. */ message?: string; }
-index.errors: export type ModelFailureDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
+index.errors: export type ModelFailureDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; /** The `retry_after_seconds` details member. */ retry_after_seconds?: number; }
 index.errors: export type ModelUsageDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type NativeCallDetails = { /** The `status` details member. */ status?: number | bigint; /** The `subject` details member. */ subject?: string; /** The `state` details member. */ state?: string; }
 index.errors: export type NativeLibraryDetails = { /** The `path` details member. */ path?: string; /** The `symbol` details member. */ symbol?: string; /** The `found` details member. */ found?: string; /** The `major` details member. */ major?: number | bigint; /** The `minor` details member. */ minor?: number | bigint; }
@@ -600,10 +601,13 @@ index.types: AgentRunRequest.workflows?: Tool[]
 index.types: AgentSessionOptions.cwd?: string
 index.types: AgentSessionOptions.mcp_servers?: McpServerSpec[]
 index.types: AgentSessionOptions.mode?: SessionMode
+index.types: AgentStreamAdvanceRequest.after?: number | bigint
+index.types: AgentStreamAdvanceRequest.cancellation?: Cancellation
 index.types: AgentStreamAdvanceRequest.demanded?: boolean
 index.types: AgentStreamAdvanceRequest.stream: string
 index.types: AgentStreamAdvanceResponse.event?: StreamEvent
 index.types: AgentStreamAdvanceResponse.pending?: number | bigint
+index.types: AgentStreamAdvanceResponse.sequence?: number | bigint
 index.types: AgentStreamCloseRequest.failure?: StreamFailure
 index.types: AgentStreamCloseRequest.stream: string
 index.types: AgentStreamCloseResponse.closed: boolean
@@ -1700,6 +1704,7 @@ index.types: EvalRunRecordCaseResponse.completed?: boolean
 index.types: EvalRunRecordCaseResponse.id?: string
 index.types: EvalRunRecordCaseResponse.next_assignment?: unknown
 index.types: EvalRunRecordCaseResponse.result?: EvalResult
+index.types: EvalRunReleaseRequest.persistence: Persistence
 index.types: EvalRunReleaseRequest.run_id: string
 index.types: EvalRunReleaseResponse.released: boolean
 index.types: EvalRunReleaseResponse.run_id: string
@@ -1952,6 +1957,7 @@ index.types: HostModelRequest.options: unknown
 index.types: HostModelRequest.output_schema?: unknown
 index.types: HostModelRequest.tools: unknown[]
 index.types: HostOptionKind.readonly HOST_SUBAGENT: "host_subagent"
+index.types: HostOptionKind.readonly MODEL_CONFIG: "model_config"
 index.types: HostOptionKind.readonly PRIMITIVE: "primitive"
 index.types: HostOptionKind.readonly SUBAGENT: "subagent"
 index.types: HostOptionKind.readonly SUBAGENT_DEFINITION: "subagent_definition"
@@ -3444,8 +3450,10 @@ index.types: SessionEndJobRequest.job_id: string
 index.types: SessionEndJobResponse.exit_code?: number | bigint
 index.types: SessionEndJobResponse.job_id: string
 index.types: SessionEndJobResponse.signal?: string
+index.types: SessionEventsAdvanceRequest.after?: number | bigint
 index.types: SessionEventsAdvanceRequest.stream: string
 index.types: SessionEventsAdvanceResponse.event?: CoreEvent
+index.types: SessionEventsAdvanceResponse.sequence?: number | bigint
 index.types: SessionEventsRequest.after_sequence?: number | bigint
 index.types: SessionEventsResponse.stream: string
 index.types: SessionHttpAddressResponse.host: string
@@ -5305,7 +5313,7 @@ index.types: export type GuardrailErrorType = "security_policy" | "content_polic
 index.types: export type GuardrailStage = "tool_input" | "tool_output" | (string & {})
 index.types: export type HandlerOperation = "mcp.server.handle" | "mcp.server.serve_stdio" | "a2a.message.send" | "data_policy.engine.check" | "data_policy.engine.sanitize" | "data_policy.engine.unmask" | (string & {})
 index.types: export type HostEntityType = "model" | "tool" | (string & {})
-index.types: export type HostOptionKind = "primitive" | "subagent_definition" | "host_subagent" | "workflow" | "subagent" | (string & {})
+index.types: export type HostOptionKind = "primitive" | "subagent_definition" | "host_subagent" | "workflow" | "subagent" | "model_config" | (string & {})
 index.types: export type HostPrimitiveKind = "tool" | "workflow" | "subagent_definition" | "host_subagent" | "other" | (string & {})
 index.types: export type HostState = "closed" | "missing" | "not_registered" | "not_implemented" | "unknown" | (string & {})
 index.types: export type HostSubject = "runner" | "stream" | "http_stream" | "handle" | "handler" | "tool" | "workflow_step" | "workflow_step_store" | "subagent" | "host_persistence" | "storage_connector" | (string & {})
@@ -5563,8 +5571,8 @@ index: AgentStream.close(): void
 index: AgentStream.closeAsync(): Promise<void>
 index: AgentStream.demand(n: number): AgentStreamDemandResponse
 index: AgentStream.demandAsync(n: number): Promise<AgentStreamDemandResponse>
-index: AgentStream.next(): StreamEvent | undefined
-index: AgentStream.nextAsync(): Promise<StreamEvent | undefined>
+index: AgentStream.next(options?: AgentStreamNextOptions): StreamEvent | undefined
+index: AgentStream.nextAsync(options?: AgentStreamNextOptions): Promise<StreamEvent | undefined>
 index: AgentStream.result(): AgentRunResponse
 index: AgentStream.resultAsync(): Promise<AgentRunResponse>
 index: AgentsMd.[HANDLE](): string
@@ -5863,6 +5871,8 @@ index: Evaluation.static prepareRun(cases: EvalCase[], options?: EvaluationPrepa
 index: Evaluation.static prepareRunAsync(cases: EvalCase[], options?: EvaluationPrepareRunOptions): Promise<EvalRun>
 index: Evaluation.static qualityGate(artifact: EvalArtifact, policy: unknown): EvalQualityGateResponse
 index: Evaluation.static qualityGateAsync(artifact: EvalArtifact, policy: unknown): Promise<EvalQualityGateResponse>
+index: Evaluation.static releaseRunClaim(runId: string, options?: EvaluationReleaseRunClaimOptions): EvalRunReleaseResponse
+index: Evaluation.static releaseRunClaimAsync(runId: string, options?: EvaluationReleaseRunClaimOptions): Promise<EvalRunReleaseResponse>
 index: Evaluation.static replayArtifact(artifact: EvalArtifact, options?: EvaluationReplayArtifactOptions): EvalReplayArtifactResponse
 index: Evaluation.static replayArtifactAsync(artifact: EvalArtifact, options?: EvaluationReplayArtifactOptions): Promise<EvalReplayArtifactResponse>
 index: Evaluation.static runs(options?: EvaluationRunsOptions): EvalRunSummary[]
@@ -6121,6 +6131,7 @@ index: Metrics.recordError(): void
 index: Metrics.recordErrorAsync(): Promise<void>
 index: Metrics.snapshot(): MetricsSnapshotResponse
 index: Metrics.snapshotAsync(): Promise<MetricsSnapshotResponse>
+index: Model.[INSPECT](): object
 index: Model.constructor(model: string, options?: ModelOptions)
 index: Model.generate(prompt: string, options?: ModelGenerateOptions): ModelGenerateResponse
 index: Model.generateAsync(prompt: string, options?: ModelGenerateOptions): Promise<ModelGenerateResponse>
@@ -6137,6 +6148,7 @@ index: ModelConfig.cache_write_cost_per_million_tokens?: number
 index: ModelConfig.cached_prompt_cost_per_million_tokens?: number
 index: ModelConfig.completion_cost_per_million_tokens?: number
 index: ModelConfig.connect_timeout?: number
+index: ModelConfig.constructor(members?: ModelConfig)
 index: ModelConfig.cost_rate_provenance?: CostRateProvenance
 index: ModelConfig.extra?: Record<string, unknown>
 index: ModelConfig.extra_body?: unknown
@@ -6444,8 +6456,8 @@ index: SessionEventStream.[Symbol.dispose](): void
 index: SessionEventStream.[Symbol.iterator](): Generator<CoreEvent, void>
 index: SessionEventStream.close(): void
 index: SessionEventStream.closeAsync(): Promise<void>
-index: SessionEventStream.next(): CoreEvent | undefined
-index: SessionEventStream.nextAsync(): Promise<CoreEvent | undefined>
+index: SessionEventStream.next(options?: SessionEventStreamNextOptions): CoreEvent | undefined
+index: SessionEventStream.nextAsync(options?: SessionEventStreamNextOptions): Promise<CoreEvent | undefined>
 index: SideEffect.constructor(persistence: Persistence)
 index: SideEffect.execute(intentId: string, stepId: string, toolName: string, capabilityTier: SideEffectCapabilityTier, function_: (arguments_: JsonObject, cancellation: Cancellation) => unknown, options?: SideEffectExecuteOptions): unknown
 index: SideEffect.executeAsync(intentId: string, stepId: string, toolName: string, capabilityTier: SideEffectCapabilityTier, function_: (arguments_: JsonObject, cancellation: Cancellation) => unknown, options?: SideEffectExecuteOptions): Promise<unknown>

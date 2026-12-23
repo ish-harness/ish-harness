@@ -1148,6 +1148,10 @@
         {
           "name": "finish_run",
           "op": "eval.run.finish"
+        },
+        {
+          "op": "eval.run.release",
+          "name": "release_run_claim"
         }
       ],
       "internal_methods": [
@@ -1158,10 +1162,6 @@
         {
           "op": "eval.run.claim",
           "name": "claim_run"
-        },
-        {
-          "op": "eval.run.release",
-          "name": "release_run_claim"
         },
         {
           "op": "eval.run.save_claimed",
@@ -3218,7 +3218,11 @@
       "methods": [
         {
           "op": "session.events.advance",
-          "name": "next"
+          "name": "next",
+          "result_member": "event",
+          "supplied": [
+            "after"
+          ]
         }
       ],
       "internal_methods": [],

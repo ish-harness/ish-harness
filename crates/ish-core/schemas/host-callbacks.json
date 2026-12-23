@@ -427,7 +427,8 @@
           "payload": {
             "type": "object",
             "description": "The operation's request, exactly as for ish_ffi_call.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -1076,7 +1077,8 @@
                   "string",
                   "null"
                 ],
-                "description": "Bearer token every request must carry; null: no authentication (loopback only)."
+                "description": "Bearer token every request must carry; null: no authentication (loopback only).",
+                "x-ish-secret": true
               },
               "max_body_bytes": {
                 "type": [
@@ -1131,7 +1133,8 @@
                   "string",
                   "null"
                 ],
-                "description": "URL Rust posts the approval notification to; empty is the same as null."
+                "description": "URL Rust posts the approval notification to; empty is the same as null.",
+                "x-ish-secret": true
               },
               "webhook_timeout_seconds": {
                 "type": [
@@ -1215,7 +1218,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "handler_timeout_ms": {
             "type": "integer",

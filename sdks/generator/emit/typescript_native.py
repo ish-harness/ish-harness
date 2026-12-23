@@ -151,14 +151,25 @@ export function locateLibrary(configured?: string): string {{
   return bundled;
 }}
 
+/** On Windows: the system's own text of the call that failed last (FormatMessageW: from the system, its inserts left as they are). koffi keeps
+ * the value of GetLastError from one call to the next. */
+function lastError(kernel32: ReturnType<typeof koffi.load>): Error {{
+  const code: unknown = kernel32.func("uint32_t __stdcall GetLastError()")();
+  const text = Buffer.alloc(4096);
+  const format = kernel32.func("uint32_t __stdcall FormatMessageW(uint32_t flags, void *source, uint32_t code, uint32_t language, void *text, uint32_t size, void *inserts)");
+  const length = format({0x1000 | 0x0200:#x}, null, code, 0, text, text.length / 2, null) as number;
+  return new Error(text.toString("utf16le", 0, length * 2).trimEnd());
+}}
+
 /** On Windows: opens the library with LoadLibraryExW and the safe search flags (its dependencies are searched for in its folder, the
  * application's folder and the system folders only, never in the current folder or on PATH) and answers what releases that reference.
  * koffi's own load cannot say the flags; once the library is in the process, that load finds it there and searches for nothing.
- * kernel32 is in every process: for its name the system answers the loaded module. A refusal is library_load_failed; nothing else is tried. */
+ * kernel32 is in every process: for its name the system answers the loaded module. A refusal is library_load_failed with the system's
+ * own text as its cause; nothing else is tried. */
 function searchedSafely(path: string): () => void {{
   const kernel32 = koffi.load("kernel32.dll");
   const module: unknown = kernel32.func("void * __stdcall LoadLibraryExW(str16 path, void *file, uint32_t flags)")(path, null, {lib.WINDOWS_SEARCH:#x});
-  if (module === null) throw hostError("library_load_failed", {{ path }});
+  if (module === null) throw hostError("library_load_failed", {{ path }}, lastError(kernel32));
   return () => {{
     kernel32.func("int __stdcall FreeLibrary(void *module)")(module);
   }};
@@ -248,5 +259,10 @@ export function loadNative(): Native {{
 /** A host function of the callback type `type` (a name of CALLBACKS) that Rust may call from any of its threads. */
 export function registerCallback(type: string, fn: (...args: any[]) => unknown): unknown {{
   return koffi.register(fn, koffi.pointer(type));
+}}
+
+/** Gives back the place of a callback `registerCallback` made: Rust must not call it any more. */
+export function unregisterCallback(callback: unknown): void {{
+  koffi.unregister(callback as Parameters<typeof koffi.unregister>[0]);
 }}
 '''

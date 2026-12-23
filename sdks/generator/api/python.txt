@@ -384,6 +384,7 @@ ish.errors: field MissingHandleDetails.resolution: str | None = None
 ish.errors: field MissingHandleDetails.target_tool: str | None = None
 ish.errors: field ModelFailureDetails.kind: str | None = None
 ish.errors: field ModelFailureDetails.message: str | None = None
+ish.errors: field ModelFailureDetails.retry_after_seconds: float | None = None
 ish.errors: field ModelUsageDetails.kind: str | None = None
 ish.errors: field ModelUsageDetails.message: str | None = None
 ish.errors: field ModelUsageDetails.reason: str | None = None
@@ -439,6 +440,7 @@ ish.facades: @staticmethod async def Evaluation.load_run_async(run_id: str, /, *
 ish.facades: @staticmethod async def Evaluation.parse_jsonl_async(text: str, /) -> list[types.JsonlCase]
 ish.facades: @staticmethod async def Evaluation.prepare_run_async(cases: list[types.EvalCase], /, **options: Unpack[types._EvalRunPrepareRequestOptions]) -> EvalRun
 ish.facades: @staticmethod async def Evaluation.quality_gate_async(artifact: types.EvalArtifact, policy: Any, /) -> types.EvalQualityGateResponse
+ish.facades: @staticmethod async def Evaluation.release_run_claim_async(run_id: str, /, **options: Unpack[types._EvalRunReleaseRequestOptions]) -> types.EvalRunReleaseResponse
 ish.facades: @staticmethod async def Evaluation.replay_artifact_async(artifact: types.EvalArtifact, /, **options: Unpack[types._EvalReplayArtifactRequestOptions]) -> types.EvalReplayArtifactResponse
 ish.facades: @staticmethod async def Evaluation.runs_async(**options: Unpack[types._EvalRunListRequestOptions]) -> list[types.EvalRunSummary]
 ish.facades: @staticmethod async def Evaluation.save_run_async(run_id: str, artifact: types.EvalArtifact, /, **options: Unpack[types._EvalRunSaveRequestOptions]) -> types.EvalRunSaveResponse
@@ -467,6 +469,7 @@ ish.facades: @staticmethod def Evaluation.load_run(run_id: str, /, **options: Un
 ish.facades: @staticmethod def Evaluation.parse_jsonl(text: str, /) -> list[types.JsonlCase]
 ish.facades: @staticmethod def Evaluation.prepare_run(cases: list[types.EvalCase], /, **options: Unpack[types._EvalRunPrepareRequestOptions]) -> EvalRun
 ish.facades: @staticmethod def Evaluation.quality_gate(artifact: types.EvalArtifact, policy: Any, /) -> types.EvalQualityGateResponse
+ish.facades: @staticmethod def Evaluation.release_run_claim(run_id: str, /, **options: Unpack[types._EvalRunReleaseRequestOptions]) -> types.EvalRunReleaseResponse
 ish.facades: @staticmethod def Evaluation.replay_artifact(artifact: types.EvalArtifact, /, **options: Unpack[types._EvalReplayArtifactRequestOptions]) -> types.EvalReplayArtifactResponse
 ish.facades: @staticmethod def Evaluation.runs(**options: Unpack[types._EvalRunListRequestOptions]) -> list[types.EvalRunSummary]
 ish.facades: @staticmethod def Evaluation.save_run(run_id: str, artifact: types.EvalArtifact, /, **options: Unpack[types._EvalRunSaveRequestOptions]) -> types.EvalRunSaveResponse
@@ -667,7 +670,7 @@ ish.facades: async def Fleet.__aenter__(self) -> Any
 ish.facades: async def Fleet.__aexit__(self, *_exception: Any) -> None
 ish.facades: async def Fleet.cancel_async(self, job_id: str, /) -> types.AsyncFleetCancelResponse
 ish.facades: async def Fleet.close_async(self) -> None
-ish.facades: async def Fleet.drain_async(self, **options: Unpack[types._AsyncFleetDrainRequestOptions]) -> types.AsyncFleetDrainResponse
+ish.facades: async def Fleet.drain_async(self, *, cancellation: Cancellation | None=None, **options: Unpack[types._AsyncFleetDrainRequestOptions]) -> types.AsyncFleetDrainResponse
 ish.facades: async def Fleet.get_async(self, job_id: str, /) -> types.AsyncJob | None
 ish.facades: async def Fleet.launch_async(self, subagent_name: str, prompt: str, /) -> types.AsyncFleetLaunchResponse
 ish.facades: async def Fleet.list_async(self) -> list[types.AsyncJob]
@@ -1063,7 +1066,7 @@ ish.facades: def Fleet.__exit__(self, *_exception: Any) -> None
 ish.facades: def Fleet.__init__(self, subagents: list[Subagent], /, **options: Unpack[types._AsyncJobsOpenFleetRequestOptions]) -> None
 ish.facades: def Fleet.cancel(self, job_id: str, /) -> types.AsyncFleetCancelResponse
 ish.facades: def Fleet.close(self) -> None
-ish.facades: def Fleet.drain(self, **options: Unpack[types._AsyncFleetDrainRequestOptions]) -> types.AsyncFleetDrainResponse
+ish.facades: def Fleet.drain(self, *, cancellation: Cancellation | None=None, **options: Unpack[types._AsyncFleetDrainRequestOptions]) -> types.AsyncFleetDrainResponse
 ish.facades: def Fleet.get(self, job_id: str, /) -> types.AsyncJob | None
 ish.facades: def Fleet.launch(self, subagent_name: str, prompt: str, /) -> types.AsyncFleetLaunchResponse
 ish.facades: def Fleet.list(self) -> list[types.AsyncJob]
@@ -1297,13 +1300,13 @@ ish.streams: async def AgentStream.__aexit__(self, *_exception: Any) -> None
 ish.streams: async def AgentStream.__anext__(self) -> StreamEvent
 ish.streams: async def AgentStream.close_async(self) -> None
 ish.streams: async def AgentStream.demand_async(self, n: int, /) -> types.AgentStreamDemandResponse
-ish.streams: async def AgentStream.next_async(self) -> StreamEvent | None
+ish.streams: async def AgentStream.next_async(self, *, cancellation: Cancellation | None=None) -> StreamEvent | None
 ish.streams: async def AgentStream.result_async(self) -> AgentRunResponse
 ish.streams: async def SessionEventStream.__aenter__(self) -> SessionEventStream
 ish.streams: async def SessionEventStream.__aexit__(self, *_exception: Any) -> None
 ish.streams: async def SessionEventStream.__anext__(self) -> types.CoreEvent
 ish.streams: async def SessionEventStream.close_async(self) -> None
-ish.streams: async def SessionEventStream.next_async(self) -> types.CoreEvent | None
+ish.streams: async def SessionEventStream.next_async(self, *, cancellation: Cancellation | None=None) -> types.CoreEvent | None
 ish.streams: class AgentStream()
 ish.streams: class SessionEventStream()
 ish.streams: def AgentStream.__aiter__(self) -> AsyncIterator[StreamEvent]
@@ -1313,7 +1316,7 @@ ish.streams: def AgentStream.__iter__(self) -> Iterator[StreamEvent]
 ish.streams: def AgentStream.__next__(self) -> StreamEvent
 ish.streams: def AgentStream.close(self) -> None
 ish.streams: def AgentStream.demand(self, n: int, /) -> types.AgentStreamDemandResponse
-ish.streams: def AgentStream.next(self) -> StreamEvent | None
+ish.streams: def AgentStream.next(self, *, cancellation: Cancellation | None=None) -> StreamEvent | None
 ish.streams: def AgentStream.result(self) -> AgentRunResponse
 ish.streams: def SessionEventStream.__aiter__(self) -> AsyncIterator[types.CoreEvent]
 ish.streams: def SessionEventStream.__enter__(self) -> SessionEventStream
@@ -1321,7 +1324,7 @@ ish.streams: def SessionEventStream.__exit__(self, *_exception: Any) -> None
 ish.streams: def SessionEventStream.__iter__(self) -> Iterator[types.CoreEvent]
 ish.streams: def SessionEventStream.__next__(self) -> types.CoreEvent
 ish.streams: def SessionEventStream.close(self) -> None
-ish.streams: def SessionEventStream.next(self) -> types.CoreEvent | None
+ish.streams: def SessionEventStream.next(self, *, cancellation: Cancellation | None=None) -> types.CoreEvent | None
 ish.types: @classmethod def ModelConfig.from_name(cls, value: str) -> ModelConfig
 ish.types: @dataclass(kw_only=True) class A2aClearResponse(_Open)
 ish.types: @dataclass(kw_only=True) class A2aCreateResponse()
@@ -3817,6 +3820,7 @@ ish.types: class _EvalRunGetRequestOptions(TypedDict, total=False)
 ish.types: class _EvalRunListRequestOptions(TypedDict, total=False)
 ish.types: class _EvalRunPrepareRequestOptions(TypedDict, total=False)
 ish.types: class _EvalRunRecordCaseRequestOptions(TypedDict, total=False)
+ish.types: class _EvalRunReleaseRequestOptions(TypedDict, total=False)
 ish.types: class _EvalRunSaveRequestOptions(TypedDict, total=False)
 ish.types: class _EvalSuiteRequestOptions(TypedDict, total=False)
 ish.types: class _EventsCallbackRegisterRequestOptions(TypedDict, total=False)
@@ -3917,17 +3921,24 @@ ish.types: class _WorkflowRejectRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowRetryPolicyRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowStepDecisionRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowStepKeyRequestOptions(TypedDict, total=False)
+ish.types: def AgentHostRunnerPrepareResponse.__repr__(self) -> str
+ish.types: def AgentRequestComposeResponse.__repr__(self) -> str
+ish.types: def AgentRequestLayerResponse.__repr__(self) -> str
 ish.types: def ApprovalResumeBeginResponse.__repr__(self) -> str
 ish.types: def ApprovalResumeSessionBeginResponse.__repr__(self) -> str
 ish.types: def ApprovalResumeSessionStateResponse.__repr__(self) -> str
 ish.types: def ControlPlaneStartResult.__repr__(self) -> str
+ish.types: def HttpServerOpenResponse.__repr__(self) -> str
 ish.types: def MailboxClaim.__repr__(self) -> str
+ish.types: def ModelCascadeNormalizeResponse.__repr__(self) -> str
 ish.types: def ModelConfig.__repr__(self) -> str
 ish.types: def ModelProviderNormalizeResponse.__repr__(self) -> str
 ish.types: def OtelExporterCreateResponse.__repr__(self) -> str
 ish.types: def OtelExporterDescribeResponse.__repr__(self) -> str
 ish.types: def OtelResolveExporterResponse.__repr__(self) -> str
 ish.types: def SecurityMaskerResolveResponse.__repr__(self) -> str
+ish.types: def ServerValidateBindResponse.__repr__(self) -> str
+ish.types: def SubagentDefinitionNormalizeResponse.__repr__(self) -> str
 ish.types: field A2aClearResponse.cleared: bool
 ish.types: field A2aCreateRequest.max_bytes: int
 ish.types: field A2aCreateRequest.max_messages: int
@@ -4161,10 +4172,13 @@ ish.types: field AgentRunResponse.warnings: list[Warning]
 ish.types: field AgentSessionOptions.cwd: str
 ish.types: field AgentSessionOptions.mcp_servers: list[McpServerSpec]
 ish.types: field AgentSessionOptions.mode: SessionMode | None
+ish.types: field AgentStreamAdvanceRequest.after: int
+ish.types: field AgentStreamAdvanceRequest.cancellation: Cancellation
 ish.types: field AgentStreamAdvanceRequest.demanded: bool
 ish.types: field AgentStreamAdvanceRequest.stream: Required[str]
 ish.types: field AgentStreamAdvanceResponse.event: StreamEvent | None = None
 ish.types: field AgentStreamAdvanceResponse.pending: int | None = None
+ish.types: field AgentStreamAdvanceResponse.sequence: int | None = None
 ish.types: field AgentStreamCloseRequest.failure: StreamFailure
 ish.types: field AgentStreamCloseRequest.stream: Required[str]
 ish.types: field AgentStreamCloseResponse.closed: bool
@@ -5149,6 +5163,7 @@ ish.types: field EvalRunRecordCaseResponse.completed: bool | None = None
 ish.types: field EvalRunRecordCaseResponse.id: str | None = None
 ish.types: field EvalRunRecordCaseResponse.next_assignment: Any | None = None
 ish.types: field EvalRunRecordCaseResponse.result: EvalResult | None = None
+ish.types: field EvalRunReleaseRequest.persistence: Required[Persistence]
 ish.types: field EvalRunReleaseRequest.run_id: Required[str]
 ish.types: field EvalRunReleaseResponse.released: bool
 ish.types: field EvalRunReleaseResponse.run_id: str
@@ -6743,8 +6758,10 @@ ish.types: field SessionEndJobRequest.job_id: Required[str]
 ish.types: field SessionEndJobResponse.exit_code: int | None = None
 ish.types: field SessionEndJobResponse.job_id: str
 ish.types: field SessionEndJobResponse.signal: str | None = None
+ish.types: field SessionEventsAdvanceRequest.after: int
 ish.types: field SessionEventsAdvanceRequest.stream: Required[str]
 ish.types: field SessionEventsAdvanceResponse.event: CoreEvent | None = None
+ish.types: field SessionEventsAdvanceResponse.sequence: int | None = None
 ish.types: field SessionEventsRequest.after_sequence: int
 ish.types: field SessionEventsResponse.stream: str
 ish.types: field SessionHttpAddressResponse.host: str
@@ -7619,6 +7636,7 @@ ish.types: field _EvalRunRecordCaseRequestOptions.duration_ms: float
 ish.types: field _EvalRunRecordCaseRequestOptions.extra: dict[str, Any]
 ish.types: field _EvalRunRecordCaseRequestOptions.start_timer: bool
 ish.types: field _EvalRunRecordCaseRequestOptions.timer_handle: str
+ish.types: field _EvalRunReleaseRequestOptions.persistence: Persistence
 ish.types: field _EvalRunSaveRequestOptions.created_at: float
 ish.types: field _EvalRunSaveRequestOptions.persistence: Persistence
 ish.types: field _EvalSuiteRequestOptions.capture_artifact: bool
@@ -7977,7 +7995,7 @@ ish.types: name GuardrailErrorType = Literal['security_policy', 'content_policy'
 ish.types: name GuardrailStage = Literal['tool_input', 'tool_output']
 ish.types: name HandlerOperation = Literal['mcp.server.handle', 'mcp.server.serve_stdio', 'a2a.message.send', 'data_policy.engine.check', 'data_policy.engine.sanitize', 'data_policy.engine.unmask']
 ish.types: name HostEntityType = Literal['model', 'tool']
-ish.types: name HostOptionKind = Literal['primitive', 'subagent_definition', 'host_subagent', 'workflow', 'subagent']
+ish.types: name HostOptionKind = Literal['primitive', 'subagent_definition', 'host_subagent', 'workflow', 'subagent', 'model_config']
 ish.types: name HostPrimitiveKind = Literal['tool', 'workflow', 'subagent_definition', 'host_subagent', 'other']
 ish.types: name HostState = Literal['closed', 'missing', 'not_registered', 'not_implemented', 'unknown']
 ish.types: name HostSubject = Literal['runner', 'stream', 'http_stream', 'handle', 'handler', 'tool', 'workflow_step', 'workflow_step_store', 'subagent', 'host_persistence', 'storage_connector']

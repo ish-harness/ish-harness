@@ -72,7 +72,9 @@
             "type": "string",
             "minLength": 1
           },
-          "payload": {}
+          "payload": {
+            "x-ish-secret": true
+          }
         },
         "additionalProperties": false
       },
@@ -441,7 +443,8 @@
                 "type": "null"
               }
             ],
-            "description": "The full model configuration. Refused beside model."
+            "description": "The full model configuration. Refused beside model.",
+            "x-ish-secret": true
           },
           "reasoning_effort": {
             "type": [
@@ -496,7 +499,8 @@
               {
                 "$ref": "#/$defs/ModelConfig"
               }
-            ]
+            ],
+            "x-ish-secret": true
           },
           "speculative_gate": {
             "type": "string",
@@ -524,7 +528,8 @@
                 "model": {
                   "type": "object",
                   "description": "Optional child provider/model configuration; omitted children inherit the parent model.",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json",
+                  "x-ish-secret": true
                 },
                 "tools": {
                   "type": "array",
@@ -557,12 +562,14 @@
                   "items": {
                     "type": "object",
                     "x-ish-type": "json"
-                  }
+                  },
+                  "x-ish-secret": true
                 }
               },
               "additionalProperties": false,
               "title": "SubagentDefinition"
-            }
+            },
+            "x-ish-secret": true
           },
           "max_depth": {
             "type": "integer",
@@ -876,7 +883,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "expected_artifacts": {
             "type": "array",
@@ -1460,7 +1468,8 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends."
+            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
+            "x-ish-secret": true
           },
           "skill_paths": {
             "type": [
@@ -1666,7 +1675,8 @@
                 "type": "string"
               },
               "api_key": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "temperature": {
                 "type": "number"
@@ -1715,14 +1725,16 @@
                   "null"
                 ],
                 "x-ish-type": "json",
-                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+                "x-ish-secret": true
               },
               "extra_body": {
                 "type": [
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "x-ish-secret": true
               },
               "stream_options_include_usage": {
                 "type": [
@@ -1850,7 +1862,8 @@
                       "type": "string"
                     },
                     "api_key": {
-                      "type": "string"
+                      "type": "string",
+                      "x-ish-secret": true
                     },
                     "temperature": {
                       "type": "number"
@@ -1883,7 +1896,8 @@
                   },
                   "additionalProperties": true,
                   "title": "ModelProvider"
-                }
+                },
+                "x-ish-secret": true
               },
               "max_output_tokens": {
                 "type": [
@@ -2686,7 +2700,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -2721,7 +2736,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -2821,7 +2837,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "result": {
             "type": "string"
@@ -2945,7 +2962,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "error": {
             "type": "string"
@@ -3190,7 +3208,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -3242,7 +3261,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "lease_seconds": {
             "type": "number",
@@ -3301,7 +3321,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "message": {
             "type": "string"
@@ -7714,7 +7735,8 @@
           },
           "lease_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -7814,7 +7836,8 @@
                 "title": "MailboxMessage"
               },
               "lease_token": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "lease_until": {
                 "type": "number"
@@ -8681,7 +8704,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "expected_revision": {
             "type": "integer",
@@ -8732,7 +8756,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "status": {
             "type": "string",
@@ -8956,7 +8981,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "payload": {
             "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."
@@ -9442,7 +9468,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "stdin": {
             "type": "string",
@@ -9555,7 +9582,8 @@
               "string",
               "null"
             ],
-            "description": "Empty string is the same as omitted."
+            "description": "Empty string is the same as omitted.",
+            "x-ish-secret": true
           },
           "webhook_timeout_seconds": {
             "type": [
@@ -9633,7 +9661,8 @@
               "string",
               "null"
             ],
-            "description": "Null when absent or empty."
+            "description": "Null when absent or empty.",
+            "x-ish-secret": true
           },
           "handler_timeout_ms": {
             "type": "integer",
@@ -9665,11 +9694,13 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "authorization": {
             "type": "string",
-            "default": ""
+            "default": "",
+            "x-ish-secret": true
           },
           "content_length": {
             "type": "integer",

@@ -274,13 +274,17 @@
     },
     "model_failure": {
       "type": "ModelFailure",
-      "description": "agent.run: the model backend failed. details: kind, message.",
+      "description": "agent.run: the model backend failed. details: kind, message, retry_after_seconds.",
       "details": {
         "kind": {
           "type": "string"
         },
         "message": {
           "type": "string"
+        },
+        "retry_after_seconds": {
+          "type": "number",
+          "description": "The seconds a provider asked to wait (Retry-After). Set only when that wait ended the call: it is above retry_backoff_max, or the deadline comes first."
         }
       },
       "required": [
@@ -832,7 +836,7 @@
     },
     "interrupted": {
       "type": "Interrupted",
-      "description": "A turn ended because the process or session was interrupted before it finished.",
+      "description": "A turn ended because the process or session was interrupted before it finished, or an object that would call the host was not opened because the host runtime is shutting down (ish_ffi_host_quiesce).",
       "details": {
         "stop_reason": {
           "type": "string"
@@ -982,7 +986,7 @@
     "decode_failed": {
       "type": "Codec",
       "message": "a JSON value does not have the expected type",
-      "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK.",
+      "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK, and by Rust for an answer, or a host function's arguments or answer, that hold a number no 64-bit float can hold.",
       "details": {},
       "required": []
     },

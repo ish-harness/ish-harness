@@ -273,18 +273,10 @@ class AgentMixin:
 
     # ---- the stream ----
     def stream_go(self) -> str:
-        adv = "AgentStreamAdvanceResponse"
-        event_field = next(f for f in self.T[adv]["fields"] if f["key"] == "event")
-        event_name = self.go_field(event_field["name"])
-        event_ty, _ = self.field_ty(self.T[adv], event_field)
-        pointer = event_ty.startswith("*")
         stream_key = lambda struct: self.fname(struct, "stream")  # noqa: E731
         n_field = self.fname("AgentStreamDemandRequest", "n")
         n_value = "n" if self.plain_member(self.struct_field("AgentStreamDemandRequest", "n")) else "core.Ptr(n)"
         ev = "types.StreamEvent"
-        nxt = (f"\tif response.{event_name} == nil {{\n\t\ts.ended.Store(true)\n\t\treturn nil, nil\n\t}}\n\treturn response.{event_name}, nil\n" if pointer
-               else f"\treturn &response.{event_name}, nil\n")
-        ptr_stream = lambda struct, arg: f"{stream_key(struct)}: {arg}"  # noqa: E731
         sid = lambda struct: self.field_ty(self.T[struct], self.struct_field(struct, "stream"))[0].startswith("*")  # noqa: E731
         sval = lambda struct: f"core.Ptr(id)" if sid(struct) else "id"  # noqa: E731
         opened_stream = "opened." + self.fname("AgentStreamOpenResponse", "stream")
@@ -294,6 +286,7 @@ class AgentMixin:
 // AgentStream is one Rust pull stream of an agent run: its events (Events, Next), Demand, Result and Close.
 type AgentStream struct {{
 	stream  *core.HandleCell
+	pulls   *core.Pulls
 	session *core.Session
 	ended   atomic.Bool
 }}
@@ -305,6 +298,10 @@ func streamPayload(payload json.RawMessage, id string) (string, error) {{
 		return "", err
 	}}
 	return core.Encode(members)
+}}
+
+func newAgentStream(stream *core.HandleCell) *AgentStream {{
+	return &AgentStream{{stream: stream, pulls: core.NewPulls("agent.stream.advance", stream)}}
 }}
 
 // openStream opens the stream (`agent.stream.open`), starts the run on it and returns at once: the run starts with the first pull.
@@ -325,29 +322,12 @@ func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint
 		_ = stream.Close()
 		return nil, err
 	}}
-	return &AgentStream{{stream: stream, session: session}}, nil
+	opening := newAgentStream(stream)
+	opening.session = session
+	return opening, nil
 }}
 
-// Next takes the next event; nil at the end (`agent.stream.advance`). The first call starts the run.
-func (s *AgentStream) Next() (*{ev}, error) {{
-	defer core.KeepAlive(s)
-	id, err := s.stream.ID()
-	if err != nil {{
-		return nil, err
-	}}
-	response, err := core.CallCause[types.{adv}](s.session, "agent.stream.advance", types.AgentStreamAdvanceRequest{{{ptr_stream("AgentStreamAdvanceRequest", sval("AgentStreamAdvanceRequest"))}}})
-	if err != nil {{
-		s.ended.Store(true)
-		return nil, err
-	}}
-{nxt}}}
-
-// NextAsync is the async form of Next.
-func (s *AgentStream) NextAsync() *Future[*{ev}] {{
-	return core.Spawn(s.Next)
-}}
-
-// Events is the events of the stream, in order, each with a nil error, until its end; Result then returns the run's response. An error from a pull
+{self.next_go("AgentStream", ev, "types.AgentStreamAdvanceRequest", "nil at the end (`agent.stream.advance`). The first call starts the run.")}// Events is the events of the stream, in order, each with a nil error, until its end; Result then returns the run's response. An error from a pull
 // is yielded once, with the zero event, and closes the stream, after which Result fails with Rust's stream_closed. Leaving the loop early closes
 // the stream too (its run ends).
 func (s *AgentStream) Events() iter.Seq2[{ev}, error] {{
@@ -408,6 +388,7 @@ func (s *AgentStream) stop() error {{
 func (s *AgentStream) Close() error {{
 	err := s.stop()
 	closeErr := s.stream.Close()
+	s.session.Forget()
 	if err != nil {{
 		return err
 	}}
@@ -417,6 +398,40 @@ func (s *AgentStream) Close() error {{
 // CloseAsync is the async form of Close.
 func (s *AgentStream) CloseAsync() *Future[struct{{}}] {{
 	return core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, s.Close() }})
+}}
+
+'''
+
+    def next_go(self, n: str, item: str, request: str, ends: str) -> str:
+        """The four forms of `Next` of a pull stream, the same in every stream class."""
+        ignored = ", ".join(f"`{f['key']}`" for f in self.T[request.removeprefix("types.")]["fields"] if f["key"])
+        return f'''// Next takes the next event; {ends}
+func (s *{n}) Next() (*{item}, error) {{
+	return s.advance(s.pulls.Turn(), nil, false)
+}}
+
+// NextAsync is the async form of Next. A Future that is no longer waited for still gets its event: wait for it again, or cancel the call (NextWithAsync).
+func (s *{n}) NextAsync() *Future[*{item}] {{
+	return s.NextWithAsync({request}{{}})
+}}
+
+// NextWith is Next with its options: cancelling the call (Cancellation) ends only the wait. The stream fills the other members ({ignored}): what is
+// given there is ignored.
+func (s *{n}) NextWith(options {request}) (*{item}, error) {{
+	return s.advance(s.pulls.Turn(), options.Cancellation, false)
+}}
+
+// NextWithAsync is the async form of NextWith.
+func (s *{n}) NextWithAsync(options {request}) *Future[*{item}] {{
+	turn := s.pulls.Turn()
+	return core.Spawn(func() (*{item}, error) {{ return s.advance(turn, options.Cancellation, true) }})
+}}
+
+func (s *{n}) advance(turn core.Turn, cancellation *core.Cancellation, allowAsync bool) (*{item}, error) {{
+	defer core.KeepAlive(s)
+	event, err := core.NextEvent[{item}](s.pulls, turn, cancellation, allowAsync)
+	s.ended.CompareAndSwap(false, event == nil && err == nil)
+	return event, err
 }}
 
 '''
@@ -435,41 +450,20 @@ func (s *AgentStream) CloseAsync() *Future[struct{{}}] {{
         m = next(x for x in c["methods"] if x["name"] == "next")
         op, request, response = m["call"]["op"], m["request"], m["response"]
         field = next(f for f in self.T[response]["fields"] if f["key"] == m["result"]["field"])
-        event_name = self.go_field(field["name"])
         event_ty, _ = self.field_ty(self.T[response], field)
-        pointer = event_ty.startswith("*")
         item = self.qualify(event_ty.lstrip("*"))
-        stream_key = self.fname(request, m["call"]["handle_field"])
-        by_pointer = self.field_ty(self.T[request], self.struct_field(request, m["call"]["handle_field"]))[0].startswith("*")
-        sval = "core.Ptr(id)" if by_pointer else "id"
-        tail = f"\n\treturn response.{event_name}, nil\n" if pointer else f"\n\treturn &response.{event_name}, nil\n"
-        nxt = f"\tif response.{event_name} == nil {{\n\t\ts.ended.Store(true)\n\t\treturn nil, nil\n\t}}" + tail
         return f'''
 {doc(c["doc"])}type {n} struct {{
 	stream *core.HandleCell
+	pulls  *core.Pulls
 	ended  atomic.Bool
 }}
 
-// Next takes the next event; nil at the end (`{op}`): the stream ended, its session closed or the stream was closed.
-func (s *{n}) Next() (*{item}, error) {{
-	defer core.KeepAlive(s)
-	id, err := s.stream.ID()
-	if err != nil {{
-		return nil, err
-	}}
-	response, err := core.Call[types.{response}]("{op}", types.{request}{{{stream_key}: {sval}}})
-	if err != nil {{
-		s.ended.Store(true)
-		return nil, err
-	}}
-{nxt}}}
-
-// NextAsync is the async form of Next.
-func (s *{n}) NextAsync() *Future[*{item}] {{
-	return core.Spawn(s.Next)
+func new{n}(stream *core.HandleCell) *{n} {{
+	return &{n}{{stream: stream, pulls: core.NewPulls("{op}", stream)}}
 }}
 
-// Events is the events of the stream, in order, each with a nil error, until its end. An error from a pull is yielded once, with the zero event,
+{self.next_go(n, item, "types." + m["request"], f"nil at the end (`{op}`): the stream ended, its session closed or the stream was closed.")}// Events is the events of the stream, in order, each with a nil error, until its end. An error from a pull is yielded once, with the zero event,
 // and closes the stream. Leaving the loop early closes the stream too.
 func (s *{n}) Events() iter.Seq2[{item}, error] {{
 	return func(yield func({item}, error) bool) {{

@@ -22,6 +22,34 @@ def is_value_type(ty: str, enums: set[str]) -> bool:
     return ty in VALUE_TYPES or ty in enums
 
 
+# `Next` and `NextAsync` of a pull stream (the agent's own and a session's events).
+ENDED = """\
+        if (item is null) Volatile.Write(ref _ended, 1);
+        if (item is null) Finish();
+"""
+
+
+def next_cs(item: str, docs: str, ended: str) -> str:
+    """`Next` and `NextAsync` of a pull stream, the same in every stream class; `ended` is what the class does at the end."""
+    return f"""{doc(docs, "    ")}    public {item}? Next(Cancellation? cancellation = null)
+    {{
+        return Advance(_pulls.Enter(), cancellation);
+    }}
+
+    /// <summary>The async form of `Next`; cancelling `cancellationToken` cancels the pull as `cancellation.Cancel()` does (stream_cancelled): it then takes no event, and
+    /// the next pull gets it. A task that is only no longer waited for (`WaitAsync`) goes on and owns its event: await that task again, or cancel by the token.</summary>
+    public Task<{item}?> NextAsync(Cancellation? cancellation = null, CancellationToken cancellationToken = default) =>
+        _pulls.TakeAsync(Advance, cancellation, cancellationToken);
+
+    private {item}? Advance(Turn turn, Cancellation? cancellation)
+    {{
+        var item = _pulls.Take<{item}>(turn, cancellation);
+{ended}        return item;
+    }}
+
+"""
+
+
 class ClassesMixin:
     # ------------------------------------------------------------------ helpers
     def enum_names(self) -> set[str]:
@@ -581,7 +609,7 @@ class ClassesMixin:
             elif c.get("properties"):
                 out.append(f"    private {self.qn(cr['response'])}? _created;\n")
             if pulled:
-                out.append("    private int _ended;\n")
+                out.append("    private int _ended;\n    private readonly Pulls _pulls;\n")
             out.append("\n")
         if any(p.get("stored") for mm in c["methods"] for p in mm["params"]):
             out.append("    private readonly Dictionary<string, Route> _nodes = new();\n\n    /// <summary>The functions the host serves as the nodes of the graph, by node name.</summary>\n    internal Dictionary<string, Route> Nodes() => _nodes;\n\n")
@@ -597,7 +625,8 @@ class ClassesMixin:
                            f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}), {', '.join(n for _, n in given)});\n\n"
 )
             else:
-                out.append(f"    private {name}(HandleCell cell)\n    {{\n        _cell = cell;\n    }}\n\n"
+                pulls = f"        _pulls = new Pulls({lit(next(m for m in c['methods'] if m['name'] == 'next')['call']['op'])}, cell);\n" if pulled else ""
+                out.append(f"    private {name}(HandleCell cell)\n    {{\n        _cell = cell;\n{pulls}    }}\n\n"
                            f"    /// <summary>A {name} over a handle Rust created (it releases the handle when closed).</summary>\n"
                            f"    internal static {name} Adopt(string handle) => new(new HandleCell(handle, true, {lit(name)}));\n\n"
 )
@@ -630,7 +659,7 @@ class ClassesMixin:
         elif ckind == "entry":
             out.append(self.entry_creator_cs(name, c, names))
         elif pulled:
-            out.append("    internal HandleCell Cell() => _cell;\n\n    internal string Handle() => Cell().Id();\n\n")
+            out.append("    internal HandleCell Cell() => _cell;\n\n")
         elif ckind == "borrowed":
             bm = next(m for m in c["members"] if m["name"] == cr["member"] or m["key"] == cr["member"] or m["key"] == cr["member"] + "_handle")
             out.append(f"    internal string Handle() => {names[bm['name']]}.Handle();\n\n")
@@ -650,7 +679,7 @@ class ClassesMixin:
         if closable:
             out.append(self.close_cs(name, noop=ckind == "borrowed" or not has_handle))
         for m in c["methods"]:
-            out.append(self.method_all(name, c, m, names, False))
+            out.append(next_cs(item, m["doc"], "") if pulled and m["name"] == "next" else self.method_all(name, c, m, names, False))
         if pulled:
             out.append(self.pull_iteration_cs(item))
         return "".join(out).rstrip("\n") + "\n}\n\n"
@@ -700,7 +729,8 @@ class ClassesMixin:
 
 
 # An iterator (`IEnumerator<T> GetEnumerator()`) is not pinned: it makes no native call of its own, and a pin would live in its state between pulls.
-_PIN_SIGNATURE = re.compile(r"^    public (?P<static>static )?(?!.*(?:\bclass\b|\boperator\b|=>|\bIEnumerator<)).*\)( : (?:base|this)\(.*\))?$")
+# The private `Advance` of a pull stream is pinned: it makes the native call of `Next` and `NextAsync`.
+_PIN_SIGNATURE = re.compile(r"^    (?:public |private (?=\S+ Advance\())(?P<static>static )?(?!.*(?:\bclass\b|\boperator\b|=>|\bIEnumerator<)).*\)( : (?:base|this)\(.*\))?$")
 
 
 def _object_params(signature: str) -> list[str]:
@@ -968,14 +998,13 @@ class AgentMixin:
         adv, dem, res, close = (self.d["operations"][f"agent.stream.{x}"] for x in ("advance", "demand", "result", "close"))
         ev = self.cs(self.fld(adv["response"], "event")["type"])
         dret = self.qn(dem["response"])
-        advance_call = f"Core.Call<{self.qn(adv['response'])}>(\"agent.stream.advance\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream() }}, session: _session)"
         demand_call = f"Core.Call<{dret}>(\"agent.stream.demand\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream(), [\"n\"] = n }})"
         result_call = f"Core.Call<{self.qn(res['response'])}>(\"agent.stream.result\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream() }}, session: _session)"
         close_call = f"Core.Call<{self.qn(close['response'])}>(\"agent.stream.close\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.Id() }})"
-        advance_extract = f"response.{member('event', adv['response'])}"
         return doc(c["doc"]) + f'''public sealed class AgentStream : IEnumerable<StreamEvent>, IAsyncEnumerable<StreamEvent>, IDisposable, IAsyncDisposable
 {{
     private readonly HandleCell _stream;
+    private readonly Pulls _pulls;
     private readonly Session? _session;
     private readonly Task<string>? _done;
     private readonly TaskLink? _link;
@@ -985,6 +1014,7 @@ class AgentMixin:
     internal AgentStream(HandleCell stream, Session? session, Task<string>? done, TaskLink? link)
     {{
         _stream = stream;
+        _pulls = new Pulls("agent.stream.advance", stream);
         _session = session;
         _done = done;
         _link = link;
@@ -1003,28 +1033,7 @@ class AgentMixin:
         _link?.Dispose();
     }}
 
-    /// <summary>Takes the next event; null at the end (`agent.stream.advance`). The first call starts the run.</summary>
-    public StreamEvent? Next()
-    {{
-        try
-        {{
-            var response = {advance_call};
-            var item = {advance_extract};
-            if (item is null) Volatile.Write(ref _ended, 1);
-            if (item is null) Finish();
-            return item;
-        }}
-        catch
-        {{
-            Finish();
-            throw;
-        }}
-    }}
-
-    /// <summary>The async form of `Next`.</summary>
-    public Task<StreamEvent?> NextAsync() => Task.Run(Next);
-
-    /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
+{next_cs("StreamEvent", "Takes the next event; null at the end (`agent.stream.advance`). The first call starts the run. Cancelling the call ends only the wait.", ENDED)}    /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
     public {dret} Demand(long n)
     {{
         return {demand_call};

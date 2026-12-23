@@ -44,7 +44,8 @@ mod provider_request_tests {
         for status in [400, 422] {
             assert!(ModelError::ProviderResponse {
                 status: Some(status),
-                message: "bad request".into()
+                message: "bad request".into(),
+                retry_after_seconds: None,
             }
             .is_terminal_for_cascade());
         }
@@ -52,13 +53,15 @@ mod provider_request_tests {
         for status in [401, 403, 404] {
             assert!(!ModelError::ProviderResponse {
                 status: Some(status),
-                message: "denied".into()
+                message: "denied".into(),
+                retry_after_seconds: None,
             }
             .is_terminal_for_cascade());
         }
         assert!(!ModelError::ProviderResponse {
             status: Some(429),
-            message: "retry".into()
+            message: "retry".into(),
+            retry_after_seconds: None,
         }
         .is_terminal_for_cascade());
         assert!(!ModelError::RequestTransport("offline".into()).is_terminal_for_cascade());
@@ -70,7 +73,8 @@ mod provider_request_tests {
             legacy,
             ModelError::ProviderResponse {
                 status: Some(401),
-                message: "invalid key".into()
+                message: "invalid key".into(),
+                retry_after_seconds: None,
             }
         );
         assert_eq!(legacy.to_string(), "Model API error (401): invalid key");

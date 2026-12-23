@@ -44,7 +44,9 @@ def test_a_line_planted_in_a_template_or_an_emitter_fails_the_gate(gate, tmp_pat
         "java/Session.java": ("java", "templates", "\nfinal class Planted { }\n"),
         "rust/runtime.rs": ("rust", "templates", "\nconst PLANTED: u8 = 1;\n"),
         "go_agent.py": ("go", "emitters", "\nPLANTED = 1\n"),
-        "native_tests.py": ("shared", "emitters", "\nPLANTED = 1\n"),
+        "client_name.py": ("shared", "emitters", "\nPLANTED = 1\n"),
+        "native_tests.py": ("tests", "emitters", "\nPLANTED = 1\n"),
+        "go_tests.py": ("tests", "emitters", "\nPLANTED = 1\n"),
     }
     for rel, (owner, kind, line) in planted.items():
         emit = _copy_of_emit(gate, tmp_path / rel.replace("/", "_"))
@@ -69,13 +71,15 @@ def test_comments_and_blank_lines_are_not_counted_and_every_source_file_is(gate,
         "java/sub/B.java": "class B { }\n",
         "rust/a.rs": "//! doc\nfn a() {}\n",
         "python_x.py": "# comment\nA = 1\nB = 2\n",
+        "python_tests.py": "D = 4\n",
+        "any_tests.py": "E = 5\n",
         "common.py": '"""doc"""\nC = 3\n',
     }.items():
         (emit / rel).parent.mkdir(parents=True, exist_ok=True)
         (emit / rel).write_text(text, encoding="utf-8")
     assert gate.hand_written_emit(emit) == {
         "templates": {"python": 1, "typescript": 2, "go": 2, "csharp": 1, "java": 2, "rust": 1},
-        "emitters": {"python": 2, "typescript": 0, "go": 0, "csharp": 0, "java": 0, "rust": 0, "shared": 1},
+        "emitters": {"python": 2, "typescript": 0, "go": 0, "csharp": 0, "java": 0, "rust": 0, "shared": 1, "tests": 2},
     }
 
 
@@ -102,7 +106,9 @@ def test_update_lowers_a_number_and_never_raises_one(gate, tmp_path: Path, capsy
     assert gate.main([]) == 1
     assert "rust: " in capsys.readouterr().err
     assert gate.main(["--update"]) == 0
-    assert json.loads(budget.read_text(encoding="utf-8"))["hand_written"] == document["hand_written"]
+    written = json.loads(budget.read_text(encoding="utf-8"))
+    assert written["hand_written"] == document["hand_written"]
+    assert written["hand_written_raised"] == document["hand_written_raised"], "the reason of a raised number is kept"
     assert gate.main([]) == 1
     recorded = {"templates": {"go": 9}, "emitters": {"go": 20}}
     assert gate.lowered({"templates": {"go": 10}, "emitters": {"go": 7}}, recorded) == {"templates": {"go": 9}, "emitters": {"go": 7}}

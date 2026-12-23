@@ -56,9 +56,60 @@ def workspace_version() -> str:
     return re.search(r'(?m)^version\s*=\s*"([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8")).group(1)
 
 
+# A public member that reaches a struct with a secret member, or any-JSON a caller writes into (whatever its name), is marked in the core's
+# schema (`x-ish-secret`) or has a written reason (runtime.json debug_text reviewed_members): the next such member cannot print a key unnoticed.
+
+
+def named_types(ref, found: set) -> set:
+    if isinstance(ref, dict):
+        found.update([ref["name"]] if ref.get("k") == "type" else [])
+        for value in ref.values():
+            named_types(value, found)
+    return found
+
+
+def any_json(ref: dict) -> bool:
+    return ref.get("k") in ("json", "json_object") or (ref.get("k") in ("list", "map") and any_json(ref["of"]))
+
+
+def types_with_secrets(types: dict) -> set:
+    found = {name for name, t in types.items() if any(f.get("secret") for f in t.get("fields", []))}
+    while True:
+        more = {name for name, t in types.items() if name not in found and any(named_types(f["type"], set()) & found for f in t.get("fields", []))}
+        if not more:
+            return found
+        found |= more
+
+
+def check_secret_reach(types: dict, classes: dict, debug_text: dict) -> None:
+    secret = types_with_secrets(types)
+    # (owner, member, whether a caller writes it: a response's any-JSON is Rust's answer)
+    members = [(name, f, t.get("direction") != "response") for name, t in types.items() if t.get("public", True) for f in t.get("fields", [])]
+    members += [(name, m, True) for name, c in classes.items() if c.get("public", True) for m in c["members"]]
+    open_members = {
+        f"{owner}.{m['key']}"
+        for owner, m, written in members
+        if m.get("key") and not m.get("secret") and (named_types(m["type"], set()) & secret or (written and any_json(m["type"])))
+    }
+    listed = [member for names in debug_text["reviewed_members"].values() for member in names]
+    unreviewed = sorted(open_members - set(listed))
+    stale = sorted(member for member in set(listed) if member not in open_members or listed.count(member) > 1)
+    if unreviewed or stale:
+        raise SystemExit(f"debug_text: mark with x-ish-secret in the core's schema or list under a reason in reviewed_members: {unreviewed}; "
+                         f"reviewed twice or not needed: {stale}")
+
+
+def secret_members(types: dict, classes: dict) -> list[str]:
+    """`Owner.member` for every member the core's schemas mark `x-ish-secret`, by its wire key."""
+    owners = [*((n, t.get("fields", [])) for n, t in types.items() if t.get("public", True)),
+              *((n, c["members"]) for n, c in classes.items() if c.get("public", True))]
+    return sorted({f"{name}.{m['key']}" for name, members in owners for m in members if m.get("secret")})
+
+
 def build() -> dict:
     manifest = load("sdks/c/abi/operations.json")
-    schemas = load("crates/ish-core/schemas/operation-schemas.json")["operations"]
+    catalog = load("crates/ish-core/schemas/operation-schemas.json")
+    schemas = catalog["operations"]
     host = load("crates/ish-core/schemas/host-callbacks.json")
     errors = load("crates/ish-core/schemas/error-codes.json")
     facades = load("sdks/c/abi/facades.json")
@@ -66,6 +117,7 @@ def build() -> dict:
     exposure = load("sdks/conformance/operation_exposure.json")
     runtime = json.loads((HERE / "runtime.json").read_text(encoding="utf-8"))
     runtime["library"] = native_library.describe()  # the one lookup, defined once in targets/native_library.py
+    runtime["json_codec"] |= {"max_depth": catalog["json_depth"]["written"], "read_depth": catalog["json_depth"]["read"]}
     ops = manifest["operations"]
     internal = set(exposure["rust_internal"])
 
@@ -271,6 +323,9 @@ def build() -> dict:
         {"key": None, "name": "cancellation", "type": {"k": "cancellation"}, "required": False, "nullable": False, "doc": "Cancels the run.", "plain": False,
          "host": {"kind": "cancellation"}}]
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
+    # AgentStream has no class entry: the options of its `next` are the request of the pull, with the cancellation every cancellable call takes.
+    M.types["AgentStreamAdvanceRequest"]["fields"].append({"key": None, "name": "cancellation", "type": {"k": "cancellation"}, "required": False, "nullable": False,
+                                                           "doc": "Cancels the call: only the wait for the event.", "plain": False, "host": {"kind": "cancellation"}})
 
     # Event codes the schema's payload documentation does not name (runtime.json event_codes): appended to it.
     codes = " ".join(f"{kind} code `{code}`: {meaning}." for kind, entries in runtime["event_codes"].items() if kind != "description" for code, meaning in entries.items())
@@ -460,25 +515,6 @@ def build() -> dict:
             for me in c[lst]:
                 for p in [*me["params"], *me["options"]["members"]]:
                     mark_empty_unset(p)
-    # `secret` (runtime.json debug_text): a member whose value is a credential or a header value. Every SDK's debug text of the value
-    # holding it shows the names (map keys, the names of a NameValue list) and never a value. The one place that says which members.
-    secret_keys = frozenset(runtime["debug_text"]["secret_keys"])
-    secret_members = frozenset(tuple(x.split(".")) for x in runtime["debug_text"]["secret_members"])
-
-    def mark_secret(f: dict, owner: str) -> None:
-        if (f.get("key") in secret_keys or (owner, f.get("key")) in secret_members) and f["type"].get("k") not in ("boolean", "integer", "number", "class"):
-            f["secret"] = True
-
-    for n, t in M.types.items():
-        for f in t.get("fields", []) if t["kind"] == "struct" else []:
-            mark_secret(f, n)
-    for n, c in classes.items():
-        for m in c["members"]:
-            mark_secret(m, n)
-        for lst in ("methods", "internal_methods"):
-            for me in c[lst]:
-                for p_ in [*me["params"], *me["options"]["members"]]:
-                    mark_secret(p_, n)
     hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal
@@ -508,6 +544,8 @@ def build() -> dict:
                     break
     for n, t in M.types.items():
         t["public"] = n not in hidden_types
+    check_secret_reach(M.types, classes, runtime["debug_text"])
+    runtime["debug_text"]["secret_members"] = secret_members(M.types, classes)
 
     public_classes = [n for n, c in classes.items() if not c["internal"]]
     for n, c in classes.items():

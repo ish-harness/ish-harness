@@ -18,6 +18,12 @@ Handles are built when they are constructed, with one construction rule per lang
 - `McpClient.call_tool` returns a record (`text`, `parts`) instead of a string.
 - Go stream loops are `for event, err := range stream.Events()`; a pull error is yielded once and closes the stream.
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
+- A message without content is refused with `invalid_argument` unless it is an assistant message with tool calls. `context.compact_messages` takes `content` as a list of parts.
+- C# `Fleet.Drain` takes the cancellation first: name the timeout, `Drain(timeoutSeconds: 5)`. Java's `Cancellation.wait` is `await`.
+- TypeScript: `new ModelConfig({...})` keeps its members; it ignored them before. An unknown member is `invalid_argument`.
+- JSON nested more than 127 levels is refused by Rust (`invalid_argument`), and more than 200 by the SDK (`encode_failed`). A number no 64-bit float can hold is `invalid_argument` in a call and `decode_failed` in a host function's answer; in a tool call the model wrote, it follows `tool_errors`.
+- C ABI 6.0: `agent.stream.advance` and `session.events.advance` take `after` and answer `sequence`; a pull that does not name the last event is answered with it again.
+- Rust: `ModelError::ProviderResponse` has the new public field `retry_after_seconds`.
 
 ### Sessions and agents
 
@@ -29,6 +35,10 @@ Handles are built when they are constructed, with one construction rule per lang
 - The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.
 - `ModelUsage` types all 11 fields. Run results carry `stop_reason` and `background_jobs`. `StreamEvent.attempt` and the `stream_retry` event count attempts from 1.
 - New error codes `job_not_ended` and `chunk_refused`.
+- `next` of a stream and `Fleet.drain` take a cancellation and end with `stream_cancelled`. A cancelled or timed-out pull loses no event, and a cancelled drain leaves the jobs running.
+- A run that is cancelled while its model answers ends as `cancelled`, with the usage of that answer. A tool that is waiting when its run is cancelled is always told; under load the notice could get lost.
+- `ModelFailureDetails.retry_after_seconds` is the wait a provider asked for, when a call failed because that wait is too long.
+- `Workflow.warnings()` and `Sandbox.close_warnings()` say what opening a workflow's store or closing a sandbox could not do.
 - A prompt can carry images. They are scaled once to the model's limits. An image that cannot be decoded fails the request with `invalid_argument` (`details.kind` `invalid_image`, with the part's index and the reason) before any model call; nothing is stored, and the session can take the next prompt.
 - Guardrails (`blocked_keywords`, `denied_commands`) check the text of prompts, tool arguments, tool results and replies. They do not inspect images.
 
@@ -66,6 +76,9 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### SDKs and packaging
 
+- Debug text shows `<redacted>` for more members: model configurations, subagents, MCP servers with their URLs, `webhook_url`, and the agent inside session and run requests.
+- TypeScript worker threads can end while a call runs. A process has room for 8192 workers that serve host functions or make asynchronous calls; without room a call fails with `state_unexpected`.
+- C ABI: an open on a host that was quiesced fails with `interrupted`; a pump ends with `ish_ffi_pump_release` or with the thread that created it.
 - The Go module embeds the native library, one module per platform, and extracts it before loading.
 - The bundled Linux libraries use rustls with the system's root certificates instead of OpenSSL.
 - The macOS wheel is tagged for what its library needs: macOS 11.0 or later on Apple silicon. Earlier wheels claimed macOS 10.13 and Intel.

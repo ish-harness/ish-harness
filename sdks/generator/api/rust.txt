@@ -39,6 +39,7 @@ async fn ish.AgentSession::set_mode_async(&self, mode: impl Into<SessionMode>) -
 async fn ish.AgentStream::close_async(&self) -> Result<(), Error>
 async fn ish.AgentStream::demand_async(&self, n: i64) -> Result<AgentStreamDemandResponse, Error>
 async fn ish.AgentStream::next_async(&self) -> Result<Option<StreamEvent>, Error>
+async fn ish.AgentStream::next_with_async(&self, request: AgentStreamAdvanceRequest) -> Result<Option<StreamEvent>, Error>
 async fn ish.AgentStream::result_async(&self) -> Result<AgentRunResponse, Error>
 async fn ish.AgentsMd::append_async(&self, content: impl Into<String>) -> Result<(), Error>
 async fn ish.AgentsMd::append_pitfall_async(&self, pitfall: impl Into<String>) -> Result<(), Error>
@@ -178,6 +179,8 @@ async fn ish.Evaluation::parse_jsonl_async(text: impl Into<String>) -> Result<Ve
 async fn ish.Evaluation::prepare_run_async(cases: impl IntoIterator<Item = impl Into<EvalCase>>) -> Result<EvalRun, Error>
 async fn ish.Evaluation::prepare_run_with_async(cases: impl IntoIterator<Item = impl Into<EvalCase>>, request: EvalRunPrepareRequest) -> Result<EvalRun, Error>
 async fn ish.Evaluation::quality_gate_async(artifact: impl Into<EvalArtifact>, policy: impl Into<Json>) -> Result<EvalQualityGateResponse, Error>
+async fn ish.Evaluation::release_run_claim_async(run_id: impl Into<String>) -> Result<EvalRunReleaseResponse, Error>
+async fn ish.Evaluation::release_run_claim_with_async(run_id: impl Into<String>, request: EvalRunReleaseRequest) -> Result<EvalRunReleaseResponse, Error>
 async fn ish.Evaluation::replay_artifact_async(artifact: impl Into<EvalArtifact>) -> Result<EvalReplayArtifactResponse, Error>
 async fn ish.Evaluation::replay_artifact_with_async(artifact: impl Into<EvalArtifact>, request: EvalReplayArtifactRequest) -> Result<EvalReplayArtifactResponse, Error>
 async fn ish.Evaluation::runs_async() -> Result<Vec<EvalRunSummary>, Error>
@@ -398,6 +401,7 @@ async fn ish.Security::sanitize_async(payload_: impl Into<String>) -> Result<Str
 async fn ish.Security::sanitize_with_async(payload_: impl Into<String>, request: SecuritySanitizeRequest) -> Result<String, Error>
 async fn ish.SessionEventStream::close_async(&self) -> Result<(), Error>
 async fn ish.SessionEventStream::next_async(&self) -> Result<Option<CoreEvent>, Error>
+async fn ish.SessionEventStream::next_with_async(&self, request: SessionEventsAdvanceRequest) -> Result<Option<CoreEvent>, Error>
 async fn ish.SideEffect::execute_async(&self, intent_id: impl Into<String>, step_id: impl Into<String>, tool_name: impl Into<String>, capability_tier: impl Into<SideEffectCapabilityTier>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Result<Json, Error>
 async fn ish.SideEffect::execute_with_async(&self, intent_id: impl Into<String>, step_id: impl Into<String>, tool_name: impl Into<String>, capability_tier: impl Into<SideEffectCapabilityTier>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static, request: TransactionalSideEffectRunRequest) -> Result<Json, Error>
 async fn ish.Skills::activate_async(&self, name: impl Into<String>) -> Result<SkillActivation, Error>
@@ -589,6 +593,7 @@ const ish.types.HandlerOperation::MCP_SERVER_SERVE_STDIO: HandlerOperation
 const ish.types.HostEntityType::MODEL: HostEntityType
 const ish.types.HostEntityType::TOOL: HostEntityType
 const ish.types.HostOptionKind::HOST_SUBAGENT: HostOptionKind
+const ish.types.HostOptionKind::MODEL_CONFIG: HostOptionKind
 const ish.types.HostOptionKind::PRIMITIVE: HostOptionKind
 const ish.types.HostOptionKind::SUBAGENT: HostOptionKind
 const ish.types.HostOptionKind::SUBAGENT_DEFINITION: HostOptionKind
@@ -1290,6 +1295,7 @@ field ish.errors.MissingHandleDetails.target_tool: String
 field ish.errors.MissingHandleError.details: MissingHandleDetails
 field ish.errors.ModelFailureDetails.kind: String
 field ish.errors.ModelFailureDetails.message: String
+field ish.errors.ModelFailureDetails.retry_after_seconds: f64
 field ish.errors.ModelFailureError.details: ModelFailureDetails
 field ish.errors.ModelUsageDetails.kind: String
 field ish.errors.ModelUsageDetails.message: String
@@ -1590,10 +1596,13 @@ field ish.types.AgentRunResponse.warnings: Vec<Warning>
 field ish.types.AgentSessionOptions.cwd: String
 field ish.types.AgentSessionOptions.mcp_servers: Vec<McpServerSpec>
 field ish.types.AgentSessionOptions.mode: Option<SessionMode>
+field ish.types.AgentStreamAdvanceRequest.after: Option<i64>
+field ish.types.AgentStreamAdvanceRequest.cancellation: Option<Cancellation>
 field ish.types.AgentStreamAdvanceRequest.demanded: bool
 field ish.types.AgentStreamAdvanceRequest.stream: String
 field ish.types.AgentStreamAdvanceResponse.event: Option<StreamEvent>
 field ish.types.AgentStreamAdvanceResponse.pending: Option<i64>
+field ish.types.AgentStreamAdvanceResponse.sequence: Option<i64>
 field ish.types.AgentStreamCloseRequest.failure: StreamFailure
 field ish.types.AgentStreamCloseRequest.stream: String
 field ish.types.AgentStreamCloseResponse.closed: bool
@@ -1789,6 +1798,7 @@ field ish.types.AsyncFleetCancelResponse.job: Option<Json>
 field ish.types.AsyncFleetCancelResponse.text: String
 field ish.types.AsyncFleetCloseResponse.cancelled: i64
 field ish.types.AsyncFleetCloseResponse.closed: bool
+field ish.types.AsyncFleetDrainRequest.cancellation: Option<Cancellation>
 field ish.types.AsyncFleetDrainRequest.timeout_seconds: Option<f64>
 field ish.types.AsyncFleetDrainResponse.idle: bool
 field ish.types.AsyncFleetDrainResponse.running: i64
@@ -2584,6 +2594,7 @@ field ish.types.EvalRunRecordCaseResponse.completed: Option<bool>
 field ish.types.EvalRunRecordCaseResponse.id: Option<String>
 field ish.types.EvalRunRecordCaseResponse.next_assignment: Option<Json>
 field ish.types.EvalRunRecordCaseResponse.result: Option<EvalResult>
+field ish.types.EvalRunReleaseRequest.persistence: Persistence
 field ish.types.EvalRunReleaseRequest.run_id: String
 field ish.types.EvalRunReleaseResponse.released: bool
 field ish.types.EvalRunReleaseResponse.run_id: String
@@ -4183,8 +4194,11 @@ field ish.types.SessionEndJobRequest.job_id: String
 field ish.types.SessionEndJobResponse.exit_code: Option<i64>
 field ish.types.SessionEndJobResponse.job_id: String
 field ish.types.SessionEndJobResponse.signal: Option<String>
+field ish.types.SessionEventsAdvanceRequest.after: Option<i64>
+field ish.types.SessionEventsAdvanceRequest.cancellation: Option<Cancellation>
 field ish.types.SessionEventsAdvanceRequest.stream: String
 field ish.types.SessionEventsAdvanceResponse.event: Option<CoreEvent>
+field ish.types.SessionEventsAdvanceResponse.sequence: Option<i64>
 field ish.types.SessionEventsRequest.after_sequence: Option<i64>
 field ish.types.SessionEventsResponse.stream: String
 field ish.types.SessionHttpAddressResponse.host: String
@@ -4924,6 +4938,7 @@ fn ish.AgentSession::set_mode(&self, mode: impl Into<SessionMode>) -> Result<Ses
 fn ish.AgentStream::close(&self) -> Result<(), Error>
 fn ish.AgentStream::demand(&self, n: i64) -> Result<AgentStreamDemandResponse, Error>
 fn ish.AgentStream::next(&self) -> Result<Option<StreamEvent>, Error>
+fn ish.AgentStream::next_with(&self, request: AgentStreamAdvanceRequest) -> Result<Option<StreamEvent>, Error>
 fn ish.AgentStream::result(&self) -> Result<AgentRunResponse, Error>
 fn ish.AgentsMd::append(&self, content: impl Into<String>) -> Result<(), Error>
 fn ish.AgentsMd::append_pitfall(&self, pitfall: impl Into<String>) -> Result<(), Error>
@@ -5134,6 +5149,8 @@ fn ish.Evaluation::parse_jsonl(text: impl Into<String>) -> Result<Vec<JsonlCase>
 fn ish.Evaluation::prepare_run(cases: impl IntoIterator<Item = impl Into<EvalCase>>) -> Result<EvalRun, Error>
 fn ish.Evaluation::prepare_run_with(cases: impl IntoIterator<Item = impl Into<EvalCase>>, request: EvalRunPrepareRequest) -> Result<EvalRun, Error>
 fn ish.Evaluation::quality_gate(artifact: impl Into<EvalArtifact>, policy: impl Into<Json>) -> Result<EvalQualityGateResponse, Error>
+fn ish.Evaluation::release_run_claim(run_id: impl Into<String>) -> Result<EvalRunReleaseResponse, Error>
+fn ish.Evaluation::release_run_claim_with(run_id: impl Into<String>, request: EvalRunReleaseRequest) -> Result<EvalRunReleaseResponse, Error>
 fn ish.Evaluation::replay_artifact(artifact: impl Into<EvalArtifact>) -> Result<EvalReplayArtifactResponse, Error>
 fn ish.Evaluation::replay_artifact_with(artifact: impl Into<EvalArtifact>, request: EvalReplayArtifactRequest) -> Result<EvalReplayArtifactResponse, Error>
 fn ish.Evaluation::runs() -> Result<Vec<EvalRunSummary>, Error>
@@ -5540,6 +5557,7 @@ fn ish.Security::sanitize(payload_: impl Into<String>) -> Result<String, Error>
 fn ish.Security::sanitize_with(payload_: impl Into<String>, request: SecuritySanitizeRequest) -> Result<String, Error>
 fn ish.SessionEventStream::close(&self) -> Result<(), Error>
 fn ish.SessionEventStream::next(&self) -> Result<Option<CoreEvent>, Error>
+fn ish.SessionEventStream::next_with(&self, request: SessionEventsAdvanceRequest) -> Result<Option<CoreEvent>, Error>
 fn ish.SideEffect::execute(&self, intent_id: impl Into<String>, step_id: impl Into<String>, tool_name: impl Into<String>, capability_tier: impl Into<SideEffectCapabilityTier>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Result<Json, Error>
 fn ish.SideEffect::execute_with(&self, intent_id: impl Into<String>, step_id: impl Into<String>, tool_name: impl Into<String>, capability_tier: impl Into<SideEffectCapabilityTier>, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static, request: TransactionalSideEffectRunRequest) -> Result<Json, Error>
 fn ish.SideEffect::new(persistence: impl Into<Persistence>) -> SideEffect
@@ -6232,12 +6250,15 @@ fn ish.types.AgentSessionOptions::cwd(mut self, value: impl Into<String>) -> typ
 fn ish.types.AgentSessionOptions::mcp_servers(mut self, value: impl IntoIterator<Item = impl Into<McpServerSpec>>) -> types.AgentSessionOptions
 fn ish.types.AgentSessionOptions::mode(mut self, value: impl Into<SessionMode>) -> types.AgentSessionOptions
 fn ish.types.AgentSessionOptions::new() -> types.AgentSessionOptions
+fn ish.types.AgentStreamAdvanceRequest::after(mut self, value: impl Into<i64>) -> types.AgentStreamAdvanceRequest
+fn ish.types.AgentStreamAdvanceRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.AgentStreamAdvanceRequest
 fn ish.types.AgentStreamAdvanceRequest::demanded(mut self, value: impl Into<bool>) -> types.AgentStreamAdvanceRequest
 fn ish.types.AgentStreamAdvanceRequest::new() -> types.AgentStreamAdvanceRequest
 fn ish.types.AgentStreamAdvanceRequest::stream(mut self, value: impl Into<String>) -> types.AgentStreamAdvanceRequest
 fn ish.types.AgentStreamAdvanceResponse::event(mut self, value: impl Into<StreamEvent>) -> types.AgentStreamAdvanceResponse
 fn ish.types.AgentStreamAdvanceResponse::new() -> types.AgentStreamAdvanceResponse
 fn ish.types.AgentStreamAdvanceResponse::pending(mut self, value: impl Into<i64>) -> types.AgentStreamAdvanceResponse
+fn ish.types.AgentStreamAdvanceResponse::sequence(mut self, value: impl Into<i64>) -> types.AgentStreamAdvanceResponse
 fn ish.types.AgentStreamCloseRequest::failure(mut self, value: impl Into<StreamFailure>) -> types.AgentStreamCloseRequest
 fn ish.types.AgentStreamCloseRequest::new() -> types.AgentStreamCloseRequest
 fn ish.types.AgentStreamCloseRequest::stream(mut self, value: impl Into<String>) -> types.AgentStreamCloseRequest
@@ -6505,6 +6526,7 @@ fn ish.types.AsyncFleetCloseRequest::new() -> types.AsyncFleetCloseRequest
 fn ish.types.AsyncFleetCloseResponse::cancelled(mut self, value: impl Into<i64>) -> types.AsyncFleetCloseResponse
 fn ish.types.AsyncFleetCloseResponse::closed(mut self, value: impl Into<bool>) -> types.AsyncFleetCloseResponse
 fn ish.types.AsyncFleetCloseResponse::new() -> types.AsyncFleetCloseResponse
+fn ish.types.AsyncFleetDrainRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.AsyncFleetDrainRequest
 fn ish.types.AsyncFleetDrainRequest::new() -> types.AsyncFleetDrainRequest
 fn ish.types.AsyncFleetDrainRequest::timeout_seconds(mut self, value: impl Into<f64>) -> types.AsyncFleetDrainRequest
 fn ish.types.AsyncFleetDrainResponse::idle(mut self, value: impl Into<bool>) -> types.AsyncFleetDrainResponse
@@ -7592,6 +7614,7 @@ fn ish.types.EvalRunRecordCaseResponse::new() -> types.EvalRunRecordCaseResponse
 fn ish.types.EvalRunRecordCaseResponse::next_assignment(mut self, value: impl Into<Json>) -> types.EvalRunRecordCaseResponse
 fn ish.types.EvalRunRecordCaseResponse::result(mut self, value: impl Into<EvalResult>) -> types.EvalRunRecordCaseResponse
 fn ish.types.EvalRunReleaseRequest::new() -> types.EvalRunReleaseRequest
+fn ish.types.EvalRunReleaseRequest::persistence(mut self, value: impl Into<Persistence>) -> types.EvalRunReleaseRequest
 fn ish.types.EvalRunReleaseRequest::run_id(mut self, value: impl Into<String>) -> types.EvalRunReleaseRequest
 fn ish.types.EvalRunReleaseResponse::new() -> types.EvalRunReleaseResponse
 fn ish.types.EvalRunReleaseResponse::released(mut self, value: impl Into<bool>) -> types.EvalRunReleaseResponse
@@ -9748,10 +9771,13 @@ fn ish.types.SessionEndJobResponse::exit_code(mut self, value: impl Into<i64>) -
 fn ish.types.SessionEndJobResponse::job_id(mut self, value: impl Into<String>) -> types.SessionEndJobResponse
 fn ish.types.SessionEndJobResponse::new() -> types.SessionEndJobResponse
 fn ish.types.SessionEndJobResponse::signal(mut self, value: impl Into<String>) -> types.SessionEndJobResponse
+fn ish.types.SessionEventsAdvanceRequest::after(mut self, value: impl Into<i64>) -> types.SessionEventsAdvanceRequest
+fn ish.types.SessionEventsAdvanceRequest::cancellation(mut self, value: impl Into<Cancellation>) -> types.SessionEventsAdvanceRequest
 fn ish.types.SessionEventsAdvanceRequest::new() -> types.SessionEventsAdvanceRequest
 fn ish.types.SessionEventsAdvanceRequest::stream(mut self, value: impl Into<String>) -> types.SessionEventsAdvanceRequest
 fn ish.types.SessionEventsAdvanceResponse::event(mut self, value: impl Into<CoreEvent>) -> types.SessionEventsAdvanceResponse
 fn ish.types.SessionEventsAdvanceResponse::new() -> types.SessionEventsAdvanceResponse
+fn ish.types.SessionEventsAdvanceResponse::sequence(mut self, value: impl Into<i64>) -> types.SessionEventsAdvanceResponse
 fn ish.types.SessionEventsRequest::after_sequence(mut self, value: impl Into<i64>) -> types.SessionEventsRequest
 fn ish.types.SessionEventsRequest::new() -> types.SessionEventsRequest
 fn ish.types.SessionEventsResponse::new() -> types.SessionEventsResponse

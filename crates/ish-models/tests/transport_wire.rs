@@ -130,6 +130,33 @@ async fn retry_after_seconds_and_http_date_are_honoured() {
     assert_eq!(clock.recorded(), vec![10.0]);
 }
 
+/// The wait a provider asked for is a value of the error, with and without billed attempts and also when the
+/// call has a deadline it does not fit in; an error of a call that was not ended by it has none.
+#[tokio::test]
+async fn a_retry_after_that_ends_the_call_is_a_member_of_the_error() {
+    let asked = |timeout: Option<f64>, asked: &'static str| async move {
+        let server = StubServer::start(vec![
+            Reply::text(429, "slow").with_header("retry-after", asked)
+        ])
+        .await;
+        let mut m = model("openai_chat", "gpt-4.1", &server);
+        if let Some(seconds) = timeout {
+            m = m.with_timeout_seconds(seconds);
+        }
+        let m = with_clock(m, &FakeClock::new(0.0));
+        let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
+        assert_eq!(server.request_count(), 1);
+        error.retry_after_seconds()
+    };
+    assert_eq!(asked(None, "120.5").await, Some(120.5));
+    assert_eq!(asked(Some(5.0), "30").await, Some(30.0));
+
+    let server = StubServer::start(vec![Reply::text(401, "denied")]).await;
+    let m = model("openai_chat", "gpt-4.1", &server);
+    let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
+    assert_eq!(error.retry_after_seconds(), None);
+}
+
 #[tokio::test]
 async fn a_real_time_retry_after_of_2_seconds_waits_about_2_seconds() {
     let server = StubServer::start(vec![
@@ -790,6 +817,7 @@ async fn a_providers_rejection_of_a_set_value_is_surfaced_as_its_error_without_a
         Err(ModelError::ProviderResponse {
             status: Some(400),
             message,
+            ..
         }) => assert!(message.contains("temperature")),
         other => panic!("{other:?}"),
     }

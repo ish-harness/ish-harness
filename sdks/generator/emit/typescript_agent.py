@@ -33,12 +33,15 @@ class AgentMixin:
         over_rows = own_rows + [(n, m["key"], None, m) for n, m in per_run.items()]
         allowed = ", ".join(lit(n) for n in [m["name"] for m in c["members"]] + list(per_run) + ["cancellation"])
         # a member that is not set is in neither layer: one in the options would replace the agent's own (`setGivenText`: plain text left empty)
-        lines = [f"  rejectUnknown(options, [{allowed}]);\n", self.set_given("own", "agent", own_rows, "  "), self.set_given("over", "options", over_rows, "  "),
-                 f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n", f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
+        lines = [f"  rejectUnknown(options, [{allowed}]);\n", f"  const own = {aw}agentOwn{suffix}(agent);\n", self.set_given("over", "options", over_rows, "  "),
+                 f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
         prompt_key = (self.agent_run_call(c) or {}).get("prompt_key", "user_prompt")
         head = (f"async function agentWireAsync(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): Promise<JsonObject> {{\n" if is_async
                 else f"function agentWire(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): JsonObject {{\n")
-        return (head + "  const own: JsonObject = {};\n  const over: JsonObject = {};\n" + "".join(lines)
+        own_head = (f"async function agentOwnAsync(agent: Agent): Promise<JsonObject> {{\n" if is_async else f"function agentOwn(agent: Agent): JsonObject {{\n")
+        own = (f"/** The agent's own members as Rust's request takes them: the lower layer of a run, the only one of a session. */\n" + own_head
+               + "  const own: JsonObject = {};\n" + self.set_given("own", "agent", own_rows, "  ") + f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n  return own;\n}}\n\n")
+        return (own + head + "  const over: JsonObject = {};\n" + "".join(lines)
                 + f"  return layer(over, own, prompt === undefined ? null : {{ {prop(prompt_key)}: prompt }});\n}}\n\n")
 
     def agent_run_call(self, c: dict) -> dict | None:
@@ -237,7 +240,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         name = m["name"]
         if name not in ("run", "stream", "validate"):
             return self.session_method_body(c, m, is_async)
-        wire = f"{aw}agentWire{suffix}(this, {'prompt' if name != 'validate' else 'undefined'}, {'options' if name != 'validate' else '{}'})"
+        wire = f"{aw}agentWire{suffix}(this, prompt, options)" if name != "validate" else f"layerAlone({aw}agentOwn{suffix}(this))"
         compose = (f"    const wire = {wire};\n"
                    f"    const layers = hostLayers(this, {'options' if name != 'validate' else '{}'});\n"
                    f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
@@ -262,7 +265,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         call = m["call"]
         opts = m.get("options") or {}
         allowed = [o["name"] for o in opts.get("host", [])] + [o["name"] for o in opts.get("members", [])]
-        out = f"    const wire = {aw}agentWire{suffix}(this, undefined, {{}});\n    const request: JsonObject = {{}};\n"
+        out = f"    const wire = layerAlone({aw}agentOwn{suffix}(this));\n    const request: JsonObject = {{}};\n"
         for p in m["params"]:
             if p["kind"] == "member":
                 out += self.assign_member(p, self.ident(p["name"]), is_async, True)
@@ -286,10 +289,15 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         if c["name"] == "SessionEventStream":
             return self.session_events_ts(c)
         stream_event = "StreamEvent"
-        return f'''/** One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `result` and `close`. */
+        return f'''export interface AgentStreamNextOptions {{
+  cancellation?: Cancellation;
+}}
+
+/** One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `result` and `close`. */
 export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{stream_event}> {{
     private readonly cell: HandleCell;
   private ended = false;
+  private readonly pulls = new Pulls("agent.stream.advance", () => this.cell.id());
 
   private constructor(
     cell: HandleCell,
@@ -303,7 +311,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   /** The end of the stream; a failed run ends it too (`result()` reports the failure), so the run's envelope is not opened here. */
   private finish(): undefined {{
     this.ended = true;
-    this.call?.session.forget();
+    this.call?.session.retire();
     return undefined;
   }}
 
@@ -319,30 +327,22 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private finishAsync(): undefined {{
     this.ended = true;
-    this.call?.session.forget();
+    this.call?.session.retire();
     return undefined;
   }}
 
-  private pullPumped(): unknown {{
-    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }};
-    return response.event ?? this.finishPumped(this.pumped!);
+  private pullPumped(pumped: StreamPump, cancellation?: Cancellation): unknown {{
+    return this.pulls.hand(pumped.take("agent.stream.advance", this.pulls.request(), cancellation)) ?? this.finishPumped(pumped);
   }}
 
-  private pullDirect(): unknown {{
-    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session) as {{ event?: unknown }};
-    return response.event ?? this.finishAsync();
-  }}
-
-  private pull(): unknown {{
+  private pull(cancellation?: Cancellation): unknown {{
     this.cell.id();
-    return this.pumped !== undefined ? this.pullPumped() : this.pullDirect();
+    return this.pumped !== undefined ? this.pullPumped(this.pumped, cancellation) : (this.pulls.next(cancellation) ?? this.finishAsync());
   }}
 
-  private async pullAsync(): Promise<unknown> {{
+  private async pullAsync(cancellation?: Cancellation): Promise<unknown> {{
     this.cell.id();
-    if (this.pumped !== undefined) return this.pull();
-    const response = (await callOpAsync("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session)) as {{ event?: unknown }};
-    return response.event ?? (await this.settled());
+    return this.pumped !== undefined ? this.pull(cancellation) : ((await this.pulls.nextAsync(cancellation)) ?? (await this.settled()));
   }}
 
   private async settled(): Promise<undefined> {{
@@ -353,20 +353,23 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
       try {{
         await done;
       }} finally {{
-        this.call?.session.forget();
+        this.call?.session.retire();
       }}
     }}
     return undefined;
   }}
 
-  /** Takes the next event (`agent.stream.advance`); undefined at the end. */
-  next(): {stream_event} | undefined {{
-    return this.pull() as {stream_event} | undefined;
+  /** Takes the next event (`agent.stream.advance`); undefined at the end. Cancelling the call ends only the wait. */
+  next(options?: AgentStreamNextOptions): {stream_event} | undefined {{
+    rejectUnknown(options, ["cancellation"]);
+    return this.pull(options?.cancellation) as {stream_event} | undefined;
   }}
 
-  /** The asynchronous counterpart of `next`. */
-  async nextAsync(): Promise<{stream_event} | undefined> {{
-    return (await this.pullAsync()) as {stream_event} | undefined;
+  /** The asynchronous counterpart of `next`. Calls run one at a time, in the order they are made, and each gets an event of its own: a promise that is
+   * only no longer waited for (`Promise.race`) still gets its event, so wait for that promise again, or cancel the call (`cancellation`). */
+  async nextAsync(options?: AgentStreamNextOptions): Promise<{stream_event} | undefined> {{
+    rejectUnknown(options, ["cancellation"]);
+    return (await this.pullAsync(options?.cancellation)) as {stream_event} | undefined;
   }}
 
   /** Adds `n` to the stream's outstanding demand (`agent.stream.demand`). */
@@ -512,36 +515,38 @@ function releaseOpened(cell: HandleCell): void {{
     def session_events_ts(self, c: dict) -> str:
         """A pull stream over a session's event log: `session.events.advance` until Rust answers no event; it has no result."""
         item = self.tty(next(m for m in c["methods"] if m["name"] == "next")["result"]["type"])
-        return f'''{doc(c.get("doc", ""))}export class SessionEventStream implements Iterable<{item}>, AsyncIterable<{item}> {{
+        return f'''export interface SessionEventStreamNextOptions {{
+  cancellation?: Cancellation;
+}}
+
+{doc(c.get("doc", ""))}export class SessionEventStream implements Iterable<{item}>, AsyncIterable<{item}> {{
   private readonly cell: HandleCell;
   private ended = false;
+  private readonly pulls = new Pulls("session.events.advance", () => this.cell.id());
 
   private constructor(cell: HandleCell) {{
     this.cell = cell;
   }}
 
-  /** Takes the next event (`session.events.advance`); undefined once the session is closed. */
-  next(): {item} | undefined {{
-    this.cell.id();
-    if (this.ended) return undefined;
-    const response = callOp("session.events.advance", {{ stream: this.cell.id() }}) as {{ event?: {item} | null }};
-    if (response.event === undefined || response.event === null) {{
-      this.ended = true;
-      return undefined;
-    }}
-    return response.event;
+  /** An event as it is handed out; the end is remembered. */
+  private read(event: unknown): {item} | undefined {{
+    this.ended ||= event === undefined;
+    return event as {item} | undefined;
   }}
 
-  /** The asynchronous counterpart of `next`. */
-  async nextAsync(): Promise<{item} | undefined> {{
+  /** Takes the next event (`session.events.advance`); undefined once the session is closed. Cancelling the call ends only the wait. */
+  next(options?: SessionEventStreamNextOptions): {item} | undefined {{
+    rejectUnknown(options, ["cancellation"]);
     this.cell.id();
-    if (this.ended) return undefined;
-    const response = (await callOpAsync("session.events.advance", {{ stream: this.cell.id() }})) as {{ event?: {item} | null }};
-    if (response.event === undefined || response.event === null) {{
-      this.ended = true;
-      return undefined;
-    }}
-    return response.event;
+    return this.ended ? undefined : this.read(this.pulls.next(options?.cancellation));
+  }}
+
+  /** The asynchronous counterpart of `next`. Calls run one at a time, in the order they are made, and each gets an event of its own: a promise that is
+   * only no longer waited for (`Promise.race`) still gets its event, so wait for that promise again, or cancel the call (`cancellation`). */
+  async nextAsync(options?: SessionEventStreamNextOptions): Promise<{item} | undefined> {{
+    rejectUnknown(options, ["cancellation"]);
+    this.cell.id();
+    return this.ended ? undefined : this.read(await this.pulls.nextAsync(options?.cancellation));
   }}
 
   /** The events of the session, until it closes; leaving the loop before the end closes the stream. */
