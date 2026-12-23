@@ -102,6 +102,10 @@ pub struct CheckpointFiles {
     pub notice_sent: bool,
 }
 
+/// Rows of checkpoints on their way into the store.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CheckpointWrites(pub(crate) Vec<crate::changes::CheckpointWrite>);
+
 /// The state saved with a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
@@ -165,7 +169,7 @@ pub struct SessionState {
     pub checkpoint_files: CheckpointFiles,
     /// Rows of checkpoints to be written with this state; empty once it is.
     #[serde(skip)]
-    pub(crate) checkpoint_writes: Vec<crate::changes::CheckpointWrite>,
+    pub checkpoint_writes: CheckpointWrites,
     /// Set when the session was closed, to why: `closed`, `deleted`, `idle`, `server_closed` or
     /// `store_failed`.
     #[serde(default)]
@@ -310,7 +314,7 @@ impl Default for SessionState {
             title_source: None,
             forked_from: None,
             checkpoint_files: CheckpointFiles::default(),
-            checkpoint_writes: Vec::new(),
+            checkpoint_writes: CheckpointWrites::default(),
             closed_reason: None,
             context_archives: BTreeMap::new(),
             agent_name: None,
@@ -987,7 +991,7 @@ impl SessionStore {
                 write_history(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
                 let first = events.first().map_or(0, |event| event.sequence);
-                crate::changes::write_rows(&tx, id, &state.checkpoint_writes, first)?;
+                crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {

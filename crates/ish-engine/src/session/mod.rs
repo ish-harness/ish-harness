@@ -2021,7 +2021,7 @@ impl Session {
             .collect();
         match self.record(Some(&next), events) {
             Ok(events) => {
-                next.checkpoint_writes.clear();
+                next.checkpoint_writes.0.clear();
                 *state = next;
                 Ok((out, events))
             }

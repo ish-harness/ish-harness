@@ -195,7 +195,7 @@ impl TurnCheckpoint {
                     .collect(),
             },
         );
-        let writes = &mut state.checkpoint_writes;
+        let writes = &mut state.checkpoint_writes.0;
         writes.extend(self.prepared.writes.iter().cloned());
         writes.push(CheckpointWrite::Add(Box::new(row)));
     }
@@ -662,7 +662,7 @@ impl Session {
                     let done = session.commit::<_, UiError>(|state, events| {
                         state.checkpoint_files.bytes = kept;
                         state.checkpoint_files.notice_sent = false;
-                        state.checkpoint_writes.push(row);
+                        state.checkpoint_writes.0.push(row);
                         push(events, kind::CHECKPOINTS_CHANGED, &event);
                         Ok(())
                     });
@@ -829,6 +829,7 @@ impl Session {
             push(events, kind::CHECKPOINT_CREATED, &event);
             state
                 .checkpoint_writes
+                .0
                 .push(CheckpointWrite::Add(Box::new(row)));
             Ok(())
         })?;
@@ -940,7 +941,7 @@ impl Session {
                 }
             }
             state.checkpoint_files.bytes = bytes;
-            state.checkpoint_writes.extend(writes);
+            state.checkpoint_writes.0.extend(writes);
             push(events, kind::CHECKPOINT_RESTORED, &answer);
             Ok(())
         })?;
