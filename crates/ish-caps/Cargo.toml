@@ -46,6 +46,22 @@ wasmtime-wasi = { workspace = true, optional = true }
 name = "file_tool_safety"
 required-features = ["test-hooks"]
 
+[[test]]
+name = "coding_tools_tests"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "private_output"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "cancel_starting_bash"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "ending_holds_a_shell"
+required-features = ["test-hooks"]
+
 [dev-dependencies]
 # The crate itself with its test hooks, for the integration tests.
 ish-caps = { path = ".", default-features = false, features = ["test-hooks"] }

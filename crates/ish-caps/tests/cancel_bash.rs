@@ -161,6 +161,21 @@ impl Drop for Reap {
     }
 }
 
+/// What the calls of a case printed (their output files in `dir`), for a failure's message.
+fn outputs(dir: &Path) -> String {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "out"))
+        .map(|p| {
+            let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).into_owned();
+            format!("{} printed {text:?}; ", p.display())
+        })
+        .collect()
+}
+
 /// The pids written to `file` once it holds `n`, each with its start time; they go into `reap` at once.
 async fn pids(file: &Path, n: usize, reap: &Reap) -> Vec<(u32, u64)> {
     let end = Instant::now() + Duration::from_secs(20);
@@ -181,7 +196,8 @@ async fn pids(file: &Path, n: usize, reap: &Reap) -> Vec<(u32, u64)> {
         }
         assert!(
             Instant::now() < end,
-            "the call never started {n} processes ({file:?})"
+            "the call never started {n} processes ({file:?}); {}",
+            outputs(file.parent().unwrap())
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -785,7 +801,13 @@ async fn a_runs_end_leaves_the_jobs_of_another_run() {
         let mut r = req(&e, run, "sleep 7784 > /dev/null 2>&1 & sleep 1");
         r.run_id = Some(run.into());
         let out = c.run_call(r).await.unwrap();
-        assert_eq!(out.jobs.len(), 1, "{:?}", out.jobs);
+        assert_eq!(
+            out.jobs.len(),
+            1,
+            "{:?}; {}",
+            out.jobs,
+            outputs(e.dir.path())
+        );
         reap.add(&out.jobs[0].procs);
         jobs.push(out.jobs[0].clone());
     }

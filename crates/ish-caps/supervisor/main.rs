@@ -2163,7 +2163,12 @@ mod unix {
 // ──────────────────────────────── Windows ────────────────────────────────
 
 #[cfg(windows)]
+#[path = "../src/jobs/runtime_hold.rs"]
+mod runtime_hold;
+
+#[cfg(windows)]
 mod win {
+    use super::runtime_hold::{beside_runtime, ending, hold, Held};
     use super::*;
     use std::ffi::c_void;
     use std::sync::{Arc, Mutex};
@@ -2730,6 +2735,8 @@ mod win {
         /// real one once it has been seen (`is_shell`).
         wrapper: Option<String>,
         wrapped: Option<(u32, u64)>,
+        /// The shell's program.
+        shell: PathBuf,
         stopped: Vec<(u32, String)>,
         jobs: Vec<JobRec>,
         /// Each process the supervisor has seen in the call's Job Object, mapped to the job root it
@@ -2785,8 +2792,18 @@ mod win {
         image: PathBuf,
     }
 
+    /// Before the call's processes `live` are ended: holds another shell while the call's own may still be
+    /// starting (see `runtime_hold`). It has started once it has written something or runs another program;
+    /// one that was never run (`bash_pid` 0) needs nothing.
+    fn hold_while_starting(s: &State, live: &[Proc]) -> Option<Held> {
+        let own = s.shell.file_name()?.to_string_lossy().to_lowercase();
+        let started = s.bash_pid == 0 || s.exited || s.consumed > 0 || live.iter().any(|p| !p.name.is_empty() && p.name != own && !is_system_helper(p));
+        (!started).then(|| hold(&s.shell))
+    }
+
     /// Ends every process of the call (a timeout, a cancel) and records which, besides the shell, those were.
     fn stop_call(s: &mut State) {
+        let _held = hold_while_starting(s, &job_members(s.job as Handle));
         let live = job_members(s.job as Handle);
         observe(s, &live);
         s.stopped = live
@@ -2794,12 +2811,8 @@ mod win {
             .filter(|p| !is_shell(s, p) && !is_system_helper(p))
             .map(|p| (p.pid, job_command(s.shell_line.as_deref(), &s.cmd, p.pid).map(|c| c.0).unwrap_or_default()))
             .collect();
+        ending();
         unsafe { TerminateJobObject(s.job as Handle, 1) };
-    }
-
-    /// Whether the program `image` is in a folder with the runtime an MSYS2 or Cygwin bash loads from there.
-    fn beside_runtime(image: &std::path::Path) -> bool {
-        image.parent().is_some_and(|d| d.join("msys-2.0.dll").is_file() || d.join("cygwin1.dll").is_file())
     }
 
     /// Whether `p` is the call's shell: the process the supervisor started or, when that is a wrapper (Git's
@@ -3208,6 +3221,7 @@ mod win {
     fn end_all(s: &mut State) -> String {
         s.ended_all = true;
         let job = s.job as Handle;
+        let _held = hold_while_starting(s, &job_members(job));
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         let _ending = Ending::new();
         let (left, live, denied) = loop {
@@ -3220,6 +3234,7 @@ mod win {
                 break (left, live, !listing.denied.is_empty());
             }
             if !end_refused() {
+                ending();
                 unsafe { TerminateJobObject(job, 1) };
             }
             end_round(job, &rest, deadline);
@@ -3471,6 +3486,7 @@ mod win {
                     .filter(|shell| shell.is_absolute() && !beside_runtime(shell))
                     .and_then(|shell| Some(shell.file_name()?.to_string_lossy().to_lowercase())),
                 wrapped: None,
+                shell: PathBuf::from(&a.command[0]),
                 stopped: Vec::new(),
                 jobs: Vec::new(),
                 group: HashMap::new(),

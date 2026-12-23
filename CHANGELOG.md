@@ -14,6 +14,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `AcpServer` and the `acp.*` operations are removed.
 - `ish-server` no longer has `POST /api/chat/stream`. Use the session API under `/api/sessions`. `POST /api/chat` stays; it keeps no history between calls.
 - ish-studio's chat does not work with `ish-server` 0.2.1 until Studio is updated, because `/api/chat/stream` was removed; use Studio with 0.2.0.
+- The Rust crate `ish-caps` no longer exports `ProcessGroupLauncher`; `bash` runs under the job supervisor unless the caller sets its own launcher.
 - `McpClient.call_tool` returns a record (`text`, `parts`) instead of a string.
 - Go stream loops are `for event, err := range stream.Events()`; a pull error is yielded once and closes the stream.
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
@@ -43,6 +44,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The model may set only the parameters a tool declares; any other is refused with a message that lists them. Host settings such as `allow_private_hosts` of `fetch_page` come only from the host.
 - `write` and `edit` replace a file in one step, so a crash or a full disk does not leave it half written. They keep its owner, group, mode, ACLs and extended attributes; when a new file cannot carry them, or the folder refuses one, the file is written in place, which is not crash-safe. Set-user and set-group-ID bits are kept only for root. Outside isolated mode, a file with hard links is never written in place: the call fails and the file is unchanged.
 - `read` of an image gives the model the image; one over 20 MiB is refused.
+- Windows: ending a shell of Git for Windows, MSYS2 or Cygwin that is still starting (a `bash` call that is cancelled or times out, a stdio MCP server that is stopped) could make other shells hang for 15 seconds and fail. ish now ends it only while a second shell keeps their shared state whole; when that shell is not ready within 2.5 seconds, the call or server is ended all the same. For an MCP server this holds when its own program is that shell or another program of the same installation; a shell that the server starts through `cmd`, `npx` or any other program is ended as before. When the process that runs ish exits or is killed, Windows ends its MCP servers at once and no shell is held.
 
 ### Server (`ish-server`)
 
