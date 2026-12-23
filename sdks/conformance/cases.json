@@ -11427,6 +11427,32 @@
       }
     },
     {
+      "id": "an_application_supplies_the_sandbox",
+      "kind": "sandbox_backend",
+      "level": "sdk",
+      "description": "SandboxBackend: the application's functions run the commands and carry the files of a Sandbox. A second command arrives while the first still runs; files go up and down as bytes, each with its own error; a function that fails fails the call and nothing runs on this machine; an agent's bash runs in the application's sandbox; the functions outlive the backend object until the sandbox is closed, which is told once.",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_backend_results": {}
+      }
+    },
+    {
+      "id": "a_container_refuses_options_of_a_folder",
+      "kind": "sandbox_container_options",
+      "level": "sdk",
+      "description": "Sandbox(container=...): what is refused before any engine is asked: options of a folder of this machine beside it, a provider key in its environment, a missing image (never a folder of this machine instead) and a relative working_dir.",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_container_options_results": {}
+      }
+    },
+    {
       "id": "a_released_session_finishes_the_turn_its_stream_is_reading",
       "kind": "basic",
       "level": "sdk",

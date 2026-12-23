@@ -23,6 +23,7 @@ import {
   CELL, DESCRIPTOR, HANDLER, HANDLE, HANDLE_ASYNC, routed, selectedRoute, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, makeCall, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
+import { sandbox_backend, sandbox_container_options } from "./typescript_sandboxes.mjs";
 import { ACP_CHILD, acpChild, sessionFunctions } from "./typescript_sessions.mjs";
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
@@ -4405,7 +4406,7 @@ async function simple_api_results(kind, test_case) {
 // ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
 // These probes run after the case's base run: the mock's scripted answers are consumed in order, the base run's first.
 
-const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "public_runs"]);
+const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "sandbox_backend", "sandbox_container_options", "public_runs"]);
 
 /** Tells the mock that a point was reached (a scripted answer with `wait_for_signal` waits for it) and waits for its answer. */
 async function mock_signal(name) {
@@ -4633,6 +4634,8 @@ async function late_simple_results(kind, test_case) {
       case "fleet_job_usage": return await late_fleet_job_usage(test_case);
       case "stream_attempts": return late_stream_attempts(test_case);
       case "pinned_close": return await late_pinned_close();
+      case "sandbox_backend": return await sandbox_backend();
+      case "sandbox_container_options": return await sandbox_container_options();
       case "public_runs": return await public_runs(test_case);
       default: return late_chunk_refused();
     }

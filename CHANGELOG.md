@@ -92,6 +92,9 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### Files, tools and permissions
 
+- An agent's tools can run away from the machine the SDK runs on. `Sandbox(container=ContainerOptions(image=...))` runs `bash`, `read`, `write`, `edit` and the other file tools in a container on this machine, through the installed `docker` or `podman`, without network unless `network` is true. `Sandbox(backend=SandboxBackend(...))` runs them wherever three functions of the application put them. The agent loop, the model calls and the keys stay in the application's process, and nothing falls back to the machine: without an engine a call fails with the new code `sandbox_unavailable`, and `sandbox_gone` when a sandbox was lost with its files.
+- The application's own tools, MCP servers and hooks still act on the machine, not in the sandbox. A command in a sandbox can read and send whatever is in it: put no secret there.
+- `Sandbox.upload_files` and `Sandbox.download_files` carry files as bytes, also for a folder of this machine. `Sandbox.working_dir()` says where relative paths start. `Sandbox.execute` takes a `session_id`.
 - The model may set only the parameters a tool declares; any other is refused with a message that lists them. Host settings such as `allow_private_hosts` of `fetch_page` come only from the host.
 - `write` and `edit` replace a file in one step, so a crash or a full disk does not leave it half written. They keep its owner, group, mode, ACLs and extended attributes; when a new file cannot carry them, or the folder refuses one, the file is written in place, which is not crash-safe. Set-user and set-group-ID bits are kept only for root. Outside isolated mode, a file with hard links is never written in place: the call fails and the file is unchanged.
 - `read` of an image gives the model the image; one over 20 MiB is refused.

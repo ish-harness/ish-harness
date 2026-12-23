@@ -2,7 +2,7 @@
 
 This companion to [the simple API proposal](simple-agent-api.md) writes one program per SDK that uses every public symbol
 of the proposed surface after rules 1–27 and the reviews of 6.8–6.10 and of 0.2.1: the top-level names of 0.2.0 other than `AcpServer`, which 0.2.1 removes (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
-`AsyncSubagent`, `Model`, `Trace`, the 40 remaining public classes, `AgentStream` and `EvalRun` among them, `Cancellation`,
+`AsyncSubagent`, `Model`, `Trace`, the 41 remaining public classes, `AgentStream` and `EvalRun` among them, `Cancellation`,
 `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`, `ModelChunks`) and the two namespaces, `types` and `errors`. Every class appears at least once, built and
 called the simplest way the rules allow. Coverage is per symbol, not per method: the [before/after list](0.2.1-before-after.md)
 has every method. The three session classes 0.2.1 adds (`AgentSession`, `AgentHttpServer`, `SessionEventStream`) need a
@@ -52,7 +52,7 @@ from ish import (
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
-    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
+    ProviderKind, RemoteAgent, Sandbox, SandboxBackend, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
     Tool, Trace, Web, Workflow, errors, types,
 )
 
@@ -155,6 +155,13 @@ render(memory.prompt_text())
 sandbox.write_file("notes.txt", "hello")
 render(sandbox.read_file("notes.txt"))
 render(sandbox.execute("ls"))
+box = SandboxBackend(
+    lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
+    lambda upload: [],
+    lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
+    working_dir="/work",
+)
+render(Sandbox(backend=box).working_dir())
 plan.update_steps([{"title": "Research", "status": "done"}])
 render(plan.markdown())
 events.subscribe("orders.*")
@@ -261,7 +268,7 @@ import {
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
   DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
   McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
-  RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
+  RemoteAgent, Sandbox, SandboxBackend, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
   Web, Workflow, errors, types,
 } from "ish-harness";
 
@@ -340,6 +347,13 @@ render(memory.promptText());
 sandbox.writeFile("notes.txt", "hello");
 render(sandbox.readFile("notes.txt"));
 render(sandbox.execute("ls"));
+const box = new SandboxBackend(
+  () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
+  () => [],
+  (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
+  { working_dir: "/work" },
+);
+render(new Sandbox({ backend: box }).workingDir());
 plan.updateSteps([{ title: "Research", status: "done" }]);
 render(plan.markdown());
 events.subscribe("orders.*");
@@ -622,6 +636,15 @@ func main() {
 	must(sandbox.WriteFile("notes.txt", "hello"))
 	render(must(sandbox.ReadFile("notes.txt")))
 	render(must(sandbox.Execute("ls")))
+	box := must(ish.NewSandboxBackend(
+		func(types.SandboxCommand) (types.SandboxCommandResult, error) { // the application runs the command where it wants
+			return types.SandboxCommandResult{ExitCode: 0}, nil
+		},
+		func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
+		func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
+		ish.SandboxBackendOptions{WorkingDir: new("/work")},
+	))
+	render(must(must(ish.NewSandbox(ish.SandboxOptions{Backend: box})).WorkingDir()))
 	must(plan.UpdateSteps([]types.PlanStepUpdate{{Title: "Research", Status: "done"}}))
 	render(must(plan.Markdown()))
 	must(events.Subscribe("orders.*"))
@@ -840,6 +863,12 @@ Render(memory.PromptText());
 sandbox.WriteFile("notes.txt", "hello");
 Render(sandbox.ReadFile("notes.txt"));
 Render(sandbox.Execute("ls"));
+var box = new SandboxBackend(
+    command => new SandboxCommandResult { Output = "", ExitCode = 0 }, // the application runs the command where it wants
+    upload => [],
+    download => [],
+    workingDir: "/work");
+Render(new Sandbox(backend: box).WorkingDir());
 plan.UpdateSteps([new() { Title = "Research", Status = "done" }]);
 Render(plan.Markdown());
 events.Subscribe("orders.*");
@@ -1058,6 +1087,12 @@ public final class Tour {
         sandbox.writeFile("notes.txt", "hello");
         render(sandbox.readFile("notes.txt"));
         render(sandbox.execute("ls"));
+        var box = new SandboxBackend(
+            command -> new SandboxCommandResult().withOutput("").withExitCode(0), // the application runs the command where it wants
+            upload -> List.of(),
+            download -> List.of(),
+            new SandboxBackendOptions().withWorkingDir("/work"));
+        render(new Sandbox(new SandboxOptions().withBackend(box)).workingDir());
         plan.updateSteps(List.of(new PlanStepUpdate().withTitle("Research").withStatus("done")));
         render(plan.markdown());
         events.subscribe("orders.*");
@@ -1158,7 +1193,8 @@ public final class Tour {
 ```rust
 //! Every public symbol of the proposed ish API in one program (Rust).
 use ish_harness::errors::Error;
-use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
+use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SandboxCommand, SandboxCommandResult, SandboxDownload, SandboxUpload,
+                         SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, A2aRouterOptions, Agent, AgentRunResponse, AgentStream, AgentsMd, AgentsMdOptions, AguiEvent, AguiStream,
@@ -1168,7 +1204,7 @@ use ish_harness::{
     FleetOptions, Graph, GraphOptions, Guardrail, GuardrailOptions, HttpServer, HttpServerOptionsInit, Mailbox, MailboxOptions,
     McpClient, McpClientOptions, McpServer, McpServerOptions, Memory, MemoryOptions, Metrics, Model, ModelConfig, ObjectTable,
     ObjectTableOptions, OtelExporter, OtelExporterOptions, Permissions, PermissionsOptions, Persistence, PersistenceOptions,
-    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
+    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
     Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, Web, Workflow, WorkflowOptions,
 };
 use serde_json::{json, Map, Value};
@@ -1294,6 +1330,13 @@ async fn main() -> Result<(), Error> {
     sandbox.write_file("notes.txt", "hello")?;
     render(sandbox.read_file("notes.txt")?);
     render(sandbox.execute("ls")?);
+    let apart = SandboxBackend::new(
+        |_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0)), // the application runs the command where it wants
+        |_upload: SandboxUpload| Ok(vec![]),
+        |_download: SandboxDownload| Ok(vec![]),
+        SandboxBackendOptions::new().working_dir("/work"),
+    )?;
+    render(Sandbox::new(SandboxOptions::new().backend(&apart))?.working_dir()?);
     plan.update_steps([PlanStepUpdate::new().title("Research").status("done")])?;
     render(plan.markdown()?);
     events.subscribe("orders.*")?;

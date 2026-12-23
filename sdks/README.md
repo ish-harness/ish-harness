@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 6.0, with 502 operation names and 502 published request schemas.
+- **C ABI:** version 6.0, with 504 operation names and 504 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -226,6 +226,67 @@ Security limits:
 - This reduces ambient credential exposure, but it is not a complete secret boundary, because host-shell execution can inspect other host resources.
 - Kernel-isolated execution denies network access unless enabled, but current profiles still allow host filesystem reads.
 - Use WASI or a container/VM with minimal mounts when untrusted code must not read host files or secrets.
+
+### Containers and an application's own sandbox
+
+A `Sandbox` runs the commands and file tools of an agent in one of three places:
+
+| Built with | Commands and files |
+|---|---|
+| `root_dir` | a folder of this machine, as above |
+| `container` | a container on this machine, through the installed `docker` or `podman` |
+| `backend` | wherever the application's functions put them |
+
+```python
+from ish import Agent, Sandbox
+from ish.types import ContainerOptions
+
+sandbox = Sandbox(container=ContainerOptions(image="python:3.12-slim"))
+agent = Agent(model="openai:gpt-4o", preset="coding", sandbox=sandbox)
+```
+
+The container starts with the first command or file. It has no network unless `network` is true, sees no folder of the machine unless `mounts` names it, and gets no variable
+that `environment` does not name. The image needs a POSIX shell and the usual small programs. Each session has a container of its own; `scope="shared"` uses one for all.
+`Sandbox.close()` removes the containers.
+
+`SandboxBackend` takes three functions of the application and, when wanted, `close_session`:
+
+```python
+from typing import Any, Callable
+
+from ish import Sandbox, SandboxBackend
+from ish.types import SandboxCommand, SandboxCommandResult, SandboxDownload, SandboxFile, SandboxUpload
+
+
+def sandbox_of(box: Callable[[str | None], Any]) -> Sandbox:
+    """`box` answers with the provider's sandbox of a session."""
+
+    def execute(request: SandboxCommand) -> SandboxCommandResult:
+        done = box(request.session_id).run(["sh", "-c", request.command], cwd=request.cwd, timeout=request.timeout)
+        return SandboxCommandResult(output=done.output, exit_code=done.status)
+
+    def upload_files(request: SandboxUpload) -> list[SandboxFile]:
+        for file in request.files:
+            box(request.session_id).write(file["path"], file.get("content"))
+        return []  # the files that failed, each with its `error`
+
+    def download_files(request: SandboxDownload) -> list[SandboxFile]:
+        return [{"path": path, "content": box(request.session_id).read(path)} for path in request.paths]
+
+    return Sandbox(backend=SandboxBackend(execute, upload_files, download_files))
+```
+
+ish calls `execute` again while one runs, to end a command. In Python and TypeScript the functions may be asynchronous; in the other SDKs they block the thread they are called on,
+which is never one of the application's.
+
+What to know before you rely on it:
+
+- The agent loop, the model calls and the keys stay in the application's process. The application's own tools, MCP servers and hooks act on the machine, not in the sandbox.
+- Nothing falls back to the machine. Without an engine, or when a function raises `SandboxUnavailableError`, the run ends with `sandbox_unavailable`; `sandbox_gone` says that a sandbox was lost with its files.
+- Put no secret into a sandbox: a command in it can read it, and send it when there is a network. A sandbox does not stop prompt injection; it limits what an injected command reaches.
+- With a writable mount, commands can change and delete what is in that folder.
+- The boundary is the container engine's or the application's provider's. ish does not test attempts to break out of it.
+- `Sandbox.upload_files` and `Sandbox.download_files` take absolute paths of the sandbox. `kernel_isolation`, `max_memory_bytes` and the other limits of a folder are refused with `invalid_argument`.
 
 ## Optional Control Plane
 

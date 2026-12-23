@@ -185,6 +185,15 @@ func main() {
 	must(sandbox.WriteFile("notes.txt", "hello"))
 	render(must(sandbox.ReadFile("notes.txt")))
 	render(must(sandbox.Execute("ls")))
+	box := must(ish.NewSandboxBackend(
+		func(types.SandboxCommand) (types.SandboxCommandResult, error) { // the application runs the command where it wants
+			return types.SandboxCommandResult{ExitCode: 0}, nil
+		},
+		func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
+		func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
+		ish.SandboxBackendOptions{WorkingDir: new("/work")},
+	))
+	render(must(must(ish.NewSandbox(ish.SandboxOptions{Backend: box})).WorkingDir()))
 	must(plan.UpdateSteps([]types.PlanStepUpdate{{Title: "Research", Status: "done"}}))
 	render(must(plan.Markdown()))
 	must(events.Subscribe("orders.*"))

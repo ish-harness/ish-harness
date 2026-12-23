@@ -1,6 +1,7 @@
 //! Every public symbol of the proposed ish API in one program (Rust).
 use ish_harness::errors::Error;
-use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
+use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SandboxCommand, SandboxCommandResult, SandboxDownload, SandboxUpload,
+                         SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
     A2aRouter, A2aRouterOptions, Agent, AgentRunResponse, AgentStream, AgentsMd, AgentsMdOptions, AguiEvent, AguiStream,
@@ -10,7 +11,7 @@ use ish_harness::{
     FleetOptions, Graph, GraphOptions, Guardrail, GuardrailOptions, HttpServer, HttpServerOptionsInit, Mailbox, MailboxOptions,
     McpClient, McpClientOptions, McpServer, McpServerOptions, Memory, MemoryOptions, Metrics, Model, ModelConfig, ObjectTable,
     ObjectTableOptions, OtelExporter, OtelExporterOptions, Permissions, PermissionsOptions, Persistence, PersistenceOptions,
-    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
+    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
     Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, Web, Workflow, WorkflowOptions,
 };
 use serde_json::{json, Map, Value};
@@ -136,6 +137,13 @@ async fn main() -> Result<(), Error> {
     sandbox.write_file("notes.txt", "hello")?;
     render(sandbox.read_file("notes.txt")?);
     render(sandbox.execute("ls")?);
+    let apart = SandboxBackend::new(
+        |_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0)), // the application runs the command where it wants
+        |_upload: SandboxUpload| Ok(vec![]),
+        |_download: SandboxDownload| Ok(vec![]),
+        SandboxBackendOptions::new().working_dir("/work"),
+    )?;
+    render(Sandbox::new(SandboxOptions::new().backend(&apart))?.working_dir()?);
     plan.update_steps([PlanStepUpdate::new().title("Research").status("done")])?;
     render(plan.markdown()?);
     events.subscribe("orders.*")?;

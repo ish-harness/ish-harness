@@ -24,13 +24,14 @@ import threading
 import urllib.request
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
 import ish
 from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, ObjectTable, Persistence,
-                 Sandbox, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
-from ish import _kernel, errors, values
+                 Sandbox, SandboxBackend, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
+from ish import ModelChunks, _kernel, errors, types, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 from ish.types import ToolInvocation
 
@@ -2391,6 +2392,109 @@ def _simple_pinned_close(_test_case: dict) -> dict:
     return {"context_after_close": after}
 
 
+class _AppSandbox:
+    """An application's sandbox without a machine behind it: files in a dictionary, and commands answered as a shell would answer the text ish
+    sends (its closing marks carry the id of the call)."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.asked: list[types.SandboxCommand] = []
+        self.closed: list[str | None] = []
+        self.second = threading.Event()
+
+    def execute(self, command: types.SandboxCommand) -> types.SandboxCommandResult:
+        self.asked.append(command)
+        if "refuse this" in command.command:
+            raise RuntimeError("the box is full")
+        if "no box today" in command.command:
+            raise errors.SandboxUnavailableError("there is no box", errors.SandboxUnavailableDetails())
+        if "lost the box" in command.command:
+            raise errors.SandboxGoneError("the box is gone")
+        said = "ran in the app"
+        if "wait for the second" in command.command:
+            said = "both ran" if self.second.wait(20) else "alone"
+        elif "the second" in command.command:
+            self.second.set()
+        mark = re.search("#ISH-[0-9A-Za-z_-]+", command.command)
+        assert mark is not None
+        return types.SandboxCommandResult(output=f"\n{mark[0]} done 0 {len(said)}\n{mark[0]} end\n{said}", exit_code=0)
+
+    def upload(self, request: types.SandboxUpload) -> list[types.SandboxFile]:
+        failed: list[types.SandboxFile] = []
+        for file in request.files:
+            if file["path"].startswith("/locked/"):
+                failed.append({"path": file["path"], "error": "permission_denied"})
+            else:
+                self.files[file["path"]] = file["content"] or b""
+        return failed
+
+    def download(self, request: types.SandboxDownload) -> list[types.SandboxFile]:
+        return [{"path": path, "content": self.files[path]} if path in self.files else {"path": path, "error": "file_not_found"} for path in request.paths]
+
+    def close_session(self, session: types.SandboxSession) -> None:
+        self.closed.append(session.session_id)
+
+
+def _sandbox_files(files: list[types.SandboxFile]) -> list[dict]:
+    return [{"path": file["path"], "bytes": None if file.get("content") is None else list(file["content"] or b""), "error": file.get("error")} for file in files]
+
+
+def _sandbox_failure(call: Callable[[], Any]) -> dict:
+    try:
+        call()
+    except IshError as error:
+        return {"code": error.code, "message": error.message}
+    return {"code": None, "message": None}
+
+
+def _simple_sandbox_backend(_test_case: dict) -> dict:
+    """An application's functions as the sandbox of an agent's tools and of the application's own calls."""
+    app = _AppSandbox()
+    backend = SandboxBackend(app.execute, app.upload, app.download, close_session=app.close_session, working_dir="/work")
+    sandbox = Sandbox(backend=backend)
+    out: dict[str, Any] = {"working_dir": sandbox.working_dir(), "root_dir": sandbox.root_dir()}
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(sandbox.execute, "wait for the second")
+        out["second"] = sandbox.execute("the second")
+        out["first"] = first.result()
+    asked = next(command for command in app.asked if "the second" in command.command and "wait for" not in command.command)
+    out["asked"] = {"environment": asked.environment, "session_id": asked.session_id, "timeout_given": asked.timeout > 0}
+    out["uploaded"] = _sandbox_files(sandbox.upload_files([{"path": "/work/a.bin", "content": bytes([0, 159, 255])}, {"path": "/locked/b", "content": b""}]))
+    out["downloaded"] = _sandbox_files(sandbox.download_files(["/work/none", "/work/a.bin"]))
+    out["failed"] = _sandbox_failure(lambda: sandbox.execute("refuse this"))
+    out["unavailable"] = _sandbox_failure(lambda: sandbox.execute("no box today"))
+    out["gone"] = _sandbox_failure(lambda: sandbox.execute("lost the box"))
+    out["unknown_session"] = _sandbox_failure(lambda: sandbox.execute("the second", session_id="nobody"))["code"]
+
+    def agent(command: str) -> Agent:
+        answers = [types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="bash", arguments={"command": command})]), types.ModelResponse(content="done")]
+        return Agent(model_handler=lambda _request, _chunks: answers.pop(0), sandbox=sandbox)
+
+    before = len(app.asked)
+    out["agent"] = agent("build it").run("Build it.").content
+    out["agent_without_a_box"] = _sandbox_failure(lambda: agent("no box today").run("Build it."))["code"]
+    out["agent_ran_in_app"] = any("build it" in command.command for command in app.asked[before:])
+    backend.close()
+    out["after_backend_close"] = sandbox.execute("still there")
+    sandbox.close()
+    out["closed_sessions"] = app.closed
+    return out
+
+
+def _simple_sandbox_container_options(_test_case: dict) -> dict:
+    """What a container is refused for before any engine is asked."""
+    def refusal(**options: Any) -> dict:
+        return _sandbox_failure(lambda: Sandbox(**options))
+
+    return {
+        "with_root_dir": refusal(container={"image": "img:1"}, root_dir="/x"),
+        "with_folder_limit": refusal(container={"image": "img:1"}, max_memory_bytes=1),
+        "key_in_environment": refusal(container={"image": "img:1", "environment": {"OPENAI_API_KEY": "x"}}),
+        "no_image": refusal(container={"image": ""}),
+        "relative_working_dir": refusal(container={"image": "img:1", "working_dir": "work"}),
+    }
+
+
 _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "agent_run_host_overrides": _simple_agent_run_host_overrides,
     "fleet_registered_order": _simple_fleet_registered_order,
@@ -2419,6 +2523,8 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "stream_attempts": _simple_stream_attempts,
     "chunk_refused": _simple_chunk_refused,
     "pinned_close": _simple_pinned_close,
+    "sandbox_backend": _simple_sandbox_backend,
+    "sandbox_container_options": _simple_sandbox_container_options,
 }
 
 

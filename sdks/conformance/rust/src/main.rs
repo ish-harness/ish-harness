@@ -11,6 +11,7 @@ mod public_surface;
 mod session_functions;
 mod simple;
 mod uerrors;
+mod sandboxes;
 mod usage_021;
 mod wf;
 
@@ -8029,6 +8030,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "stream_attempts" => Some(usage_021::stream_attempts(&test_case)),
         "chunk_refused" => Some(usage_021::chunk_refused(&test_case)),
         "pinned_close" => Some(usage_021::pinned_close(&test_case)),
+        "sandbox_backend" => Some(sandboxes::sandbox_backend(&test_case)),
+        "sandbox_container_options" => Some(sandboxes::sandbox_container_options(&test_case)),
         _ => None,
     };
     if let Some(result) = coverage {

@@ -296,6 +296,8 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"stream_attempts":            simpleStreamAttempts,
 	"chunk_refused":              simpleChunkRefused,
 	"pinned_close":               simplePinnedClose,
+	"sandbox_backend":            simpleSandboxBackend,
+	"sandbox_container_options":  simpleSandboxContainerOptions,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------

@@ -636,13 +636,14 @@ The summary lists every change. Section 2 shows the construction call of each la
 
 | Before (0.2.0) | After (0.2.1) | Change |
 |---|---|---|
-| `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | unchanged signature; the constructor runs the creator and raises at construction |
+| `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | new options `container` (a container on this machine) and `backend` (a `SandboxBackend`); the constructor runs the creator and raises at construction |
 | `Sandbox.assess_profile(profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse` | `Sandbox.assess_profile(profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse` | unchanged |
 | `Sandbox.close() -> None` | `Sandbox.close() -> None` | unchanged |
 | — | `Sandbox.close_warnings() -> list[types.Warning] \| None` | new: what closing the sandbox could not clean up (the `warnings` of `HandleCloseResponse`, such as a process it left running); None before the close and when there is none |
 | `Sandbox.delete(path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str` | `Sandbox.delete(path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str` | unchanged |
+| — | `Sandbox.download_files(paths: list[str], /, **options: Unpack[types._SandboxDownloadFilesRequestOptions]) -> list[types.SandboxFile]` | new: reads files out of the sandbox as bytes, one entry per path, each with its own `error` |
 | `Sandbox.edit_file(path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str` | `Sandbox.edit_file(path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str` | unchanged |
-| `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | unchanged |
+| `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | new option `session_id`: whose sandbox is meant when each session has one |
 | `Sandbox.glob(**options: Unpack[types._SandboxGlobRequestOptions]) -> str` | `Sandbox.glob(**options: Unpack[types._SandboxGlobRequestOptions]) -> str` | unchanged |
 | `Sandbox.grep(query: str, /, **options: Unpack[types._SandboxGrepRequestOptions]) -> str` | `Sandbox.grep(pattern: str, /, **options: Unpack[types._SandboxGrepRequestOptions]) -> str` | the parameter is named `pattern` |
 | `Sandbox.kernel_isolation_backend -> str \| None` | `Sandbox.kernel_isolation_backend() -> str \| None` | now a method (was a property) |
@@ -651,8 +652,10 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> types.SandboxProcessFormatResponse` | `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> types.SandboxProcessFormatResponse` | unchanged |
 | `Sandbox.read_file(path: str, /, **options: Unpack[types._SandboxReadFileRequestOptions]) -> str` | `Sandbox.read_file(path: str, /, **options: Unpack[types._SandboxReadFileRequestOptions]) -> str` | unchanged |
 | `Sandbox.resolve(path: str, /) -> str` | `Sandbox.resolve(path: str, /) -> str` | unchanged |
-| `Sandbox.root_dir -> str \| None` | `Sandbox.root_dir() -> str \| None` | now a method (was a property) |
+| `Sandbox.root_dir -> str \| None` | `Sandbox.root_dir() -> str \| None` | now a method (was a property); None for a container and an application's sandbox |
 | `Sandbox.run_wasi_module(module: bytes, /, **options: Unpack[types._SandboxWasmExecuteRequestOptions]) -> types.SandboxWasmExecuteResponse` | `Sandbox.run_wasi_module(module: bytes, /, **options: Unpack[types._SandboxWasmExecuteRequestOptions]) -> types.SandboxWasmExecuteResponse` | unchanged |
+| — | `Sandbox.upload_files(files: list[types.SandboxFile], /, **options: Unpack[types._SandboxUploadFilesRequestOptions]) -> list[types.SandboxFile]` | new: writes bytes into the sandbox, with the folders they lie in, one entry per file, each with its own `error` |
+| — | `Sandbox.working_dir() -> str \| None` | new: where relative paths and commands start, inside the sandbox; of a folder of this machine the same as `root_dir()` |
 | `Sandbox.write_file(path: str, content: str, /) -> str` | `Sandbox.write_file(path: str, content: str, /) -> str` | unchanged |
 
 ### `Scratchpad`
@@ -676,6 +679,13 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `AcpServer.complete_turn(response: Any, /, **options: Unpack[types._AcpCompleteTurnRequestOptions]) -> types.AcpCompleteTurnResponse` | — | removed: the session runtime in Rust completes turns |
 | `AcpServer.serve_rpc(request: str, tools: list[Tool], /, *, cancellation: Cancellation \| None=None) -> Any` | — | removed: `Agent.serve_acp()` serves ACP on stdin/stdout |
 | `AcpServer.session_status(session_id: str, /) -> str \| None` | — | removed: `AgentSession` |
+
+### `SandboxBackend` (new)
+
+| Before (0.2.0) | After (0.2.1) | Change |
+|---|---|---|
+| — | `SandboxBackend(execute, upload_files, download_files, /, **options: Unpack[types._SandboxOpenBackendRequestOptions])` | new: a sandbox the application supplies; `close_session`, `working_dir` and `scope` are optional |
+| — | `SandboxBackend.close() -> None` | new: closes the object; a `Sandbox` made with it keeps the functions until it is closed itself |
 
 ### `AgentSession` (new)
 
@@ -739,10 +749,13 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | all | `Agent*.auto_virtualize`, `Agent*.virtualize_threshold`, `Agent*.tombstone_observations`, `Agent*.tombstone_threshold`, `Agent*.context_compaction`, `Agent*.compaction_turn_threshold`, `Agent*.context_offload` | removed from `Agent` and `AgentRunRequest`: `compaction` and `compaction_ceiling` |
 | Python, C# | `Agent()` | the constructor has no parameters for the seven removed options; new ones are `spent`, `compaction`, `compaction_ceiling`, `tool_toggles`, `finish_gate` and `max_tool_result_chars` |
 | C# | `Agent.run`, `Agent.stream` | the same parameters are gone and new; name the optional arguments, because the later ones have other positions |
+| C# | `Sandbox.execute` | new optional parameter `sessionId` before the cancellation token of the async form: name the optional arguments |
 | C# | `Tool()`, `AsyncTool()`, `HttpServer()`, `Sandbox()`, `Permissions()`, `ApprovalSession.settle`, `Decisions.decide` | new optional parameters, for most of them between the old ones: name the optional arguments (`HttpServer` has `maxConnections` after `requestTimeoutSeconds`, `Decisions.Decide` has `headersTimeout`, `idleTimeout`, `preserveThinking` and `images` after `connectTimeout`, `Tool` has `maxResultChars` and `resultPartsField`). Code compiled against 0.2.0 must be compiled again |
 | Python | `Tool()` | new keyword arguments `max_result_chars` and `result_parts_field` |
 | Go, Rust | `Agent*.enable_circuit_breaker` | optional (`*bool`, `Option<bool>`), because the guard is on when it is not set |
 | Go, Rust | `ModelDecideRequest.temperature` | optional (`*float64`, `Option<f64>`), so 0 can be told from unset |
+| Python, TypeScript, Go, C#, Rust | `SandboxCreateResponse.root_dir` | null for a sandbox that is no folder of this machine |
+| Go | `Sandbox.GetRootDir` | returns `*string`: nil for a sandbox that is no folder of this machine |
 | all | `AgentStreamResultResponse.warnings` | a list of `Warning` (`code`, `message`), like `AgentRunResponse.warnings` |
 | all | `CancelledError()`, `InvalidArgumentError()`, `UnclassifiedError()` | the constructor takes the message and a details record: `CancelledDetails`, `InvalidArgumentDetails`, `UnclassifiedDetails`. `InvalidRequestError` is new and takes `InvalidRequestDetails` |
 | Go, Rust | `CancelledError.details`, `InvalidArgumentError.details`, `UnclassifiedError.details` | the field has the type of the details record (was `map[string]any`, `serde_json::Map<String, Json>`) |

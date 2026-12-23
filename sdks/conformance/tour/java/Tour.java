@@ -117,6 +117,12 @@ public final class Tour {
         sandbox.writeFile("notes.txt", "hello");
         render(sandbox.readFile("notes.txt"));
         render(sandbox.execute("ls"));
+        var box = new SandboxBackend(
+            command -> new SandboxCommandResult().withOutput("").withExitCode(0), // the application runs the command where it wants
+            upload -> List.of(),
+            download -> List.of(),
+            new SandboxBackendOptions().withWorkingDir("/work"));
+        render(new Sandbox(new SandboxOptions().withBackend(box)).workingDir());
         plan.updateSteps(List.of(new PlanStepUpdate().withTitle("Research").withStatus("done")));
         render(plan.markdown());
         events.subscribe("orders.*");

@@ -216,6 +216,11 @@ pub fn filled_forms(
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
             forms(&value)
         }
+        "SandboxOpenBackendResponse" => {
+            let value: ish_harness::types::SandboxOpenBackendResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
         "ScratchpadCreateResponse" => {
             let value: ish_harness::types::ScratchpadCreateResponse =
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;

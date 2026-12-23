@@ -12,7 +12,7 @@ from ish import (
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
-    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
+    ProviderKind, RemoteAgent, Sandbox, SandboxBackend, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
     Tool, Trace, Web, Workflow, errors, types,
 )
 
@@ -115,6 +115,13 @@ render(memory.prompt_text())
 sandbox.write_file("notes.txt", "hello")
 render(sandbox.read_file("notes.txt"))
 render(sandbox.execute("ls"))
+box = SandboxBackend(
+    lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
+    lambda upload: [],
+    lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
+    working_dir="/work",
+)
+render(Sandbox(backend=box).working_dir())
 plan.update_steps([{"title": "Research", "status": "done"}])
 render(plan.markdown())
 events.subscribe("orders.*")

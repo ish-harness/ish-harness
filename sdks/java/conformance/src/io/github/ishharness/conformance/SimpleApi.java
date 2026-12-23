@@ -940,6 +940,8 @@ final class SimpleApi {
       Map.entry("stream_attempts", Coverage021::streamAttempts),
       Map.entry("chunk_refused", Coverage021::chunkRefused),
       Map.entry("pinned_close", Coverage021::pinnedClose),
+      Map.entry("sandbox_backend", SandboxCases::backend),
+      Map.entry("sandbox_container_options", SandboxCases::containerOptions),
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),

@@ -47,6 +47,7 @@ var filledTypes = map[string]func() any{
 	"RunnerRegistersCloneResponse":       func() any { return new(types.RunnerRegistersCloneResponse) },
 	"RunnerRegistersCreateResponse":      func() any { return new(types.RunnerRegistersCreateResponse) },
 	"SandboxCreateResponse":              func() any { return new(types.SandboxCreateResponse) },
+	"SandboxOpenBackendResponse":         func() any { return new(types.SandboxOpenBackendResponse) },
 	"ScratchpadCreateResponse":           func() any { return new(types.ScratchpadCreateResponse) },
 	"SecurityMaskerCreateResponse":       func() any { return new(types.SecurityMaskerCreateResponse) },
 	"SessionLoadResponse":                func() any { return new(types.SessionLoadResponse) },
