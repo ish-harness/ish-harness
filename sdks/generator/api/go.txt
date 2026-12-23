@@ -101,8 +101,11 @@ const types.ConditionOperatorStartsWith ConditionOperator = "starts_with"
 const types.ConfigValueTypeBool ConfigValueType = "bool"
 const types.ConfigValueTypeEnum ConfigValueType = "enum"
 const types.ConfigValueTypeString ConfigValueType = "string"
+const types.ConfinementBackendApp ConfinementBackend = "app"
+const types.ConfinementBackendDocker ConfinementBackend = "docker"
 const types.ConfinementBackendLandlock ConfinementBackend = "landlock"
 const types.ConfinementBackendNone ConfinementBackend = "none"
+const types.ConfinementBackendPodman ConfinementBackend = "podman"
 const types.ConfinementBackendSeatbelt ConfinementBackend = "seatbelt"
 const types.ConnectionModeClose ConnectionMode = "close"
 const types.ConnectionModeKeepAlive ConnectionMode = "keep-alive"
@@ -169,11 +172,14 @@ const types.EntityTypeModel EntityType = "model"
 const types.EntityTypeSubagent EntityType = "subagent"
 const types.EntityTypeTool EntityType = "tool"
 const types.EntityTypeWorkflow EntityType = "workflow"
+const types.FilesConfinementDelegated FilesConfinement = "delegated"
 const types.FilesConfinementEnforced FilesConfinement = "enforced"
 const types.FilesConfinementNotEnforced FilesConfinement = "not_enforced"
 const types.FilesConfinementOff FilesConfinement = "off"
 const types.FolderPresenceMissing FolderPresence = "missing"
 const types.FolderPresencePresent FolderPresence = "present"
+const types.ForkedFilesSandboxNotCopied ForkedFiles = "sandbox_not_copied"
+const types.ForkedFilesUnchanged ForkedFiles = "unchanged"
 const types.GraphRunStatusCompleted GraphRunStatus = "completed"
 const types.GraphRunStatusPendingApproval GraphRunStatus = "pending_approval"
 const types.GuardReasonCycle GuardReason = "cycle"
@@ -315,6 +321,7 @@ const types.ModelProviderKindOpenaiChat ModelProviderKind = "openai_chat"
 const types.ModelProviderKindOpenaiCompatible ModelProviderKind = "openai_compatible"
 const types.ModelProviderKindOpenaiResponses ModelProviderKind = "openai_responses"
 const types.NetworkConfinementAllowed NetworkConfinement = "allowed"
+const types.NetworkConfinementDelegated NetworkConfinement = "delegated"
 const types.NetworkConfinementEnforced NetworkConfinement = "enforced"
 const types.NetworkConfinementNotEnforced NetworkConfinement = "not_enforced"
 const types.NetworkConfinementOff NetworkConfinement = "off"
@@ -532,6 +539,9 @@ const types.SandboxLimitIoUringReachable SandboxLimit = "io_uring_reachable"
 const types.SandboxLimitKeysReadable SandboxLimit = "keys_readable"
 const types.SandboxLimitProcessesReachable SandboxLimit = "processes_reachable"
 const types.SandboxLimitUnixSocketsReachable SandboxLimit = "unix_sockets_reachable"
+const types.SandboxModeApp SandboxMode = "app"
+const types.SandboxModeContainer SandboxMode = "container"
+const types.SandboxModeContainerNetwork SandboxMode = "container_network"
 const types.SandboxModeOff SandboxMode = "off"
 const types.SandboxModeWorkspace SandboxMode = "workspace"
 const types.SandboxModeWorkspaceNetwork SandboxMode = "workspace_network"
@@ -2050,6 +2060,7 @@ field types.ContainerOptions.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
 field types.ContainerOptions.Image string `json:"image"`
 field types.ContainerOptions.MaxProcesses *int `json:"max_processes,omitzero"`
 field types.ContainerOptions.MemoryBytes *int `json:"memory_bytes,omitzero"`
+field types.ContainerOptions.MountWorkspace *bool `json:"mount_workspace,omitzero"`
 field types.ContainerOptions.Mounts []SandboxMount `json:"mounts,omitzero"`
 field types.ContainerOptions.Network *bool `json:"network,omitzero"`
 field types.ContainerOptions.Scope *SandboxScope `json:"scope,omitzero"`
@@ -4537,7 +4548,7 @@ field types.SessionEventsAdvanceResponse.Sequence *int `json:"sequence,omitzero"
 field types.SessionEventsRequest.AfterSequence *int `json:"after_sequence,omitzero"`
 field types.SessionEventsResponse.Stream string `json:"stream"`
 field types.SessionForkRequest.CheckpointID *string `json:"checkpoint_id,omitzero"`
-field types.SessionForkResponse.Files string `json:"files"`
+field types.SessionForkResponse.Files ForkedFiles `json:"files"`
 field types.SessionForkResponse.LastSequence int `json:"last_sequence"`
 field types.SessionForkResponse.SessionID string `json:"session_id"`
 field types.SessionForkResponse.Title *string `json:"title,omitzero"`
@@ -5393,6 +5404,7 @@ field types.WorkflowStepKeyRequest.StepName string `json:"step_name"`
 field types.WorkflowStepKeyResponse.StepKey string `json:"step_key"`
 field types.WorkflowSummary.StepCount int `json:"step_count"`
 field types.WorkflowSummary.WorkflowID string `json:"workflow_id"`
+field types.WorkspaceFolder.HostPath *string `json:"host_path,omitzero"`
 field types.WorkspaceFolder.Path string `json:"path"`
 field types.WorkspaceFolder.State FolderPresence `json:"state"`
 func errors.(*AmbiguityError) As(target any) bool
@@ -8364,6 +8376,7 @@ func types.(*WorkflowStepDecisionRequest) UnmarshalJSON(raw []byte) error
 func types.(*WorkflowStepDecisionResponse) UnmarshalJSON(raw []byte) error
 func types.(*WorkflowStepKeyRequest) UnmarshalJSON(raw []byte) error
 func types.(*WorkflowStepKeyResponse) UnmarshalJSON(raw []byte) error
+func types.(*WorkspaceFolder) UnmarshalJSON(raw []byte) error
 func types.(A2aClearResponse) MarshalJSON() ([]byte, error)
 func types.(A2aEndpointRegisterRequest) MarshalJSON() ([]byte, error)
 func types.(A2aEndpointRegisterResponse) MarshalJSON() ([]byte, error)
@@ -9382,6 +9395,7 @@ type types.FleetSubagentRequest struct
 type types.FolderPresence string
 type types.FolderTrust struct
 type types.FoldersChanged struct
+type types.ForkedFiles string
 type types.FunctionSignature struct
 type types.GraphNode struct
 type types.GraphRunStatus string

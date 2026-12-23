@@ -3722,8 +3722,11 @@ ConfigValueType: record-component ConfigValueType: String value
 ConfinementBackend: public ConfinementBackend(String value)
 ConfinementBackend: public record ConfinementBackend
 ConfinementBackend: public static ConfinementBackend of(String text)
+ConfinementBackend: public static final ConfinementBackend APP
+ConfinementBackend: public static final ConfinementBackend DOCKER
 ConfinementBackend: public static final ConfinementBackend LANDLOCK
 ConfinementBackend: public static final ConfinementBackend NONE
+ConfinementBackend: public static final ConfinementBackend PODMAN
 ConfinementBackend: public static final ConfinementBackend SEATBELT
 ConfinementBackend: record-component ConfinementBackend: String value
 ConflictDetails: public ConflictDetails withOwnerPid(Long value)
@@ -3751,6 +3754,7 @@ ContainerEngine: public static ContainerEngine of(String text)
 ContainerEngine: public static final ContainerEngine DOCKER
 ContainerEngine: public static final ContainerEngine PODMAN
 ContainerEngine: record-component ContainerEngine: String value
+ContainerOptions: public Boolean getMountWorkspace()
 ContainerOptions: public Boolean getNetwork()
 ContainerOptions: public ContainerEngine getEngine()
 ContainerOptions: public ContainerOptions withCpus(Double value)
@@ -3765,6 +3769,8 @@ ContainerOptions: public ContainerOptions withMaxProcesses(Long value)
 ContainerOptions: public ContainerOptions withMaxProcesses(long value)
 ContainerOptions: public ContainerOptions withMemoryBytes(Long value)
 ContainerOptions: public ContainerOptions withMemoryBytes(long value)
+ContainerOptions: public ContainerOptions withMountWorkspace(Boolean value)
+ContainerOptions: public ContainerOptions withMountWorkspace(boolean value)
 ContainerOptions: public ContainerOptions withMounts(List<SandboxMount> value)
 ContainerOptions: public ContainerOptions withNetwork(Boolean value)
 ContainerOptions: public ContainerOptions withNetwork(boolean value)
@@ -7655,6 +7661,7 @@ FilesChanged: public int hashCode()
 FilesConfinement: public FilesConfinement(String value)
 FilesConfinement: public record FilesConfinement
 FilesConfinement: public static FilesConfinement of(String text)
+FilesConfinement: public static final FilesConfinement DELEGATED
 FilesConfinement: public static final FilesConfinement ENFORCED
 FilesConfinement: public static final FilesConfinement NOT_ENFORCED
 FilesConfinement: public static final FilesConfinement OFF
@@ -7751,6 +7758,12 @@ ForbiddenDetails: public int hashCode()
 ForbiddenError: public ForbiddenDetails getDetails()
 ForbiddenError: public ForbiddenError(String message, ForbiddenDetails details)
 ForbiddenError: public final class ForbiddenError extends IshError
+ForkedFiles: public ForkedFiles(String value)
+ForkedFiles: public record ForkedFiles
+ForkedFiles: public static ForkedFiles of(String text)
+ForkedFiles: public static final ForkedFiles SANDBOX_NOT_COPIED
+ForkedFiles: public static final ForkedFiles UNCHANGED
+ForkedFiles: record-component ForkedFiles: String value
 FunctionSignature: public FunctionSignature withDoc(String value)
 FunctionSignature: public FunctionSignature withExtra(Map<String, JsonNode> value)
 FunctionSignature: public FunctionSignature withName(String value)
@@ -11283,6 +11296,7 @@ NetworkConfinement: public NetworkConfinement(String value)
 NetworkConfinement: public record NetworkConfinement
 NetworkConfinement: public static NetworkConfinement of(String text)
 NetworkConfinement: public static final NetworkConfinement ALLOWED
+NetworkConfinement: public static final NetworkConfinement DELEGATED
 NetworkConfinement: public static final NetworkConfinement ENFORCED
 NetworkConfinement: public static final NetworkConfinement NOT_ENFORCED
 NetworkConfinement: public static final NetworkConfinement OFF
@@ -14722,6 +14736,9 @@ SandboxLsResponse: public int hashCode()
 SandboxMode: public SandboxMode(String value)
 SandboxMode: public record SandboxMode
 SandboxMode: public static SandboxMode of(String text)
+SandboxMode: public static final SandboxMode APP
+SandboxMode: public static final SandboxMode CONTAINER
+SandboxMode: public static final SandboxMode CONTAINER_NETWORK
 SandboxMode: public static final SandboxMode OFF
 SandboxMode: public static final SandboxMode WORKSPACE
 SandboxMode: public static final SandboxMode WORKSPACE_NETWORK
@@ -16381,14 +16398,15 @@ SessionForkRequest: public String toString()
 SessionForkRequest: public boolean equals(Object other)
 SessionForkRequest: public final class SessionForkRequest
 SessionForkRequest: public int hashCode()
+SessionForkResponse: public ForkedFiles getFiles()
 SessionForkResponse: public Long getLastSequence()
+SessionForkResponse: public SessionForkResponse withFiles(ForkedFiles value)
 SessionForkResponse: public SessionForkResponse withFiles(String value)
 SessionForkResponse: public SessionForkResponse withLastSequence(Long value)
 SessionForkResponse: public SessionForkResponse withLastSequence(long value)
 SessionForkResponse: public SessionForkResponse withSessionId(String value)
 SessionForkResponse: public SessionForkResponse withTitle(String value)
 SessionForkResponse: public SessionForkResponse()
-SessionForkResponse: public String getFiles()
 SessionForkResponse: public String getSessionId()
 SessionForkResponse: public String getTitle()
 SessionForkResponse: public String toString()
@@ -20284,8 +20302,10 @@ WorkflowSummary: public boolean equals(Object other)
 WorkflowSummary: public final class WorkflowSummary
 WorkflowSummary: public int hashCode()
 WorkspaceFolder: public FolderPresence getState()
+WorkspaceFolder: public String getHostPath()
 WorkspaceFolder: public String getPath()
 WorkspaceFolder: public String toString()
+WorkspaceFolder: public WorkspaceFolder withHostPath(String value)
 WorkspaceFolder: public WorkspaceFolder withPath(String value)
 WorkspaceFolder: public WorkspaceFolder withState(FolderPresence value)
 WorkspaceFolder: public WorkspaceFolder withState(String value)

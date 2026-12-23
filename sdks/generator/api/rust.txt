@@ -611,8 +611,11 @@ const ish.types.ConditionOperator::STARTS_WITH: ConditionOperator
 const ish.types.ConfigValueType::BOOL: ConfigValueType
 const ish.types.ConfigValueType::ENUM: ConfigValueType
 const ish.types.ConfigValueType::STRING: ConfigValueType
+const ish.types.ConfinementBackend::APP: ConfinementBackend
+const ish.types.ConfinementBackend::DOCKER: ConfinementBackend
 const ish.types.ConfinementBackend::LANDLOCK: ConfinementBackend
 const ish.types.ConfinementBackend::NONE: ConfinementBackend
+const ish.types.ConfinementBackend::PODMAN: ConfinementBackend
 const ish.types.ConfinementBackend::SEATBELT: ConfinementBackend
 const ish.types.ConnectionMode::CLOSE: ConnectionMode
 const ish.types.ConnectionMode::KEEP_ALIVE: ConnectionMode
@@ -679,11 +682,14 @@ const ish.types.EntityType::MODEL: EntityType
 const ish.types.EntityType::SUBAGENT: EntityType
 const ish.types.EntityType::TOOL: EntityType
 const ish.types.EntityType::WORKFLOW: EntityType
+const ish.types.FilesConfinement::DELEGATED: FilesConfinement
 const ish.types.FilesConfinement::ENFORCED: FilesConfinement
 const ish.types.FilesConfinement::NOT_ENFORCED: FilesConfinement
 const ish.types.FilesConfinement::OFF: FilesConfinement
 const ish.types.FolderPresence::MISSING: FolderPresence
 const ish.types.FolderPresence::PRESENT: FolderPresence
+const ish.types.ForkedFiles::SANDBOX_NOT_COPIED: ForkedFiles
+const ish.types.ForkedFiles::UNCHANGED: ForkedFiles
 const ish.types.GraphRunStatus::COMPLETED: GraphRunStatus
 const ish.types.GraphRunStatus::PENDING_APPROVAL: GraphRunStatus
 const ish.types.GuardReason::CYCLE: GuardReason
@@ -825,6 +831,7 @@ const ish.types.ModelProviderKind::OPENAI_CHAT: ModelProviderKind
 const ish.types.ModelProviderKind::OPENAI_COMPATIBLE: ModelProviderKind
 const ish.types.ModelProviderKind::OPENAI_RESPONSES: ModelProviderKind
 const ish.types.NetworkConfinement::ALLOWED: NetworkConfinement
+const ish.types.NetworkConfinement::DELEGATED: NetworkConfinement
 const ish.types.NetworkConfinement::ENFORCED: NetworkConfinement
 const ish.types.NetworkConfinement::NOT_ENFORCED: NetworkConfinement
 const ish.types.NetworkConfinement::OFF: NetworkConfinement
@@ -1042,6 +1049,9 @@ const ish.types.SandboxLimit::IO_URING_REACHABLE: SandboxLimit
 const ish.types.SandboxLimit::KEYS_READABLE: SandboxLimit
 const ish.types.SandboxLimit::PROCESSES_REACHABLE: SandboxLimit
 const ish.types.SandboxLimit::UNIX_SOCKETS_REACHABLE: SandboxLimit
+const ish.types.SandboxMode::APP: SandboxMode
+const ish.types.SandboxMode::CONTAINER: SandboxMode
+const ish.types.SandboxMode::CONTAINER_NETWORK: SandboxMode
 const ish.types.SandboxMode::OFF: SandboxMode
 const ish.types.SandboxMode::WORKSPACE: SandboxMode
 const ish.types.SandboxMode::WORKSPACE_NETWORK: SandboxMode
@@ -2487,6 +2497,7 @@ field ish.types.ContainerOptions.idle_timeout: Option<f64>
 field ish.types.ContainerOptions.image: String
 field ish.types.ContainerOptions.max_processes: Option<i64>
 field ish.types.ContainerOptions.memory_bytes: Option<i64>
+field ish.types.ContainerOptions.mount_workspace: Option<bool>
 field ish.types.ContainerOptions.mounts: Vec<SandboxMount>
 field ish.types.ContainerOptions.network: Option<bool>
 field ish.types.ContainerOptions.scope: Option<SandboxScope>
@@ -4974,7 +4985,7 @@ field ish.types.SessionEventsAdvanceResponse.sequence: Option<i64>
 field ish.types.SessionEventsRequest.after_sequence: Option<i64>
 field ish.types.SessionEventsResponse.stream: String
 field ish.types.SessionForkRequest.checkpoint_id: Option<String>
-field ish.types.SessionForkResponse.files: String
+field ish.types.SessionForkResponse.files: ForkedFiles
 field ish.types.SessionForkResponse.last_sequence: i64
 field ish.types.SessionForkResponse.session_id: String
 field ish.types.SessionForkResponse.title: Option<String>
@@ -5796,6 +5807,7 @@ field ish.types.WorkflowStepKeyRequest.step_name: String
 field ish.types.WorkflowStepKeyResponse.step_key: String
 field ish.types.WorkflowSummary.step_count: i64
 field ish.types.WorkflowSummary.workflow_id: String
+field ish.types.WorkspaceFolder.host_path: Option<String>
 field ish.types.WorkspaceFolder.path: String
 field ish.types.WorkspaceFolder.state: FolderPresence
 fn ish.A2aRouter::clear(&self) -> Result<bool, Error>
@@ -8066,6 +8078,7 @@ fn ish.types.ContainerOptions::idle_timeout(mut self, value: impl Into<f64>) -> 
 fn ish.types.ContainerOptions::image(mut self, value: impl Into<String>) -> types.ContainerOptions
 fn ish.types.ContainerOptions::max_processes(mut self, value: impl Into<i64>) -> types.ContainerOptions
 fn ish.types.ContainerOptions::memory_bytes(mut self, value: impl Into<i64>) -> types.ContainerOptions
+fn ish.types.ContainerOptions::mount_workspace(mut self, value: impl Into<bool>) -> types.ContainerOptions
 fn ish.types.ContainerOptions::mounts(mut self, value: impl IntoIterator<Item = impl Into<SandboxMount>>) -> types.ContainerOptions
 fn ish.types.ContainerOptions::network(mut self, value: impl Into<bool>) -> types.ContainerOptions
 fn ish.types.ContainerOptions::new() -> types.ContainerOptions
@@ -9136,6 +9149,7 @@ fn ish.types.FoldersChanged::cwd(mut self, value: impl Into<String>) -> types.Fo
 fn ish.types.FoldersChanged::excluded(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.FoldersChanged
 fn ish.types.FoldersChanged::folders(mut self, value: impl IntoIterator<Item = impl Into<WorkspaceFolder>>) -> types.FoldersChanged
 fn ish.types.FoldersChanged::new() -> types.FoldersChanged
+fn ish.types.ForkedFiles::as_str(&self) -> &str
 fn ish.types.FunctionSignature::doc(mut self, value: impl Into<String>) -> types.FunctionSignature
 fn ish.types.FunctionSignature::name(mut self, value: impl Into<String>) -> types.FunctionSignature
 fn ish.types.FunctionSignature::new() -> types.FunctionSignature
@@ -11431,7 +11445,7 @@ fn ish.types.SessionEventsResponse::new() -> types.SessionEventsResponse
 fn ish.types.SessionEventsResponse::stream(mut self, value: impl Into<String>) -> types.SessionEventsResponse
 fn ish.types.SessionForkRequest::checkpoint_id(mut self, value: impl Into<String>) -> types.SessionForkRequest
 fn ish.types.SessionForkRequest::new() -> types.SessionForkRequest
-fn ish.types.SessionForkResponse::files(mut self, value: impl Into<String>) -> types.SessionForkResponse
+fn ish.types.SessionForkResponse::files(mut self, value: impl Into<ForkedFiles>) -> types.SessionForkResponse
 fn ish.types.SessionForkResponse::last_sequence(mut self, value: impl Into<i64>) -> types.SessionForkResponse
 fn ish.types.SessionForkResponse::new() -> types.SessionForkResponse
 fn ish.types.SessionForkResponse::session_id(mut self, value: impl Into<String>) -> types.SessionForkResponse
@@ -12551,6 +12565,7 @@ fn ish.types.WorkflowStepKeyResponse::step_key(mut self, value: impl Into<String
 fn ish.types.WorkflowSummary::new() -> types.WorkflowSummary
 fn ish.types.WorkflowSummary::step_count(mut self, value: impl Into<i64>) -> types.WorkflowSummary
 fn ish.types.WorkflowSummary::workflow_id(mut self, value: impl Into<String>) -> types.WorkflowSummary
+fn ish.types.WorkspaceFolder::host_path(mut self, value: impl Into<String>) -> types.WorkspaceFolder
 fn ish.types.WorkspaceFolder::new() -> types.WorkspaceFolder
 fn ish.types.WorkspaceFolder::path(mut self, value: impl Into<String>) -> types.WorkspaceFolder
 fn ish.types.WorkspaceFolder::state(mut self, value: impl Into<FolderPresence>) -> types.WorkspaceFolder
@@ -13225,6 +13240,7 @@ impl ish.types.FleetSubagentRequest: Default
 impl ish.types.FolderPresence: Default
 impl ish.types.FolderTrust: Default
 impl ish.types.FoldersChanged: Default
+impl ish.types.ForkedFiles: Default
 impl ish.types.FunctionSignature: Default
 impl ish.types.GraphNode: Default
 impl ish.types.GraphRunStatus: Default
@@ -14901,6 +14917,7 @@ struct ish.types.FleetSubagentRequest
 struct ish.types.FolderPresence(Cow<'static, str>)
 struct ish.types.FolderTrust
 struct ish.types.FoldersChanged
+struct ish.types.ForkedFiles(Cow<'static, str>)
 struct ish.types.FunctionSignature
 struct ish.types.GraphNode
 struct ish.types.GraphRunStatus(Cow<'static, str>)

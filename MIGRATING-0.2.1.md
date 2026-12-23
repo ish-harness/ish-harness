@@ -279,6 +279,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Permission requests nobody answers | — | `AgentSessionOptions.interactive=False`: refused with a result |
 | Permission request for a call with a secret | — | Shows the secret's token, as the other events and the stored log do; the tool gets the value |
 | Session `cwd` and an agent's `Sandbox` | Ignored: the sandbox's root | Base of relative paths and start of `bash`; refused when missing or outside the root |
+| Session `cwd` and an agent whose `Sandbox` is a container or an application's own | Not available | A path inside; with `mount_workspace` the folder of this machine that the container gets |
 | Stored session whose folder is gone | Loaded | Refused with `invalid_argument`; `load_session(id, cwd=...)` gives it another folder |
 | Tool parameter with `x-mcp-header` (HTTP, 2026-07-28) | In the body only | Also in `Mcp-Param-<Name>`; a tool with an invalid annotation is not offered |
 | `base_url` without `http://` or `https://` | Accepted; the call failed on the network | A configuration error |

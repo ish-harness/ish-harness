@@ -6,9 +6,9 @@ use ish_harness::errors::{
     Error, SandboxGoneError, SandboxUnavailableDetails, SandboxUnavailableError,
 };
 use ish_harness::types::{
-    ContainerOptions, HostModelRequest, ModelResponse, SandboxCommand, SandboxCommandResult,
-    SandboxDownload, SandboxExecuteRequest, SandboxFile, SandboxFileProblem, SandboxSession,
-    SandboxUpload, ToolCall,
+    ContainerEngine, ContainerOptions, HostModelRequest, ModelResponse, SandboxCommand,
+    SandboxCommandResult, SandboxDownload, SandboxExecuteRequest, SandboxFile, SandboxFileProblem,
+    SandboxMode, SandboxScope, SandboxSession, SandboxUpload, SessionStartRequest, ToolCall,
 };
 use ish_harness::{
     Agent, ModelChunks, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions,
@@ -186,12 +186,49 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
     Ok(out)
 }
 
+/// The folder of a session is mounted in its container, and its sandbox option has the one value of that.
+fn container_session() -> Result<Value, InvokeError> {
+    let folder =
+        std::env::temp_dir().join(format!("ish-container-session-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let container = ContainerOptions::new()
+        .image("img:1")
+        .engine(ContainerEngine::PODMAN)
+        .mount_workspace(true);
+    let sandbox = Sandbox::new(SandboxOptions::new().container(container))?;
+    let agent = Agent::new()
+        .model_handler(|_: HostModelRequest, _: &ModelChunks| {
+            Ok(ModelResponse::new().content("done"))
+        })
+        .sandbox(&sandbox);
+    let options = |mode| {
+        SessionStartRequest::new()
+            .cwd(folder.to_string_lossy())
+            .sandbox(mode)
+    };
+    let refused = failure(agent.start_session_with(options(SandboxMode::OFF)))["code"].clone();
+    let session = agent.start_session_with(options(SandboxMode::CONTAINER))?;
+    let state = session.info()?.sandbox;
+    session.close()?;
+    sandbox.close()?;
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(json!({
+        "refused": refused, "mode": state.mode, "files": state.files, "network": state.network, "backend": state.backend,
+        "write_roots": state.write_roots.len(),
+    }))
+}
+
 /// What a container is refused for before any engine is asked.
 pub fn sandbox_container_options(_case: &Value) -> Result<Value, InvokeError> {
     let refusal = |options: SandboxOptions| failure(Sandbox::new(options));
     let image = |image: &str| ContainerOptions::new().image(image);
     let key = image("img:1").environment([("OPENAI_API_KEY", "x")]);
+    let shared = image("img:1")
+        .scope(SandboxScope::SHARED)
+        .mount_workspace(true);
     Ok(json!({
+        "shared_workspace": refusal(SandboxOptions::new().container(shared)),
+        "session": container_session()?,
         "with_root_dir": refusal(SandboxOptions::new().container(image("img:1")).root_dir("/x")),
         "with_folder_limit": refusal(SandboxOptions::new().container(image("img:1")).max_memory_bytes(1)),
         "key_in_environment": refusal(SandboxOptions::new().container(key)),

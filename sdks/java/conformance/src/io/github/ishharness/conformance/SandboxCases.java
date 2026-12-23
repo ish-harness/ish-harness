@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.Agent;
+import io.github.ishharness.AgentSession;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxBackend;
 import io.github.ishharness.SandboxBackendOptions;
@@ -164,9 +165,30 @@ final class SandboxCases {
     return failure(() -> new Sandbox(options.withContainer(container)));
   }
 
+  /** The folder of a session is mounted in its container, and its sandbox option has the one value of that. */
+  private static ObjectNode containerSession() throws java.io.IOException {
+    java.nio.file.Path folder = java.nio.file.Files.createTempDirectory("ish-container-session-");
+    ContainerOptions container = new ContainerOptions().withImage("img:1").withEngine(ContainerEngine.PODMAN).withMountWorkspace(true);
+    try (Sandbox sandbox = new Sandbox(new SandboxOptions().withContainer(container))) {
+      Agent agent = new Agent().withSandbox(sandbox).withModelHandler((request, chunks) -> new ModelResponse().withContent("done"));
+      ObjectNode refused = failure(() -> agent.startSession(new SessionStartRequest().withCwd(folder.toString()).withSandbox(SandboxMode.OFF)));
+      try (AgentSession session = agent.startSession(new SessionStartRequest().withCwd(folder.toString()).withSandbox(SandboxMode.CONTAINER))) {
+        SandboxState state = session.info().getSandbox();
+        ObjectNode out = obj().put("mode", state.getMode().toString()).put("files", state.getFiles().toString()).put("network", state.getNetwork().toString())
+            .put("backend", state.getBackend().toString()).put("write_roots", state.getWriteRoots().size());
+        out.set("refused", refused.get("code"));
+        return out;
+      }
+    } finally {
+      java.nio.file.Files.deleteIfExists(folder);
+    }
+  }
+
   /** What a container is refused for before any engine is asked. */
-  static JsonNode containerOptions(JsonNode testCase) {
+  static JsonNode containerOptions(JsonNode testCase) throws java.io.IOException {
     ObjectNode out = obj();
+    out.set("shared_workspace", refusal(new ContainerOptions().withImage("img:1").withScope(SandboxScope.SHARED).withMountWorkspace(true), new SandboxOptions()));
+    out.set("session", containerSession());
     out.set("with_root_dir", refusal(new ContainerOptions().withImage("img:1"), new SandboxOptions().withRootDir("/x")));
     out.set("with_folder_limit", refusal(new ContainerOptions().withImage("img:1"), new SandboxOptions().withMaxMemoryBytes(1L)));
     out.set("key_in_environment", refusal(new ContainerOptions().withImage("img:1").withEnvironment(Map.of("OPENAI_API_KEY", "x")), new SandboxOptions()));

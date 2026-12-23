@@ -18,6 +18,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import socket
 import tempfile
 import threading
@@ -2486,7 +2487,24 @@ def _simple_sandbox_container_options(_test_case: dict) -> dict:
     def refusal(**options: Any) -> dict:
         return _sandbox_failure(lambda: Sandbox(**options))
 
+    def session() -> dict:
+        """The folder of a session is mounted in its container, and its sandbox option has the one value of that."""
+        folder = tempfile.mkdtemp(prefix="ish-container-session-")
+        try:
+            container = {"image": "img:1", "engine": "podman", "mount_workspace": True}
+            with Sandbox(container=container) as sandbox:
+                agent = Agent(model_handler=lambda _request: {"content": "done"}, sandbox=sandbox)
+                refused = _sandbox_failure(lambda: agent.start_session(cwd=folder, sandbox="off"))
+                with agent.start_session(cwd=folder, sandbox="container") as session:
+                    state = session.info().sandbox
+                    return {"refused": refused["code"], "mode": state.mode, "files": state.files, "network": state.network,
+                            "backend": state.backend, "write_roots": len(state.write_roots)}
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     return {
+        "shared_workspace": refusal(container={"image": "img:1", "scope": "shared", "mount_workspace": True}),
+        "session": session(),
         "with_root_dir": refusal(container={"image": "img:1"}, root_dir="/x"),
         "with_folder_limit": refusal(container={"image": "img:1"}, max_memory_bytes=1),
         "key_in_environment": refusal(container={"image": "img:1", "environment": {"OPENAI_API_KEY": "x"}}),

@@ -258,6 +258,10 @@ The container starts with the first command or file. It has no network unless `n
 that `environment` does not name. The image needs a POSIX shell and the usual small programs. Each session has a container of its own; `scope="shared"` uses one for all.
 `Sandbox.close()` removes the containers.
 
+With `mount_workspace=True` a session works in the folders of the machine it was given: `agent.start_session(cwd="/home/me/project")` mounts that folder, and each of
+`additional_folders`, at its own path for the commands to change. Without it `cwd` is a path inside. The folders are fixed while the session is open, and a fork has a container of
+its own: files outside the mounts are not copied, which its model is told.
+
 `SandboxBackend` takes three functions of the application and, when wanted, `close_session`:
 
 ```python
@@ -297,7 +301,7 @@ What to know before you rely on it:
 - The agent loop, the model calls and the keys stay in the application's process. The application's own tools, MCP servers and hooks act on the machine, not in the sandbox.
 - Nothing falls back to the machine. Without an engine, or when a function raises `SandboxUnavailableError`, the run ends with `sandbox_unavailable`; `sandbox_gone` says that a sandbox was lost with its files.
 - Put no secret into a sandbox: a command in it can read it, and send it when there is a network. A sandbox does not stop prompt injection; it limits what an injected command reaches.
-- With a writable mount, commands can change and delete what is in that folder.
+- With a writable mount, commands can change and delete what is in that folder. `session.info().sandbox.write_roots` lists those folders.
 - The boundary is the container engine's or the application's provider's. ish does not test attempts to break out of it.
 - `Sandbox.upload_files` and `Sandbox.download_files` take absolute paths of the sandbox. `kernel_isolation`, `max_memory_bytes` and the other limits of a folder are refused with `invalid_argument`.
 

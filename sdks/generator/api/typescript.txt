@@ -1273,8 +1273,11 @@ index.types: ConfigOption.value_type: ConfigValueType
 index.types: ConfigValueType.readonly BOOL: "bool"
 index.types: ConfigValueType.readonly ENUM: "enum"
 index.types: ConfigValueType.readonly STRING: "string"
+index.types: ConfinementBackend.readonly APP: "app"
+index.types: ConfinementBackend.readonly DOCKER: "docker"
 index.types: ConfinementBackend.readonly LANDLOCK: "landlock"
 index.types: ConfinementBackend.readonly NONE: "none"
+index.types: ConfinementBackend.readonly PODMAN: "podman"
 index.types: ConfinementBackend.readonly SEATBELT: "seatbelt"
 index.types: ConnectionMode.readonly CLOSE: "close"
 index.types: ConnectionMode.readonly KEEP_ALIVE: "keep-alive"
@@ -1287,6 +1290,7 @@ index.types: ContainerOptions.idle_timeout?: number
 index.types: ContainerOptions.image: string
 index.types: ContainerOptions.max_processes?: number | bigint
 index.types: ContainerOptions.memory_bytes?: number | bigint
+index.types: ContainerOptions.mount_workspace?: boolean
 index.types: ContainerOptions.mounts?: SandboxMount[]
 index.types: ContainerOptions.network?: boolean
 index.types: ContainerOptions.scope?: SandboxScope
@@ -2118,6 +2122,7 @@ index.types: FileEdit.old_string: string
 index.types: FilesChanged.files: FileChange[]
 index.types: FilesChanged.truncated: boolean
 index.types: FilesChanged.turn_id: string
+index.types: FilesConfinement.readonly DELEGATED: "delegated"
 index.types: FilesConfinement.readonly ENFORCED: "enforced"
 index.types: FilesConfinement.readonly NOT_ENFORCED: "not_enforced"
 index.types: FilesConfinement.readonly OFF: "off"
@@ -2135,6 +2140,8 @@ index.types: FolderTrust.state: TrustState
 index.types: FoldersChanged.cwd?: string
 index.types: FoldersChanged.excluded: string[]
 index.types: FoldersChanged.folders: WorkspaceFolder[]
+index.types: ForkedFiles.readonly SANDBOX_NOT_COPIED: "sandbox_not_copied"
+index.types: ForkedFiles.readonly UNCHANGED: "unchanged"
 index.types: FunctionSignature.doc?: string
 index.types: FunctionSignature.extra?: Record<string, unknown>
 index.types: FunctionSignature.name?: string
@@ -2941,6 +2948,7 @@ index.types: ModelUsage.total_tokens: number | bigint
 index.types: NameValue.name: string
 index.types: NameValue.value: string
 index.types: NetworkConfinement.readonly ALLOWED: "allowed"
+index.types: NetworkConfinement.readonly DELEGATED: "delegated"
 index.types: NetworkConfinement.readonly ENFORCED: "enforced"
 index.types: NetworkConfinement.readonly NOT_ENFORCED: "not_enforced"
 index.types: NetworkConfinement.readonly OFF: "off"
@@ -3799,6 +3807,9 @@ index.types: SandboxLimit.readonly PROCESSES_REACHABLE: "processes_reachable"
 index.types: SandboxLimit.readonly UNIX_SOCKETS_REACHABLE: "unix_sockets_reachable"
 index.types: SandboxLsRequest.path?: string
 index.types: SandboxLsResponse.output: string
+index.types: SandboxMode.readonly APP: "app"
+index.types: SandboxMode.readonly CONTAINER: "container"
+index.types: SandboxMode.readonly CONTAINER_NETWORK: "container_network"
 index.types: SandboxMode.readonly OFF: "off"
 index.types: SandboxMode.readonly WORKSPACE: "workspace"
 index.types: SandboxMode.readonly WORKSPACE_NETWORK: "workspace_network"
@@ -4166,7 +4177,7 @@ index.types: SessionEventsAdvanceResponse.sequence?: number | bigint
 index.types: SessionEventsRequest.after_sequence?: number | bigint
 index.types: SessionEventsResponse.stream: string
 index.types: SessionForkRequest.checkpoint_id?: string
-index.types: SessionForkResponse.files: string
+index.types: SessionForkResponse.files: ForkedFiles
 index.types: SessionForkResponse.last_sequence: number | bigint
 index.types: SessionForkResponse.session_id: string
 index.types: SessionForkResponse.title?: string
@@ -5108,6 +5119,7 @@ index.types: WorkflowStepKeyRequest.step_name: string
 index.types: WorkflowStepKeyResponse.step_key: string
 index.types: WorkflowSummary.step_count: number | bigint
 index.types: WorkflowSummary.workflow_id: string
+index.types: WorkspaceFolder.host_path?: string
 index.types: WorkspaceFolder.path: string
 index.types: WorkspaceFolder.state: FolderPresence
 index.types: export interface A2aClearRequest
@@ -6453,7 +6465,7 @@ index.types: export type CompareOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "
 index.types: export type Condition = ConditionAll | ConditionAny | ConditionNot | ConditionCompare | ConditionUnary
 index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not" | (string & {})
 index.types: export type ConfigValueType = "enum" | "bool" | "string" | (string & {})
-index.types: export type ConfinementBackend = "seatbelt" | "landlock" | "none" | (string & {})
+index.types: export type ConfinementBackend = "seatbelt" | "landlock" | "docker" | "podman" | "app" | "none" | (string & {})
 index.types: export type ConnectionMode = "close" | "keep-alive" | (string & {})
 index.types: export type ContainerEngine = "docker" | "podman" | (string & {})
 index.types: export type ContentPart = TextPart | ImagePart | ReasoningPart
@@ -6465,8 +6477,9 @@ index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | (str
 index.types: export type DriftPolicy = "warn" | "ignore" | "raise" | (string & {})
 index.types: export type EnqueuedState = "waiting" | "started" | (string & {})
 index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
-index.types: export type FilesConfinement = "enforced" | "not_enforced" | "off" | (string & {})
+index.types: export type FilesConfinement = "enforced" | "not_enforced" | "off" | "delegated" | (string & {})
 index.types: export type FolderPresence = "present" | "missing" | (string & {})
+index.types: export type ForkedFiles = "unchanged" | "sandbox_not_copied" | (string & {})
 index.types: export type GraphRunStatus = "completed" | "pending_approval" | (string & {})
 index.types: export type GuardReason = "cycle" | "depth" | (string & {})
 index.types: export type GuardrailErrorType = "security_policy" | "content_policy" | (string & {})
@@ -6498,7 +6511,7 @@ index.types: export type MessageDelivery = "queue" | "steer" | (string & {})
 index.types: export type ModeReason = "set" | "plan_approved" | (string & {})
 index.types: export type ModelArgumentField = "model" | "speculative_draft_model" | "model_provider" | "draft_model_provider" | (string & {})
 index.types: export type ModelProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini" | "openai_compatible" | (string & {})
-index.types: export type NetworkConfinement = "enforced" | "not_enforced" | "allowed" | "off" | (string & {})
+index.types: export type NetworkConfinement = "enforced" | "not_enforced" | "allowed" | "off" | "delegated" | (string & {})
 index.types: export type NodeKind = "step" | "map_fan_out" | (string & {})
 index.types: export type ObservedEntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
 index.types: export type ObservedEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error" | (string & {})
@@ -6544,7 +6557,7 @@ index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" 
 index.types: export type SandboxFileProblem = "file_not_found" | "is_directory" | "permission_denied" | "invalid_path" | "failed" | (string & {})
 index.types: export type SandboxFunction = "execute" | "upload_files" | "download_files" | "close" | (string & {})
 index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | (string & {})
-index.types: export type SandboxMode = "workspace" | "workspace_network" | "off" | (string & {})
+index.types: export type SandboxMode = "workspace" | "workspace_network" | "off" | "container" | "container_network" | "app" | (string & {})
 index.types: export type SandboxReason = "unsupported_platform" | "no_backend" | "network_filter_missing" | "probe_failed" | (string & {})
 index.types: export type SandboxScope = "session" | "shared" | (string & {})
 index.types: export type SearchMatchKind = "title" | "prompt" | "reply" | (string & {})

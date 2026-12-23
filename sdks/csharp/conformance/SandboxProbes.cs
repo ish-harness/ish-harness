@@ -113,6 +113,33 @@ internal static class SandboxProbes
         return output;
     }
 
+    /// <summary>The folder of a session is mounted in its container, and its sandbox option has the one value of that.</summary>
+    private static JsonObject ContainerSession()
+    {
+        var folder = Directory.CreateTempSubdirectory("ish-container-session-").FullName;
+        try
+        {
+            using var sandbox = new Sandbox(container: new ContainerOptions { Image = "img:1", Engine = ContainerEngine.Podman, MountWorkspace = true });
+            var agent = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }, sandbox: sandbox);
+            var refused = Failure(() => _ = agent.StartSession(cwd: folder, sandbox: SandboxMode.Off));
+            using var session = agent.StartSession(cwd: folder, sandbox: SandboxMode.Container);
+            var state = session.Info().Sandbox;
+            return new JsonObject
+            {
+                ["refused"] = refused["code"]?.DeepClone(),
+                ["mode"] = state.Mode.ToString(),
+                ["files"] = state.Files.ToString(),
+                ["network"] = state.Network.ToString(),
+                ["backend"] = state.Backend.ToString(),
+                ["write_roots"] = state.WriteRoots.Count,
+            };
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>What a container is refused for before any engine is asked.</summary>
     public static JsonNode SandboxContainerOptions(JsonNode? testCase)
     {
@@ -120,6 +147,8 @@ internal static class SandboxProbes
             Failure(() => _ = new Sandbox(container: container, rootDir: rootDir, maxMemoryBytes: maxMemoryBytes));
 
         return Js.Obj(
+            ("shared_workspace", Refusal(new ContainerOptions { Image = "img:1", Scope = SandboxScope.Shared, MountWorkspace = true })),
+            ("session", ContainerSession()),
             ("with_root_dir", Refusal(new ContainerOptions { Image = "img:1" }, rootDir: "/x")),
             ("with_folder_limit", Refusal(new ContainerOptions { Image = "img:1" }, maxMemoryBytes: 1)),
             ("key_in_environment", Refusal(new ContainerOptions { Image = "img:1", Environment = new Dictionary<string, string> { ["OPENAI_API_KEY"] = "x" } })),

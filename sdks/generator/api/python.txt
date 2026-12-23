@@ -2746,6 +2746,7 @@ ish.types: __all__ FleetSubagentRequest
 ish.types: __all__ FolderPresence
 ish.types: __all__ FolderTrust
 ish.types: __all__ FoldersChanged
+ish.types: __all__ ForkedFiles
 ish.types: __all__ FunctionSignature
 ish.types: __all__ GraphNode
 ish.types: __all__ GraphRunStatus
@@ -5221,6 +5222,7 @@ ish.types: field ContainerOptions.idle_timeout: float | None
 ish.types: field ContainerOptions.image: Required[str]
 ish.types: field ContainerOptions.max_processes: int | None
 ish.types: field ContainerOptions.memory_bytes: int | None
+ish.types: field ContainerOptions.mount_workspace: bool | None
 ish.types: field ContainerOptions.mounts: list[SandboxMount] | None
 ish.types: field ContainerOptions.network: bool | None
 ish.types: field ContainerOptions.scope: SandboxScope | None
@@ -7696,7 +7698,7 @@ ish.types: field SessionEventsAdvanceResponse.sequence: int | None = None
 ish.types: field SessionEventsRequest.after_sequence: int
 ish.types: field SessionEventsResponse.stream: str
 ish.types: field SessionForkRequest.checkpoint_id: str
-ish.types: field SessionForkResponse.files: str
+ish.types: field SessionForkResponse.files: ForkedFiles
 ish.types: field SessionForkResponse.last_sequence: int
 ish.types: field SessionForkResponse.session_id: str
 ish.types: field SessionForkResponse.title: str | None = None
@@ -8511,6 +8513,7 @@ ish.types: field WorkflowStepKeyRequest.step_name: Required[str]
 ish.types: field WorkflowStepKeyResponse.step_key: str
 ish.types: field WorkflowSummary.step_count: int
 ish.types: field WorkflowSummary.workflow_id: str
+ish.types: field WorkspaceFolder.host_path: str | None = None
 ish.types: field WorkspaceFolder.path: str
 ish.types: field WorkspaceFolder.state: FolderPresence
 ish.types: field _A2aCreateRequestOptions.max_bytes: int
@@ -9229,7 +9232,7 @@ ish.types: name CompareOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 
 ish.types: name Condition
 ish.types: name ConditionOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'starts_with', 'exists', 'is_empty', 'all', 'any', 'not']
 ish.types: name ConfigValueType = Literal['enum', 'bool', 'string']
-ish.types: name ConfinementBackend = Literal['seatbelt', 'landlock', 'none']
+ish.types: name ConfinementBackend = Literal['seatbelt', 'landlock', 'docker', 'podman', 'app', 'none']
 ish.types: name ConnectionMode = Literal['close', 'keep-alive']
 ish.types: name ContainerEngine = Literal['docker', 'podman']
 ish.types: name ContentPart
@@ -9241,8 +9244,9 @@ ish.types: name DiffOmitted = Literal['too_large', 'binary', 'cleared']
 ish.types: name DriftPolicy = Literal['warn', 'ignore', 'raise']
 ish.types: name EnqueuedState = Literal['waiting', 'started']
 ish.types: name EntityType = Literal['agent', 'model', 'tool', 'subagent', 'workflow']
-ish.types: name FilesConfinement = Literal['enforced', 'not_enforced', 'off']
+ish.types: name FilesConfinement = Literal['enforced', 'not_enforced', 'off', 'delegated']
 ish.types: name FolderPresence = Literal['present', 'missing']
+ish.types: name ForkedFiles = Literal['unchanged', 'sandbox_not_copied']
 ish.types: name GraphRunStatus = Literal['completed', 'pending_approval']
 ish.types: name GuardReason = Literal['cycle', 'depth']
 ish.types: name GuardrailErrorType = Literal['security_policy', 'content_policy']
@@ -9274,7 +9278,7 @@ ish.types: name MessageDelivery = Literal['queue', 'steer']
 ish.types: name ModeReason = Literal['set', 'plan_approved']
 ish.types: name ModelArgumentField = Literal['model', 'speculative_draft_model', 'model_provider', 'draft_model_provider']
 ish.types: name ModelProviderKind = Literal['openai_chat', 'openai_responses', 'anthropic', 'gemini', 'openai_compatible']
-ish.types: name NetworkConfinement = Literal['enforced', 'not_enforced', 'allowed', 'off']
+ish.types: name NetworkConfinement = Literal['enforced', 'not_enforced', 'allowed', 'off', 'delegated']
 ish.types: name NodeKind = Literal['step', 'map_fan_out']
 ish.types: name ObservedEntityType = Literal['agent', 'model', 'tool', 'subagent', 'workflow']
 ish.types: name ObservedEvent = Literal['before_model', 'after_model', 'model_error', 'model_chunk', 'before_tool', 'after_tool', 'tool_error']
@@ -9320,7 +9324,7 @@ ish.types: name SafetyKind = Literal['output_not_contains', 'tool_not_called', '
 ish.types: name SandboxFileProblem = Literal['file_not_found', 'is_directory', 'permission_denied', 'invalid_path', 'failed']
 ish.types: name SandboxFunction = Literal['execute', 'upload_files', 'download_files', 'close']
 ish.types: name SandboxLimit = Literal['hook_programs_writable', 'git_config_writable', 'credentials_readable', 'keys_readable', 'unix_sockets_reachable', 'io_uring_reachable', 'file_metadata_writable', 'processes_reachable']
-ish.types: name SandboxMode = Literal['workspace', 'workspace_network', 'off']
+ish.types: name SandboxMode = Literal['workspace', 'workspace_network', 'off', 'container', 'container_network', 'app']
 ish.types: name SandboxReason = Literal['unsupported_platform', 'no_backend', 'network_filter_missing', 'probe_failed']
 ish.types: name SandboxScope = Literal['session', 'shared']
 ish.types: name SearchMatchKind = Literal['title', 'prompt', 'reply']

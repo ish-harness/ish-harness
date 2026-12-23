@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -216,6 +217,38 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	return out, nil
 }
 
+// containerSession: the folder of a session is mounted in its container, and its sandbox option has the one value of that.
+func containerSession() (map[string]any, error) {
+	folder, err := os.MkdirTemp("", "ish-container-session-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(folder)
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{Container: &types.ContainerOptions{Image: "img:1", Engine: types.ContainerEnginePodman, MountWorkspace: true}})
+	if err != nil {
+		return nil, err
+	}
+	defer sandbox.Close()
+	agent := ish.Agent{Sandbox: sandbox, ModelHandler: func(types.HostModelRequest, *types.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{Content: new("done")}, nil
+	}}
+	_, refused := agent.StartSessionWith(types.AgentSessionOptions{Cwd: folder, Sandbox: new(types.SandboxModeOff)})
+	session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: folder, Sandbox: new(types.SandboxModeContainer)})
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	info, err := session.Info()
+	if err != nil {
+		return nil, err
+	}
+	state := info.Sandbox
+	return map[string]any{
+		"refused": sandboxFailure(refused)["code"], "mode": state.Mode, "files": state.Files, "network": state.Network,
+		"backend": state.Backend, "write_roots": len(state.WriteRoots),
+	}, nil
+}
+
 // simpleSandboxContainerOptions: what a container is refused for before any engine is asked.
 func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	refusal := func(options ish.SandboxOptions, container types.ContainerOptions) map[string]any {
@@ -223,7 +256,13 @@ func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]a
 		_, err := ish.NewSandbox(options)
 		return sandboxFailure(err)
 	}
+	session, err := containerSession()
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
+		"shared_workspace":     refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: types.SandboxScopeShared, MountWorkspace: true}),
+		"session":              session,
 		"with_root_dir":        refusal(ish.SandboxOptions{RootDir: new("/x")}, types.ContainerOptions{Image: "img:1"}),
 		"with_folder_limit":    refusal(ish.SandboxOptions{MaxMemoryBytes: new(1)}, types.ContainerOptions{Image: "img:1"}),
 		"key_in_environment":   refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Environment: map[string]string{"OPENAI_API_KEY": "x"}}),

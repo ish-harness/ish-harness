@@ -2724,8 +2724,11 @@ Types.g/ConfinementBackend: public override string ToString()
 Types.g/ConfinementBackend: public static bool operator !=(ConfinementBackend left, ConfinementBackend right)
 Types.g/ConfinementBackend: public static bool operator ==(ConfinementBackend left, ConfinementBackend right)
 Types.g/ConfinementBackend: public static implicit operator ConfinementBackend(string value)
+Types.g/ConfinementBackend: public static readonly ConfinementBackend App
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Docker
 Types.g/ConfinementBackend: public static readonly ConfinementBackend Landlock
 Types.g/ConfinementBackend: public static readonly ConfinementBackend None
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Podman
 Types.g/ConfinementBackend: public static readonly ConfinementBackend Seatbelt
 Types.g/ConfinementBackend: public string Value { get; }
 Types.g/ConnectionMode: public ConnectionMode(string value)
@@ -2754,6 +2757,7 @@ Types.g/ContainerOptions: public IReadOnlyDictionary<string, string>? Environmen
 Types.g/ContainerOptions: public IReadOnlyList<Ish.Harness.Types.SandboxMount>? Mounts { get; set; }
 Types.g/ContainerOptions: public Ish.Harness.Types.ContainerEngine? Engine { get; set; }
 Types.g/ContainerOptions: public Ish.Harness.Types.SandboxScope? Scope { get; set; }
+Types.g/ContainerOptions: public bool? MountWorkspace { get; set; }
 Types.g/ContainerOptions: public bool? Network { get; set; }
 Types.g/ContainerOptions: public double? Cpus { get; set; }
 Types.g/ContainerOptions: public double? IdleTimeout { get; set; }
@@ -3671,6 +3675,7 @@ Types.g/FilesConfinement: public override string ToString()
 Types.g/FilesConfinement: public static bool operator !=(FilesConfinement left, FilesConfinement right)
 Types.g/FilesConfinement: public static bool operator ==(FilesConfinement left, FilesConfinement right)
 Types.g/FilesConfinement: public static implicit operator FilesConfinement(string value)
+Types.g/FilesConfinement: public static readonly FilesConfinement Delegated
 Types.g/FilesConfinement: public static readonly FilesConfinement Enforced
 Types.g/FilesConfinement: public static readonly FilesConfinement NotEnforced
 Types.g/FilesConfinement: public static readonly FilesConfinement Off
@@ -3698,6 +3703,17 @@ Types.g/FolderTrust: public string? Error { get; set; }
 Types.g/FoldersChanged: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
 Types.g/FoldersChanged: public IReadOnlyList<string> Excluded { get; set; } = default!
 Types.g/FoldersChanged: public string? Cwd { get; set; }
+Types.g/ForkedFiles: public ForkedFiles(string value)
+Types.g/ForkedFiles: public bool Equals(ForkedFiles other)
+Types.g/ForkedFiles: public override bool Equals(object? obj)
+Types.g/ForkedFiles: public override int GetHashCode()
+Types.g/ForkedFiles: public override string ToString()
+Types.g/ForkedFiles: public static bool operator !=(ForkedFiles left, ForkedFiles right)
+Types.g/ForkedFiles: public static bool operator ==(ForkedFiles left, ForkedFiles right)
+Types.g/ForkedFiles: public static implicit operator ForkedFiles(string value)
+Types.g/ForkedFiles: public static readonly ForkedFiles SandboxNotCopied
+Types.g/ForkedFiles: public static readonly ForkedFiles Unchanged
+Types.g/ForkedFiles: public string Value { get; }
 Types.g/FunctionSignature: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/FunctionSignature: public IReadOnlyList<Ish.Harness.Types.SignatureParameter>? Parameters { get; set; }
 Types.g/FunctionSignature: public string? Doc { get; set; }
@@ -4807,6 +4823,7 @@ Types.g/NetworkConfinement: public static bool operator !=(NetworkConfinement le
 Types.g/NetworkConfinement: public static bool operator ==(NetworkConfinement left, NetworkConfinement right)
 Types.g/NetworkConfinement: public static implicit operator NetworkConfinement(string value)
 Types.g/NetworkConfinement: public static readonly NetworkConfinement Allowed
+Types.g/NetworkConfinement: public static readonly NetworkConfinement Delegated
 Types.g/NetworkConfinement: public static readonly NetworkConfinement Enforced
 Types.g/NetworkConfinement: public static readonly NetworkConfinement NotEnforced
 Types.g/NetworkConfinement: public static readonly NetworkConfinement Off
@@ -6089,6 +6106,9 @@ Types.g/SandboxMode: public override string ToString()
 Types.g/SandboxMode: public static bool operator !=(SandboxMode left, SandboxMode right)
 Types.g/SandboxMode: public static bool operator ==(SandboxMode left, SandboxMode right)
 Types.g/SandboxMode: public static implicit operator SandboxMode(string value)
+Types.g/SandboxMode: public static readonly SandboxMode App
+Types.g/SandboxMode: public static readonly SandboxMode Container
+Types.g/SandboxMode: public static readonly SandboxMode ContainerNetwork
 Types.g/SandboxMode: public static readonly SandboxMode Off
 Types.g/SandboxMode: public static readonly SandboxMode Workspace
 Types.g/SandboxMode: public static readonly SandboxMode WorkspaceNetwork
@@ -6503,8 +6523,8 @@ Types.g/SessionEventsAdvanceResponse: public long? Sequence { get; set; }
 Types.g/SessionEventsRequest: public long? AfterSequence { get; set; }
 Types.g/SessionEventsResponse: public string Stream { get; set; } = default!
 Types.g/SessionForkRequest: public string? CheckpointId { get; set; }
+Types.g/SessionForkResponse: public Ish.Harness.Types.ForkedFiles Files { get; set; } = default!
 Types.g/SessionForkResponse: public long LastSequence { get; set; }
-Types.g/SessionForkResponse: public string Files { get; set; } = default!
 Types.g/SessionForkResponse: public string SessionId { get; set; } = default!
 Types.g/SessionForkResponse: public string? Title { get; set; }
 Types.g/SessionForked: public string FromSessionId { get; set; } = default!
@@ -7765,6 +7785,7 @@ Types.g/WorkflowSummary: public long StepCount { get; set; }
 Types.g/WorkflowSummary: public string WorkflowId { get; set; } = default!
 Types.g/WorkspaceFolder: public Ish.Harness.Types.FolderPresence State { get; set; } = default!
 Types.g/WorkspaceFolder: public string Path { get; set; } = default!
+Types.g/WorkspaceFolder: public string? HostPath { get; set; }
 Types.g: public abstract record Condition
 Types.g: public abstract record ContentPart
 Types.g: public abstract record StorageRequest
@@ -7802,6 +7823,7 @@ Types.g: public readonly struct EnqueuedState : IEquatable<EnqueuedState>
 Types.g: public readonly struct EntityType : IEquatable<EntityType>
 Types.g: public readonly struct FilesConfinement : IEquatable<FilesConfinement>
 Types.g: public readonly struct FolderPresence : IEquatable<FolderPresence>
+Types.g: public readonly struct ForkedFiles : IEquatable<ForkedFiles>
 Types.g: public readonly struct GraphRunStatus : IEquatable<GraphRunStatus>
 Types.g: public readonly struct GuardReason : IEquatable<GuardReason>
 Types.g: public readonly struct GuardrailErrorType : IEquatable<GuardrailErrorType>

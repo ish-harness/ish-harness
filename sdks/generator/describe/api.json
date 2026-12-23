@@ -53998,6 +53998,18 @@
      "render": "plain"
     },
     {
+     "key": "mount_workspace",
+     "name": "mount_workspace",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Whether a session's `cwd` and additional folders are folders of this machine, mounted at their own paths (on Windows `C:\\a\\b` as `/c/a/b`) for the session to change; with `read_only` to read. A linked git worktree brings the git folder it shares. Only with the scope `session`. Default: false, and `cwd` is a path inside.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "working_dir",
      "name": "working_dir",
      "type": {
@@ -60768,9 +60780,21 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The folder's absolute path.",
+     "doc": "The folder's absolute path, as the session's tools name it.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "host_path",
+     "name": "host_path",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The folder of this machine that `path` is in the session's sandbox; absent where both have the same name.",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "state",
@@ -63664,12 +63688,12 @@
      "key": "files",
      "name": "files",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "ForkedFiles"
      },
      "required": true,
      "nullable": false,
-     "doc": "Always `unchanged`: a fork does not touch the files on disk.",
-     "const": "unchanged",
+     "doc": "unchanged: a fork does not touch the files on disk, and both sessions work in them; sandbox_not_copied: the new session has a sandbox of its own, without the other one's files. Mounted folders are the same in both.",
      "plain": false,
      "render": "required"
     }
@@ -63687,6 +63711,22 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "ForkedFiles": {
+   "kind": "enum",
+   "name": "ForkedFiles",
+   "doc": "unchanged: a fork does not touch the files on disk, and both sessions work in them; sandbox_not_copied: the new session has a sandbox of its own, without the other one's files. Mounted folders are the same in both.",
+   "values": [
+    {
+     "name": "unchanged",
+     "value": "unchanged"
+    },
+    {
+     "name": "sandbox_not_copied",
+     "value": "sandbox_not_copied"
+    }
+   ],
    "public": true
   },
   "SessionHistoryRequest": {
@@ -65684,7 +65724,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
+     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value.",
      "plain": false,
      "render": "required"
     },
@@ -65697,7 +65737,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for.",
+     "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
      "plain": false,
      "render": "required"
     },
@@ -65710,7 +65750,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined.",
+     "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
      "plain": false,
      "render": "required"
     },
@@ -65723,7 +65763,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing.",
+     "doc": "What confines the commands: seatbelt (macOS), landlock (Linux), the container engine docker or podman, the application's own sandbox (app), or nothing.",
      "plain": false,
      "render": "required"
     },
@@ -65791,7 +65831,7 @@
   "SandboxMode": {
    "kind": "enum",
    "name": "SandboxMode",
-   "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
+   "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value.",
    "values": [
     {
      "name": "workspace",
@@ -65804,6 +65844,18 @@
     {
      "name": "off",
      "value": "off"
+    },
+    {
+     "name": "container",
+     "value": "container"
+    },
+    {
+     "name": "container_network",
+     "value": "container_network"
+    },
+    {
+     "name": "app",
+     "value": "app"
     }
    ],
    "public": true
@@ -65811,7 +65863,7 @@
   "FilesConfinement": {
    "kind": "enum",
    "name": "FilesConfinement",
-   "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for.",
+   "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
    "values": [
     {
      "name": "enforced",
@@ -65824,6 +65876,10 @@
     {
      "name": "off",
      "value": "off"
+    },
+    {
+     "name": "delegated",
+     "value": "delegated"
     }
    ],
    "public": true
@@ -65831,7 +65887,7 @@
   "NetworkConfinement": {
    "kind": "enum",
    "name": "NetworkConfinement",
-   "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined.",
+   "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
    "values": [
     {
      "name": "enforced",
@@ -65848,6 +65904,10 @@
     {
      "name": "off",
      "value": "off"
+    },
+    {
+     "name": "delegated",
+     "value": "delegated"
     }
    ],
    "public": true
@@ -65855,7 +65915,7 @@
   "ConfinementBackend": {
    "kind": "enum",
    "name": "ConfinementBackend",
-   "doc": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing.",
+   "doc": "What confines the commands: seatbelt (macOS), landlock (Linux), the container engine docker or podman, the application's own sandbox (app), or nothing.",
    "values": [
     {
      "name": "seatbelt",
@@ -65864,6 +65924,18 @@
     {
      "name": "landlock",
      "value": "landlock"
+    },
+    {
+     "name": "docker",
+     "value": "docker"
+    },
+    {
+     "name": "podman",
+     "value": "podman"
+    },
+    {
+     "name": "app",
+     "value": "app"
     },
     {
      "name": "none",
@@ -66531,7 +66603,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
+     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value.",
      "plain": false,
      "render": "required"
     }
@@ -67200,7 +67272,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the stored value stays.",
+     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the stored value stays.",
      "plain": false,
      "render": "optional"
     }
@@ -70412,7 +70484,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the value of the settings files, else workspace.",
+     "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the value of the settings files, else workspace.",
      "plain": false,
      "render": "optional"
     }
@@ -83847,7 +83919,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for.",
+     "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
      "plain": false,
      "render": "required"
     },
@@ -83860,7 +83932,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined.",
+     "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried.",
      "plain": false,
      "render": "required"
     }
@@ -108681,7 +108753,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the value of the settings files, else workspace.",
+        "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the value of the settings files, else workspace.",
         "plain": false,
         "positional": false,
         "wire_parent": "options",
@@ -108852,7 +108924,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the stored value stays.",
+        "doc": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the stored value stays.",
         "plain": false,
         "positional": false,
         "render": "optional"
@@ -145369,6 +145441,7 @@
    "FolderPresence",
    "FolderTrust",
    "FoldersChanged",
+   "ForkedFiles",
    "FunctionSignature",
    "GraphNode",
    "GraphRunStatus",

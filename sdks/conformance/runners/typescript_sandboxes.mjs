@@ -2,6 +2,9 @@
 // for before any engine is asked. Each returns one `<kind>_results` object observed through the public surface.
 import * as ish from "../../typescript/dist/index.js";
 import * as errors from "../../typescript/dist/errors.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** An application's sandbox without a machine behind it: files in a map, and commands answered as a shell would answer the text ish sends (its
  * closing marks carry the id of the call). */
@@ -86,10 +89,29 @@ export async function sandbox_backend() {
   return out;
 }
 
+/** The folder of a session is mounted in its container, and its sandbox option has the one value of that. */
+async function containerSession() {
+  const cwd = mkdtempSync(join(tmpdir(), "ish-container-session-"));
+  const sandbox = new ish.Sandbox({ container: { image: "img:1", engine: "podman", mount_workspace: true } });
+  try {
+    const agent = new ish.Agent({ model_handler: async () => ({ content: "done" }), sandbox });
+    const refused = await failure(() => agent.startSession({ cwd, sandbox: "off" }));
+    const session = await agent.startSessionAsync({ cwd, sandbox: "container" });
+    const { mode, files, network, backend, write_roots } = session.info().sandbox;
+    await session.closeAsync();
+    return { refused: refused.code, mode, files, network, backend, write_roots: write_roots.length };
+  } finally {
+    sandbox.close();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 /** What a container is refused for before any engine is asked. */
 export async function sandbox_container_options() {
   const refusal = (options) => failure(() => new ish.Sandbox(options));
   return {
+    shared_workspace: await refusal({ container: { image: "img:1", scope: "shared", mount_workspace: true } }),
+    session: await containerSession(),
     with_root_dir: await refusal({ container: { image: "img:1" }, root_dir: "/x" }),
     with_folder_limit: await refusal({ container: { image: "img:1" }, max_memory_bytes: 1 }),
     key_in_environment: await refusal({ container: { image: "img:1", environment: { OPENAI_API_KEY: "x" } } }),
