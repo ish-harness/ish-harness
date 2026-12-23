@@ -521,7 +521,7 @@ words! {
 }
 
 words! {
-    SandboxBackend {
+    ConfinementBackend {
         Seatbelt = "seatbelt",
         Landlock = "landlock",
         None = "none",
@@ -558,7 +558,7 @@ pub struct SandboxState {
     pub mode: SandboxMode,
     pub files: FilesConfinement,
     pub network: NetworkConfinement,
-    pub backend: SandboxBackend,
+    pub backend: ConfinementBackend,
     pub write_roots: Vec<String>,
     pub limits: Vec<SandboxLimit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -573,7 +573,7 @@ impl SandboxState {
             mode,
             files: confinement.files,
             network: confinement.network,
-            backend: SandboxBackend::None,
+            backend: ConfinementBackend::None,
             write_roots: Vec::new(),
             limits: Vec::new(),
             reason: (mode != SandboxMode::Off).then_some(reason),

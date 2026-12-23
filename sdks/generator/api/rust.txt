@@ -606,6 +606,9 @@ const ish.types.ConditionOperator::STARTS_WITH: ConditionOperator
 const ish.types.ConfigValueType::BOOL: ConfigValueType
 const ish.types.ConfigValueType::ENUM: ConfigValueType
 const ish.types.ConfigValueType::STRING: ConfigValueType
+const ish.types.ConfinementBackend::LANDLOCK: ConfinementBackend
+const ish.types.ConfinementBackend::NONE: ConfinementBackend
+const ish.types.ConfinementBackend::SEATBELT: ConfinementBackend
 const ish.types.ConnectionMode::CLOSE: ConnectionMode
 const ish.types.ConnectionMode::KEEP_ALIVE: ConnectionMode
 const ish.types.ContextToolName::GREP_CONTEXT: ContextToolName
@@ -1015,9 +1018,6 @@ const ish.types.RuleScope::USER_FILE: RuleScope
 const ish.types.SafetyKind::NO_EXECUTION_ERROR: SafetyKind
 const ish.types.SafetyKind::OUTPUT_NOT_CONTAINS: SafetyKind
 const ish.types.SafetyKind::TOOL_NOT_CALLED: SafetyKind
-const ish.types.SandboxBackend::LANDLOCK: SandboxBackend
-const ish.types.SandboxBackend::NONE: SandboxBackend
-const ish.types.SandboxBackend::SEATBELT: SandboxBackend
 const ish.types.SandboxLimit::CREDENTIALS_READABLE: SandboxLimit
 const ish.types.SandboxLimit::FILE_METADATA_WRITABLE: SandboxLimit
 const ish.types.SandboxLimit::GIT_CONFIG_WRITABLE: SandboxLimit
@@ -4611,7 +4611,7 @@ field ish.types.SandboxReadResponse.output: String
 field ish.types.SandboxReadResponse.parts: Option<Vec<ContentPart>>
 field ish.types.SandboxResolveRequest.path: String
 field ish.types.SandboxResolveResponse.path: String
-field ish.types.SandboxState.backend: SandboxBackend
+field ish.types.SandboxState.backend: ConfinementBackend
 field ish.types.SandboxState.files: FilesConfinement
 field ish.types.SandboxState.limits: Vec<SandboxLimit>
 field ish.types.SandboxState.mode: SandboxMode
@@ -7959,6 +7959,7 @@ fn ish.types.ConfigOption::new() -> types.ConfigOption
 fn ish.types.ConfigOption::value(mut self, value: impl Into<Json>) -> types.ConfigOption
 fn ish.types.ConfigOption::value_type(mut self, value: impl Into<ConfigValueType>) -> types.ConfigOption
 fn ish.types.ConfigValueType::as_str(&self) -> &str
+fn ish.types.ConfinementBackend::as_str(&self) -> &str
 fn ish.types.ConnectionMode::as_str(&self) -> &str
 fn ish.types.ContextAgentToolsRequest::agent_name(mut self, value: impl Into<String>) -> types.ContextAgentToolsRequest
 fn ish.types.ContextAgentToolsRequest::blackboard_only(mut self, value: impl Into<bool>) -> types.ContextAgentToolsRequest
@@ -10749,7 +10750,6 @@ fn ish.types.SandboxAssessResponse::isolation_level(mut self, value: impl Into<S
 fn ish.types.SandboxAssessResponse::new() -> types.SandboxAssessResponse
 fn ish.types.SandboxAssessResponse::profile(mut self, value: impl Into<Json>) -> types.SandboxAssessResponse
 fn ish.types.SandboxAssessResponse::unsupported(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SandboxAssessResponse
-fn ish.types.SandboxBackend::as_str(&self) -> &str
 fn ish.types.SandboxBashRequest::command(mut self, value: impl Into<String>) -> types.SandboxBashRequest
 fn ish.types.SandboxBashRequest::cwd(mut self, value: impl Into<String>) -> types.SandboxBashRequest
 fn ish.types.SandboxBashRequest::new() -> types.SandboxBashRequest
@@ -10880,7 +10880,7 @@ fn ish.types.SandboxResolveRequest::new() -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveRequest::path(mut self, value: impl Into<String>) -> types.SandboxResolveRequest
 fn ish.types.SandboxResolveResponse::new() -> types.SandboxResolveResponse
 fn ish.types.SandboxResolveResponse::path(mut self, value: impl Into<String>) -> types.SandboxResolveResponse
-fn ish.types.SandboxState::backend(mut self, value: impl Into<SandboxBackend>) -> types.SandboxState
+fn ish.types.SandboxState::backend(mut self, value: impl Into<ConfinementBackend>) -> types.SandboxState
 fn ish.types.SandboxState::files(mut self, value: impl Into<FilesConfinement>) -> types.SandboxState
 fn ish.types.SandboxState::limits(mut self, value: impl IntoIterator<Item = impl Into<SandboxLimit>>) -> types.SandboxState
 fn ish.types.SandboxState::mode(mut self, value: impl Into<SandboxMode>) -> types.SandboxState
@@ -12758,6 +12758,7 @@ impl ish.types.ConditionalEdges: Default
 impl ish.types.ConfigChanged: Default
 impl ish.types.ConfigOption: Default
 impl ish.types.ConfigValueType: Default
+impl ish.types.ConfinementBackend: Default
 impl ish.types.ConnectionMode: Default
 impl ish.types.ContextAgentToolsRequest: Default
 impl ish.types.ContextAgentToolsResponse: Default
@@ -13522,7 +13523,6 @@ impl ish.types.SafetyCheck: Default
 impl ish.types.SafetyKind: Default
 impl ish.types.SandboxAssessRequest: Default
 impl ish.types.SandboxAssessResponse: Default
-impl ish.types.SandboxBackend: Default
 impl ish.types.SandboxBashRequest: Default
 impl ish.types.SandboxBashResponse: Default
 impl ish.types.SandboxCreateRequest: Default
@@ -14411,6 +14411,7 @@ struct ish.types.ConditionalEdges
 struct ish.types.ConfigChanged
 struct ish.types.ConfigOption
 struct ish.types.ConfigValueType(Cow<'static, str>)
+struct ish.types.ConfinementBackend(Cow<'static, str>)
 struct ish.types.ConnectionMode(Cow<'static, str>)
 struct ish.types.ContextAgentToolsRequest
 struct ish.types.ContextAgentToolsResponse
@@ -15175,7 +15176,6 @@ struct ish.types.SafetyCheck
 struct ish.types.SafetyKind(Cow<'static, str>)
 struct ish.types.SandboxAssessRequest
 struct ish.types.SandboxAssessResponse
-struct ish.types.SandboxBackend(Cow<'static, str>)
 struct ish.types.SandboxBashRequest
 struct ish.types.SandboxBashResponse
 struct ish.types.SandboxCreateRequest
