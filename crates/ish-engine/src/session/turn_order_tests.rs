@@ -796,6 +796,24 @@ async fn a_cancel_keeps_the_waiting_messages() {
 }
 
 #[tokio::test]
+async fn the_next_message_runs_after_a_turn_that_used_up_its_steps() {
+    let model = Script::play(vec![looks("1"), says("two")]);
+    let config = RunnerConfig {
+        max_turns: 1,
+        ..RunnerConfig::default()
+    };
+    let world = World::new(&model, config);
+    let session = world.session().await;
+    let queued = session.clone();
+    model.during(0, move || add(&queued, "next", Delivery::Queue));
+    prompt(&session, "go").await;
+    world.quiet(&session, 2).await;
+    assert!(waiting(&session).is_empty());
+    assert_eq!(session.state.lock().queue.held(), None);
+    assert_eq!(model.seen.lock().len(), 2);
+}
+
+#[tokio::test]
 async fn a_fork_starts_with_no_messages_and_no_cost_of_its_own() {
     let model = Script::play(vec![says("one"), down()]);
     let config = RunnerConfig {

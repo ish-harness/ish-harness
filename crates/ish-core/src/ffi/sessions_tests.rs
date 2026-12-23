@@ -2542,3 +2542,105 @@ fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
     }
     data("handle.close", json!({"handle": persistence}));
 }
+
+/// The answers of the operations that name an item the session does not have: one for each kind.
+/// An operation that is not built yet says so, and that is its answer here.
+pub(super) fn answers_for_missing_items() -> Vec<Value> {
+    let model = Model::new("never asked");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let started = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    );
+    let handle = &started["handle"];
+    let mut answers = Vec::new();
+    for (operation, kind, member, rest) in [
+        (
+            "session.answer_permission",
+            "permission",
+            "request_id",
+            json!({"option_id": "allow_once"}),
+        ),
+        (
+            "session.answer_question",
+            "question",
+            "request_id",
+            json!({"text": "a"}),
+        ),
+        (
+            "session.answer_plan",
+            "plan",
+            "request_id",
+            json!({"decision": "rejected"}),
+        ),
+        (
+            "session.update_queued",
+            "queued_message",
+            "message_id",
+            json!({"delivery": "queue"}),
+        ),
+        (
+            "session.remove_queued",
+            "queued_message",
+            "message_id",
+            json!({}),
+        ),
+        ("session.remove_rule", "rule", "rule_id", json!({})),
+        ("session.remove_folder", "folder", "path", json!({})),
+        (
+            "session.preview_checkpoint",
+            "checkpoint",
+            "checkpoint_id",
+            json!({"restore": "files"}),
+        ),
+        (
+            "session.restore_checkpoint",
+            "checkpoint",
+            "checkpoint_id",
+            json!({"restore": "files"}),
+        ),
+    ] {
+        // a path, so that it is a folder's id too
+        let id = "/no/such/item";
+        let mut payload = rest;
+        payload["handle"] = handle.clone();
+        payload[member] = json!(id);
+        let answer = failure(operation, payload);
+        if answer["details"]["reason"] == "not_built" {
+            assert_eq!(answer["code"], "unavailable", "{operation}: {answer}");
+            answers.push(answer);
+            continue;
+        }
+        assert_eq!(answer["code"], "item_not_found", "{operation}: {answer}");
+        assert_eq!(
+            answer["details"],
+            json!({"kind": kind, "id": id}),
+            "{operation}"
+        );
+        answers.push(answer);
+    }
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+    answers
+}
+
+/// The answer of an agent's HTTP server to a client that asks for what only the host may allow.
+pub(super) fn answer_to_a_client_that_may_not() -> Value {
+    let model = Model::new("never asked");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent(&model, &persistence), "options": {"port": 0}}),
+    );
+    let port = served["port"].as_u64().unwrap();
+    let body = json!({"options": {"sandbox": "off"}});
+    let (status, answer) = plain_request(port, "POST", "/api/sessions", &body);
+    assert_eq!(status, 403, "{answer}");
+    assert_eq!(answer["code"], "forbidden", "{answer}");
+    assert_eq!(answer["details"], json!({"option": "allow_unconfined"}));
+    data("handle.close", json!({"handle": served["handle"]}));
+    data("handle.close", json!({"handle": persistence}));
+    answer
+}

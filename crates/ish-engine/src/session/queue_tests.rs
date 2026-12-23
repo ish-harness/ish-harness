@@ -117,7 +117,7 @@ fn a_message_changed_or_removed_meanwhile_is_not_taken_and_a_taken_one_not_chang
 }
 
 #[test]
-fn only_a_turn_that_finished_lets_the_next_message_run() {
+fn a_turn_that_finished_or_reached_its_limit_lets_the_next_message_run() {
     use StopReason::*;
     for (reason, held) in [
         (EndTurn, None),
@@ -125,8 +125,8 @@ fn only_a_turn_that_finished_lets_the_next_message_run() {
         (Cancelled, Some(HoldReason::Cancelled)),
         (Error, Some(HoldReason::TurnFailed)),
         (Refusal, Some(HoldReason::TurnFailed)),
-        (MaxTurns, Some(HoldReason::TurnFailed)),
-        (LengthError, Some(HoldReason::TurnFailed)),
+        (MaxTurns, None),
+        (LengthError, None),
         (ContextOverflow, Some(HoldReason::TurnFailed)),
         (Interrupted, Some(HoldReason::Reloaded)),
     ] {
