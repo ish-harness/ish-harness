@@ -12,6 +12,13 @@ import json
 from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
 
 class ClassesMixin:
+    @staticmethod
+    def visibility(member: dict) -> str:
+        """An option that holds a function in the form Rust calls is set through its typed setter only."""
+        host = member.get("host") or {}
+        raw = host.get("kind") == "function" and FUNCTIONS[host["signature"]]["handler"] == "ToolHandler"
+        return "pub(crate)" if raw else "pub"
+
     # ---- the description's classes ----
     def class_list(self, internal: bool = False) -> list[dict]:
         return [c for c in self.d["classes"].values() if bool(c.get("internal")) == internal]
@@ -183,7 +190,7 @@ class ClassesMixin:
         out = [doc(c["doc"]), f"#[derive(Clone)]\npub struct {n} {{\n{fields}    held: Arc<Held>,\n{extra}}}\n\n"]
         if opt:
             setters = "".join(self.setter(self.pseudo(c), m, self.shape(self.pseudo(c), m)) for m in opt)
-            ofields = "".join(doc(m.get("doc", ""), "    ") + f"    pub {ident(m['name'])}: {self.shape(self.pseudo(c), m)['ty']},\n" for m in opt)
+            ofields = "".join(doc(m.get("doc", ""), "    ") + f"    {self.visibility(m)} {ident(m['name'])}: {self.shape(self.pseudo(c), m)['ty']},\n" for m in opt)
             out.append(f"/// The optional members of a `{n}`.\n#[derive(Clone, Default)]\npub struct {on} {{\n{ofields}}}\n\n"
                        f"impl {on} {{\n    /// No optional member set.\n    pub fn new() -> {on} {{\n        {on}::default()\n    }}\n\n{setters}}}\n\n"
                        f"impl std::fmt::Debug for {on} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.write_str({json.dumps(on)})\n    }}\n}}\n\n")

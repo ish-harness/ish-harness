@@ -1455,11 +1455,7 @@ field ish.PersistenceOptions.workflow_adapter: bool
 field ish.RemoteAgent.api_key: String
 field ish.RemoteAgent.timeout: Option<f64>
 field ish.RemoteAgent.url: Option<String>
-field ish.SandboxBackendOptions.close: Option<ToolHandler>
-field ish.SandboxBackendOptions.download_files: Option<ToolHandler>
-field ish.SandboxBackendOptions.execute: Option<ToolHandler>
 field ish.SandboxBackendOptions.scope: Option<SandboxScope>
-field ish.SandboxBackendOptions.upload_files: Option<ToolHandler>
 field ish.SandboxBackendOptions.working_dir: String
 field ish.SandboxOptions.backend: Option<SandboxBackend>
 field ish.SandboxOptions.container: Option<ContainerOptions>

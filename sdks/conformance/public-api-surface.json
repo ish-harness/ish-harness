@@ -1,5 +1,5 @@
 {
-  "api_item_count": 73387,
+  "api_item_count": 73383,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
   "public_member_count": 36666,
   "public_type_count": 10177,
@@ -30,14 +30,14 @@
       "declarations": 9651,
       "lock": "sdks/generator/api/python.txt",
       "members": 5882,
-      "sha256": "4f763f0327f8e4594feecb5831afb9955f0edac8b9b48408584d4675be2b2bd1",
+      "sha256": "cfdf31c08387b55eca6682ee6b19b285c8d3584c5a65e212bd0bfd8552f95a99",
       "types": 1831
     },
     "rust": {
-      "declarations": 15918,
+      "declarations": 15914,
       "lock": "sdks/generator/api/rust.txt",
       "members": 7488,
-      "sha256": "7ec9e6c218847f42dddd1b4e78e242af3823fb2898a3ad1d581b10fe457c2bfa",
+      "sha256": "b6c900b8b81f1924f72e67cefa9fdbedf56545e8c9a25e117e5c6424b90af2a5",
       "types": 1675
     },
     "typescript": {

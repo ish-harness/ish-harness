@@ -9012,7 +9012,7 @@ ish.types: field _SandboxGlobRequestOptions.pattern: str
 ish.types: field _SandboxGrepRequestOptions.case_sensitive: bool
 ish.types: field _SandboxGrepRequestOptions.path: str
 ish.types: field _SandboxLsRequestOptions.path: str
-ish.types: field _SandboxOpenBackendRequestOptions.close: Callable[[SandboxSession], object]
+ish.types: field _SandboxOpenBackendRequestOptions.close: Callable[[SandboxSession], None | Awaitable[None]]
 ish.types: field _SandboxOpenBackendRequestOptions.download_files: Required[Callable[[SandboxDownload], list[SandboxFile] | Awaitable[list[SandboxFile]]]]
 ish.types: field _SandboxOpenBackendRequestOptions.execute: Required[Callable[[SandboxCommand], SandboxCommandResult | Awaitable[SandboxCommandResult]]]
 ish.types: field _SandboxOpenBackendRequestOptions.scope: SandboxScope
