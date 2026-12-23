@@ -13,6 +13,7 @@ mod hook_runs;
 mod in_force;
 mod info;
 pub mod jobs;
+pub(crate) mod live_output;
 pub mod mcp;
 pub mod meter;
 #[cfg(test)]
@@ -31,11 +32,10 @@ mod pause;
 mod permissions;
 #[cfg(test)]
 pub(crate) mod process_jobs;
-mod sign_in;
-// Not wired into the session yet: only its tests use it.
-#[cfg_attr(not(test), allow(dead_code))]
 mod queue;
+mod queue_ops;
 pub mod rules;
+mod sign_in;
 pub mod store;
 pub mod supervised_jobs;
 pub mod trust;
@@ -48,6 +48,7 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
+pub(crate) use queue_ops::with_origin;
 pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
@@ -62,13 +63,13 @@ use crate::RunnerConfig;
 use async_trait::async_trait;
 use ish_data_plane::events::{
     kind, payload, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo,
-    McpServerSpec, Mode, PermissionResolved, RefusedBy, SandboxMode, SessionDeleted,
+    McpServerSpec, Mode, ModeReason, PermissionResolved, RefusedBy, SandboxMode, SessionDeleted,
     SessionOptions, SessionSettings, SettingsChange, UiError, UiErrorCode,
 };
 use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
-use pause::{Ask, PauseError, PauseRequest, Pauses, Settled, Withdrawal};
+use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PlanDecision, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -125,6 +126,8 @@ pub struct TurnBuild<'a> {
     pub closing: CancellationToken,
     /// The turn's own token: cancelled with the turn, and cancelling it cancels the turn.
     pub cancel: CancellationToken,
+    /// Who sent the message the turn is for ([`crate::http_api::ApiRequest::origin`]); `None`: the host itself.
+    pub origin: Option<&'a Value>,
 }
 
 impl<'a> TurnBuild<'a> {
@@ -144,6 +147,7 @@ impl<'a> TurnBuild<'a> {
             client: None,
             closing: CancellationToken::new(),
             cancel: CancellationToken::new(),
+            origin: None,
         }
     }
 }
@@ -192,6 +196,9 @@ pub trait SessionFactory: Send + Sync {
     fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
+    /// Makes the agent and nothing else: no request, no file, no counter. A build may be thrown
+    /// away without a turn: the first message of a sender the session does not know builds once,
+    /// only to learn which secrets to hide in it, and an approved plan builds the turn again.
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
     /// `available_commands` for a new or loaded session.
     fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
@@ -485,6 +492,10 @@ fn owner_runs(owner: &SessionOwner) -> bool {
         None => now.is_some(),
     }
 }
+
+/// Told of a request for the user (`permission_requested`, `question_requested`, `plan_presented`)
+/// once it is stored. It runs under the session's locks: it must not wait nor call the session.
+pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
 
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
@@ -1286,11 +1297,12 @@ impl SessionHost {
         state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
         let replaced = self.apply_definition(id, &mut state);
-        // What waited when the session ended waits for the user to go on.
+        // What waited when the session ended waits for the user to go on; no turn takes it.
+        state.queue.no_turn();
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
             let ended = self.inner.store.results_of_last_turn(id, false);
-            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, INTERRUPTED_CALL);
+            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, &interrupted_call());
         }
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
@@ -1630,8 +1642,9 @@ impl SessionHost {
 const DELETED: &str = "deleted";
 
 /// The result of a call whose process ended while it ran or waited, when none is stored.
-const INTERRUPTED_CALL: &str =
-    "The turn was interrupted before the result of this call was stored; it may have run.";
+fn interrupted_call() -> String {
+    crate::history_shape::unfinished_call_result("interrupted")
+}
 
 /// What the model reads for a call that needs an answer nobody can give.
 const NOT_INTERACTIVE: &str =
@@ -1645,17 +1658,76 @@ impl pause::PauseObserver for RequestLog {
         let Some(session) = self.0.upgrade() else {
             return false;
         };
+        let (opened, _) = request.kinds();
+        if let Ask::Plan(ask) = &request.ask {
+            let plan = plan::presented(request, ask);
+            let stored = session.commit::<_, UiError>(|state, events| {
+                state.plan = Some(plan);
+                events.push((opened.to_string(), request.payload()));
+                Ok(())
+            });
+            return stored.is_ok();
+        }
         let parent = request.parent_call.clone();
-        let event = session.emit_with(request.kinds().0, request.payload(), parent, None);
+        let event = session.emit_with(opened, request.payload(), parent, None);
         !event.event_id.is_empty()
     }
 
-    fn settled(&self, request: &PauseRequest, how: &Settled) {
-        if let Some(session) = self.0.upgrade() {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+        let Some(session) = self.0.upgrade() else {
+            return false;
+        };
+        let (_, settled) = request.kinds();
+        if !matches!(request.ask, Ask::Plan(_)) {
             let parent = request.parent_call.clone();
-            session.emit_with(request.kinds().1, request.resolution(how), parent, None);
+            let event = session.emit_with(settled, request.resolution(how), parent, None);
+            return !event.event_id.is_empty();
         }
+        let approved = match how {
+            Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
+            _ => None,
+        };
+        // In one write: the session is never in the new mode without the approval, nor the
+        // other way round.
+        let stored = session.commit::<_, UiError>(|state, events| {
+            if let Some(plan) = state.plan.as_mut().filter(|p| p.request_id == request.id) {
+                plan::decided(plan, how);
+            }
+            events.push((settled.to_string(), request.resolution(how)));
+            if let Some(mode) = approved {
+                let mode = Mode::from(mode).as_str();
+                state.mode = mode.to_string();
+                let reason = ModeReason::PlanApproved;
+                events.push((
+                    kind::MODE_CHANGED.to_string(),
+                    json!({"mode": mode, "reason": reason}),
+                ));
+            }
+            Ok(())
+        });
+        if stored.is_ok() && approved.is_some() {
+            session.sandbox_changed();
+            session.rebuild_turn();
+        }
+        stored.is_ok()
     }
+
+    fn mask(&self, text: &str) -> String {
+        let session = self.0.upgrade();
+        session.map_or_else(String::new, |session| session.mask(text))
+    }
+}
+
+/// The ACP clients that follow a session.
+#[derive(Default)]
+struct Clients {
+    /// The number the last one got.
+    last: u64,
+    /// Whether each of them shows forms.
+    here: HashMap<u64, bool>,
+    /// The connection that opened the session is gone and wanted it closed, waiting at most this
+    /// long: whoever leaves last does it.
+    close: Option<Duration>,
 }
 
 /// The turn slot's holder: the running turn, or one about to start.
@@ -1751,11 +1823,18 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    /// What the agents built for each sender mask with, the last one first.
+    maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
+    turn_owner: Mutex<queue_ops::TurnOwner>,
+    /// The texts the running turn and its subagents are streaming.
+    streams: Mutex<HashMap<String, turn::ChunkStream>>,
+    /// Shows what the running calls' commands print.
+    live_calls: live_output::LiveCalls,
     /// Hides secrets in everything the session stores and shows.
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
     pub(crate) mcp: tokio::sync::Mutex<Vec<mcp::McpConnection>>,
-    client_forms: Mutex<Option<bool>>,
+    clients: Mutex<Clients>,
     /// The cut results of the session's MCP servers, whichever list started them.
     mcp_outputs: Arc<ish_caps::mcp::McpOutputStore>,
     closed: AtomicBool,
@@ -1779,6 +1858,8 @@ pub struct Session {
     log_failure: Mutex<Option<String>>,
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
+    /// Told of every request for the user; one whose server is gone is told no more.
+    request_notices: Mutex<Vec<std::sync::Weak<RequestNotice>>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -1875,7 +1956,7 @@ impl Session {
             seq_tx,
             active: Mutex::new(None),
             pauses: Pauses::new(Arc::new(RequestLog(weak.clone()))),
-            client_forms: Mutex::default(),
+            clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
             settings: in_force::Kept::default(),
@@ -1883,6 +1964,10 @@ impl Session {
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
+            streams: Mutex::default(),
+            live_calls: Default::default(),
+            maskers: Mutex::default(),
+            turn_owner: Mutex::default(),
             redactor,
             meter,
             mcp: tokio::sync::Mutex::new(Vec::new()),
@@ -1896,6 +1981,7 @@ impl Session {
             state_sealed: AtomicBool::new(false),
             log_failure: Mutex::new(None),
             mcp_guard: Mutex::new(None),
+            request_notices: Mutex::default(),
             turn_over: tokio::sync::Notify::new(),
             cursors: AtomicUsize::new(0),
             holds: AtomicUsize::new(0),
@@ -2045,8 +2131,16 @@ impl Session {
 
     pub(crate) fn save_state(&self) {
         let save = self.save.lock();
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
+        self.save_now(&save);
+    }
+
+    fn save_now(&self, save: &parking_lot::MutexGuard<'_, ()>) {
+        let state = {
+            let mut state = self.state.lock();
+            state.set_meter(self.meter.to_store());
+            state.clone()
+        };
+        self.write_state(save, &state);
     }
 
     /// Writes `state`, inside the save lock `_save`. One save at a time, from taking the state to
@@ -2112,6 +2206,8 @@ impl Session {
         let mut next = state.clone();
         let mut events = Vec::new();
         let out = change(&mut next, &mut events)?;
+        self.tell_queue(&mut next.queue, &mut events);
+        next.set_meter(self.meter.to_store());
         let events = events
             .into_iter()
             .map(|(kind, payload)| NewEvent {
@@ -2246,7 +2342,48 @@ impl Session {
             self.seq_tx.send_replace(event.sequence);
             self.touch();
         }
+        self.tell_requests(&events);
         Ok(events)
+    }
+
+    /// Tell `notice` of the requests for the user that are open and of every later one, however its
+    /// turn began. Told of each once, also when it is given more than once, and for as long as its
+    /// owner keeps it.
+    pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
+        let given = Arc::downgrade(notice);
+        let known = |notices: &[std::sync::Weak<RequestNotice>]| {
+            notices.iter().any(|known| known.ptr_eq(&given))
+        };
+        if known(&self.request_notices.lock()) {
+            return;
+        }
+        // Under the log's lock, so no request is recorded between the look and the registration.
+        let _log = self.log.lock();
+        let mut notices = self.request_notices.lock();
+        if known(&notices) {
+            return;
+        }
+        notices.retain(|known| known.strong_count() > 0);
+        notices.push(given.clone());
+        drop(notices);
+        for request in self.open_turn().into_iter().flat_map(|turn| turn.1) {
+            notice(&request);
+        }
+    }
+
+    fn tell_requests(&self, events: &[CoreEvent]) {
+        for event in events {
+            if matches!(
+                event.kind.as_str(),
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
+            ) {
+                for notice in self.request_notices.lock().iter() {
+                    if let Some(notice) = notice.upgrade() {
+                        notice(event);
+                    }
+                }
+            }
+        }
     }
 
     /// Why the log of this open ended before its `session_closed`: the store refused an event.
@@ -2318,6 +2455,7 @@ impl Session {
         cancel: CancellationToken,
         turn_id: String,
     ) -> Result<TurnHandle, UiError> {
+        let origin = queue_ops::origin();
         self.refuse_closed()?;
         if parts.is_empty() {
             return Err(UiError::invalid_request(
@@ -2335,9 +2473,14 @@ impl Session {
             }
             let (turn, slot) = ActiveTurn::new(cancel);
             *active = Some(turn);
-            slot
+            turn::Preparing::new(self, slot)
         };
-        let (message, start) = match self.start_prompt(parts, &slot.cancel, turn_id).await {
+        #[cfg(test)]
+        self.control_at("preparing");
+        let (message, start) = match self
+            .start_prompt(parts, &slot.cancel, turn_id, origin)
+            .await
+        {
             Ok(started) => started,
             Err(refused) => {
                 if turn::is_prompt_cancelled(&refused) {
@@ -2347,13 +2490,11 @@ impl Session {
                         Ok(())
                     });
                 }
-                self.finish_turn(&slot.done);
-                // Someone may have left a message behind it.
-                self.run_waiting();
+                // (Which `slot` lets go of.)
                 return Err(refused);
             }
         };
-        let handle = self.spawn_turn(slot, message);
+        let handle = self.spawn_turn(slot.started(), message);
         let cursor = EventCursor::new(self.clone(), start.saturating_sub(1), Some(kind::TURN_END));
         Ok(TurnHandle {
             cursor,
@@ -2430,6 +2571,20 @@ impl Session {
             token.cancel();
         }
         self.pauses.withdraw_all(Withdrawal::Cancelled);
+    }
+
+    /// Cancel the running turn because of request `id`, which cannot be answered. Nothing happens
+    /// when the request was settled meanwhile: the turn went on.
+    pub(crate) fn cancel_for(&self, id: &str) {
+        let token = self.active.lock().as_ref().map(|turn| turn.cancel.clone());
+        let open = self.pauses.withdraw(id, || {
+            if let Some(token) = &token {
+                token.cancel();
+            }
+        });
+        if open {
+            self.pauses.withdraw_all(Withdrawal::Cancelled);
+        }
     }
 
     /// How many event readers (cursors, turn streams) are attached right now.
@@ -2805,6 +2960,7 @@ impl Session {
             let save = self.save.lock();
             let mut state = self.state.lock();
             state.closed_reason = Some(reason.to_string());
+            state.set_meter(self.meter.to_store());
             self.write_state(&save, &state);
             #[cfg(test)]
             self.control_at("closing");
@@ -2820,15 +2976,54 @@ impl Session {
         left
     }
 
-    /// Say whether the ACP client shows forms (`elicitation/create`). A session no such client was
-    /// named for is asked about by its `interactive` option alone.
-    pub fn set_client_forms(&self, shows: bool) {
-        *self.client_forms.lock() = Some(shows);
+    /// An ACP client follows this session from now on; `forms`: it shows questions
+    /// (`elicitation/create`). The answer names it for [`Self::detach_client`].
+    pub fn attach_client(&self, forms: bool) -> u64 {
+        let mut clients = self.clients.lock();
+        clients.last += 1;
+        let id = clients.last;
+        clients.here.insert(id, forms);
+        id
     }
 
-    /// Whether someone can answer a question now.
+    /// That client left. When no client is left that shows forms, the open questions end as
+    /// cancelled and the turn goes on. True when another client still follows the session.
+    pub fn detach_client(&self, id: u64) -> bool {
+        let (left, unanswerable) = {
+            let mut clients = self.clients.lock();
+            let forms = clients.here.remove(&id) == Some(true);
+            let others = clients.here.values().any(|forms| *forms);
+            (!clients.here.is_empty(), forms && !others)
+        };
+        if unanswerable {
+            self.pauses.withdraw_questions();
+        }
+        left
+    }
+
+    /// The connection that opened the session leaves and would close it. True when no client is
+    /// left; otherwise the last one to leave closes it ([`Self::left_to_close`]).
+    pub(crate) fn close_after_clients(&self, limit: Duration) -> bool {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close = (!last).then_some(limit);
+        last
+    }
+
+    /// How long to wait for the close that was left to the last client, when none is left.
+    pub(crate) fn left_to_close(&self) -> Option<Duration> {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close.take_if(|_| last)
+    }
+
+    /// Whether the model may ask a question now: in an `interactive` session someone answers, unless
+    /// ACP clients are attached and none of them shows forms.
     pub fn can_ask_questions(&self) -> bool {
-        self.state.lock().options.interactive && *self.client_forms.lock() != Some(false)
+        let clients = self.clients.lock();
+        let shown = clients.here.is_empty() || clients.here.values().any(|forms| *forms);
+        drop(clients);
+        shown && self.state.lock().options.interactive
     }
 
     // ----- permission gate -----
@@ -3016,16 +3211,61 @@ impl Session {
     /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
     /// requests as `interrupted`, appended as ordinary events (in that order).
     fn apply_interrupted_rules(&self) {
+        let Some((turn_id, pending, calls)) = self.open_turn() else {
+            return;
+        };
+        for request in &pending {
+            let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
+                continue;
+            };
+            let id = request.payload_str("request_id");
+            // (what a subagent asked says so)
+            if let Some(parent) = request.parent_tool_call_id.clone() {
+                self.emit_with(kind, resolved, Some(parent), None);
+                continue;
+            }
+            let _ = self.commit::<_, UiError>(|state, events| {
+                if let Some(plan) = &mut state.plan {
+                    if Some(plan.request_id.as_str()) == id {
+                        plan::decided(plan, &Settled::Closed);
+                    }
+                }
+                events.push((kind.to_string(), resolved));
+                Ok(())
+            });
+        }
+        for call in calls {
+            self.emit_with(
+                kind::TOOL_END,
+                json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
+                       "status": "interrupted", "kind": call.payload.get("kind"),
+                       "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
+                       "result": interrupted_call()}),
+                call.parent_tool_call_id.clone(),
+                None,
+            );
+        }
+        self.meter.interrupted();
+        let end = json!({"turn_id": turn_id, "stop_reason": "interrupted",
+                         "message": "the session's process ended during this turn"});
+        let _ = self.commit::<_, UiError>(|_, events| {
+            events.push((kind::TURN_END.to_string(), end));
+            Ok(())
+        });
+    }
+
+    /// The turn without an end in the log: its id, its open requests and its calls in flight.
+    fn open_turn(&self) -> Option<(Value, Vec<CoreEvent>, Vec<CoreEvent>)> {
         // Only the last turn is read, and only when it has no end; of it only the requests and
         // calls still open are kept, a page of the store at a time.
         let store = &self.host.store;
         let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
-            return;
+            return None;
         };
         match store.last_sequence_of(&self.id, kind::TURN_END) {
-            Ok(Some(end)) if end > open => return,
+            Ok(Some(end)) if end > open => return None,
             Ok(_) => {}
-            Err(_) => return,
+            Err(_) => return None,
         }
         let mut turn_id = Value::Null;
         let mut pending: Vec<CoreEvent> = Vec::new();
@@ -3033,7 +3273,7 @@ impl Session {
         let mut after = open - 1;
         loop {
             let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
-                return;
+                return None;
             };
             let Some(last) = page.last() else {
                 break;
@@ -3060,27 +3300,7 @@ impl Session {
                 }
             }
         }
-        for request in &pending {
-            if let Some((kind, resolved)) = PauseRequest::interrupted(request) {
-                self.emit_with(kind, resolved, request.parent_tool_call_id.clone(), None);
-            }
-        }
-        for call in calls {
-            self.emit_with(
-                kind::TOOL_END,
-                json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
-                       "status": "interrupted", "kind": call.payload.get("kind"),
-                       "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
-                       "result": INTERRUPTED_CALL}),
-                call.parent_tool_call_id.clone(),
-                None,
-            );
-        }
-        self.emit(
-            kind::TURN_END,
-            json!({"turn_id": turn_id, "stop_reason": "interrupted",
-                   "message": "the session's process ended during this turn"}),
-        );
+        Some((turn_id, pending, calls))
     }
 
     // ----- MCP -----
@@ -3373,11 +3593,6 @@ pub struct TurnHandle {
 }
 
 impl TurnHandle {
-    /// The sequence just before the turn's `turn_start`, on a handle nothing was read from.
-    pub(crate) fn before_start(&self) -> u64 {
-        self.cursor.after
-    }
-
     pub async fn next(&mut self) -> Option<CoreEvent> {
         self.cursor.next().await
     }

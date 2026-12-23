@@ -720,6 +720,14 @@
         "max_characters": {
           "type": "integer",
           "description": "The most characters a title may have."
+        },
+        "request_id": {
+          "type": "string",
+          "description": "The question or plan whose answer was refused; it stays open."
+        },
+        "allowed": {
+          "type": "object",
+          "description": "What an answer to it may name: `option_id`, `selected`, or `decision`, and what goes with them."
         }
       }
     },

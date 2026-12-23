@@ -58321,7 +58321,7 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "How many approval webhooks (server.notify_webhook, the agent HTTP server's, and the permission webhooks of session.serve_http) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.",
+     "doc": "How many approval webhooks (server.notify_webhook, the agent HTTP server's, and the webhooks of session.serve_http) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.",
      "plain": false,
      "render": "optional"
     }
@@ -68884,7 +68884,7 @@
   "SessionServeHttpRequest": {
    "kind": "struct",
    "name": "SessionServeHttpRequest",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "fields": [
     {
      "key": "agent",
@@ -69116,7 +69116,7 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "URL Rust posts each permission_requested event of a client's turn to, secrets masked, with event, session_id and resume_url (POST {\"option_id\"} there to answer); empty is the same as null. A URL that is not http(s) or is at a non-public address is refused with invalid_argument.",
+     "doc": "URL Rust posts each permission_requested, question_requested and plan_presented event of a session a client made, loaded or named in a request to, however its turn began (a prompt, the queue), secrets masked, with event, session_id and resume_url (POST the answer there: {\"option_id\"} for a permission, {\"selected\", \"text\"} for a question, {\"decision\", \"mode\", \"text\"} for a plan); empty is the same as null. A URL that is not http(s) or is at a non-public address is refused with invalid_argument.",
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -93829,7 +93829,7 @@
   "session.serve_http": {
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -100818,7 +100818,7 @@
    "op": "session.serve_http",
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -108408,7 +108408,7 @@
         },
         "required": false,
         "nullable": true,
-        "doc": "URL Rust posts each permission_requested event of a client's turn to, secrets masked, with event, session_id and resume_url (POST {\"option_id\"} there to answer); empty is the same as null. A URL that is not http(s) or is at a non-public address is refused with invalid_argument.",
+        "doc": "URL Rust posts each permission_requested, question_requested and plan_presented event of a session a client made, loaded or named in a request to, however its turn began (a prompt, the queue), secrets masked, with event, session_id and resume_url (POST the answer there: {\"option_id\"} for a permission, {\"selected\", \"text\"} for a question, {\"decision\", \"mode\", \"text\"} for a plan); empty is the same as null. A URL that is not http(s) or is at a non-public address is refused with invalid_argument.",
         "plain": true,
         "positional": false,
         "wire_parent": "options",
@@ -108500,7 +108500,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
      "carried": []
     }
    ],
@@ -137222,7 +137222,7 @@
         },
         "required": false,
         "nullable": true,
-        "doc": "How many approval webhooks (server.notify_webhook, the agent HTTP server's, and the permission webhooks of session.serve_http) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.",
+        "doc": "How many approval webhooks (server.notify_webhook, the agent HTTP server's, and the webhooks of session.serve_http) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.",
         "plain": false,
         "render": "optional"
        }
@@ -146041,6 +146041,14 @@
      "max_characters": {
       "type": "integer",
       "description": "The most characters a title may have."
+     },
+     "request_id": {
+      "type": "string",
+      "description": "The question or plan whose answer was refused; it stays open."
+     },
+     "allowed": {
+      "type": "object",
+      "description": "What an answer to it may name: `option_id`, `selected`, or `decision`, and what goes with them."
      }
     },
     "required": []

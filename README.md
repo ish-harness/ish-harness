@@ -218,7 +218,7 @@ cargo run -p ish-server --release -- serve --host 127.0.0.1 --port 8080 --db ./d
 - `ish-server logs`, `inspect`, `workflows`, `inspect-workflow`, and `memories` provide SQLite inspection.
 - `--ui-dir DIR` or `ISH_STUDIO_UI_DIR` serves an optional static asset directory at `/`. The server works headlessly without it.
 
-See the [Control Plane guide](https://ish-harness.github.io/docs/integrations/control-plane).
+See the [Control Plane guide](https://ish-harness.github.io/docs/integrations/control-plane), and [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md) for the message queue, questions, plan mode, live output and usage over the SDKs, HTTP and ACP.
 
 ### Run it in-process from an SDK
 

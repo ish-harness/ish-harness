@@ -22,7 +22,7 @@ fn word(parts: &[ContentPart]) -> String {
     parts[0].model_text().unwrap()
 }
 
-fn take_next(queue: &mut QueueState) -> Option<QueuedMessage> {
+fn take_next(queue: &mut QueueState) -> Option<Arc<QueuedMessage>> {
     let next = queue.next().cloned()?;
     assert!(queue.take(&next));
     Some(next)
@@ -92,7 +92,7 @@ fn an_edit_keeps_the_place_and_is_refused_on_an_outdated_text() {
         queue.edit(&a.id, text("a3"), Some(&a.content_hash)),
         Err(QueueError::Changed {
             id: a.id.clone(),
-            content_hash: edited.content_hash
+            content_hash: edited.content_hash.clone()
         })
     );
     assert_eq!(words(&queue), ["a2", "b"]);
@@ -314,7 +314,7 @@ async fn a_message_there_before_the_first_request_is_given_with_it() {
 }
 
 #[tokio::test]
-async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
+async fn an_answer_a_tool_gives_directly_ends_the_turn_and_a_message_still_waits() {
     struct Direct;
     #[async_trait::async_trait]
     impl ish_data_plane::tool_backend::ToolBackend for Direct {
@@ -332,8 +332,9 @@ async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
         }
     }
     let model = ScriptModel::new(vec![response(None, vec![call("1", "answer", json!({}))])]);
+    let steering = Arrives::new(&model, 1, vec![say("wait")]);
     let config = RunnerConfig {
-        safe_points: Some(Arrives::new(&model, 1, vec![say("wait")])),
+        safe_points: Some(steering.clone()),
         ..RunnerConfig::default()
     };
     let runner = CoreRunner::with_config(
@@ -344,15 +345,10 @@ async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
         config,
     );
     let result = runner.run("d".into(), None, "go".into()).await.unwrap();
-    let expected = [
-        "user:go",
-        "assistant",
-        "tool",
-        "assistant",
-        "user:wait",
-        "assistant",
-    ];
+    let expected = ["user:go", "assistant", "tool", "assistant"];
     assert_eq!(shape(&result.history), expected);
+    assert_eq!(result.content, "direct");
+    assert_eq!(steering.waiting.lock().len(), 1);
 }
 
 #[tokio::test]
@@ -418,18 +414,17 @@ async fn a_message_whose_delivery_is_not_recorded_is_not_given() {
     assert!(!shape(&result.history).contains(&"user:unrecorded".to_string()));
 }
 
-/// After a load, as before it, the id taken first is the first to be forgotten.
 #[test]
-fn a_load_keeps_the_order_in_which_messages_were_taken() {
+fn an_id_is_known_for_as_long_as_the_session_is() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
-         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER);",
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER, origin_json TEXT);",
     )
     .unwrap();
     for n in 0..300 {
         conn.execute(
-            "INSERT INTO ui_queue VALUES ('s', ?1, 0, 'queue', '[]', '', 'delivered', ?2)",
+            "INSERT INTO ui_queue VALUES ('s', ?1, 0, 'queue', '[]', '', 'delivered', ?2, NULL)",
             rusqlite::params![format!("m{n}"), n],
         )
         .unwrap();
@@ -438,10 +433,78 @@ fn a_load_keeps_the_order_in_which_messages_were_taken() {
     super::queue::read_rows(&conn, "s", &mut queue).unwrap();
     let known =
         |queue: &mut QueueState, id: &str| matches!(queue.remove(id), Err(QueueError::Taken(_)));
-    assert!(!known(&mut queue, "m43"));
-    assert!(known(&mut queue, "m44") && known(&mut queue, "m299"));
     let next = queue.add(text("next"), Queue).unwrap();
     assert!(queue.take(&next));
-    assert!(!known(&mut queue, "m44"));
-    assert!(known(&mut queue, "m45") && known(&mut queue, "m299"));
+    for n in 0..300 {
+        assert!(known(&mut queue, &format!("m{n}")));
+    }
+    assert!(known(&mut queue, &next.id));
+}
+
+/// The messages may be large, and the state is written at every step of a turn.
+#[test]
+fn only_the_rows_of_what_changed_are_written() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER, origin_json TEXT, \
+         PRIMARY KEY(session_id, message_id));",
+    )
+    .unwrap();
+    let mut queue = QueueState::default();
+    let [a, b] = ["a", "b"].map(|word| queue.add(text(word), Queue).unwrap());
+    // The rows written, and how often a content was made JSON.
+    let written = |queue: &QueueState| {
+        let before = conn.total_changes();
+        let made = super::queue::JSON_MADE.get();
+        super::queue::write_rows(&conn, "s", queue).unwrap();
+        let made = super::queue::JSON_MADE.get() - made;
+        let mut stored = QueueState::default();
+        super::queue::read_rows(&conn, "s", &mut stored).unwrap();
+        assert_eq!(stored.messages(), queue.messages());
+        let rows = conn.total_changes() - before;
+        (rows, made)
+    };
+    assert_eq!((written(&queue), written(&queue)), ((2, 2), (0, 0)));
+    let shared = queue.clone();
+    assert!(Arc::ptr_eq(&shared.messages()[0], &queue.messages()[0]));
+    queue.edit(&a.id, text("a2"), None).unwrap();
+    assert_eq!((written(&queue), written(&queue)), ((1, 1), (0, 0)));
+    // The same words of someone else.
+    let edit = Edit {
+        parts: Some(text("a2")),
+        origin: Some(json!("bob")),
+        ..Edit::default()
+    };
+    queue.change(&a.id, edit).unwrap();
+    assert_eq!(written(&queue), (1, 1));
+    // A move alone.
+    let edit = Edit {
+        position: Some(1),
+        ..Edit::default()
+    };
+    queue.change(&a.id, edit).unwrap();
+    // A place or a delivery alone is written without the content.
+    assert_eq!(written(&queue), (2, 0));
+    queue.set_delivery(&b.id, Steered).unwrap();
+    assert_eq!(written(&queue), (1, 0));
+    queue.remove(&b.id).unwrap();
+    assert_eq!((written(&queue), written(&queue)), ((2, 0), (0, 0)));
+}
+
+/// SQLite reads a column that lies behind a large value through all of it.
+#[test]
+fn the_content_of_a_waiting_message_is_the_last_column_of_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    drop(super::store::SessionStore::open(&path).unwrap());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let last: String = conn
+        .query_row(
+            "SELECT name FROM pragma_table_info('ui_queue') ORDER BY cid DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(last, "parts_json");
 }

@@ -1,7 +1,7 @@
 use super::{CostRateRequirement, ModelBackend, ModelError};
 use crate::call::{AttemptUsage, ModelCallOptions, ModelEvent, ModelReply, ResolvedLimits};
-use crate::types::{ChatMessage, ModelResponse};
-use crate::wire::WireMessage;
+use crate::types::{ChatMessage, MessagePart, ModelResponse};
+use crate::wire::{WireMessage, WirePart};
 use async_trait::async_trait;
 
 /// Ordered provider fallback. Each provider retains its own transport settings and retries.
@@ -56,6 +56,33 @@ fn stopped_at(index: usize, error: ModelError, billed: Vec<AttemptUsage>) -> Mod
 fn with_billed(mut reply: ModelReply, mut billed: Vec<AttemptUsage>) -> ModelReply {
     billed.append(&mut reply.failed_attempts);
     reply.failed_attempts = billed;
+    reply
+}
+
+/// The member (its index) a reasoning part came from, in its `provider_data`.
+const MEMBER: &str = "member";
+
+/// Reasoning is sent back unmasked, because its provider refuses it changed. That provider has
+/// seen it; another member gets none that holds a secret.
+fn for_member(data: Option<&serde_json::Value>, index: usize) -> bool {
+    let Some(data) = data.filter(|data| data[crate::wire::HOLDS_SECRET] == true) else {
+        return true;
+    };
+    data[MEMBER]
+        .as_u64()
+        .is_none_or(|from| from == index as u64)
+}
+
+/// `reply` with its reasoning marked as the member's.
+fn from_member(mut reply: ModelReply, index: usize) -> ModelReply {
+    for part in &mut reply.reasoning {
+        let data = part
+            .provider_data
+            .get_or_insert_with(|| serde_json::json!({}));
+        if let Some(data) = data.as_object_mut() {
+            data.insert(MEMBER.into(), index.into());
+        }
+    }
     reply
 }
 
@@ -239,9 +266,16 @@ impl ModelBackend for ModelCascade {
         let mut attempts = Attempts::default();
         let last = self.providers.len() - 1;
         for (index, provider) in self.providers.iter().enumerate() {
+            let mut history = std::borrow::Cow::Borrowed(history);
+            let foreign = |part: &MessagePart| matches!(part, MessagePart::Reasoning { provider_data, .. } if !for_member(provider_data.as_ref(), index));
+            if history.iter().any(|m| m.content.iter().any(foreign)) {
+                for message in history.to_mut() {
+                    message.content.retain(|part| !foreign(part));
+                }
+            }
             let result = provider
                 .call(
-                    history,
+                    &history,
                     tools,
                     schema,
                     &self.options_for(provider, options),
@@ -249,7 +283,10 @@ impl ModelBackend for ModelCascade {
                 )
                 .await;
             match result {
-                Ok(reply) => return Ok(with_billed(attempts.shift_reply(reply), billed)),
+                Ok(reply) => {
+                    let reply = from_member(attempts.shift_reply(reply), index);
+                    return Ok(with_billed(reply, billed));
+                }
                 Err(error) if !error.is_terminal_for_cascade() => {
                     // numbered as this member's attempts, before the switch
                     let error = attempts.shift_error(error);
@@ -285,9 +322,16 @@ impl ModelBackend for ModelCascade {
         let mut attempts = Attempts::default();
         let last = self.providers.len() - 1;
         for (index, provider) in self.providers.iter().enumerate() {
+            let mut messages = std::borrow::Cow::Borrowed(messages);
+            let foreign = |part: &WirePart| matches!(part, WirePart::Reasoning(part) if !for_member(part.provider_data.as_ref(), index));
+            if messages.iter().any(|m| m.parts.iter().any(foreign)) {
+                for message in messages.to_mut() {
+                    message.parts.retain(|part| !foreign(part));
+                }
+            }
             let result = provider
                 .call_messages(
-                    messages,
+                    &messages,
                     tools,
                     schema,
                     &self.options_for(provider, options),
@@ -295,7 +339,10 @@ impl ModelBackend for ModelCascade {
                 )
                 .await;
             match result {
-                Ok(reply) => return Ok(with_billed(attempts.shift_reply(reply), billed)),
+                Ok(reply) => {
+                    let reply = from_member(attempts.shift_reply(reply), index);
+                    return Ok(with_billed(reply, billed));
+                }
                 Err(error) if !error.is_terminal_for_cascade() => {
                     // numbered as this member's attempts, before the switch
                     let error = attempts.shift_error(error);
@@ -449,6 +496,100 @@ impl ModelBackend for ModelCascade {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    /// Notes the reasoning it is sent, answers with some of its own, or is overloaded.
+    struct Thinker {
+        name: &'static str,
+        up: std::sync::atomic::AtomicBool,
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl Thinker {
+        fn new(name: &'static str) -> Arc<Self> {
+            Arc::new(Self {
+                name,
+                up: true.into(),
+                seen: Mutex::default(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl ModelBackend for Thinker {
+        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            unreachable!()
+        }
+
+        async fn call_messages(
+            &self,
+            messages: &[WireMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            _options: &ModelCallOptions,
+            _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            let thoughts = messages.iter().flat_map(|m| m.reasoning());
+            let seen: Vec<String> = thoughts.filter_map(|part| part.text.clone()).collect();
+            self.seen.lock().unwrap().push(seen.join(","));
+            if !self.up.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ModelError::ProviderResponse {
+                    status: Some(503),
+                    message: "overloaded".into(),
+                    retry_after_seconds: None,
+                });
+            }
+            let response: ModelResponse = serde_json::from_value(serde_json::json!({
+                "content": "ok", "tool_calls": [], "prompt_tokens": 1, "completion_tokens": 1,
+                "total_tokens": 2, "latency_ms": 0.0, "provider": self.name, "model": "m",
+                "estimated_cost_usd": null
+            }))
+            .unwrap();
+            let mut reply = ModelReply::from_response(response);
+            reply.reasoning = vec![crate::ReasoningPart {
+                text: Some(format!("thought of {}", self.name)),
+                ..Default::default()
+            }];
+            Ok(reply)
+        }
+    }
+
+    #[tokio::test]
+    async fn reasoning_with_a_secret_goes_back_to_the_member_it_came_from_and_to_no_other() {
+        let (first, second) = (Thinker::new("first"), Thinker::new("second"));
+        let cascade = ModelCascade {
+            providers: vec![first.clone(), second.clone()],
+        };
+        let ask = |messages: Vec<WireMessage>| {
+            let cascade = &cascade;
+            async move {
+                let options = ModelCallOptions::default();
+                cascade
+                    .call_messages(&messages, &[], None, &options, &mut |_| {})
+                    .await
+                    .unwrap()
+            }
+        };
+        let reply = ask(vec![WireMessage::text("user", "go")]).await;
+        for secret in [false, true] {
+            // As the engine keeps the reply, and marks it where it finds a secret.
+            let mut kept = ChatMessage::with_parts("assistant", reply.assistant_parts());
+            if let (true, MessagePart::Reasoning { provider_data, .. }) =
+                (secret, &mut kept.content[0])
+            {
+                provider_data.as_mut().unwrap()[crate::wire::HOLDS_SECRET] = true.into();
+            }
+            let messages = crate::wire::from_chat(&[kept]);
+            let up = |up| first.up.store(up, std::sync::atomic::Ordering::SeqCst);
+            up(true);
+            ask(messages.clone()).await;
+            up(false);
+            ask(messages).await;
+            let last = |of: &Thinker| of.seen.lock().unwrap().last().cloned();
+            assert_eq!(last(&first).unwrap(), "thought of first");
+            let other = if secret { "" } else { "thought of first" };
+            assert_eq!(last(&second).unwrap(), other, "secret: {secret}");
+        }
+    }
 
     struct StubBackend {
         reply_limit: Option<u32>,

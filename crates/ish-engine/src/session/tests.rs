@@ -811,6 +811,51 @@ impl ToolBackend for LateTool {
     }
 }
 
+/// Ends its run with an error, whatever it did before.
+struct Fatal;
+
+#[async_trait]
+impl ToolBackend for Fatal {
+    fn name(&self) -> &str {
+        "fatal"
+    }
+    fn description(&self) -> &str {
+        "ends the run"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        unreachable!("called with its context")
+    }
+    async fn call_parts(
+        &self,
+        _arguments: Value,
+        _context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ish_data_plane::tool_backend::ToolCallError>
+    {
+        Err(ish_data_plane::tool_backend::ToolCallError::Fatal(
+            "the host is gone".into(),
+        ))
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// The client and the model read the same about a call that was open when an error ended the turn.
+#[tokio::test]
+async fn a_call_open_when_an_error_ends_the_turn_may_have_run_in_part() {
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "fatal", json!({}))])]);
+    let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(Fatal)]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("go")).await.unwrap()).await;
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "error");
+    let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
+    assert_eq!(end.payload["status"], "failed");
+    let told = "The call failed before it finished: it may not have run, or may have run in part \
+                or in full. Check its effects before you rely on them.";
+    assert_eq!(end.payload["result"], told);
+    assert_call_answered(&session.history(), "c1", told);
+}
+
 /// The status its call ended with, and the conversation, after a cancel during a [`LateTool`].
 async fn cancelled_during(changes: bool, answers: bool) -> (Value, Vec<Value>) {
     let started = Arc::new(tokio::sync::Notify::new());

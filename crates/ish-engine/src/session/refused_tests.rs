@@ -17,10 +17,13 @@ impl ish_data_plane::permissions::AsyncDataPlaneAccessControl for Denies {
     async fn sanitize_literal_payload(
         &self,
         _: &str,
-        _: &str,
+        tool: &str,
         _: &str,
     ) -> Result<Option<String>, String> {
-        Err("not this one".into())
+        match tool {
+            "bash" => Err("not this one".into()),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -29,6 +32,37 @@ struct Factory {
     bash: Arc<FixedTool>,
     denies: bool,
     folder: std::path::PathBuf,
+    others: Vec<Arc<dyn ToolBackend>>,
+}
+
+/// An application's function that says much, and may fail with it.
+struct Wordy {
+    name: &'static str,
+    fails: bool,
+}
+
+#[async_trait]
+impl ToolBackend for Wordy {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn description(&self) -> &str {
+        "says much"
+    }
+    async fn call(&self, _: Value) -> Result<String, String> {
+        let much = format!("{}: {}", self.name, "word ".repeat(8_000));
+        if self.fails {
+            Err(much)
+        } else {
+            Ok(much)
+        }
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        ish_data_plane::tool_backend::ResultLimit::Run
+    }
 }
 
 impl SessionFactory for Factory {
@@ -51,6 +85,7 @@ impl SessionFactory for Factory {
                 let mut tools = sandbox.coding_tools(&Default::default()).tools;
                 tools.retain(|tool| tool.name() == "write");
                 tools.push(self.bash.clone());
+                tools.extend(self.others.clone());
                 tools
             },
             config,
@@ -133,6 +168,7 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
             bash: bash.clone(),
             denies: by == RefusedBy::Policy,
             folder: folder.path().into(),
+            others: Vec::new(),
         }));
         let mut options = SessionOptions {
             mode: Some(mode.into()),
@@ -212,5 +248,54 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         let stored = host.stored_events(&id, 0).unwrap();
         let stored: Vec<&CoreEvent> = stored.iter().filter(of_call).collect();
         assert_eq!(stored, seen, "{what}");
+    }
+}
+
+/// A refusal ends the turn after two calls ended: the conversation has for each what its
+/// `tool_end` says, which is the text within the run's limit.
+#[tokio::test]
+async fn a_turn_a_refusal_ends_stores_what_the_calls_before_it_answered() {
+    let calls = vec![
+        call("c1", "tells", json!({})),
+        call("c2", "breaks", json!({})),
+        call("c3", "bash", json!({"command": "ls"})),
+    ];
+    let others = [("tells", false), ("breaks", true)];
+    let others = others.map(|(name, fails)| Arc::new(Wordy { name, fails }) as _);
+    let folder = tempfile::tempdir().unwrap();
+    let (host, _) = host_with(Arc::new(Factory {
+        model: ScriptModel::new(vec![response(None, calls)]),
+        bash: FixedTool::new("bash", false, "ran"),
+        denies: true,
+        folder: folder.path().into(),
+        others: others.to_vec(),
+    }));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut live = Vec::new();
+    while let Some(event) = turn.next().await {
+        live.push(event);
+    }
+    assert_eq!(live.last().unwrap().payload["stop_reason"], "error");
+    let history = session.history();
+    for (id, status) in [("c1", "completed"), ("c2", "failed"), ("c3", "failed")] {
+        let of_call = |kind: &str| {
+            let of = |e: &&CoreEvent| e.kind == kind && e.payload["id"] == id;
+            live.iter().filter(of).collect::<Vec<_>>()
+        };
+        assert_eq!(of_call("tool_start").len(), 1, "{id}");
+        let ends = of_call("tool_end");
+        assert_eq!(ends.len(), 1, "{id}");
+        let end = &ends[0].payload;
+        assert_eq!(end["status"], status, "{id}");
+        assert_eq!(end["refused"].is_null(), id != "c3", "{id}");
+        let shown = end["result"].as_str().unwrap();
+        if id != "c3" {
+            assert!(shown.contains("word word"), "{id}: {shown}");
+            assert!((1_000..13_000).contains(&shown.len()), "{}", shown.len());
+        }
+        let answers: Vec<_> = history.iter().filter(|m| m["tool_call_id"] == id).collect();
+        assert_eq!(answers.len(), 1, "{id}");
+        assert_eq!(answers[0]["content"][0]["text"], shown, "{id}");
     }
 }

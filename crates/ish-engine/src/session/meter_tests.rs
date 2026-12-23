@@ -140,7 +140,7 @@ async fn the_window_is_the_resolved_one_and_follows_a_model_change() {
 }
 
 #[tokio::test]
-async fn after_a_compaction_the_context_is_unknown_until_the_next_reply() {
+async fn after_a_compaction_the_context_is_an_estimate_until_the_next_reply() {
     // The first request overflows, the history is compacted and the request asked again.
     let history = || {
         let said = |role: &str, text: String| ChatMessage {
@@ -174,6 +174,7 @@ async fn after_a_compaction_the_context_is_unknown_until_the_next_reply() {
     let summaries = script.summary_calls() as f64;
     assert!(summaries > 0.0, "a summary was made");
     assert_eq!(meter.read().used, Some(320));
+    assert!(!meter.read().estimated);
     // The summary calls (1,000 + 100 tokens each) are paid for but are no context.
     assert_eq!(meter.read().cost_usd(), Some(340.0 + 1_200.0 * summaries));
 
@@ -201,7 +202,9 @@ async fn after_a_compaction_the_context_is_unknown_until_the_next_reply() {
         None,
     );
     Box::pin(meter.measure(None, run)).await.unwrap_err();
-    assert_eq!(meter.read().used, None);
+    let context = meter.read();
+    assert!(context.estimated);
+    assert!((1..30_000).contains(&context.used.unwrap()), "{context:?}");
 }
 
 #[tokio::test]
@@ -401,6 +404,9 @@ async fn a_background_job_that_outlives_its_turn_still_adds_its_cost() {
         .await
         .expect("the job's first call was made");
     assert_eq!(meter.read().cost_usd(), Some(240.0 + 240.0));
+    // A process that ended now would not learn what the job goes on to cost.
+    assert_eq!(meter.to_store().cost_usd(), None);
+    assert_eq!(meter.to_store().cost.known_usd, 480.0);
     open.notify_one();
     let all = 240.0 + 240.0 + 360.0;
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -412,6 +418,13 @@ async fn a_background_job_that_outlives_its_turn_still_adds_its_cost() {
     .expect("the job's second call reaches the session");
     assert_eq!(meter.read().used, Some(110), "a job has its own context");
     fleet.close().await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while meter.to_store().cost_usd() != Some(all) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("nothing adds to it any more");
 }
 
 #[tokio::test]
@@ -527,4 +540,23 @@ fn the_cost_of_a_session_stored_without_a_meter_is_known_only_without_turns() {
     assert_eq!(cost("new"), Some(0.0));
     assert!(store.fork("used", "copy").unwrap());
     assert_eq!(cost("copy"), Some(0.0), "a copy has cost nothing yet");
+}
+
+#[test]
+fn a_rate_that_was_not_given_is_no_price() {
+    let known = |config: serde_json::Value| {
+        let read = RunnerConfig::from_json(&config.to_string());
+        crate::session::meter::rates_known(&read)
+    };
+    let (prompt, completion) = (
+        "prompt_cost_per_million_tokens",
+        "completion_cost_per_million_tokens",
+    );
+    assert!(!known(json!({})));
+    assert!(!known(json!({prompt: 3.0})) && !known(json!({completion: 60.0})));
+    assert!(!known(json!({prompt: 3.0, completion: null})));
+    assert!(known(json!({prompt: 3.0, completion: 60.0})));
+    // Given, though the same as what is assumed without them.
+    assert!(known(json!({prompt: 5.0, completion: 15.0})));
+    assert!(!known(json!({prompt: 0.0, completion: 0.0})));
 }

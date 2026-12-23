@@ -1,6 +1,6 @@
 //! The user's hooks in a live session: when they run, and the events that say so.
 
-use super::turn::Built;
+use super::turn::{Built, TurnSettings};
 use super::user_hooks::{
     HookInput, HookMoment, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
 };
@@ -208,14 +208,21 @@ impl Session {
     }
 
     /// The agent for a turn that starts now, with the settings and folders of now.
-    pub(super) async fn ready_agent(self: &Arc<Self>, cancel: &CancellationToken) -> Built {
+    pub(super) async fn ready_agent(
+        self: &Arc<Self>,
+        origin: Option<&Value>,
+        cancel: &CancellationToken,
+    ) -> (TurnSettings, Built) {
         let session = self.clone();
         let read = tokio::task::spawn_blocking(move || session.settings_of_turn()).await;
-        match read {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => return Ok(Err(error)),
-            Err(error) if error.is_panic() => return Err(error.into_panic()),
-            Err(_) => return Ok(Err(super::shutting_down())),
+        let failed = match read {
+            Ok(Ok(_)) => None,
+            Ok(Err(error)) => Some(Ok(Err(error))),
+            Err(error) if error.is_panic() => Some(Err(error.into_panic())),
+            Err(_) => Some(Ok(Err(super::shutting_down()))),
+        };
+        if let Some(failed) = failed {
+            return (self.turn_settings(), failed);
         }
         let begin = async {
             self.sync_file_servers().await;
@@ -226,16 +233,14 @@ impl Session {
             () = cancel.cancelled() => {}
             () = begin => {}
         }
-        self.build_agent_caught(cancel).map(|built| {
-            built.map(|mut agent| {
-                self.name_folders(&mut agent);
-                agent
-            })
-        })
+        // What the files just said counts from this turn on.
+        let settings = self.turn_settings();
+        let agent = self.build_turn_agent(&settings, origin, cancel);
+        (settings, agent)
     }
 
     /// Tells the model of the folders beside the one its tools work in.
-    fn name_folders(&self, agent: &mut super::TurnAgent) {
+    pub(super) fn name_folders(&self, agent: &mut super::TurnAgent) {
         let more = self.in_force().map(|read| read.more_folders());
         let more: Vec<_> = more.iter().flatten().map(|path| json!(path)).collect();
         if more.is_empty() {
