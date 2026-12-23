@@ -47120,7 +47120,8 @@
                       "enum": [
                         "too_large",
                         "binary",
-                        "cleared"
+                        "cleared",
+                        "secret"
                       ],
                       "title": "DiffOmitted",
                       "description": "Why there is no diff of a change."
@@ -49501,7 +49502,8 @@
           "enum": [
             "too_large",
             "binary",
-            "cleared"
+            "cleared",
+            "secret"
           ],
           "title": "DiffOmitted",
           "description": "Why there is no diff of a change."
