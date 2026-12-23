@@ -332,6 +332,8 @@ pub(crate) struct HostInner {
     /// One async lock per session id being loaded or deleted, with the number of callers that hold
     /// or wait for it; an entry exists exactly while that number is above zero.
     load_locks: Mutex<HashMap<String, LoadLock>>,
+    /// The deleted sessions whose log is kept for its last readers.
+    read_out: Mutex<HashSet<String>>,
     /// Answers of creates and loads sent to their callers.
     #[cfg(test)]
     answers: AtomicUsize,
@@ -646,6 +648,10 @@ impl HostInner {
     /// Remove the files kept for session `id`, whose rows are gone: its folder beside this store
     /// and the output folder its id names. What could not be removed is returned.
     fn remove_files(&self, id: &str) -> Vec<String> {
+        #[cfg(test)]
+        if let Some(hook) = self.store.on_remove_files.lock().as_ref() {
+            hook();
+        }
         let removed = [
             open_mark::mcp_outputs(&self.store, id).remove(),
             ish_caps::LocalSandbox::remove_session_output_dir(id),
@@ -703,19 +709,26 @@ impl HostInner {
         if error.details["reason"] != checkpoints::RESTORE_INCOMPLETE {
             return String::new();
         }
+        let files = crate::changes::restoring_files(&self.store, id).join(", ");
+        let look = if files.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". Look at {files} and at the files beside it whose names begin with .ish-restore-"
+            )
+        };
         format!(
             ". The session is marked as deleted: it cannot be opened, and its delete is tried again \
-             each time the store is opened. Look at {} and at the files beside it whose names begin \
-             with .ish-restore-",
-            crate::changes::restoring_files(&self.store, id).join(", ")
+             each time the store is opened{look}"
         )
     }
 
-    fn finish_delete(&self, id: &str) -> Result<(), UiError> {
+    /// The warnings of the delete; `None` when there was none to finish here.
+    fn finish_delete(&self, id: &str) -> Result<Option<Vec<String>>, UiError> {
         let mark = match self.claim_open(id) {
             Ok(mark) => mark,
             // open there, or its delete still runs
-            Err(error) if error.code == UiErrorCode::Conflict => return Ok(()),
+            Err(error) if error.code == UiErrorCode::Conflict => return Ok(None),
             Err(error) => return Err(error),
         };
         let mut restored = Ok(Vec::new());
@@ -740,14 +753,26 @@ impl HostInner {
                 .release(id, &self.owner)
                 .map_err(ui_store_error)?;
             restored?;
-            return removed.map(drop).map_err(ui_store_error);
+            return removed.map(|_| None).map_err(ui_store_error);
         }
-        let left = self.remove_files(id);
-        for what in restored?.iter().chain(&left) {
+        let mut warnings = self.remove_files(id);
+        let files_left = !warnings.is_empty();
+        warnings.extend(restored?);
+        for what in &warnings {
             report(format_args!("the delete of {id}: {what}"));
         }
-        self.end_delete(id, mark, !left.is_empty());
-        Ok(())
+        self.end_delete(id, mark, files_left);
+        Ok(Some(warnings))
+    }
+
+    /// Whether this host removed the record of session `id` and then did not get to the end of its
+    /// delete: the owner row says so.
+    fn left_undone(&self, id: &str) -> Result<bool, UiError> {
+        if self.read_out.lock().contains(id) {
+            return Ok(false);
+        }
+        let holder = self.store.holder(id).map_err(ui_store_error)?;
+        Ok(holder.as_ref() == Some(&self.owner))
     }
 
     /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
@@ -928,6 +953,7 @@ impl SessionHost {
                 live: Mutex::new(HashMap::new()),
                 owner,
                 load_locks: Mutex::new(HashMap::new()),
+                read_out: Mutex::default(),
                 #[cfg(test)]
                 answers: AtomicUsize::new(0),
                 life: weak_life,
@@ -1661,6 +1687,26 @@ impl SessionHost {
             .unwrap_or_else(|| Err(shutting_down()))
     }
 
+    /// The delete of a session without a record: what a delete of this host left is removed.
+    async fn delete_again(&self, id: &str) -> Result<SessionDeleted, UiError> {
+        let (host, of) = (self.inner.clone(), id.to_string());
+        let finished = checkpoints::blocking(move || {
+            if host.left_undone(&of)? {
+                host.finish_delete(&of)
+            } else {
+                Ok(None)
+            }
+        });
+        let Some(warnings) = finished.await? else {
+            return Err(UiError::session_not_found(id));
+        };
+        self.factory.session_deleted(id);
+        Ok(SessionDeleted {
+            jobs_not_ended: Vec::new(),
+            warnings,
+        })
+    }
+
     async fn delete_detached(&self, id: &str) -> Result<SessionDeleted, UiError> {
         // as a close: an open in progress gives up starting its MCP servers
         let opening = self.inner.live.lock().get(id).cloned();
@@ -1673,7 +1719,7 @@ impl SessionHost {
             Some(session) => (session, None),
             None => {
                 if !self.inner.store.exists(id).map_err(ui_store_error)? {
-                    return Err(UiError::session_not_found(id));
+                    return self.delete_again(id).await;
                 }
                 let loaded = self
                     .load_session_locked(id, Some(Vec::new()).into(), None, false, true)
@@ -1720,6 +1766,7 @@ impl SessionHost {
             }
         };
         let mark = session.open_mark.lock().take();
+        let mut undone = Undone(Some(id));
         // the files go once the rows are gone: a refused delete keeps both
         let (files, of) = (host.clone(), id.to_string());
         let mut warnings = match tokio::task::spawn_blocking(move || files.remove_files(&of)).await
@@ -1728,6 +1775,7 @@ impl SessionHost {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return Err(shutting_down()),
         };
+        undone.0 = None;
         for what in &warnings {
             report(format_args!("{what}"));
         }
@@ -1743,7 +1791,9 @@ impl SessionHost {
             let host = host.clone();
             let id = id.to_string();
             let tail = session.clone();
+            let read_out = ReadOut::new(&host, &id);
             tokio::spawn(async move {
+                let _read_out = read_out;
                 for _ in 0..100 {
                     if tail.cursors.load(Ordering::SeqCst) == 0 {
                         break;
@@ -2035,6 +2085,37 @@ impl Drop for Unlisted {
                 release: true,
             });
         }
+    }
+}
+
+/// Says that a delete stopped after the record went and before the files did, by a panic or with
+/// its runtime.
+struct Undone<'a>(Option<&'a str>);
+
+impl Drop for Undone<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            report(format_args!(
+                "the delete of {id} was stopped before its files were removed: delete it again, or \
+                 the next host that opens the store after this one ended removes them"
+            ));
+        }
+    }
+}
+
+/// The log of a deleted session while its last readers have it.
+struct ReadOut(Arc<HostInner>, String);
+
+impl ReadOut {
+    fn new(host: &Arc<HostInner>, id: &str) -> Self {
+        host.read_out.lock().insert(id.to_string());
+        Self(host.clone(), id.to_string())
+    }
+}
+
+impl Drop for ReadOut {
+    fn drop(&mut self) {
+        self.0.read_out.lock().remove(&self.1);
     }
 }
 

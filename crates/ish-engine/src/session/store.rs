@@ -404,6 +404,9 @@ pub struct SessionStore {
     /// Called at the start of each removal of a session's rows.
     #[cfg(test)]
     pub(crate) on_delete: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called before the files of a session are removed.
+    #[cfg(test)]
+    pub(crate) on_remove_files: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Called at the start of each read of a session's open turn.
     #[cfg(test)]
     pub(crate) on_open_turn: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -847,6 +850,8 @@ impl SessionStore {
             on_delete: Mutex::new(None),
             #[cfg(test)]
             on_open_turn: Mutex::new(None),
+            #[cfg(test)]
+            on_remove_files: Mutex::new(None),
         })
     }
 

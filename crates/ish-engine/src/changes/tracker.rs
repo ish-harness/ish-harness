@@ -1538,33 +1538,60 @@ pub(crate) fn recover_session(
 fn left_as_it_is(path: &[u8]) -> String {
     let file = paths::from_stored(path);
     let folder = file.parent().unwrap_or(&file);
-    let names = std::fs::read_dir(folder).and_then(|entries| {
-        let mut names = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            if name
-                .to_string_lossy()
-                .starts_with(super::restore::TEMP_PREFIX)
-            {
-                names.push(entry.path().display().to_string());
-            }
-        }
-        names.sort();
-        Ok(names)
-    });
-    let beside = match names {
-        Err(error) => format!("Its folder cannot be read: {error}"),
-        Ok(names) if names.is_empty() => "No file of a restore is beside it".to_string(),
-        Ok(names) => format!(
-            "Beside it a restore left {}: one that ends in .old is the file as it was when the restore took it aside, one that ends in .new is what the restore wrote or the file it replaced",
-            names.join(", ")
+    let beside = match beside_it(folder) {
+        Err(why) => why,
+        Ok((names, _)) if names.is_empty() => "No file of a restore is beside it".to_string(),
+        Ok((names, more)) => format!(
+            "Beside it a restore left {}{}: one that ends in .old is the file as it was when the restore took it aside, one that ends in .new is what the restore wrote or the file it replaced",
+            names.join(", "),
+            if more { " and more" } else { "" }
         ),
     };
     format!(
         "the record of a restore of {} that was cut short is damaged, and the files were left as they are. {beside}",
         file.display()
     )
+}
+
+/// How many files of restores are named, and how many files of a folder are looked at for them: a
+/// host may be waiting.
+const NAMED_BESIDE: usize = 16;
+const LOOKED_AT: usize = 20_000;
+
+/// The files restores left in `folder`, and whether there may be more; else why it is not known.
+/// Only a real folder is read: a link that took its place leads elsewhere.
+fn beside_it(folder: &Path) -> Result<(Vec<String>, bool), String> {
+    let unread = |error: std::io::Error| format!("Its folder cannot be read: {error}");
+    let found = std::fs::symlink_metadata(folder).map_err(unread)?;
+    if !found.is_dir() {
+        return Err(
+            "What stands where its folder was is no folder, and was not looked into".into(),
+        );
+    }
+    let mut names = Vec::new();
+    let mut more = false;
+    for (at, entry) in std::fs::read_dir(folder).map_err(unread)?.enumerate() {
+        let entry = entry.map_err(unread)?;
+        let ours = entry.file_name();
+        let ours = ours
+            .to_string_lossy()
+            .starts_with(super::restore::TEMP_PREFIX);
+        if at == LOOKED_AT || (ours && names.len() == NAMED_BESIDE) {
+            more = true;
+            break;
+        }
+        if ours {
+            names.push(entry.path().display().to_string());
+        }
+    }
+    if more && names.is_empty() {
+        return Err(format!(
+            "Its folder is too large to be searched: look there for files whose names begin with {}",
+            super::restore::TEMP_PREFIX
+        ));
+    }
+    names.sort();
+    Ok((names, more))
 }
 
 /// The files of `session` whose restore was cut short.
@@ -1593,5 +1620,38 @@ pub(crate) fn remove_copies(store: &SessionStore, session: &str) -> Result<(), S
             Err(format!("{}: {error}", folder.display()))
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod beside_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_of_side_files_is_cut_and_a_link_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("work");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), "").unwrap();
+        assert_eq!(beside_it(&folder), Ok((Vec::new(), false)));
+        for (count, listed, more) in [(16, 16, false), (17, 16, true)] {
+            for at in 0..count {
+                std::fs::write(folder.join(format!(".ish-restore-{at}.old")), "").unwrap();
+            }
+            let (names, cut) = beside_it(&folder).unwrap();
+            assert_eq!((names.len(), cut), (listed, more));
+        }
+        let said = left_as_it_is(folder.join("a.txt").to_string_lossy().as_bytes());
+        assert!(said.contains(" and more: one that ends in .old"), "{said}");
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&folder, &link).unwrap();
+            let said = beside_it(&link).unwrap_err();
+            assert!(said.contains("was not looked into"), "{said}");
+        }
+        let gone = beside_it(&dir.path().join("gone")).unwrap_err();
+        assert!(gone.contains("cannot be read"), "{gone}");
     }
 }

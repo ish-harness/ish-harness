@@ -1076,11 +1076,12 @@ async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
     assert_gone(&bench, &id);
 }
 
-/// The process ends when the record of a deleted session is gone and its files are not: the next
-/// host removes the copies, the outputs and the log, also of a session that has no event.
+/// The runtime ends when the record of a deleted session is gone and its files are not: a second
+/// delete by the same host, or the next host, removes the copies, the outputs and the log, also of
+/// a session that has no event.
 #[test]
-fn a_delete_stopped_before_the_files_is_finished_by_the_next_host() {
-    for events in [true, false] {
+fn a_delete_stopped_before_the_files_is_finished() {
+    for (events, lives_on) in [(true, false), (false, false), (true, true), (false, true)] {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .max_blocking_threads(1)
             .enable_all()
@@ -1128,6 +1129,21 @@ fn a_delete_stopped_before_the_files_is_finished_by_the_next_host() {
         assert_eq!(bench.copies(), 1);
         assert!(output.exists());
 
+        let said = reported(&id);
+        let stopped = said.iter().filter(|line| line.contains("was stopped"));
+        assert_eq!(stopped.count(), 1, "{said:?}");
+        if lives_on {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let deleted = runtime.block_on(bench.host.delete_session(&id)).unwrap();
+            assert_eq!(deleted.warnings, Vec::<String>::new());
+            assert_gone(&bench, &id);
+            assert!(!output.exists());
+            let again = runtime.block_on(bench.host.delete_session(&id));
+            assert_eq!(again.unwrap_err().code, UiErrorCode::SessionNotFound);
+            drop(free);
+            continue;
+        }
+
         // the first host is gone, as its process would be, before the next one opens the store
         let Bench {
             dir,
@@ -1158,6 +1174,58 @@ fn a_delete_stopped_before_the_files_is_finished_by_the_next_host() {
         assert!(!output.exists());
         drop(free);
     }
+}
+
+/// The removal of the files panics: it is said, no other host takes the delete over from the one
+/// that lives, and that one finishes it when it is asked again.
+#[tokio::test]
+async fn a_delete_whose_files_were_not_removed_is_finished_when_asked_again() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    drop(session);
+    let store = bench.host.store().clone();
+    *store.on_remove_files.lock() = Some(Box::new(|| panic!("no file is removed")));
+    let (host, of) = (bench.host.clone(), id.clone());
+    let ended = tokio::spawn(async move { host.delete_session(&of).await }).await;
+    assert!(ended.unwrap_err().is_panic());
+    *store.on_remove_files.lock() = None;
+    assert!(!store.exists(&id).unwrap());
+    assert_eq!(bench.copies(), 1);
+    let said = reported(&id);
+    assert!(
+        said.iter().any(|line| line.contains("was stopped")),
+        "{said:?}"
+    );
+
+    let base = ish_data_plane::paths::canonicalize(bench.dir.path()).unwrap();
+    let (other, _) = host_over(&base, &bench.root, &bench.model, &bench.jobs);
+    let refused = other.delete_session(&id).await.unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::SessionNotFound);
+    assert_eq!(bench.copies(), 1);
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_gone(&bench, &id);
+}
+
+/// A second delete does not take the log from those who still read it.
+#[tokio::test]
+async fn a_second_delete_leaves_the_log_to_its_last_readers() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    let mut reader = session.events(None);
+    let kept = bench.events(&id).len();
+    bench.host.delete_session(&id).await.unwrap();
+    let again = bench.host.delete_session(&id).await.unwrap_err();
+    assert_eq!(again.code, UiErrorCode::SessionNotFound);
+    let mut read = 0;
+    while reader.next().await.is_some() {
+        read += 1;
+    }
+    assert!(read > kept, "{read} of {kept} and the close");
 }
 
 /// The restore is ended from its own rows, whatever else of the session cannot be read.
