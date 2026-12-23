@@ -1441,7 +1441,7 @@ impl Session {
         }
     }
 
-    /// What the calls of the running turn that finished or were refused answered: a turn that ends
+    /// What the calls of the running turn that finished, failed or were refused answered: a turn that ends
     /// before its loop took these up stores them, and not that the call was cancelled.
     pub(super) fn settled_results(&self) -> std::collections::BTreeMap<String, String> {
         let results = self.host.store.results_of_last_turn(&self.id, true);

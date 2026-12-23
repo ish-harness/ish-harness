@@ -1368,8 +1368,8 @@ impl SessionStore {
     }
 
     /// The results of the calls that ended in the last turn of `id`, by call id (those of its
-    /// subagents left out). With `settled`, only those of the calls that ran to their end or were
-    /// refused, not of the ones the turn's own end stopped.
+    /// subagents left out). With `settled`, not those of the calls that were cancelled or
+    /// interrupted: such a call may have run.
     pub(crate) fn results_of_last_turn(
         &self,
         id: &str,
@@ -1385,7 +1385,7 @@ impl SessionStore {
         let mut results = BTreeMap::new();
         for end in ends {
             let end: Value = serde_json::from_str(&end?)?;
-            if settled && end["status"] != "completed" && end["refused"].is_null() {
+            if settled && (end["status"] == "cancelled" || end["status"] == "interrupted") {
                 continue;
             }
             let result = match &end["result"] {
