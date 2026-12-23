@@ -220,6 +220,12 @@ impl Objects {
         DISK_FULL.into()
     }
 
+    /// Whether there is too little space for a copy now.
+    pub(crate) fn no_space(&self) -> bool {
+        let free = (self.free.lock())(self.there_folder());
+        free.is_some_and(|free| free < self.keep_free)
+    }
+
     /// What was not said yet.
     pub(crate) fn take_notices(&self) -> Vec<Notice> {
         std::mem::take(&mut *self.notices.lock())
@@ -379,26 +385,42 @@ impl Objects {
         self.path(hash).is_file()
     }
 
-    /// Removes every copy but those named in `kept`; the bytes that freed.
-    pub(crate) fn remove_but(&self, kept: &HashSet<String>) -> Result<u64, String> {
-        let mut freed = 0;
-        for shelf in std::fs::read_dir(&self.folder).into_iter().flatten() {
-            let shelf = shelf.map_err(|error| error.to_string())?;
+    /// Every copy but those named in `kept`, with its size.
+    fn others(&self, kept: &HashSet<String>) -> Vec<(PathBuf, u64)> {
+        let mut found = Vec::new();
+        for shelf in std::fs::read_dir(&self.folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let first = shelf.file_name().to_string_lossy().into_owned();
-            for entry in std::fs::read_dir(shelf.path()).into_iter().flatten() {
-                let entry = entry.map_err(|error| error.to_string())?;
-                if kept.contains(&format!("{first}{}", entry.file_name().to_string_lossy())) {
-                    continue;
+            for entry in std::fs::read_dir(shelf.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if !kept.contains(&format!("{first}{}", entry.file_name().to_string_lossy())) {
+                    let size = entry.metadata().map_or(0, |found| found.len());
+                    found.push((entry.path(), size));
                 }
-                let size = entry.metadata().map_or(0, |found| found.len());
-                std::fs::remove_file(entry.path())
-                    .map_err(|error| format!("{}: {error}", entry.path().display()))?;
-                self.used
-                    .fetch_sub(size.min(self.used()), Ordering::Relaxed);
-                freed += size;
             }
         }
-        Ok(freed)
+        found
+    }
+
+    /// The bytes [`Self::remove_but`] would free.
+    pub(crate) fn beside(&self, kept: &HashSet<String>) -> u64 {
+        self.others(kept).iter().map(|(_, size)| size).sum()
+    }
+
+    /// Removes every copy but those named in `kept`, as far as it can.
+    pub(crate) fn remove_but(&self, kept: &HashSet<String>) {
+        for (path, size) in self.others(kept) {
+            if std::fs::remove_file(path).is_ok() {
+                self.used
+                    .fetch_sub(size.min(self.used()), Ordering::Relaxed);
+            }
+        }
     }
 }
 

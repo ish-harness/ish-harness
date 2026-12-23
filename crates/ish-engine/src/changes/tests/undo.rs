@@ -259,8 +259,13 @@ fn die_at(what: &str) {
     WITHOUT_EXCHANGE.set(parts[1] == "false");
     let root = PathBuf::from(parts[2]);
     let folders = std::slice::from_ref(&root);
-    let tracker =
-        ChangeTracker::open(Path::new(parts[3]), "s", folders, Limits::default()).unwrap();
+    let tracker = ChangeTracker::open(
+        &Space::sessions_of(Path::new(parts[3]), "s"),
+        "s",
+        folders,
+        Limits::default(),
+    )
+    .unwrap();
     tracker.restore(1, &all()).unwrap();
 }
 
@@ -272,7 +277,7 @@ fn survives(step: &str, way: Way, exchange: bool) -> bool {
     let what = format!(
         "{step}|{exchange}|{}|{}",
         space.root.display(),
-        space.store.display()
+        space.file().display()
     );
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -325,7 +330,7 @@ fn a_file_written_after_the_process_died_is_left_alone() {
         let what = format!(
             "{step}|{exchange}|{}|{}",
             space.root.display(),
-            space.store.display()
+            space.file().display()
         );
         let status = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -355,7 +360,7 @@ fn a_half_written_file_is_not_left_behind() {
         let what = format!(
             "written|true|{}|{}",
             space.root.display(),
-            space.store.display()
+            space.file().display()
         );
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -394,7 +399,7 @@ fn a_file_saved_just_before_the_process_died_is_put_back() {
     let what = format!(
         "saved|true|{}|{}",
         space.root.display(),
-        space.store.display()
+        space.file().display()
     );
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -422,7 +427,7 @@ fn a_file_saved_just_before_the_process_died_is_put_back() {
 #[test]
 fn a_file_that_cannot_be_kept_first_is_not_replaced() {
     let (space, tracker, checkpoint) = turned(Way::Rewrite);
-    let copies = space.store.join("copies/s");
+    let copies = space.copies().join("s");
     // the copy of what is there now is gone, and no other can be made
     let now = content_name(b"agent\n");
     std::fs::remove_dir_all(copies.join(&now[..2])).unwrap();
@@ -480,11 +485,7 @@ fn a_damaged_or_missing_copy_is_never_written() {
     for damage in [true, false] {
         let (space, tracker, checkpoint) = turned(Way::Rewrite);
         let name = content_name(b"old\n");
-        let copy = space
-            .store
-            .join("copies/s")
-            .join(&name[..2])
-            .join(&name[2..]);
+        let copy = space.copies().join("s").join(&name[..2]).join(&name[2..]);
         assert!(copy.is_file());
         if damage {
             std::fs::write(&copy, "bad\n").unwrap();

@@ -112,13 +112,13 @@ fn a_killed_sessions_restore_is_ended_before_its_data_goes() {
         assert_eq!(space.read("a.txt"), None);
         assert_eq!(leftovers(&space).len(), 2);
         if sweep {
-            sweep_sessions(&space.store, |_| false).unwrap();
-        } else {
-            remove_session(&space.store, "killed").unwrap();
+            // opened again
+            space.tracker("killed").recover().unwrap();
         }
+        remove_session(&space, "killed").unwrap();
         assert_eq!(space.read("a.txt").unwrap(), "after\n");
         assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
-        let left = std::fs::read_dir(space.store.join("copies")).unwrap();
+        let left = std::fs::read_dir(space.copies()).unwrap();
         assert_eq!(left.count(), 0);
     }
 }
@@ -315,23 +315,28 @@ fn a_link_that_names_credentials_stays() {
     assert!(std::fs::symlink_metadata(space.root.join(".env")).is_ok());
 }
 
-/// The files went back: that the journal cannot take the last word is a note, not an error.
+/// The files went back and the last word could not be written: the same restore ends it.
 #[test]
-fn a_restore_whose_end_cannot_be_written_down_is_reported() {
+fn a_restore_whose_end_cannot_be_written_down_is_ended_later() {
     let space = repo();
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
+    let db = rusqlite::Connection::open(space.file()).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER no BEFORE UPDATE ON change_checkpoints BEGIN SELECT RAISE(ABORT, 'no'); END",
+        "CREATE TRIGGER no BEFORE UPDATE ON ui_checkpoints BEGIN SELECT RAISE(ABORT, 'no'); END",
     )
     .unwrap();
-    let report = tracker.restore(checkpoint, &with_commands()).unwrap();
-    assert_eq!(outcomes(&report), pairs(&[("a.txt", "restored")]));
-    assert!(report.notes[0].contains("could not be written down"));
-    assert!(report.checkpoint.is_some());
+    assert!(tracker.restore(checkpoint, &with_commands()).is_err());
     assert_eq!(space.read("a.txt").unwrap(), "a\n");
+    // the same again has only the end to write
+    db.execute_batch("DROP TRIGGER no").unwrap();
+    let report = tracker.restore(checkpoint, &with_commands()).unwrap();
+    assert!(report.files.iter().all(|file| file.already));
+    let rows = tracker.checkpoints().unwrap();
+    assert_eq!(report.checkpoint, Some(rows[1].id));
+    assert_eq!(tracker.back(rows[1].id, false).len(), 1);
+    assert_eq!(space.read("a.txt").unwrap(), "agent\n");
 }
 
 /// Which rule decides when several apply, and what a range of changes counts as.
@@ -470,13 +475,7 @@ fn copies_nothing_names_go_when_the_session_is_opened() {
     let second = tracker.turn();
     tracker.command(|| space.write("a.txt", "third\n"));
     // marked as cleared, and nothing removed yet
-    tracker
-        .inner
-        .lock()
-        .unwrap()
-        .journal
-        .clear_checkpoints(first)
-        .unwrap();
+    tracker.writer()(&[CheckpointWrite::Cleared { through: first }]).unwrap();
     drop(tracker);
     let tracker = space.tracker("s");
     tracker.checkpoints().unwrap();
@@ -707,9 +706,10 @@ fn a_cancelled_call_reads_nothing_where_it_is_dropped() {
     assert_eq!(changes.files[0].certainty, Certainty::Certain);
 }
 
-/// A restore that changed no file leaves no checkpoint to undo.
+/// A restore that changed no file after all is one all the same: its checkpoint was written, and
+/// is named.
 #[test]
-fn a_restore_that_changes_nothing_makes_no_checkpoint() {
+fn a_restore_that_comes_too_late_has_its_checkpoint() {
     let space = repo();
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
@@ -724,10 +724,10 @@ fn a_restore_that_changes_nothing_makes_no_checkpoint() {
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
     hooks::set(None);
     assert_eq!(outcomes(&report), pairs(&[("a.txt", "conflict")]));
-    assert_eq!(report.checkpoint, None);
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
-    tracker.tool(&space, "sub/b.txt", "agent\n");
-    assert_eq!(tracker.checkpoints().unwrap()[0].files, 2);
+    assert_eq!(report.checkpoint, Some(checkpoint + 1));
+    let rows = tracker.checkpoints().unwrap();
+    assert_eq!((rows.len(), rows[1].files), (2, 0));
+    assert!(rows[1].incomplete.is_empty());
 }
 
 /// The index calls a folder `Sub`, the disk `sub`: its file has one path.
@@ -823,23 +823,23 @@ fn folders_with_changes_that_are_not_recorded_are_listed() {
 fn a_fork_starts_without_file_checkpoints() {
     let space = repo();
     let tracker = space.tracker("s");
-    let history = [serde_json::json!({"role": "user", "content": "kept"})];
-    let first = tracker
-        .begin_turn(None, Some("one"), Some(&history))
-        .unwrap();
+    let first = tracker.begin_with(|new| new.history = (0, 3)).unwrap();
     tracker.tool(&space, "a.txt", "agent\n");
     let second = tracker.turn();
-    fork_session(&space.store, "s", "fork", Some(first)).unwrap();
-    assert!(fork_session(&space.store, "s", "fork", None).is_err());
+    space
+        .sessions("fork")
+        .write(false, |conn| {
+            super::super::journal::fork_rows(conn, "s", "fork", first)
+        })
+        .unwrap();
     drop(tracker);
-    remove_session(&space.store, "s").unwrap();
+    remove_session(&space, "s").unwrap();
 
     let fork = space.tracker("fork");
     let rows = fork.checkpoints().unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].unavailable, Some(Unavailable::Forked));
-    assert_eq!(rows[0].title.as_deref(), Some("one"));
-    assert_eq!(fork.history(first).unwrap().unwrap(), history);
+    assert_eq!(rows[0].unavailable, Some(RecordReason::Forked));
+    assert_eq!(rows[0].row.history, (0, 3));
     assert_eq!(fork.turn(), second);
     fork.tool(&space, "a.txt", "fork\n");
     assert_eq!(fork.back(first, true), pairs(&[("a.txt", "unavailable")]));
@@ -1061,8 +1061,8 @@ fn a_repository_git_does_not_list_in_time_is_said() {
     let folder = space.root.display().to_string();
     let why = "git ls-files did not answer within 1 s".to_string();
     assert_eq!(
-        tracker.unwatched().unwrap(),
-        [(folder.clone(), why.clone())]
+        tracker.unwatched(),
+        [(folder.clone().into_bytes(), why.clone())]
     );
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
     assert_eq!(outcomes(&report), pairs(&[("sub/b.txt", "restored")]));
@@ -1084,7 +1084,12 @@ fn a_turn_closes_a_restore_whose_end_was_not_written_down() {
     let restoring = || {
         let live = tracker.inner.lock().unwrap();
         let rows = live.journal.checkpoints().unwrap();
-        rows.iter().filter(|row| !row.restoring.is_empty()).count()
+        rows.iter()
+            .filter(|row| {
+                let mark = row.restore.as_ref();
+                mark.is_some_and(|mark| !mark.files.is_empty())
+            })
+            .count()
     };
     assert_eq!(restoring(), 1);
     tracker.turn();
@@ -1133,15 +1138,10 @@ fn nothing_is_copied_for_a_session_that_was_removed() {
     let tracker = space.tracker("s");
     tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
-    remove_session(&space.store, "s").unwrap();
+    remove_session(&space, "s").unwrap();
     let objects = &tracker.inner.objects;
     assert!(objects.put(&"ab".repeat(32), b"late", false).is_err());
-    assert_eq!(
-        std::fs::read_dir(space.store.join("copies"))
-            .unwrap()
-            .count(),
-        0
-    );
+    assert_eq!(std::fs::read_dir(space.copies()).unwrap().count(), 0);
     // one of the same name is another session
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
@@ -1192,8 +1192,10 @@ fn a_restore_repeated_with_nothing_left_names_its_checkpoint() {
     let rows = tracker.checkpoints().unwrap().len();
     space.write("a.txt", "agent\n");
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
-    assert_eq!(report.checkpoint, None);
-    assert_eq!(tracker.checkpoints().unwrap().len(), rows - 1);
+    assert!(report.files.iter().all(|file| file.already));
+    let now = tracker.checkpoints().unwrap();
+    assert_eq!(now.len(), rows);
+    assert_eq!(report.checkpoint, Some(now[rows - 1].id));
 }
 
 /// A file is to be read again, since it was written just before it was read, and the time of the
@@ -1289,7 +1291,7 @@ fn a_restore_cut_short_in_a_folder_that_is_gone_is_said() {
         super::super::spot::hooks::WITHOUT_EXCHANGE.set(false);
         std::fs::rename(space.root.join("sub"), space.root.join("moved")).unwrap();
         let notes = if sweep {
-            sweep_sessions(&space.store, |_| false).unwrap()
+            remove_session(&space, "s").unwrap()
         } else {
             let tracker = space.tracker("s");
             tracker.checkpoints().unwrap();
@@ -1306,9 +1308,9 @@ fn a_restore_cut_short_in_a_folder_that_is_gone_is_said() {
     }
 }
 
-/// A session that cannot be recovered is said once, and removed when it can be.
+/// A session that cannot be recovered is not removed until it can be.
 #[test]
-fn a_session_that_cannot_be_recovered_is_said_once() {
+fn a_session_that_cannot_be_recovered_stays() {
     let space = plain();
     space.write("sub/a.txt", "before\n");
     let tracker = space.tracker("killed");
@@ -1320,17 +1322,18 @@ fn a_session_that_cannot_be_recovered_is_said_once() {
     let (sub, moved) = (space.root.join("sub"), space.root.join("moved"));
     std::fs::rename(&sub, &moved).unwrap();
     link_folder(&moved, &sub);
-    let sweep = || sweep_sessions(&space.store, |_| false).unwrap();
-    let notes = sweep();
-    assert_eq!(notes.len(), 1);
-    assert!(notes[0].contains("a.txt"), "{notes:?}");
-    assert_eq!(sweep(), [""; 0]);
+    let remove = || remove_session(&space, "killed");
+    for _ in 0..2 {
+        let why = remove().unwrap_err();
+        assert!(why.contains("a.txt"), "{why}");
+        assert!(space.copies().join("killed").is_dir());
+    }
     #[cfg(unix)]
     std::fs::remove_file(&sub).unwrap();
     #[cfg(windows)]
     std::fs::remove_dir(&sub).unwrap();
     std::fs::rename(&moved, &sub).unwrap();
-    assert_eq!(sweep(), [""; 0]);
+    assert_eq!(remove().unwrap(), [""; 0]);
     assert_eq!(space.read("sub/a.txt").unwrap(), "agent\n");
     assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
 }

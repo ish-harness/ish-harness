@@ -40,6 +40,17 @@ pub(crate) fn below(top: &[u8], name: &[u8]) -> Vec<u8> {
     path
 }
 
+/// Whether `path` is the store file `store`, one SQLite keeps beside it, or lies in a folder ish
+/// has beside it: all are named as the file with something after it.
+pub(crate) fn of_store(path: &[u8], store: &[u8]) -> bool {
+    !store.is_empty()
+        && path.strip_prefix(store).is_some_and(|rest| {
+            let beside = |end: &&str| relative(rest, end.as_bytes()).is_some();
+            matches!(rest, b"" | b"-wal" | b"-shm" | b"-journal")
+                || [".open", ".mcp", ".copies"].iter().any(|end| beside(&end))
+        })
+}
+
 /// The part of the stored `path` below the stored `folder` (empty: the folder itself).
 pub(crate) fn relative<'a>(path: &'a [u8], folder: &[u8]) -> Option<&'a [u8]> {
     let rest = path.strip_prefix(folder)?;

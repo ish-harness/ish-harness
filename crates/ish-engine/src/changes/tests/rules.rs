@@ -183,13 +183,7 @@ fn a_file_with_a_known_key_is_never_kept() {
     run(&space.root, &["add", "."]);
     run(&space.root, &["commit", "-q", "-m", "key"]);
     let tracker = masked(&space);
-    let checkpoint = tracker
-        .begin_turn(
-            None,
-            Some(&format!("use {KEY}")),
-            Some(&[serde_json::json!({"role": "user", "content": [{"text": KEY}]})]),
-        )
-        .unwrap();
+    let checkpoint = tracker.turn();
     tracker.tool(&space, "tool.toml", &text);
     tracker.tool(&space, "committed.toml", "url = x\n");
     tracker.command(|| space.write("command.toml", &text));
@@ -212,8 +206,6 @@ fn a_file_with_a_known_key_is_never_kept() {
         .iter()
         .all(|(_, end)| end == "unavailable"));
     assert_eq!(space.read("tool.toml").unwrap(), text);
-    let title = tracker.checkpoints().unwrap()[0].title.clone().unwrap();
-    assert!(title.starts_with("use [redacted]"), "{title}");
     drop(tracker);
     for (path, bytes) in everything(&space.store) {
         let found = bytes.windows(KEY.len()).any(|part| part == KEY.as_bytes());
@@ -297,7 +289,7 @@ fn a_full_disk_is_said_once_a_turn_and_stops_nothing() {
         assert_eq!(codes(), []);
         let checkpoints = tracker.checkpoints().unwrap();
         let states: Vec<_> = checkpoints.iter().map(|one| one.unavailable).collect();
-        let full = Some(Unavailable::DiskFull);
+        let full = Some(RecordReason::DiskFull);
         assert_eq!(states, [full, full, None]);
         assert_eq!(tracker.back(third, false), pairs(&[("a.txt", "restored")]));
         assert_eq!(space.read("a.txt").unwrap(), "agent, still\n");
@@ -336,7 +328,7 @@ fn the_system_says_how_much_space_is_free() {
         ..Limits::default()
     };
     let folders = std::slice::from_ref(&space.root);
-    let tracker = ChangeTracker::open(&space.store, "s", folders, limits).unwrap();
+    let tracker = ChangeTracker::open(&space.sessions("s"), "s", folders, limits).unwrap();
     tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
     assert_eq!(tracker.take_notices().len(), 1);
@@ -351,8 +343,7 @@ fn cleared_checkpoints_say_so_and_the_later_ones_work() {
     space.write("a.txt", "first\n");
     space.write("other.txt", "other\n");
     let tracker = space.tracker("s");
-    let history = [serde_json::json!({"role": "user", "content": "kept"})];
-    tracker.begin_turn(None, None, Some(&history)).unwrap();
+    tracker.begin_with(|new| new.history = (0, 1)).unwrap();
     // copies every file of the folder
     tracker.command(|| space.write("a.txt", "one\n"));
     let second = tracker.turn();
@@ -382,12 +373,12 @@ fn cleared_checkpoints_say_so_and_the_later_ones_work() {
         .iter()
         .map(|one| (one.unavailable, one.files, one.files_bytes > 0))
         .collect();
-    let gone = Some(Unavailable::Cleared);
+    let gone = Some(RecordReason::Cleared);
     assert_eq!(
         states,
         [(gone, 1, false), (gone, 1, false), (None, 2, true)]
     );
-    assert_eq!(tracker.history(1).unwrap().unwrap(), history);
+    assert_eq!(checkpoints[0].row.history, (0, 1));
     assert_eq!(tracker.changes(None).unwrap().files.len(), 2);
     let refused = pairs(&[("a.txt", "unavailable"), ("made.txt", "unavailable")]);
     assert_eq!(tracker.back(second, true), refused);
@@ -460,17 +451,12 @@ fn a_turn_whose_checkpoint_cannot_be_written_leaves_none() {
     let space = plain();
     let tracker = space.tracker("s");
     tracker.turn();
-    let other = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
+    let other = rusqlite::Connection::open(space.file()).unwrap();
     other
         .execute_batch(
-            "CREATE TRIGGER refuse BEFORE INSERT ON change_checkpoints BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            "CREATE TRIGGER refuse BEFORE INSERT ON ui_checkpoints BEGIN SELECT RAISE(ABORT, 'refused'); END",
         )
         .unwrap();
-    let history = [serde_json::json!({"role": "user", "content": "kept"})];
-    assert!(tracker.begin_turn(None, None, Some(&history)).is_err());
-    let messages: i64 = other
-        .query_row("SELECT COUNT(*) FROM change_messages", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(messages, 0);
+    assert!(tracker.begin_turn().is_err());
     assert_eq!(tracker.checkpoints().unwrap().len(), 1);
 }

@@ -351,7 +351,7 @@ fn a_folder_its_outer_repository_ignores_is_watched_as_a_plain_one() {
     space.write("build/ws/f.txt", "f\n");
     let inner = space.root.join("build/ws");
     let tracker = ChangeTracker::open(
-        &space.store,
+        &space.sessions("s"),
         "s",
         std::slice::from_ref(&inner),
         Limits::default(),
@@ -367,7 +367,7 @@ fn a_workspace_below_the_top_of_its_repository() {
     let space = repo();
     let inner = space.root.join("sub");
     let tracker = ChangeTracker::open(
-        &space.store,
+        &space.sessions("s"),
         "s",
         std::slice::from_ref(&inner),
         Limits::default(),
@@ -882,7 +882,7 @@ fn a_plain_folder_over_the_limit_is_said_and_not_read_as_deleted() {
     });
     assert_eq!(log(&space, &tracker), [""; 0]);
     assert!(unknown(&tracker)[0].contains("more than 5 files"));
-    assert_eq!(tracker.unwatched().unwrap().len(), 1);
+    assert_eq!(tracker.unwatched().len(), 1);
     // file tools are recorded all the same
     tracker.tool(&space, "1.txt", "tool\n");
     // back below it: what was there is not new
@@ -918,7 +918,7 @@ fn dependency_and_cache_folders_of_a_plain_folder_are_not_watched() {
         space.write("node_modules/n/i.js", "n\n");
     });
     assert_eq!(log(&space, &tracker), ["a.txt command a => a2"]);
-    assert_eq!(tracker.unwatched().unwrap().len(), 2);
+    assert_eq!(tracker.unwatched().len(), 2);
     assert!(unknown(&tracker).is_empty());
 }
 
@@ -935,7 +935,8 @@ fn several_folders_with_and_without_git() {
         // already watched with the first
         space.root.join("sub"),
     ];
-    let tracker = ChangeTracker::open(&space.store, "s", &folders, Limits::default()).unwrap();
+    let tracker =
+        ChangeTracker::open(&space.sessions("s"), "s", &folders, Limits::default()).unwrap();
     let first = tracker.turn();
     tracker.command(|| {
         space.write("sub/b.txt", "b2\n");
@@ -1025,7 +1026,7 @@ fn copies_that_cannot_be_written_stop_no_call_and_are_said() {
     let space = repo();
     let tracker = space.tracker("s");
     let first = tracker.turn();
-    std::fs::write(space.store.join("copies"), "in the way").unwrap();
+    std::fs::write(space.copies(), "in the way").unwrap();
     tracker.tool(&space, "a.txt", "agent\n");
     tracker.command(|| space.write("sub/b.txt", "agent\n"));
     assert_eq!(
@@ -1274,9 +1275,9 @@ fn a_cancelled_call_that_cannot_be_written_down_is_written_down_later() {
         .unwrap();
     space.write("a.txt", "agent\n");
     space.write("sub/b.txt", "agent\n");
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
+    let db = rusqlite::Connection::open(space.file()).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER no BEFORE UPDATE ON change_log BEGIN SELECT RAISE(ABORT, 'no'); END",
+        "CREATE TRIGGER no BEFORE UPDATE ON ui_file_changes BEGIN SELECT RAISE(ABORT, 'no'); END",
     )
     .unwrap();
     drop(one);
@@ -1494,47 +1495,54 @@ fn a_repository_git_cannot_use() {
 }
 
 #[test]
-fn the_conversation_is_kept_once_per_message() {
+fn a_checkpoint_keeps_what_it_stands_before() {
     let space = plain();
-    let message = |text: &str| serde_json::json!({"role": "user", "content": text});
-    let one = [message("one")];
-    let two = [message("one"), message("two"), message("one")];
     let tracker = space.tracker("s");
-    let first = tracker.begin_turn(Some("t1"), None, Some(&one)).unwrap();
+    let first = tracker.turn();
+    let prompt = vec![ContentPart::Text { text: "do".into() }];
     let second = tracker
-        .begin_turn(Some("t2"), Some("a title"), Some(&two))
+        .begin_with(|new| {
+            new.turn_id = Some("t2".into());
+            new.before_sequence = 7;
+            new.history = (1, 4);
+            new.undone = vec![(2, 3)];
+            new.prompt.clone_from(&prompt);
+        })
         .unwrap();
-    let third = tracker.turn();
     drop(tracker);
     let tracker = space.tracker("s");
-    assert_eq!(tracker.history(first).unwrap().unwrap(), one);
-    assert_eq!(tracker.history(second).unwrap().unwrap(), two);
-    assert_eq!(tracker.history(third).unwrap(), None);
     let all = tracker.checkpoints().unwrap();
     assert_eq!(all[1].turn_id.as_deref(), Some("t2"));
-    assert_eq!(all[1].title.as_deref(), Some("a title"));
-    assert!(all[1].has_history && !all[2].has_history);
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
-    let kept: i64 = db
-        .query_row("SELECT COUNT(*) FROM change_messages", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(kept, 2);
+    let row = &all[1].row;
+    assert_eq!((row.before_sequence, row.history), (7, (1, 4)));
+    assert_eq!(row.undone, [(2, 3)]);
+    assert_eq!(tracker.prompt(second).unwrap(), prompt);
+    assert_eq!(tracker.prompt(first).unwrap(), []);
 }
 
 #[test]
 fn a_turn_that_did_not_start_leaves_no_checkpoint() {
     let space = plain();
     let tracker = space.tracker("s");
-    let first = tracker.turn();
+    tracker.turn();
     tracker.tool(&space, "a.txt", "a\n");
-    let second = tracker.turn();
-    tracker.abandon_turn(second).unwrap();
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
-    // one that did something stays
-    tracker.abandon_turn(first).unwrap();
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
+    tracker.prepare_turn().unwrap();
     tracker.tool(&space, "b.txt", "b\n");
+    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
     assert_eq!(tracker.checkpoints().unwrap()[0].files, 2);
+}
+
+/// What a call does after its session closed is not recorded: its rows may be gone.
+#[test]
+fn nothing_is_recorded_once_a_session_closed() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let late = tracker.watch_file(&space.root.join("a.txt"), None).unwrap();
+    tracker.close().unwrap();
+    space.write("a.txt", "late\n");
+    assert!(late.finish().is_err());
+    assert!(tracker.begin_command(None).is_err());
 }
 
 #[cfg(unix)]

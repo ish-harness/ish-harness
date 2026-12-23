@@ -503,7 +503,7 @@ struct Scanner<'a> {
     before: &'a View,
     limits: &'a Limits,
     objects: &'a Objects,
-    /// The store folder, whose files are not the workspace's.
+    /// The store file ([`paths::of_store`]), which is not the workspace's.
     store: &'a [u8],
     scan: Scan,
     rules: BTreeSet<String>,
@@ -746,7 +746,8 @@ impl Scanner<'_> {
                 };
                 if kind.is_dir() {
                     let name = entry.file_name();
-                    let own = paths::stored(&path).is_some_and(|path| path == self.store);
+                    let own =
+                        paths::stored(&path).is_some_and(|path| paths::of_store(&path, self.store));
                     if own || name.eq_ignore_ascii_case(".git") {
                         continue;
                     }
@@ -805,8 +806,7 @@ impl Scanner<'_> {
         git: Option<(&Repository, &BTreeMap<Vec<u8>, git::Staged>)>,
     ) {
         candidates.retain(|candidate| {
-            !paths::is_temporary(&candidate.path)
-                && paths::relative(&candidate.path, self.store).is_none()
+            !paths::is_temporary(&candidate.path) && !paths::of_store(&candidate.path, self.store)
         });
         let parents = parents(&candidates);
         for candidate in &mut candidates {

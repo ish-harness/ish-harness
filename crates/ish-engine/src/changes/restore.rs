@@ -1,11 +1,15 @@
 //! Going back to a checkpoint: what would happen to each file, and doing it.
 
-use super::journal::{now_ms, Change, CheckpointRow, Journal, OpenRestore};
+use super::journal::{
+    now_ms, Change, CheckpointRow, CheckpointWrite, Journal, NewCheckpoint, OpenRestore,
+    RestoreMark,
+};
 use super::objects::Objects;
 use super::scan::{look, look_in, Keep, TOO_SLOW};
 use super::spot::{Folder, Spot};
 use super::tracker::{ChangeTracker, Inner, Live};
-use super::{flush, git, hooks, paths, Certainty, ContentId, Limits, Source, State, Unavailable};
+use super::{flush, git, hooks, paths, Certainty, ContentId, Limits, Source, State};
+use ish_data_plane::events::{RecordReason, RestoreScope};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -118,8 +122,23 @@ pub struct Report {
     /// The folders the session had made that are empty and gone now.
     pub removed_folders: Vec<String>,
     pub notes: Vec<String>,
-    /// The checkpoint that undoes this restore; `None` when no file changed.
+    /// The checkpoint that undoes this restore; `None` when there was nothing to do.
     pub checkpoint: Option<i64>,
+}
+
+/// What a restore of files is part of, and how its checkpoint is written.
+pub(crate) struct Restoring<'a> {
+    pub(crate) scope: RestoreScope,
+    /// Writes the checkpoint of the restore, before the first file changes. After an error none
+    /// does.
+    pub(crate) add: &'a mut dyn FnMut(NewCheckpoint) -> Result<(), String>,
+}
+
+/// What [`ChangeTracker::restore_files`] did.
+pub(crate) struct Restored {
+    pub(crate) report: Report,
+    /// To be written now: the restore is over.
+    pub(crate) writes: Vec<CheckpointWrite>,
 }
 
 /// All changes of one file from a checkpoint on.
@@ -334,7 +353,12 @@ impl ChangeTracker {
     /// A restore that was cut short goes on when it is asked for again, under the checkpoint it
     /// had made. Any other restore, and the next turn, gives it up. An error means that no file
     /// was changed.
-    pub fn restore(&self, checkpoint: i64, selection: &Selection) -> Result<Report, String> {
+    pub(crate) fn restore_files(
+        &self,
+        checkpoint: i64,
+        selection: &Selection,
+        restoring: &mut Restoring<'_>,
+    ) -> Result<Restored, String> {
         let mut live = self.inner.lock()?;
         if live.command_runs() {
             return Err("a command of this session is running".into());
@@ -346,13 +370,22 @@ impl ChangeTracker {
             ..Report::default()
         };
         let mut open = live.journal.open_restores()?;
-        open.retain(|restore| restore.to == checkpoint);
+        open.retain(|restore| restore.mark.to == checkpoint);
         let half = open.pop();
-        for given_up in live
+        let (given_up, ended) = live
             .journal
-            .end_restores(half.as_ref().map(|half| half.seq))?
-        {
-            for path in &given_up.files {
+            .end_restores(half.as_ref().map(|half| half.seq))?;
+        // one that got to every file is written down as ended with this restore: until then its
+        // checkpoint may be the one that undoes this restore too
+        let (now, mut writes): (Vec<_>, Vec<_>) = ended.into_iter().partition(|write| {
+            let CheckpointWrite::Restore { seq, .. } = write else {
+                return true;
+            };
+            given_up.iter().any(|restore| restore.seq == *seq)
+        });
+        live.journal.write_checkpoints(&now)?;
+        for restore in given_up {
+            for path in &restore.mark.files {
                 report.notes.push(format!(
                     "an earlier restore was interrupted before it got to {}: the file is left as it is",
                     paths::shown(path)
@@ -362,25 +395,45 @@ impl ChangeTracker {
         // what is removed first makes room for what is made again
         items.sort_by_key(|item| item.file.action != Action::Remove);
         let decided = items.iter().map(|item| item.chain.path.clone()).collect();
+        let mark = RestoreMark {
+            to: checkpoint,
+            scope: restoring.scope,
+            include_command_changes: selection.include_command_changes,
+            files: Vec::new(),
+            conversation: restoring.scope == RestoreScope::Both,
+            interrupted: Vec::new(),
+        };
         live.journal.flushed(true);
-        let done = self
-            .inner
-            .restore_items(&mut live, checkpoint, half, items, &mut report);
-        if done.is_ok() {
-            hooks::at("decided", Path::new(""));
-            // the files are as the report says whether or not this can be written
-            if let Err(error) = live.journal.decided(checkpoint, &decided) {
-                report.notes.push(format!(
-                    "that the restore ended could not be written down: {error}"
-                ));
-            }
-        }
+        let done =
+            self.inner
+                .restore_items(&mut live, (mark, restoring.add), half, items, &mut report);
         live.journal.flushed(false);
         done?;
+        hooks::at("decided", Path::new(""));
+        writes.extend(live.journal.decided(checkpoint, &decided)?);
         report
             .files
             .sort_by(|a, b| (&a.folder, &a.path).cmp(&(&b.folder, &b.path)));
-        Ok(report)
+        Ok(Restored { report, writes })
+    }
+
+    /// The checkpoint of a restore that changes no file, for the caller to write.
+    pub(crate) fn next_restore(
+        &self,
+        checkpoint: i64,
+        scope: RestoreScope,
+    ) -> Result<NewCheckpoint, String> {
+        let live = self.inner.lock()?;
+        let mark = RestoreMark {
+            to: checkpoint,
+            scope,
+            include_command_changes: false,
+            files: Vec::new(),
+            conversation: false,
+            interrupted: Vec::new(),
+        };
+        let seq = live.next_checkpoint()?;
+        Ok(NewCheckpoint::new(seq, live.files_mark(), Some(mark)))
     }
 }
 
@@ -548,14 +601,14 @@ impl Inner {
         let path = paths::from_stored(&chain.path);
 
         // not recorded
-        match chosen.row.unavailable {
-            Some(Unavailable::Cleared) => {
+        match chosen.row.unavailable() {
+            Some(RecordReason::Cleared) => {
                 return unavailable("the copies of this checkpoint were cleared".into());
             }
-            Some(Unavailable::Forked) => {
+            Some(RecordReason::Forked) => {
                 return unavailable("the checkpoint is from before the session was forked".into());
             }
-            Some(Unavailable::DiskFull) | None => {}
+            _ => {}
         }
         if let Err(why) = self.recorded(live, &chain.path) {
             return unavailable(why);
@@ -631,18 +684,21 @@ impl Inner {
         if now.same(&chain.last) {
             return Ok(Decision::Restore);
         }
-        let theirs = live.journal.theirs(&chain.path, chain.last_ms)?;
-        conflict(if theirs.is_empty() {
-            "it is no longer as this session left it"
-        } else {
+        let theirs = live.journal.theirs(chain.last_ms)?;
+        conflict(if theirs.contains_key(&chain.path) {
             "another session changed it since"
+        } else {
+            "it is no longer as this session left it"
         })
     }
 
     fn restore_items(
         &self,
         live: &mut Live,
-        checkpoint: i64,
+        (mark, add): (
+            RestoreMark,
+            &mut dyn FnMut(NewCheckpoint) -> Result<(), String>,
+        ),
         half: Option<OpenRestore>,
         items: Vec<Item>,
         report: &mut Report,
@@ -652,11 +708,6 @@ impl Inner {
         let mut touched = BTreeSet::new();
         let mut removing = true;
         let mut safety = None;
-        // files of the restore that goes on which are not asked for now
-        let more = half.as_ref().is_some_and(|half| {
-            let asked: BTreeSet<&Vec<u8>> = items.iter().map(|item| &item.chain.path).collect();
-            half.files.iter().any(|path| !asked.contains(path))
-        });
         let open: Vec<Vec<u8>> = items
             .iter()
             .filter(|item| {
@@ -676,21 +727,23 @@ impl Inner {
                     let to = match (safety, &half) {
                         (Some(to), _) => to,
                         (None, Some(half)) => {
-                            let mut files = half.files.clone();
-                            files.extend(open.iter().filter(|p| !half.files.contains(p)).cloned());
-                            live.journal.go_on(half.seq, &files)?;
+                            let mut mark = half.mark.clone();
+                            let known = &half.mark.files;
+                            let new = open.iter().filter(|path| !known.contains(path));
+                            mark.files.extend(new.cloned());
+                            live.journal.write_checkpoints(&[CheckpointWrite::Restore {
+                                seq: half.seq,
+                                mark,
+                            }])?;
                             safety = Some(half.seq);
                             half.seq
                         }
                         (None, None) => {
-                            let title = format!("Restore to checkpoint {checkpoint}");
+                            let seq = live.next_checkpoint()?;
+                            let mut mark = mark.clone();
+                            mark.files.clone_from(&open);
                             // nothing has changed yet: a journal that takes nothing ends it here
-                            let seq = live.journal.add_checkpoint(
-                                None,
-                                Some(&title),
-                                Some((checkpoint, &open)),
-                                None,
-                            )?;
+                            add(NewCheckpoint::new(seq, live.files_mark(), Some(mark)))?;
                             live.checkpoint = seq;
                             safety = Some(seq);
                             seq
@@ -698,9 +751,7 @@ impl Inner {
                     };
                     let notes = &mut report.notes;
                     let done = self.restore_one(live, &item.chain, folder, to, &mut touched, notes);
-                    if done.is_ok() {
-                        report.checkpoint = Some(to);
-                    }
+                    report.checkpoint = Some(to);
                     match done {
                         Ok(()) if matches!(item.chain.first, State::Absent) => {
                             folders.extend(item.chain.folders.iter().cloned());
@@ -726,19 +777,12 @@ impl Inner {
             remove_folders(live, &folders, &mut touched, report);
         }
         self.flush_all(&touched);
-        if report.files.iter().all(|file| file.already) && half.is_none() {
-            report.checkpoint = live.journal.restored_already(checkpoint)?;
-        }
-        let seq = safety.or(half.as_ref().map(|half| half.seq));
-        if let (Some(seq), None) = (seq, report.checkpoint) {
-            // what it did before it was cut short is undone by the same checkpoint; when nothing
-            // changed, there is nothing one could undo
-            let empty = live.journal.changes(seq).is_ok_and(|none| none.is_empty());
-            if !empty {
-                report.checkpoint = Some(seq);
-            } else if !more && live.journal.remove_checkpoint(seq).is_ok() {
-                live.checkpoint = live.journal.checkpoints()?.last().map_or(0, |row| row.seq);
-            }
+        if report.checkpoint.is_none() {
+            // what it did before it was cut short is undone by the same checkpoint
+            report.checkpoint = match half {
+                Some(half) => Some(half.seq),
+                None => live.journal.restored_already(mark.to)?,
+            };
         }
         Ok(())
     }

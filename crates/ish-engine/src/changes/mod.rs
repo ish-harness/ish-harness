@@ -55,12 +55,15 @@ mod spot;
 mod tests;
 mod tracker;
 
-pub use diff::{ChangedFile, FileStatus, SessionChanges};
-pub use objects::{Notice, NoticeCode};
-pub use restore::{Action, Decision, Outcome, Plan, PlannedFile, Report, RestoredFile, Selection};
-pub use tracker::{
-    fork_session, recover_session, remove_session, sweep_sessions, ChangeTracker, Checkpoint,
-    CheckpointKind, Cleared, CommandWatch, FileWatch, Unavailable,
+pub(crate) use diff::{ChangedFile, FileStatus, SessionChanges};
+pub(crate) use journal::{checkpoint_id, write_rows, CheckpointWrite, NewCheckpoint, RestoreMark};
+pub(crate) use objects::{Notice, NoticeCode};
+pub(crate) use restore::{
+    Action, Decision, Outcome, PlannedFile, Report, RestoredFile, Restoring, Selection,
+};
+pub(crate) use tracker::{
+    recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, Cleared,
+    CommandWatch, FileWatch,
 };
 
 use serde::{Deserialize, Serialize};

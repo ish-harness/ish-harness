@@ -307,7 +307,7 @@ fn several_folders_are_told_apart() {
     let (one, two) = (repo(), plain());
     two.write("a.txt", "a\n");
     let tracker = ChangeTracker::open(
-        &one.store,
+        &one.sessions("s"),
         "s",
         &[one.root.clone(), two.root.clone()],
         Limits::default(),
