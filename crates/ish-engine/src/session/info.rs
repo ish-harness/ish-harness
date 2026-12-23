@@ -63,6 +63,7 @@ pub(super) fn context(
         session_id: id.map(str::to_string),
         cwd: state.cwd.clone(),
         folders: super::in_force::present_folders(&state.folders),
+        mode: ish_data_plane::events::Mode::parse(&state.mode),
         config: state.config.clone(),
         settings: state.options.clone(),
         sandbox: state.sandbox,

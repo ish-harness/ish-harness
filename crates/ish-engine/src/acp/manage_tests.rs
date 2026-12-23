@@ -2,6 +2,7 @@
 //! it started and their output, and the search over all sessions.
 
 use super::test_support::{setup, MockClient, Options};
+use crate::session::commands::tests::{served, ANSWERS};
 use crate::session::tests::{call, response, FixedTool};
 use ish_data_plane::events::JobInfo;
 use serde_json::{json, Value};
@@ -288,5 +289,64 @@ async fn jobs_are_listed_read_and_ended_over_the_wire() {
         (&rest["state"], &rest["end"]),
         (&json!("exited"), &json!(true))
     );
+    client.finish().await;
+}
+
+#[tokio::test]
+async fn every_command_is_offered_with_its_hint_and_run_by_a_prompt() {
+    let options = Options {
+        workspace: std::sync::Arc::new(served()),
+        ..Options::default()
+    };
+    let s = setup(vec![response(Some("reviewed"), vec![])], vec![], options);
+    let client = &s.client;
+    client.initialize(json!({})).await;
+    let id = client.new_session(json!([])).await;
+    let offered = || -> Vec<Value> {
+        let updates = client.updates(&id).into_iter();
+        updates
+            .filter(|update| update["sessionUpdate"] == "available_commands_update")
+            .map(|update| update["availableCommands"].clone())
+            .collect()
+    };
+    client
+        .wait_until("the commands", |_| !offered().is_empty())
+        .await;
+    let commands = offered().remove(0);
+    let names: Vec<&str> = commands
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| command["name"].as_str().unwrap())
+        .collect();
+    let expected = [
+        "undo", "compact", "plan", "context", "status", "skills", "review",
+    ];
+    assert_eq!(names, expected);
+    assert_eq!(commands[1]["input"]["hint"], "what the summary must keep");
+    assert!(commands[0].get("input").is_none());
+
+    let said = || -> String {
+        let updates = client.updates(&id).into_iter();
+        updates
+            .filter(|update| update["sessionUpdate"] == "agent_message_chunk")
+            .map(|update| update["content"]["text"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for (line, answer) in ANSWERS {
+        let before = said().len();
+        let result = client.prompt(&id, line).await.unwrap();
+        assert_eq!(result["stopReason"], "end_turn", "{line}");
+        // (The status starts with the folder, which every session has here.)
+        let folder = format!("Workspace: {}\n", tmp());
+        let new = said()[before..].replace(&folder, "");
+        assert_eq!(new, answer, "{line}");
+    }
+    assert!(s.model.seen.lock().is_empty());
+    client.prompt(&id, "/review it").await.unwrap();
+    assert!(said().ends_with("reviewed"));
+    let asked = s.model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("activate_skill"));
+    assert!(!asked.contains("/status") && !asked.contains("Restored"));
     client.finish().await;
 }

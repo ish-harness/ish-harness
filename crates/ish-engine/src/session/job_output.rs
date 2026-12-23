@@ -360,7 +360,7 @@ impl Session {
             return Ok(masker);
         }
         // no turn has run since the session was loaded
-        let agent = self.build_idle_agent(&tokio_util::sync::CancellationToken::new())?;
+        let agent = self.agent_now(&tokio_util::sync::CancellationToken::new())?;
         if let Some(host) = &agent.host {
             host.finish();
         }

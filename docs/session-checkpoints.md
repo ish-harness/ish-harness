@@ -133,6 +133,11 @@ Limits:
 - A record of another session's write that is damaged and has no end keeps its file from going back (`conflict`, or
   `uncertain`) until that session is deleted: ish cannot tell whether the write still runs.
 
+## `/undo`
+
+The command `/undo` of a session restores the checkpoint of the latest turn the conversation shows, files and
+conversation, with what that turn's commands changed. Run again, it goes back one turn more.
+
 ## Events
 
 `checkpoint_created` follows `turn_start`, or comes with a restore. `files_changed` comes before `turn_end` when the turn

@@ -1192,6 +1192,7 @@ fn a_delete_stopped_before_the_files_is_finished() {
             root,
             model,
             jobs,
+            system,
             host,
             ..
         } = bench;
@@ -1202,12 +1203,13 @@ fn a_delete_stopped_before_the_files_is_finished() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let _inside = runtime.enter();
         let base = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
-        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs);
+        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs, &system);
         let bench = Bench {
             dir,
             root,
             model,
             jobs,
+            system,
             host,
             started,
             gate,
@@ -1243,7 +1245,7 @@ async fn a_delete_whose_files_were_not_removed_is_finished_when_asked_again() {
     );
 
     let base = ish_data_plane::paths::canonicalize(bench.dir.path()).unwrap();
-    let (other, _) = host_over(&base, &bench.root, &bench.model, &bench.jobs);
+    let (other, _) = host_over(&base, &bench.root, &bench.model, &bench.jobs, &bench.system);
     let refused = other.delete_session(&id).await.unwrap_err();
     assert_eq!(refused.code, UiErrorCode::Conflict);
     assert_eq!(bench.copies(), 1);

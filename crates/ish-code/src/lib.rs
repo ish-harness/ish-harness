@@ -10,4 +10,4 @@ pub mod model;
 pub mod settings;
 #[cfg(test)]
 mod source_paths;
-mod undo;
+mod terminal;

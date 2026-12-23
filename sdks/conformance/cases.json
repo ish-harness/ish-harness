@@ -31112,17 +31112,6 @@
           ]
         },
         {
-          "key": "e0_checkpoint",
-          "operation": "agent.stream.advance",
-          "payload": {
-            "stream": "$ref:turn.stream",
-            "after": "$ref:e0.sequence"
-          },
-          "fields": [
-            "event.event_type"
-          ]
-        },
-        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -31245,24 +31234,20 @@
           ]
         },
         {
-          "key": "o5",
+          "key": "ended",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:o4.sequence"
           },
-          "fields": [
-            "event.event_type",
-            "event.data.output.text",
-            "event.data.output.offset"
-          ]
+          "record": false
         },
         {
           "key": "end_of_stream",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:o5.sequence"
+            "after": "$ref:ended.sequence"
           },
           "fields": [
             "event"
@@ -31395,19 +31380,13 @@
             "event.event_type": "usage"
           },
           "o4": {
-            "event.event_type": "files_changed"
+            "event.event_type": "turn_end"
           },
           "turn_result": {
             "stop_reason": "end_turn",
             "content": "done"
           },
           "end_of_stream": {},
-          "e0_checkpoint": {
-            "event.event_type": "checkpoint_created"
-          },
-          "o5": {
-            "event.event_type": "turn_end"
-          },
           "titled": {
             "event.event_type": "session_info_changed"
           },
@@ -31418,8 +31397,7 @@
             "event.event_type": "files_changed"
           }
         }
-      },
-      "fresh_storage_per_sdk": true
+      }
     },
     {
       "id": "a_plan_that_waited_at_a_close_is_undecided_after_a_load",
@@ -31527,17 +31505,6 @@
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:also_titled.sequence"
-          },
-          "fields": [
-            "event.event_type"
-          ]
-        },
-        {
-          "key": "e0_checkpoint",
-          "operation": "agent.stream.advance",
-          "payload": {
-            "stream": "$ref:turn.stream",
-            "after": "$ref:e0.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31758,9 +31725,6 @@
           },
           "mode": {
             "mode": "plan"
-          },
-          "e0_checkpoint": {
-            "event.event_type": "checkpoint_created"
           },
           "titled": {
             "event.event_type": "session_info_changed"
@@ -32041,11 +32005,20 @@
           ]
         },
         {
-          "key": "end_of_stream",
+          "key": "ended",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:s6.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:ended.sequence"
           },
           "fields": [
             "event"
@@ -32198,11 +32171,11 @@
             "messages": []
           },
           "end_of_stream": {},
-          "e0_checkpoint": {
-            "event.event_type": "checkpoint_created"
-          },
           "titled": {
             "event.event_type": "session_info_changed"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -33112,6 +33085,1255 @@
             "event.event_type": "checkpoint_created"
           }
         }
+      }
+    },
+    {
+      "id": "a_session_runs_its_commands_without_the_model_in_every_sdk",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.log"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A session with the option commands offers the built-in commands and the agent's skills, and never a skill named like a built-in one. A prompt that starts with a command is a turn with source command and the command's text as its content, and the model gets nothing of it; one that takes nothing refuses words after it. A path is text for the model, a skill's command is a prompt for it. The option and the conversation are the same after a load. Same events and answers in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "skills",
+          "operation": "skills.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "skill_review",
+          "operation": "skills.register",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "review",
+            "description": "Review a change",
+            "content": "Do it."
+          },
+          "record": false
+        },
+        {
+          "key": "skill_undo",
+          "operation": "skills.register",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "undo",
+            "description": "Never the command",
+            "content": "Do it."
+          },
+          "record": false
+        },
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "branch",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "branch",
+            "value": "main"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "skill_catalog_handle": "$ref:skills.handle",
+              "context_handle": "$ref:context.handle"
+            },
+            "options": {
+              "commands": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "log",
+          "operation": "session.events",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "after_sequence": 0
+          },
+          "record": false
+        },
+        {
+          "key": "offered",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.commands.0.name",
+            "event.payload.commands.1.name",
+            "event.payload.commands.2.name",
+            "event.payload.commands.3.name",
+            "event.payload.commands.4.name",
+            "event.payload.commands.5.name",
+            "event.payload.commands.6.name",
+            "event.payload.commands.7.name",
+            "event.payload.commands.1.input_hint",
+            "event.payload.commands.1.kind",
+            "event.payload.commands.6.input_hint",
+            "event.payload.commands.6.kind"
+          ]
+        },
+        {
+          "key": "undo",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/undo"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "undo_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:undo.stream",
+            "after": "$ref:undo_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "undo_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:undo.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "undo_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:undo.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "compact",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/compact"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "compact_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:compact.stream",
+            "after": "$ref:compact_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "compact_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:compact.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "compact_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:compact.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "plan",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/plan"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "plan_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:plan.stream",
+            "after": "$ref:plan_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:plan.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "plan_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:plan.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/context"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "show_context_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_context.stream",
+            "after": "$ref:show_context_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_context_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:show_context.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "show_context_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:show_context.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "status",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/status"
+          },
+          "record": false
+        },
+        {
+          "key": "status_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "status_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status.stream",
+            "after": "$ref:status_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:status.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "status_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:status.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/skills"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "show_skills_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:show_skills.stream",
+            "after": "$ref:show_skills_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "show_skills_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:show_skills.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "show_skills_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:show_skills.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/status now"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "status_with_words_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_with_words.stream",
+            "after": "$ref:status_with_words_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_with_words_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:status_with_words.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "status_with_words_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:status_with_words.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "path",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/usr/bin/x fails"
+          },
+          "record": false
+        },
+        {
+          "key": "path_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "path_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:path.stream",
+            "after": "$ref:path_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "path_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:path.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "path_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:path.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "review",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "/review the parser"
+          },
+          "record": false
+        },
+        {
+          "key": "review_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "review_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:review.stream",
+            "after": "$ref:review_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "review_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:review.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "review_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:review.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "log_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:log.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "skill_catalog_handle": "$ref:skills.handle",
+              "context_handle": "$ref:context.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "text": "/status"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_start",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.source",
+            "event.data.command"
+          ]
+        },
+        {
+          "key": "status_after_a_load_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_start.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_drain_0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_drain_1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_drain_2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_drain_3.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream",
+            "after": "$ref:status_after_a_load_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "status_after_a_load_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:status_after_a_load.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "status_after_a_load_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:status_after_a_load.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_skills",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:skills.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_context",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:context.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "user_messages_sent": [
+          "/usr/bin/x fails",
+          "Use the skill \"review\" of this workspace: call activate_skill with this name first, then follow its instructions.\n\nthe parser"
+        ],
+        "operation_sequence_results": {
+          "offered": {
+            "event.kind": "available_commands",
+            "event.payload.commands.0.name": "undo",
+            "event.payload.commands.1.name": "compact",
+            "event.payload.commands.2.name": "plan",
+            "event.payload.commands.3.name": "context",
+            "event.payload.commands.4.name": "status",
+            "event.payload.commands.5.name": "skills",
+            "event.payload.commands.6.name": "review",
+            "event.payload.commands.1.input_hint": "what the summary must keep",
+            "event.payload.commands.1.kind": "builtin",
+            "event.payload.commands.6.input_hint": "what to do with the skill",
+            "event.payload.commands.6.kind": "skill"
+          },
+          "undo_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "undo"
+          },
+          "undo_result": {
+            "content": "Nothing to undo.",
+            "stop_reason": "end_turn"
+          },
+          "compact_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "compact"
+          },
+          "compact_result": {
+            "content": "Nothing to compact: the conversation is short enough as it is.",
+            "stop_reason": "end_turn"
+          },
+          "plan_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "plan"
+          },
+          "plan_result": {
+            "content": "No plan yet.",
+            "stop_reason": "end_turn"
+          },
+          "show_context_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "context"
+          },
+          "show_context_result": {
+            "content": "branch: \"main\"",
+            "stop_reason": "end_turn"
+          },
+          "status_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "status"
+          },
+          "status_result": {
+            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 0\nBackground jobs: 0",
+            "stop_reason": "end_turn"
+          },
+          "show_skills_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "skills"
+          },
+          "show_skills_result": {
+            "content": "review: Review a change\nundo: Never the command",
+            "stop_reason": "end_turn"
+          },
+          "status_with_words_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "status"
+          },
+          "status_with_words_result": {
+            "content": "/status takes nothing after it. Usage: /status",
+            "stop_reason": "end_turn"
+          },
+          "path_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "prompt"
+          },
+          "path_result": {
+            "content": "ok",
+            "stop_reason": "end_turn"
+          },
+          "review_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "review"
+          },
+          "review_result": {
+            "content": "ok",
+            "stop_reason": "end_turn"
+          },
+          "status_after_a_load_start": {
+            "event.event_type": "turn_start",
+            "event.data.source": "command",
+            "event.data.command": "status"
+          },
+          "status_after_a_load_result": {
+            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 4\nBackground jobs: 0",
+            "stop_reason": "end_turn"
+          }
+        },
+        "last_request_lacks": [
+          "/status",
+          "/review",
+          "Messages: 0",
+          "Never the command\n"
+        ]
       }
     },
     {

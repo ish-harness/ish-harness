@@ -57,6 +57,8 @@ Handles are built when they are constructed, with one construction rule per lang
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
 - `ish code serve-acp` has `planner`, `subagents` and `skills` as options of each session.
 - An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session asks only when it is started with `interactive` on; otherwise (the default) it refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
+- `/undo`, in `ish code` and in every other client of a session, restores the session's checkpoint of the latest turn: files and conversation, with and without a git repository, also after a restart. The checkpoints that 0.2.0 kept under `refs/ish/undo/` are no longer read or removed (`MIGRATING-0.2.1.md` says how to delete them).
+- Slash commands in sessions: with the option `commands` (always on over ACP) a prompt such as `/status`, `/plan`, `/context`, `/skills`, `/compact` or `/undo` runs as a turn of its own that the model does not see, and `/<skill>` starts one with that skill. The event `available_commands` lists them.
 - Python and TypeScript: a blocking call on the thread of an event loop that cannot end before an async function on that loop has answered fails the function with `async_handler_in_sync_call` instead of hanging, also when the function was already waiting.
 - The `cwd` of a session is the folder its file tools and `bash` work in, with an agent's `Sandbox` too; before, they worked in the sandbox's root. A `cwd` that does not exist or lies outside the root is refused when the session is started or loaded.
 - `Agent.load_session` and `POST /api/sessions/{id}/load` take a `cwd`, checked as at the start and saved with the session: a session whose folder is gone, or one 0.2.0 saved with an unchecked `cwd`, is loaded into another folder.
@@ -130,6 +132,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The `ish` binary trusts the system's root certificates beside its built-in ones, and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
 - `ish code login` stores the provider's API key in the macOS Keychain or the Windows Credential Manager, on other systems in a file only its owner can read; `ish code logout` removes it. A stored key is used only for the provider and address it was entered for, and a variable wins over it.
 - `ish code serve-acp` offers sign-in in a terminal, `auth/status`, `auth/status_update` and `logout`, and a `model` option per session (`--models` or `ISH_MODELS`).
+- The interactive session is a session of ish's session store: `--resume ID` goes on with it after a restart, `/clear` starts a new one and keeps the old one stored, and permissions, questions of the agent and plans (`--mode plan`) are answered at the prompt.
 - `--mode ask` is refused by a headless run. Subagents, planning, skills and context tools are off by default.
 - `--mode readonly` mounts only `read`, `grep` and `glob`.
 
