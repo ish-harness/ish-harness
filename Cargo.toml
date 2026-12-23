@@ -15,7 +15,8 @@ repository = "https://github.com/ish-harness/ish-harness"
 [workspace.dependencies]
 base64 = "0.22.1"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["float_roundtrip", "arbitrary_precision"] }
+# preserve_order: the members of an answer keep the order Rust wrote them in, on the wire and in what a model reads.
+serde_json = { version = "1.0", features = ["float_roundtrip", "arbitrary_precision", "preserve_order"] }
 serde_yaml = "0.9"
 tokio = { version = "1.38", features = ["full"] }
 tokio-util = "0.7"
