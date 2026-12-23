@@ -33184,6 +33184,14 @@
           "record": false
         },
         {
+          "key": "advance_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
           "key": "turn_result",
           "operation": "agent.stream.result",
           "payload": {
