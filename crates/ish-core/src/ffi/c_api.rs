@@ -4210,7 +4210,9 @@ unsafe fn serving(
         let mut served = super::handles::handles_named(&answer);
         served.retain(|id| !named.contains(id));
         super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
-        super::uses::serves((notify as usize, user_data as usize), served);
+        if !served.is_empty() {
+            super::uses::serves((notify as usize, user_data as usize), served);
+        }
     }
     out
 }
@@ -4434,14 +4436,16 @@ pub(super) unsafe fn spawn_completion(
                 // The call's pins drop before the host hears it is done: a handle the host
                 // releases right after the done notice closes at once.
                 drop(pins);
-                super::completion::end_call(number, CStr::from_ptr(response));
+                // First: once `__ish_done` is out the host may use `user_data` for another call.
                 super::uses::served((call.notify as usize, call.user_data));
+                super::completion::end_call(number, CStr::from_ptr(response));
                 ish_ffi_free(response);
             });
         // A call the quiesce already ended answers 0: its host heard `__ish_done`.
         if spawned.is_ok() || !super::completion::drop_call(number) {
             0
         } else {
+            super::uses::served(host);
             4
         }
     }))

@@ -158,7 +158,12 @@ pub(super) fn wait(
 /// The host serves the pending request `id` on the event loop `event_loop` (0: on none). Answers a
 /// `COMPLETION_*` status: `COMPLETION_ALREADY_COMPLETED` also when an operation that blocks that loop
 /// cannot end without the answer, and the request was refused for it.
+/// On no loop the function is about to start, so one that must not any more is refused too
+/// ([`super::completion::over_before_start`]).
 pub(super) fn place(id: u64, event_loop: u64) -> i32 {
+    if event_loop == 0 && super::completion::over_before_start(id) {
+        return COMPLETION_ALREADY_COMPLETED;
+    }
     {
         let mut table = table().lock();
         table.placed.remove(&id);

@@ -1529,6 +1529,24 @@ pub(crate) fn classify_host_tool_failure(
     if failure.is_none() && parsed.code.is_none() && parsed.message == completion::CANCELLED {
         parsed.code = Some(ish_data_plane::host_error::STREAM_CANCELLED.into());
     }
+    // Rust's own error of a function that missed its deadline: a run that raises tool errors ends with its code.
+    if raise
+        && failure.is_none()
+        && parsed.code.is_none()
+        && parsed
+            .message
+            .starts_with(completion::HANDLER_TIMEOUT_PREFIX)
+    {
+        let details = serde_json::Map::from_iter([("message".into(), json!(parsed.message))]);
+        return ToolCallError::Fatal(host_failure::fatal(
+            None,
+            "tool",
+            Some(tool),
+            "handler_timeout".into(),
+            parsed.message,
+            details,
+        ));
+    }
     match classify_tool_failure(tool, &parsed, raise) {
         ToolFailure::Recoverable(_) => ToolCallError::Recoverable(parsed.message),
         ToolFailure::Fatal {
@@ -2521,6 +2539,29 @@ mod host_tool_callback_tests {
                 classify_host_tool_failure("t", text, None, false),
                 ToolCallError::Recoverable(text.into())
             );
+        }
+        // A function that missed its deadline: a run that raises tool errors ends with that code, the model
+        // reads it otherwise, and a host's own text that looks like it (it has a callback id) stays the host's.
+        let timeout = "HandlerTimeout: host callback 't' did not complete within 5 ms";
+        assert_eq!(
+            classify_host_tool_failure("t", timeout, None, false),
+            ToolCallError::Recoverable(timeout.into())
+        );
+        for (failure, code) in [
+            (None, "handler_timeout"),
+            (Some(9_300_002), "host_callback_failed"),
+        ] {
+            if let Some(id) = failure {
+                host_failure::note(id, "tool", Some("t"));
+            }
+            let ToolCallError::Fatal(raised) =
+                classify_host_tool_failure("t", timeout, failure, true)
+            else {
+                panic!("a raised failure is fatal");
+            };
+            let envelope = error_envelope(format!("ToolExecutionError: {raised}"));
+            assert_eq!(envelope["code"], code, "{envelope}");
+            assert_eq!(envelope["details"]["message"], timeout, "{envelope}");
         }
         // A cancelled request Rust abandoned ends the run as cancelled.
         let ToolCallError::Fatal(cancelled) =

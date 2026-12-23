@@ -86,6 +86,9 @@ pub(crate) async fn call_tool_with_cancellation(
 /// ignores the completion if it comes later, so the host's store may or may not hold that record.
 pub const CANCELLED_CALL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The error of a host's tool call that the cancel of the run kept from starting: nothing of it ran.
+pub const CANCELLED_BEFORE_START: &str = "operation cancelled before the call started";
+
 /// The words every "did not return after cancellation" failure carries.
 pub(crate) const DID_NOT_RETURN_AFTER_CANCELLATION: &str = "did not return after cancellation";
 
@@ -151,6 +154,11 @@ fn finished_through_cancel(
 ) -> ToolPartsCompletion {
     match result {
         Some(Ok(output)) => ToolPartsCompletion::Completed(Ok(output)),
+        Some(Err(ToolCallError::Recoverable(text) | ToolCallError::Fatal(text)))
+            if text.contains(CANCELLED_BEFORE_START) =>
+        {
+            ToolPartsCompletion::Cancelled { started: false }
+        }
         result => {
             after_cancel(tool, result).unwrap_or(ToolPartsCompletion::Cancelled { started: true })
         }

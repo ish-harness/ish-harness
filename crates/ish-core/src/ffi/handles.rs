@@ -716,7 +716,11 @@ fn close_released(
 ) -> Result<bool, String> {
     if handle_kind(handle) == Some(HandleKind::AsyncFleet) {
         // Its job threads are joined on a Rust thread of the fleet's own.
-        return Ok(super::async_fleet::release_fleet(reg, handle).is_some());
+        let released = super::async_fleet::release_fleet(reg, handle).is_some();
+        if released {
+            super::uses::forget(handle);
+        }
+        return Ok(released);
     }
     if (close_waits(handle, from_finalizer) || close_calls_host(reg, handle))
         && std::ptr::eq(reg, global_registry())
@@ -726,6 +730,7 @@ fn close_released(
         let Some(close) = detach(global_registry(), handle) else {
             return Ok(false);
         };
+        super::uses::forget(handle);
         let pause_key = handle.to_string();
         close_off_thread(move || {
             super::test_pause::at("release.close_begins", &pause_key);
@@ -1588,6 +1593,16 @@ mod tests {
     /// A closed HTTP server is in no relation of handles any more, as a closed handle of any other kind.
     #[test]
     fn a_closed_http_server_is_forgotten() {
+        forgotten_by("handle.close");
+    }
+
+    #[test]
+    fn a_released_http_server_is_forgotten() {
+        forgotten_by("handle.release");
+    }
+
+    /// `operation` ends an open server and what the server uses.
+    fn forgotten_by(operation: &str) {
         use super::super::{http_listener, uses};
         let opened = http_listener::open(
             &serde_json::json!({"handlers": ["run"]}),
@@ -1595,12 +1610,12 @@ mod tests {
         )
         .unwrap();
         let server = [opened["handle"].as_str().unwrap().to_string()];
-        let host = (8_800_101, 8_800_102);
-        let served = "a handle the server uses".to_string();
+        let host = (8_800_101, operation.len());
+        let served = format!("a handle the server of {operation} uses");
         uses::serves(host, vec![served.clone()]);
         uses::record(&[served], &opened.to_string());
         assert!(uses::needed(&server, host));
-        invoke("handle.close", serde_json::json!({"handle": server[0]}));
+        invoke(operation, serde_json::json!({"handle": server[0]}));
         assert!(!uses::needed(&server, host));
         uses::served(host);
     }
