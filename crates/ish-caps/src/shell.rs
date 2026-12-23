@@ -1437,8 +1437,10 @@ mod tests {
 
     #[test]
     fn a_non_isolated_shell_gets_the_allowlist_only() {
+        // Entries of `PATH` that are not absolute are left out, and `/bin` is none on Windows.
+        let bin = if cfg!(windows) { r"C:\bin" } else { "/bin" };
         let env = host(&[
-            ("PATH", "/bin"),
+            ("PATH", bin),
             ("HOME", "/h"),
             ("VIRTUAL_ENV", "/v"),
             ("LC_ALL", "C"),
@@ -1446,7 +1448,7 @@ mod tests {
             ("RANDOM_THING", "y"),
         ]);
         let shell = shell_environment(&env, false, &[], &[]);
-        assert_eq!(shell["PATH"], "/bin");
+        assert_eq!(shell["PATH"], bin);
         assert_eq!(shell["HOME"], "/h");
         assert_eq!(shell["VIRTUAL_ENV"], "/v");
         assert_eq!(shell["LC_ALL"], "C");
