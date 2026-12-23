@@ -1217,11 +1217,12 @@ impl SessionStore {
     }
 
     /// Whether a delete by agent `owner` can open session `id`: one that [`Self::exists_for`] finds,
-    /// also when its delete was begun, but no stub ([`Self::keep_stub`]).
+    /// also when its delete was begun, but no stub ([`Self::keep_stub`]). A row that is not JSON
+    /// does not say whose it is: whoever names it can delete it.
     pub(crate) fn deletable_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
         let conn = self.connection();
         let found = conn.query_row(
-            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2 AND (closed_reason IS NOT 'deleted' OR json_type(state_json, '$.mode') IS NOT NULL)",
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND CASE WHEN json_valid(state_json) THEN COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2 AND (closed_reason IS NOT 'deleted' OR json_type(state_json, '$.mode') IS NOT NULL) ELSE 1 END",
             [id, owner],
             |_| Ok(()),
         );
@@ -1531,7 +1532,8 @@ impl SessionStore {
     }
 
     /// At most `limit` sessions agent `owner` made, the most recently used first, behind the one
-    /// `after` names (its `updated_ms` and id), and whether there are more.
+    /// `after` names (its `updated_ms` and id), and whether there are more. A row that is not JSON
+    /// is nobody's, and is left out.
     pub(crate) fn listed(
         &self,
         owner: &str,
@@ -1541,7 +1543,7 @@ impl SessionStore {
     ) -> Result<(Vec<ListedRow>, bool), StoreError> {
         let conn = self.connection();
         let mut statement = conn.prepare(
-            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0), json_extract(s.state_json, '$.cwd'), json_extract(s.state_json, '$.folders') FROM ui_sessions s WHERE json_extract(s.state_json, '$.agent_name') = ?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR json_extract(s.state_json, '$.cwd') = ?2) AND (?3 IS NULL OR s.updated_ms < ?3 OR (s.updated_ms = ?3 AND s.id > ?4)) ORDER BY s.updated_ms DESC, s.id LIMIT ?5",
+            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0), CASE json_type(s.state_json, '$.cwd') WHEN 'text' THEN json_extract(s.state_json, '$.cwd') END, CASE json_type(s.state_json, '$.folders') WHEN 'array' THEN json_extract(s.state_json, '$.folders') END FROM ui_sessions s WHERE CASE WHEN json_valid(s.state_json) THEN json_extract(s.state_json, '$.agent_name') = ?1 AND (?2 IS NULL OR json_extract(s.state_json, '$.cwd') = ?2) ELSE 0 END AND s.closed_reason IS NOT 'deleted' AND (?3 IS NULL OR s.updated_ms < ?3 OR (s.updated_ms = ?3 AND s.id > ?4)) ORDER BY s.updated_ms DESC, s.id LIMIT ?5",
         )?;
         let (ms, id) = after.unzip();
         let rows = statement.query_map(
@@ -1622,7 +1624,9 @@ impl SessionStore {
         let changed = self.retry_busy(&|| None, |conn| {
             conn.execute(
                 "UPDATE ui_sessions SET closed_reason=?2, \
-                 state_json=json_set(state_json, '$.closed_reason', ?2) WHERE id=?1 AND EXISTS \
+                 state_json=CASE WHEN json_valid(state_json) \
+                 THEN json_set(state_json, '$.closed_reason', ?2) ELSE state_json END \
+                 WHERE id=?1 AND EXISTS \
                  (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?3)",
                 [id, DELETED, host],
             )
