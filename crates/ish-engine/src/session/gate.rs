@@ -16,13 +16,25 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Whether a tool is read-only: its own declaration, or a read-only kind by name. A function of the
-/// host application is read-only only when the application declared it so.
+/// Whether a tool is read-only: by its own declaration, or for ish's own tools by its kind (`update_plan` declares a
+/// change, of the plan). The name of an app's or a server's tool says nothing: their `fetch` can post.
 pub fn is_read_only(tool: &dyn ToolBackend) -> bool {
-    match tool.host_function() {
-        Some(declared) => declared,
-        None => tool.read_only() || ToolKind::of_tool(tool.name()).is_read_only(),
-    }
+    tool.read_only() || (tool.own_tool() && ToolKind::of_tool(tool.name()).is_read_only())
+}
+
+pub struct GatedTool {
+    inner: Arc<dyn ToolBackend>,
+    gate: Gate,
+    /// Snapshot at the start of the turn: a changed declaration applies next turn.
+    rule: GateRule,
+    /// The ACP client's file and terminal capabilities, when it advertised them.
+    delegation: Option<super::delegate::Delegation>,
+}
+
+/// [`is_read_only`] as a session's gate takes it: a function of the host application is read-only only when the
+/// application said so itself (in a run one that says nothing counts as read-only).
+fn declared_read_only(tool: &dyn ToolBackend) -> bool {
+    tool.host_function().unwrap_or_else(|| is_read_only(tool))
 }
 
 /// What the session's gate goes by for one tool.
@@ -52,9 +64,7 @@ impl GateRule {
             host_function: false,
         }
     }
-}
 
-impl GateRule {
     /// The options a permission request offers: what requires approval is answered call by call.
     pub(crate) fn options(self) -> Value {
         let mut options = ish_data_plane::events::permission_options();
@@ -76,15 +86,6 @@ enum Gate {
     Session(Arc<Session>),
     /// A tool of a subagent: the session whose turn is running when it is called.
     Running,
-}
-
-pub struct GatedTool {
-    inner: Arc<dyn ToolBackend>,
-    gate: Gate,
-    /// Snapshot at the start of the turn: a changed declaration applies next turn.
-    rule: GateRule,
-    /// The ACP client's file and terminal capabilities, when it advertised them.
-    delegation: Option<super::delegate::Delegation>,
 }
 
 /// `tools` as a subagent of a session gets them: a call of a host function passes the gate of the
@@ -116,7 +117,7 @@ impl GatedTool {
         delegation: Option<super::delegate::Delegation>,
     ) -> Self {
         let rule = GateRule {
-            read_only: is_read_only(&*inner),
+            read_only: declared_read_only(&*inner),
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
             host_function: inner.host_function().is_some(),
@@ -354,5 +355,47 @@ impl ToolBackend for GatedTool {
     }
     fn unfold_strategy(&self) -> Option<String> {
         self.inner.unfold_strategy()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Named {
+        name: &'static str,
+        own: bool,
+    }
+
+    #[async_trait]
+    impl ToolBackend for Named {
+        fn name(&self) -> &str {
+            self.name
+        }
+        fn description(&self) -> &str {
+            ""
+        }
+        fn own_tool(&self) -> bool {
+            self.own
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok(String::new())
+        }
+    }
+
+    /// An app's `fetch` that posts must be asked about, and must not run in a read-only session.
+    #[test]
+    fn an_apps_tool_is_not_read_only_by_its_name() {
+        for name in ["fetch", "http", "search", "read", "update_plan"] {
+            assert!(!is_read_only(&Named { name, own: false }), "{name}");
+        }
+        assert!(is_read_only(&Named {
+            name: "update_plan",
+            own: true
+        }));
+        assert!(!is_read_only(&Named {
+            name: "bash",
+            own: true
+        }));
     }
 }

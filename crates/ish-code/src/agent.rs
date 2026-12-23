@@ -868,6 +868,9 @@ impl ToolBackend for CodingPlanTool {
     fn read_only(&self) -> bool {
         false
     }
+    fn own_tool(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
