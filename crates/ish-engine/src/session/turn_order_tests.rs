@@ -442,10 +442,10 @@ async fn a_call_that_waits_when_the_process_ends_is_in_the_conversation_as_inter
     assert_eq!(shape(&history), expected[..3]);
     let result: ChatMessage = serde_json::from_value(history[3].clone()).unwrap();
     assert_eq!(result.tool_call_id.as_deref(), Some("1"));
-    assert!(result.text().starts_with("interrupted"), "{result:?}");
+    assert_eq!(result.text(), super::INTERRUPTED_CALL);
     prompt(&loaded.session, "go on").await;
     let last = model.histories().pop().unwrap();
-    assert!(last.contains("I look") && last.contains("interrupted"));
+    assert!(last.contains("I look") && last.contains("it may have run"));
 }
 
 /// Rows stay as they are, also when they would be masked differently by now.
@@ -614,6 +614,30 @@ async fn wherever_the_process_ends_a_queued_message_runs_exactly_once() {
         .expect("it runs once the user goes on");
     }
     assert!(waited >= 2 && started >= 2, "{waited} {started}");
+}
+
+/// The process ends right after `turn_start`, before the model answered.
+#[tokio::test]
+async fn a_process_killed_right_after_a_turn_started_keeps_the_prompt() {
+    let model = Script::play(vec![says("one")]);
+    let world = Arc::new(World::new(&model, RunnerConfig::default()));
+    let session = world.session().await;
+    let copy: Arc<Mutex<Option<(SessionHost, tempfile::TempDir)>>> = Arc::default();
+    let (crash, kept) = (Arc::downgrade(&world), copy.clone());
+    model.during(0, move || {
+        *kept.lock() = crash.upgrade().map(|w| w.crashed());
+    });
+    prompt(&session, "go").await;
+    let (after, _dir) = copy.lock().take().unwrap();
+    let kinds = |events: Vec<CoreEvent>| -> Vec<String> {
+        events.into_iter().map(|event| event.kind).collect()
+    };
+    let before = after.stored_events(session.id(), 0).unwrap();
+    assert_eq!(kinds(before), ["turn_start"]);
+    let loaded = after.load_session(session.id(), None).await.unwrap();
+    assert_eq!(shape(&loaded.session.history()), ["user:go"]);
+    let stored = after.stored_events(session.id(), 0).unwrap();
+    assert_eq!(kinds(stored), ["turn_start", "turn_end"]);
 }
 
 #[tokio::test]

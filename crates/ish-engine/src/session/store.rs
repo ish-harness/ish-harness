@@ -15,13 +15,14 @@
 
 use crate::types::ChatMessage;
 use ish_data_plane::events::{
-    rfc3339, CoreEvent, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope, SandboxMode,
-    SessionPlan, SessionSettings, TitleSource,
+    kind, rfc3339, CoreEvent, JobInfo, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope,
+    SandboxMode, SessionPlan, SessionSettings, TitleSource,
 };
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,6 +53,37 @@ pub struct JobRecord {
     /// start time, kept current while it runs, so a restarted ish can tell whether any of them still runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub procs: Vec<(u32, u64)>,
+}
+
+impl JobRecord {
+    /// Whether a process of the job may still run.
+    pub(crate) fn may_run(&self) -> bool {
+        use ish_caps::jobs::procid::may_be_alive;
+        if self.state == "exited" {
+            return false;
+        }
+        if !self.procs.is_empty() {
+            return self.procs.iter().any(|(pid, at)| may_be_alive(*pid, *at));
+        }
+        let start = self.start_token.as_ref().and_then(|at| at.parse().ok());
+        match (u32::try_from(self.pid), start) {
+            (Ok(pid), Some(start)) => may_be_alive(pid, start),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn info(&self) -> JobInfo {
+        JobInfo {
+            job_id: self.job_id.clone(),
+            pid: self.pid,
+            command: self.command.clone(),
+            started_at: self.started_at,
+            state: self.state.clone(),
+            exit_code: self.exit_code,
+            tracking: self.tracking.clone(),
+            log_path: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,21 +220,56 @@ impl SessionState {
     /// Give every call at the end of the conversation that has no result `result` as one: the
     /// conversation is stored before its calls run, and the turn or the process ended since.
     pub(crate) fn answer_open_calls(&mut self, result: &str) {
-        let answered = self.history.iter().rev();
-        let answered = answered.take_while(|message| message["role"] == "tool");
-        let answered: Vec<Value> = answered.map(|m| m["tool_call_id"].clone()).collect();
-        let Some(last) = self.history.iter().rev().nth(answered.len()) else {
-            return;
-        };
-        let calls = last["tool_calls"].as_array().into_iter().flatten();
-        let open: Vec<Value> = calls
-            .filter(|call| !answered.contains(&call["id"]))
-            .map(|call| {
-                let text = |member: &str| call[member].as_str().unwrap_or_default().to_string();
-                json!(ChatMessage::tool(result, text("id"), Some(text("name"))))
+        self.answer_open_calls_from(&BTreeMap::new(), result);
+    }
+
+    /// [`Self::answer_open_calls`] with the result `known` has for a call's id, else `result`.
+    pub(crate) fn answer_open_calls_from(
+        &mut self,
+        known: &BTreeMap<String, String>,
+        result: &str,
+    ) {
+        let open: Vec<Value> = self
+            .open_calls()
+            .into_iter()
+            .map(|(id, name)| {
+                let result = known.get(&id).map_or(result, String::as_str);
+                json!(ChatMessage::tool(result, id, Some(name)))
             })
             .collect();
         self.history.extend(open);
+    }
+
+    /// The calls at the end of the conversation that have no result, each as `(id, name)`.
+    pub(crate) fn open_calls(&self) -> Vec<(String, String)> {
+        let answered = self.history.iter().rev();
+        let answered = answered.take_while(|message| message["role"] == "tool");
+        let answered: Vec<&Value> = answered.map(|m| &m["tool_call_id"]).collect();
+        let Some(last) = self.history.iter().rev().nth(answered.len()) else {
+            return Vec::new();
+        };
+        let calls = last["tool_calls"].as_array().into_iter().flatten();
+        calls
+            .filter(|call| !answered.contains(&&call["id"]))
+            .map(|call| {
+                let text = |member: &str| call[member].as_str().unwrap_or_default().to_string();
+                (text("id"), text("name"))
+            })
+            .collect()
+    }
+
+    /// An older build does not know the rows of the conversation: it began with none, and kept what
+    /// it added (`later`) in the state. That goes behind the stored conversation, as a new epoch.
+    fn append_of_older_build(&mut self, later: Vec<Value>) {
+        if later.is_empty() {
+            return;
+        }
+        self.answer_open_calls(super::INTERRUPTED_CALL);
+        let is_system = |message: Option<&Value>| message.is_some_and(|m| m["role"] == "system");
+        let twice = is_system(self.history.first()) && is_system(later.first());
+        let mut history = std::mem::take(&mut self.history);
+        history.extend(later.into_iter().skip(usize::from(twice)));
+        self.rewrite_history(history);
     }
 }
 
@@ -270,6 +337,18 @@ pub(crate) struct ListedRow {
     pub summary: SessionSummary,
     pub cwd: Option<String>,
     pub folders: Vec<String>,
+}
+
+/// The first six columns of a row of a session list.
+fn summary_of_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
+    Ok(SessionSummary {
+        session_id: row.get(0)?,
+        created_ms: row.get(1)?,
+        updated_ms: row.get(2)?,
+        title: row.get(3)?,
+        closed_reason: row.get(4)?,
+        last_sequence: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+    })
 }
 
 /// Who has a session live: one session host of one process.
@@ -574,6 +653,11 @@ fn read_history(conn: &Connection, id: &str) -> Result<Option<(i64, Vec<Value>)>
     Ok(Some((epoch, history)))
 }
 
+fn has_turns(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM ui_events WHERE session_id=?1 AND kind=?2 LIMIT 1")?
+        .exists([id, kind::TURN_START])
+}
+
 fn remove_rows(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     for table in SESSION_TABLES {
         conn.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])?;
@@ -606,8 +690,9 @@ fn saved_json(state: &SessionState) -> serde_json::Result<String> {
 
 /// The rules an older build kept as "always" decisions. One about `bash`, `write` or `edit` covered
 /// every command or file, so it is dropped and the user is asked again; one about a tool of an MCP
-/// server becomes a rule for that tool.
-fn rules_of_decisions(saved: &Value, now_ms: i64) -> Vec<Rule> {
+/// server becomes a rule for that tool. The same row gives the same rules at every read: their ids
+/// come from the old keys, and their time is when the row was saved.
+fn rules_of_decisions(saved: &Value, saved_ms: i64) -> Vec<Rule> {
     let decisions = saved["always"].as_object().into_iter().flatten();
     let rule = |(key, decision): (&String, &Value)| {
         let effect = match decision.as_str()? {
@@ -615,11 +700,30 @@ fn rules_of_decisions(saved: &Value, now_ms: i64) -> Vec<Rule> {
             "reject" => RuleEffect::Reject,
             _ => return None,
         };
-        let mut server: Vec<Value> = serde_json::from_str(key.strip_prefix("mcp:")?).ok()?;
-        let tool = server.pop()?.as_str()?.to_string();
-        let name = server.first()?.as_str()?.to_string();
+        type Key = (
+            String,
+            String,
+            Option<String>,
+            Vec<String>,
+            Option<String>,
+            String,
+        );
+        let (name, transport, command, args, url, tool): Key =
+            serde_json::from_str(key.strip_prefix("mcp:")?).ok()?;
+        let server = super::mcp::rule_server(&McpServerSpec {
+            name: name.clone(),
+            transport,
+            command,
+            args,
+            env: Vec::new(),
+            url,
+            headers: Vec::new(),
+            timeout: None,
+        });
+        let mut id = [0; 16];
+        id.copy_from_slice(&Sha256::digest(key)[..16]);
         Some(Rule {
-            rule_id: uuid::Uuid::new_v4().to_string(),
+            rule_id: uuid::Uuid::from_bytes(id).to_string(),
             effect,
             scope: RuleScope::Session,
             kind: RuleKind::McpTool,
@@ -628,10 +732,10 @@ fn rules_of_decisions(saved: &Value, now_ms: i64) -> Vec<Rule> {
             folder: None,
             text: format!("the tool {tool} of the MCP server {name}"),
             tool: Some(tool),
-            server: Some(json!(server).to_string()),
+            server: Some(server),
             cwd: None,
             unconfined: false,
-            created_at: rfc3339(now_ms),
+            created_at: rfc3339(saved_ms),
         })
     };
     decisions.filter_map(rule).collect()
@@ -833,28 +937,34 @@ impl SessionStore {
     }
 
     fn load_state_on(conn: &Connection, id: &str) -> Result<Option<SessionState>, StoreError> {
-        let text: Option<String> = conn
+        let row: Option<(String, i64)> = conn
             .query_row(
-                "SELECT state_json FROM ui_sessions WHERE id=?1",
+                "SELECT state_json, updated_ms FROM ui_sessions WHERE id=?1",
                 [id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        Ok(match text {
-            Some(text) => {
+        Ok(match row {
+            Some((text, saved_ms)) => {
                 let mut saved: Value = serde_json::from_str(&text)?;
                 if super::mcp::saved_specs::take_values(&mut saved) {
                     // written before the values of MCP servers stopped being saved: they are
                     // taken out of the row now
                     Self::rewrite_row(conn, id, &text, &saved);
                 }
-                let kept = rules_of_decisions(&saved, Self::now_ms());
+                let kept = rules_of_decisions(&saved, saved_ms);
+                let metered = saved.get("cost").is_some();
                 let mut state: SessionState = serde_json::from_value(saved)?;
                 state.rules.extend(kept);
+                if !metered && has_turns(conn, id)? {
+                    // an older build did not count what its turns cost
+                    state.cost.complete = false;
+                }
                 super::queue::read_rows(conn, id, &mut state.queue)?;
                 if let Some((epoch, history)) = read_history(conn, id)? {
                     state.history_epoch = epoch;
-                    state.history = history;
+                    let later = std::mem::replace(&mut state.history, history);
+                    state.append_of_older_build(later);
                 }
                 Some(state)
             }
@@ -1064,16 +1174,7 @@ impl SessionStore {
         let mut statement = conn.prepare(
             "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0) FROM ui_sessions s ORDER BY s.updated_ms DESC, s.id",
         )?;
-        let rows = statement.query_map([], |r| {
-            Ok(SessionSummary {
-                session_id: r.get(0)?,
-                created_ms: r.get(1)?,
-                updated_ms: r.get(2)?,
-                title: r.get(3)?,
-                closed_reason: r.get(4)?,
-                last_sequence: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
-            })
-        })?;
+        let rows = statement.query_map([], summary_of_row)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
@@ -1096,14 +1197,7 @@ impl SessionStore {
             |r| {
                 let folders: Option<String> = r.get(7)?;
                 Ok(ListedRow {
-                    summary: SessionSummary {
-                        session_id: r.get(0)?,
-                        created_ms: r.get(1)?,
-                        updated_ms: r.get(2)?,
-                        title: r.get(3)?,
-                        closed_reason: r.get(4)?,
-                        last_sequence: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
-                    },
+                    summary: summary_of_row(r)?,
                     cwd: r.get(6)?,
                     folders: folders
                         .and_then(|text| serde_json::from_str(&text).ok())
@@ -1118,7 +1212,15 @@ impl SessionStore {
     }
 
     pub fn summary(&self, id: &str) -> Result<Option<SessionSummary>, StoreError> {
-        Ok(self.list()?.into_iter().find(|s| s.session_id == id))
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT id, created_ms, updated_ms, title, closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events WHERE session_id=?1), 0) FROM ui_sessions WHERE id=?1",
+                [id],
+                summary_of_row,
+            )
+            .optional()?)
     }
 
     /// Copy a session (state and log) under a new id.
@@ -1210,8 +1312,9 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Remove a session's state and owner and keep its log: the session is gone (not found, not
-    /// listed), and readers still draining the log read it until [`Self::delete_events`].
+    /// Remove a session's state: the session is gone (not found, not listed). Its log stays for the
+    /// readers still draining it, until [`Self::delete_events`], and so does its owner, whose row
+    /// says that the delete is not done ([`Self::unfinished_deletes`]) until [`Self::release`].
     pub fn delete_record(&self, id: &str, host: &str) -> Result<(), StoreError> {
         #[cfg(test)]
         if let Some(hook) = self.on_delete.lock().as_ref() {
@@ -1221,9 +1324,52 @@ impl SessionStore {
         let tx = Self::removal(&conn, id, host)?;
         remove_rows(&tx, id)?;
         tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
-        tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// The sessions whose delete was begun and is not done: closed as deleted, or with a log or an
+    /// owner and no record.
+    pub(crate) fn unfinished_deletes(&self) -> Result<Vec<String>, StoreError> {
+        let conn = self.conn.lock();
+        // from one session's log to the next by the key, not over every event
+        let mut statement = conn.prepare(
+            "WITH RECURSIVE logs(id) AS (SELECT MIN(session_id) FROM ui_events UNION ALL \
+             SELECT (SELECT MIN(session_id) FROM ui_events WHERE session_id > logs.id) FROM logs \
+             WHERE logs.id IS NOT NULL) \
+             SELECT id FROM ui_sessions WHERE closed_reason='deleted' UNION \
+             SELECT id FROM logs WHERE id IS NOT NULL AND id NOT IN (SELECT id FROM ui_sessions) \
+             UNION SELECT session_id FROM ui_session_owners \
+             WHERE session_id NOT IN (SELECT id FROM ui_sessions)",
+        )?;
+        let ids = statement.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// The results of the calls that ended in the last turn of `id`, by call id (those of its
+    /// subagents left out).
+    pub(crate) fn results_of_last_turn(
+        &self,
+        id: &str,
+    ) -> Result<BTreeMap<String, String>, StoreError> {
+        let conn = self.conn.lock();
+        let mut ends = conn.prepare(
+            "SELECT payload_json FROM ui_events WHERE session_id=?1 AND kind=?2 AND parent_tool_call_id IS NULL AND sequence > (SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?3) ORDER BY sequence",
+        )?;
+        let ends = ends.query_map([id, kind::TOOL_END, kind::TURN_START], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut results = BTreeMap::new();
+        for end in ends {
+            let end: Value = serde_json::from_str(&end?)?;
+            let result = match &end["result"] {
+                Value::Null => continue,
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            results.insert(end["id"].as_str().unwrap_or_default().to_string(), result);
+        }
+        Ok(results)
     }
 
     /// Remove the log of a session whose record is gone ([`Self::delete_record`]).
@@ -1547,6 +1693,90 @@ mod tests {
         assert_eq!(store.all_events("s1").unwrap().len(), 1);
         store.delete_events("s1").unwrap();
         assert!(store.all_events("s1").unwrap().is_empty());
+    }
+
+    /// Which decisions of an older build are kept, as which rules.
+    #[test]
+    fn only_a_decision_about_an_mcp_tool_becomes_a_rule() {
+        let probe = r#"mcp:["docs","stdio","serve",["--key=arg-77d0"],null,"probe"]"#;
+        let saved = json!({"always": {
+            "bash": "allow", "write": "reject", "edit": "allow",
+            probe: "allow",
+            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","drop"]"#: "reject",
+            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","other"]"#: "maybe",
+            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","more"]"#: true,
+            "mcp:[\"docs\"": "allow",
+            "mcp:[]": "allow",
+            r#"mcp:["docs","http","probe"]"#: "allow",
+        }});
+        let rules = rules_of_decisions(&saved, 5);
+        let mut kept: Vec<_> = rules
+            .iter()
+            .map(|rule| (rule.tool.as_deref().unwrap(), rule.effect))
+            .collect();
+        kept.sort_by_key(|(tool, _)| tool.to_string());
+        assert_eq!(
+            kept,
+            [("drop", RuleEffect::Reject), ("probe", RuleEffect::Allow)]
+        );
+        let spec = serde_json::from_value(json!({
+            "name": "docs", "transport": "stdio", "command": "serve", "args": ["--key=arg-77d0"],
+        }));
+        let rule = rules.iter().find(|r| r.effect == RuleEffect::Allow);
+        let server = rule.unwrap().server.clone().unwrap();
+        assert_eq!(server, super::super::mcp::rule_server(&spec.unwrap()));
+        // every read gives the same rules, and none holds what an argument may
+        assert_eq!(rules_of_decisions(&saved, 5), rules);
+        assert_ne!(rules[0].rule_id, rules[1].rule_id);
+        assert!(!json!(rules).to_string().contains("arg-77d0"));
+        assert!(rules_of_decisions(&json!({}), 5).is_empty());
+    }
+
+    /// Several processes open a store of an earlier build at one moment: one raises its version,
+    /// the others find it raised, and each can use it.
+    #[test]
+    fn a_store_whose_version_another_raises_meanwhile_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        SessionStore::open(&path)
+            .unwrap()
+            .create_session("old", &SessionState::default())
+            .unwrap();
+        let first = Connection::open(&path).unwrap();
+        // as before: neither the version nor its column
+        first
+            .execute_batch(
+                "ALTER TABLE ui_sessions DROP COLUMN indexed_sequence; PRAGMA user_version=0; \
+                 BEGIN IMMEDIATE",
+            )
+            .unwrap();
+        let (about, opening) = std::sync::mpsc::channel();
+        let others: Vec<_> = (0..4)
+            .map(|_| {
+                let (path, about) = (path.clone(), about.clone());
+                std::thread::spawn(move || {
+                    about.send(()).unwrap();
+                    let store = SessionStore::open(&path).unwrap();
+                    store.load_state("old").unwrap().is_some()
+                })
+            })
+            .collect();
+        for _ in 0..4 {
+            opening.recv().unwrap();
+        }
+        first
+            .execute_batch(
+                "ALTER TABLE ui_sessions ADD COLUMN indexed_sequence INTEGER NOT NULL DEFAULT 0; \
+                 PRAGMA user_version=1; COMMIT",
+            )
+            .unwrap();
+        for other in others {
+            assert!(other.join().unwrap());
+        }
+        let version: i64 = first
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, VERSION);
     }
 
     /// An `after` beyond SQLite's integers is past every event, not before the first one.

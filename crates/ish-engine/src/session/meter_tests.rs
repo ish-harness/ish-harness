@@ -488,3 +488,43 @@ async fn a_restart_goes_on_from_what_was_stored() {
     let empty = SessionState::default().meter();
     assert_eq!(empty, Meter::default());
 }
+
+/// A stored session without a meter had turns nobody counted, unless it had none.
+#[test]
+fn the_cost_of_a_session_stored_without_a_meter_is_known_only_without_turns() {
+    use crate::session::{SessionOwner, SessionStore};
+    use ish_data_plane::events::CoreEvent;
+    let store = SessionStore::open_in_memory().unwrap();
+    let owner = SessionOwner {
+        host: "h".into(),
+        pid: 1,
+        start_token: None,
+    };
+    for id in ["new", "used"] {
+        store.create_session(id, &SessionState::default()).unwrap();
+        store.claim(id, &owner, |_| false).unwrap();
+        let kind = if id == "used" {
+            "turn_start"
+        } else {
+            "warning"
+        };
+        let event = CoreEvent {
+            event_id: CoreEvent::event_id_for(id, 1),
+            session_id: id.into(),
+            sequence: 1,
+            kind: kind.into(),
+            payload: json!({}),
+            time_ms: 1,
+            parent_tool_call_id: None,
+            child_sequence: None,
+        };
+        store.append_event(&event, "h").unwrap();
+    }
+    let cost = |id: &str| store.load_state(id).unwrap().unwrap().meter().cost_usd();
+    assert_eq!(cost("used"), Some(0.0), "stored with a meter");
+    store.execute_batch("UPDATE ui_sessions SET state_json=json_remove(state_json, '$.cost')");
+    assert_eq!(cost("used"), None);
+    assert_eq!(cost("new"), Some(0.0));
+    assert!(store.fork("used", "copy").unwrap());
+    assert_eq!(cost("copy"), Some(0.0), "a copy has cost nothing yet");
+}

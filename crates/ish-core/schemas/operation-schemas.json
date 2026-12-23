@@ -43233,7 +43233,7 @@
               "payload": {
                 "type": "object",
                 "x-ish-type": "json_object",
-                "description": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, output?: {offset, text, truncated}, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage with context_used, context_window and session_cost_usd (null when unknown); permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind, rules?}], diff?: {path, old_text, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id, option_id, outcome}, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report with compaction_id, status: completed|failed|cancelled, context_used_before, context_used and error?; stream_retry {attempt}; warning {code, message}; error {code, message, details?}; turn_end {turn_id, stop_reason, result, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome, selected?, text?}; plan_presented {request_id, tool_call_id, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, state, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
               },
               "time_ms": {
                 "type": "integer",
@@ -43592,42 +43592,25 @@
             "items": {
               "type": "object",
               "required": [
-                "id",
-                "call_id",
+                "job_id",
                 "pid",
                 "command",
                 "started_at",
-                "state",
-                "tracking",
-                "unattributed"
+                "state"
               ],
               "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "call_id": {
+                "job_id": {
                   "type": "string",
-                  "description": "The tool call that started the job."
-                },
-                "run_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "description": "The job's id, which end_job and job_output take."
                 },
                 "pid": {
                   "type": "integer",
-                  "minimum": 0
-                },
-                "pgid": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "The process id."
                 },
                 "command": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The command it runs."
                 },
                 "started_at": {
                   "type": "integer",
@@ -43641,21 +43624,12 @@
                     "exited",
                     "orphaned"
                   ],
-                  "title": "JobState"
+                  "title": "JobState",
+                  "description": "running; exited; orphaned: it still runs, but an earlier process started it."
                 },
                 "exit_code": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "description": "The exit code of an exited job; null while it runs or when the platform cannot report it."
-                },
-                "signal": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
+                  "type": "integer",
+                  "description": "The exit code of an exited job; absent while it runs or when the platform cannot report it."
                 },
                 "tracking": {
                   "type": "string",
@@ -43668,18 +43642,14 @@
                   "title": "JobTracking",
                   "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
                 },
-                "unattributed": {
-                  "type": "boolean"
-                },
                 "log_path": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": "string",
+                  "description": "The job's log on this machine. A server does not send it."
                 }
               },
               "additionalProperties": false,
-              "title": "Job"
+              "title": "JobInfo",
+              "description": "A background job of a session."
             }
           }
         },
@@ -44764,12 +44734,10 @@
             "type": "string",
             "enum": [
               "auto",
-              "ask",
-              "readonly",
-              "plan"
+              "ask"
             ],
-            "title": "SessionMode",
-            "description": "The mode an approved plan is carried out in: auto or ask. Needed with approved."
+            "title": "ApprovedPlanMode",
+            "description": "The mode an approved plan is carried out in. Needed with approved."
           },
           "text": {
             "type": "string",
@@ -45057,7 +45025,13 @@
                           },
                           "transport": {
                             "type": "string",
-                            "description": "How it is reached: stdio or http."
+                            "enum": [
+                              "stdio",
+                              "http",
+                              "sse"
+                            ],
+                            "title": "AskedMcpTransport",
+                            "description": "How the server is reached."
                           },
                           "command": {
                             "type": "array",
@@ -45109,6 +45083,14 @@
                         "properties": {
                           "event": {
                             "type": "string",
+                            "enum": [
+                              "session_start",
+                              "prompt_submit",
+                              "before_tool",
+                              "after_tool",
+                              "turn_end"
+                            ],
+                            "title": "HookEvent",
                             "description": "When the hook runs."
                           },
                           "command": {
@@ -45162,8 +45144,32 @@
                     },
                     "sandbox": {
                       "type": "object",
-                      "x-ish-type": "json_object",
-                      "description": "The `sandbox` value of the settings."
+                      "required": [],
+                      "properties": {
+                        "auto": {
+                          "type": "string",
+                          "enum": [
+                            "workspace",
+                            "workspace_network",
+                            "off"
+                          ],
+                          "title": "SandboxMode",
+                          "description": "The sandbox in auto mode."
+                        },
+                        "ask": {
+                          "type": "string",
+                          "enum": [
+                            "workspace",
+                            "workspace_network",
+                            "off"
+                          ],
+                          "title": "SandboxMode",
+                          "description": "The sandbox in ask mode."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "title": "AskedSandbox",
+                      "description": "The sandbox the settings ask for, by mode."
                     },
                     "model": {
                       "type": "string",
@@ -45285,7 +45291,13 @@
                     },
                     "transport": {
                       "type": "string",
-                      "description": "How it is reached: stdio or http."
+                      "enum": [
+                        "stdio",
+                        "http",
+                        "sse"
+                      ],
+                      "title": "AskedMcpTransport",
+                      "description": "How the server is reached."
                     },
                     "command": {
                       "type": "array",
@@ -45337,6 +45349,14 @@
                   "properties": {
                     "event": {
                       "type": "string",
+                      "enum": [
+                        "session_start",
+                        "prompt_submit",
+                        "before_tool",
+                        "after_tool",
+                        "turn_end"
+                      ],
+                      "title": "HookEvent",
                       "description": "When the hook runs."
                     },
                     "command": {
@@ -45390,8 +45410,32 @@
               },
               "sandbox": {
                 "type": "object",
-                "x-ish-type": "json_object",
-                "description": "The `sandbox` value of the settings."
+                "required": [],
+                "properties": {
+                  "auto": {
+                    "type": "string",
+                    "enum": [
+                      "workspace",
+                      "workspace_network",
+                      "off"
+                    ],
+                    "title": "SandboxMode",
+                    "description": "The sandbox in auto mode."
+                  },
+                  "ask": {
+                    "type": "string",
+                    "enum": [
+                      "workspace",
+                      "workspace_network",
+                      "off"
+                    ],
+                    "title": "SandboxMode",
+                    "description": "The sandbox in ask mode."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "AskedSandbox",
+                "description": "The sandbox the settings ask for, by mode."
               },
               "model": {
                 "type": "string",
@@ -45606,7 +45650,25 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why files are missing: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing."
+            "enum": [
+              "too_many_files",
+              "too_large",
+              "too_slow",
+              "disk_full",
+              "git_failed",
+              "read_only",
+              "forked",
+              "cleared",
+              "folder_missing",
+              "ignored",
+              "secret",
+              "nested_repository",
+              "special_file",
+              "permission",
+              "interrupted"
+            ],
+            "title": "RecordReason",
+            "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
           },
           "files_bytes": {
             "type": "integer",
@@ -45674,7 +45736,25 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "Why files are missing: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing."
+                  "enum": [
+                    "too_many_files",
+                    "too_large",
+                    "too_slow",
+                    "disk_full",
+                    "git_failed",
+                    "read_only",
+                    "forked",
+                    "cleared",
+                    "folder_missing",
+                    "ignored",
+                    "secret",
+                    "nested_repository",
+                    "special_file",
+                    "permission",
+                    "interrupted"
+                  ],
+                  "title": "RecordReason",
+                  "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 },
                 "restore_incomplete": {
                   "type": "object",
@@ -45836,7 +45916,25 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "One word that says why, when it is not ready."
+                  "enum": [
+                    "too_many_files",
+                    "too_large",
+                    "too_slow",
+                    "disk_full",
+                    "git_failed",
+                    "read_only",
+                    "forked",
+                    "cleared",
+                    "folder_missing",
+                    "ignored",
+                    "secret",
+                    "nested_repository",
+                    "special_file",
+                    "permission",
+                    "interrupted"
+                  ],
+                  "title": "RecordReason",
+                  "description": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 }
               },
               "additionalProperties": false,
@@ -45993,12 +46091,32 @@
                     },
                     "reason": {
                       "type": "string",
-                      "description": "One word that says why, such as conflict, uncertain, ignored, secret, too_large or interrupted."
+                      "enum": [
+                        "too_many_files",
+                        "too_large",
+                        "too_slow",
+                        "disk_full",
+                        "git_failed",
+                        "read_only",
+                        "forked",
+                        "cleared",
+                        "folder_missing",
+                        "ignored",
+                        "secret",
+                        "nested_repository",
+                        "special_file",
+                        "permission",
+                        "interrupted",
+                        "conflict",
+                        "uncertain"
+                      ],
+                      "title": "LeftReason",
+                      "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                     }
                   },
                   "additionalProperties": false,
-                  "title": "PathReason",
-                  "description": "A file and the reason it is listed."
+                  "title": "LeftPath",
+                  "description": "A file a restore left as it is."
                 },
                 "description": "Files left as they are, with the reason."
               },
@@ -46017,7 +46135,25 @@
                     },
                     "reason": {
                       "type": "string",
-                      "description": "One word that says why, such as conflict, uncertain, ignored, secret, too_large or interrupted."
+                      "enum": [
+                        "too_many_files",
+                        "too_large",
+                        "too_slow",
+                        "disk_full",
+                        "git_failed",
+                        "read_only",
+                        "forked",
+                        "cleared",
+                        "folder_missing",
+                        "ignored",
+                        "secret",
+                        "nested_repository",
+                        "special_file",
+                        "permission",
+                        "interrupted"
+                      ],
+                      "title": "RecordReason",
+                      "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                     }
                   },
                   "additionalProperties": false,
@@ -46153,7 +46289,9 @@
             },
             "additionalProperties": false
           }
-        }
+        },
+        "x-ish-name": "CheckpointRestored",
+        "description": "What a restore did."
       },
       "required_order": [
         "checkpoint_id",
@@ -46359,7 +46497,25 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "One word that says why, such as conflict, uncertain, ignored, secret, too_large or interrupted."
+                  "enum": [
+                    "too_many_files",
+                    "too_large",
+                    "too_slow",
+                    "disk_full",
+                    "git_failed",
+                    "read_only",
+                    "forked",
+                    "cleared",
+                    "folder_missing",
+                    "ignored",
+                    "secret",
+                    "nested_repository",
+                    "special_file",
+                    "permission",
+                    "interrupted"
+                  ],
+                  "title": "RecordReason",
+                  "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 }
               },
               "additionalProperties": false,
@@ -46441,7 +46597,7 @@
           "handle"
         ],
         "additionalProperties": false,
-        "description": "The session's current state: what a client shows, and the open requests it can answer after a reconnect."
+        "description": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -46611,8 +46767,280 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "x-ish-type": "json_object",
-                  "description": "The payload of a permission_requested event."
+                  "required": [
+                    "request_id",
+                    "tool",
+                    "kind",
+                    "title",
+                    "arguments",
+                    "locations",
+                    "options"
+                  ],
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "description": "The id answer_permission takes."
+                    },
+                    "tool_call_id": {
+                      "type": "string",
+                      "description": "The tool call that asks; absent for a request without one."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "description": "The tool's name."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "edit",
+                        "delete",
+                        "move",
+                        "search",
+                        "execute",
+                        "think",
+                        "fetch",
+                        "switch_mode",
+                        "other"
+                      ],
+                      "title": "ToolKind",
+                      "description": "What kind of tool it is, for a client that shows an icon."
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "What the call does, in one line."
+                    },
+                    "arguments": {
+                      "description": "The call's arguments; secrets are hidden."
+                    },
+                    "locations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "The file or folder, as the call names it."
+                          },
+                          "line": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "The line."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "title": "ToolLocation",
+                        "description": "A place a tool call touches."
+                      },
+                      "description": "The files the call touches."
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "option_id",
+                          "name",
+                          "kind"
+                        ],
+                        "properties": {
+                          "option_id": {
+                            "type": "string",
+                            "enum": [
+                              "allow_once",
+                              "allow_session",
+                              "allow_project",
+                              "reject_once",
+                              "reject_session"
+                            ],
+                            "title": "PermissionOptionId",
+                            "description": "The id answer_permission takes."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The text of the button."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "allow_once",
+                              "allow_always",
+                              "reject_once",
+                              "reject_always"
+                            ],
+                            "title": "PermissionOptionKind",
+                            "description": "The kind of answer, in ACP's words."
+                          },
+                          "rules": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "rule_id",
+                                "effect",
+                                "scope",
+                                "kind",
+                                "text",
+                                "created_at"
+                              ],
+                              "properties": {
+                                "rule_id": {
+                                  "type": "string",
+                                  "description": "The rule's id, which delete_rule takes."
+                                },
+                                "effect": {
+                                  "type": "string",
+                                  "enum": [
+                                    "allow",
+                                    "ask",
+                                    "reject"
+                                  ],
+                                  "title": "RuleEffect",
+                                  "description": "What the rule does with a call it covers. reject wins over ask, and ask over allow."
+                                },
+                                "scope": {
+                                  "type": "string",
+                                  "enum": [
+                                    "session",
+                                    "project",
+                                    "user_file",
+                                    "project_file"
+                                  ],
+                                  "title": "RuleScope",
+                                  "description": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says."
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "command_prefix",
+                                    "command_exact",
+                                    "edit",
+                                    "tool",
+                                    "mcp_tool"
+                                  ],
+                                  "title": "RuleKind",
+                                  "description": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`."
+                                },
+                                "words": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "The first words of the command (command_prefix)."
+                                },
+                                "command": {
+                                  "type": "string",
+                                  "description": "The whole text of the command (command_exact)."
+                                },
+                                "folder": {
+                                  "type": "string",
+                                  "description": "The folder (edit)."
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "description": "The tool's name (tool, mcp_tool)."
+                                },
+                                "server": {
+                                  "type": "string",
+                                  "description": "The MCP server's name (mcp_tool)."
+                                },
+                                "cwd": {
+                                  "type": "string",
+                                  "description": "The folder a command must run in for the rule to cover it; absent: any."
+                                },
+                                "unconfined": {
+                                  "type": "boolean",
+                                  "description": "The rule also covers running the command outside the sandbox; absent: it does not."
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "description": "What the rule covers, in words to show to the user."
+                                },
+                                "created_at": {
+                                  "type": "string",
+                                  "description": "When the rule was added, as an RFC 3339 UTC time."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "title": "SessionRule",
+                              "description": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has."
+                            },
+                            "description": "The rules this answer adds, one for each simple command not yet covered; absent: none."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "title": "PermissionOption",
+                        "description": "One answer a permission request offers."
+                      },
+                      "description": "The answers to choose from."
+                    },
+                    "diff": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "new_text"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "The file, as the call names it."
+                        },
+                        "old_text": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The text before; absent or null: the file is new."
+                        },
+                        "new_text": {
+                          "type": "string",
+                          "description": "The text after."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "title": "FileDiff",
+                      "description": "The change of one file."
+                    },
+                    "diff_omitted": {
+                      "type": "string",
+                      "enum": [
+                        "too_large",
+                        "binary",
+                        "cleared"
+                      ],
+                      "title": "DiffOmitted",
+                      "description": "Why there is no diff of a change."
+                    },
+                    "masked": {
+                      "type": "boolean",
+                      "description": "A part of what is asked for is hidden, as it holds a secret; absent: nothing is."
+                    },
+                    "unconfined": {
+                      "type": "object",
+                      "required": [
+                        "reason"
+                      ],
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "description": "Why, in the agent's words."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "title": "UnconfinedAsk",
+                      "description": "The command asks to run outside the sandbox."
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "PermissionRequested",
+                  "description": "A tool call waits for permission."
                 },
                 "description": "The open permission requests."
               },
@@ -46620,8 +47048,70 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "x-ish-type": "json_object",
-                  "description": "The payload of a question_requested event."
+                  "required": [
+                    "request_id",
+                    "question",
+                    "options",
+                    "multiple",
+                    "allow_text"
+                  ],
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "description": "The id answer_question takes."
+                    },
+                    "tool_call_id": {
+                      "type": "string",
+                      "description": "The tool call that asks; absent for a request without one."
+                    },
+                    "question": {
+                      "type": "string",
+                      "description": "The question."
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "The id answer_question takes."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The text of the answer."
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "More about the answer."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "title": "QuestionOption",
+                        "description": "One answer a question offers."
+                      },
+                      "description": "The answers to choose from; empty for a question answered in words."
+                    },
+                    "multiple": {
+                      "type": "boolean",
+                      "description": "More than one option may be chosen."
+                    },
+                    "allow_text": {
+                      "type": "boolean",
+                      "description": "An answer in words is allowed."
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "QuestionRequested",
+                  "description": "The agent asks the user a question."
                 },
                 "description": "The open questions."
               },
@@ -46630,8 +47120,68 @@
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json_object",
-                "description": "The payload of the plan_presented event that waits; null without one."
+                "required": [
+                  "request_id",
+                  "revision",
+                  "text",
+                  "options"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "description": "The id answer_plan takes."
+                  },
+                  "tool_call_id": {
+                    "type": "string",
+                    "description": "The tool call that asks; absent for a request without one."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Which version of the plan it is."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The plan, as Markdown."
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "option_id",
+                        "name"
+                      ],
+                      "properties": {
+                        "option_id": {
+                          "type": "string",
+                          "enum": [
+                            "approve_ask",
+                            "approve_auto",
+                            "reject"
+                          ],
+                          "title": "PlanOptionId",
+                          "description": "approve_ask and approve_auto: approve it and carry it out in that mode; reject: reject it."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "The text of the button."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "title": "PlanOption",
+                      "description": "One answer to a presented plan."
+                    },
+                    "description": "The answers to choose from."
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "PlanPresented",
+                "description": "The plan that waits; null without one."
               }
             },
             "additionalProperties": false,
@@ -46704,19 +47254,28 @@
             ],
             "properties": {
               "input_tokens": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "minimum": 0,
-                "description": "Input tokens the providers reported."
+                "description": "Input tokens the providers reported; null when not known."
               },
               "output_tokens": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "minimum": 0,
-                "description": "Output tokens the providers reported."
+                "description": "Output tokens the providers reported; null when not known."
               },
               "cached_tokens": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "minimum": 0,
-                "description": "Input tokens read from a provider's cache."
+                "description": "Input tokens read from a provider's cache; null when not known."
               },
               "session_cost_usd": {
                 "type": [
@@ -46919,7 +47478,13 @@
                           },
                           "transport": {
                             "type": "string",
-                            "description": "How it is reached: stdio or http."
+                            "enum": [
+                              "stdio",
+                              "http",
+                              "sse"
+                            ],
+                            "title": "AskedMcpTransport",
+                            "description": "How the server is reached."
                           },
                           "command": {
                             "type": "array",
@@ -46971,6 +47536,14 @@
                         "properties": {
                           "event": {
                             "type": "string",
+                            "enum": [
+                              "session_start",
+                              "prompt_submit",
+                              "before_tool",
+                              "after_tool",
+                              "turn_end"
+                            ],
+                            "title": "HookEvent",
                             "description": "When the hook runs."
                           },
                           "command": {
@@ -47024,8 +47597,32 @@
                     },
                     "sandbox": {
                       "type": "object",
-                      "x-ish-type": "json_object",
-                      "description": "The `sandbox` value of the settings."
+                      "required": [],
+                      "properties": {
+                        "auto": {
+                          "type": "string",
+                          "enum": [
+                            "workspace",
+                            "workspace_network",
+                            "off"
+                          ],
+                          "title": "SandboxMode",
+                          "description": "The sandbox in auto mode."
+                        },
+                        "ask": {
+                          "type": "string",
+                          "enum": [
+                            "workspace",
+                            "workspace_network",
+                            "off"
+                          ],
+                          "title": "SandboxMode",
+                          "description": "The sandbox in ask mode."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "title": "AskedSandbox",
+                      "description": "The sandbox the settings ask for, by mode."
                     },
                     "model": {
                       "type": "string",
@@ -47154,7 +47751,7 @@
           "handle"
         ],
         "additionalProperties": false,
-        "description": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence."
+        "description": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -47234,7 +47831,7 @@
                 "payload": {
                   "type": "object",
                   "x-ish-type": "json_object",
-                  "description": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, output?: {offset, text, truncated}, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage with context_used, context_window and session_cost_usd (null when unknown); permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind, rules?}], diff?: {path, old_text, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id, option_id, outcome}, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report with compaction_id, status: completed|failed|cancelled, context_used_before, context_used and error?; stream_retry {attempt}; warning {code, message}; error {code, message, details?}; turn_end {turn_id, stop_reason, result, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome, selected?, text?}; plan_presented {request_id, tool_call_id, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, state, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                  "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
                 },
                 "time_ms": {
                   "type": "integer",
@@ -47511,7 +48108,8 @@
           },
           "files": {
             "type": "string",
-            "description": "Always `unchanged`: a fork does not touch the files on disk."
+            "description": "Always `unchanged`: a fork does not touch the files on disk.",
+            "const": "unchanged"
           }
         },
         "required": [
@@ -47561,10 +48159,11 @@
             "type": "string",
             "enum": [
               "completed",
+              "failed",
               "cancelled"
             ],
             "title": "CompactStatus",
-            "description": "cancelled: it was stopped and nothing changed."
+            "description": "failed: the model call failed; cancelled: it was stopped. After both nothing changed."
           },
           "messages_before": {
             "type": "integer",
@@ -47833,14 +48432,92 @@
           "session_id"
         ],
         "additionalProperties": false,
-        "description": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open."
+        "description": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH session.delete response data",
         "type": "object",
-        "properties": {},
-        "additionalProperties": false
+        "properties": {
+          "jobs_not_ended": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "job_id",
+                "pid",
+                "command",
+                "started_at",
+                "state"
+              ],
+              "properties": {
+                "job_id": {
+                  "type": "string",
+                  "description": "The job's id, which end_job and job_output take."
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The process id."
+                },
+                "command": {
+                  "type": "string",
+                  "description": "The command it runs."
+                },
+                "started_at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Start time in milliseconds since the Unix epoch."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "exited",
+                    "orphaned"
+                  ],
+                  "title": "JobState",
+                  "description": "running; exited; orphaned: it still runs, but an earlier process started it."
+                },
+                "exit_code": {
+                  "type": "integer",
+                  "description": "The exit code of an exited job; absent while it runs or when the platform cannot report it."
+                },
+                "tracking": {
+                  "type": "string",
+                  "enum": [
+                    "subreaper",
+                    "session",
+                    "job_object",
+                    "process_group"
+                  ],
+                  "title": "JobTracking",
+                  "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
+                },
+                "log_path": {
+                  "type": "string",
+                  "description": "The job's log on this machine. A server does not send it."
+                }
+              },
+              "additionalProperties": false,
+              "title": "JobInfo",
+              "description": "A background job of a session."
+            },
+            "description": "Background jobs of the session that could not be ended and may still run."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the user should know, such as files that an unfinished restore left as they were."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "jobs_not_ended",
+          "warnings"
+        ]
       },
       "required_order": [
         "agent",
@@ -47848,5 +48525,2877 @@
       ]
     }
   },
-  "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given."
+  "events": {
+    "turn_start": {
+      "type": "object",
+      "required": [
+        "turn_id",
+        "prompt",
+        "source"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string",
+          "description": "The turn's id."
+        },
+        "prompt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentPart"
+          },
+          "description": "The message it answers."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "prompt",
+            "queue",
+            "command"
+          ],
+          "title": "TurnSource",
+          "description": "What started it: a prompt, a waiting message or a command."
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The waiting message that started it."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command it runs, without the slash."
+        }
+      },
+      "additionalProperties": false,
+      "title": "TurnStart",
+      "description": "A turn began.",
+      "$defs": {
+        "ContentPart": {
+          "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TextPart"
+            },
+            {
+              "$ref": "#/$defs/ImagePart"
+            },
+            {
+              "$ref": "#/$defs/ReasoningPart"
+            }
+          ]
+        },
+        "TextPart": {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "ImagePart": {
+          "type": "object",
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "media_type": {
+              "type": "string",
+              "description": "The image's media type, for example image/png."
+            },
+            "data": {
+              "type": "string",
+              "description": "The image bytes, base64."
+            }
+          },
+          "additionalProperties": false
+        },
+        "ReasoningPart": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "reasoning"
+            },
+            "text": {
+              "type": "string",
+              "description": "Readable reasoning, when the provider gives it."
+            },
+            "signature": {
+              "type": "string",
+              "description": "An Anthropic or Gemini signature."
+            },
+            "encrypted": {
+              "type": "string",
+              "description": "A Responses encrypted reasoning payload."
+            },
+            "provider_data": {
+              "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "token": {
+      "type": "object",
+      "required": [
+        "text",
+        "attempt"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The piece."
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Which attempt of the model call it belongs to, from 1. A stream_retry event takes back the pieces of the attempts before it."
+        }
+      },
+      "additionalProperties": false,
+      "title": "TextChunk",
+      "description": "A piece of the text the model writes."
+    },
+    "thought": {
+      "type": "object",
+      "required": [
+        "text",
+        "attempt"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The piece."
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Which attempt of the model call it belongs to, from 1. A stream_retry event takes back the pieces of the attempts before it."
+        }
+      },
+      "additionalProperties": false,
+      "title": "TextChunk",
+      "description": "A piece of the text the model writes."
+    },
+    "tool_start": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "title",
+        "arguments",
+        "locations"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The tool call's id."
+        },
+        "name": {
+          "type": "string",
+          "description": "The tool's name."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "read",
+            "edit",
+            "delete",
+            "move",
+            "search",
+            "execute",
+            "think",
+            "fetch",
+            "switch_mode",
+            "other"
+          ],
+          "title": "ToolKind",
+          "description": "What kind of tool it is, for a client that shows an icon."
+        },
+        "title": {
+          "type": "string",
+          "description": "What the call does, in one line."
+        },
+        "arguments": {
+          "description": "The call's arguments."
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder, as the call names it."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolLocation",
+            "description": "A place a tool call touches."
+          },
+          "description": "The files the call touches."
+        },
+        "allowed_by": {
+          "type": "string",
+          "description": "The id of the rule that allowed the call; absent: no rule did."
+        },
+        "confinement": {
+          "type": "object",
+          "required": [
+            "files",
+            "network"
+          ],
+          "properties": {
+            "files": {
+              "type": "string",
+              "enum": [
+                "enforced",
+                "not_enforced",
+                "off"
+              ],
+              "title": "FilesConfinement",
+              "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for."
+            },
+            "network": {
+              "type": "string",
+              "enum": [
+                "enforced",
+                "not_enforced",
+                "allowed",
+                "off"
+              ],
+              "title": "NetworkConfinement",
+              "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined."
+            }
+          },
+          "additionalProperties": false,
+          "title": "ToolConfinement",
+          "description": "What confines this one command."
+        }
+      },
+      "additionalProperties": false,
+      "title": "ToolStart",
+      "description": "A tool call began."
+    },
+    "tool_update": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The tool call's id."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "in_progress",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ],
+          "title": "ToolCallStatus",
+          "description": "Where the call stands."
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder, as the call names it."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolLocation",
+            "description": "A place a tool call touches."
+          },
+          "description": "The files the call touches."
+        },
+        "terminal_id": {
+          "type": "string",
+          "description": "The client's terminal the command runs in."
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "offset",
+            "text",
+            "truncated"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Where the piece begins, in bytes of the command's output."
+            },
+            "text": {
+              "type": "string",
+              "description": "The piece."
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "Output between the last piece and this one is left out."
+            }
+          },
+          "additionalProperties": false,
+          "title": "ToolOutput",
+          "description": "A piece of what the running command printed."
+        }
+      },
+      "title": "ToolUpdate",
+      "description": "A running tool call says something."
+    },
+    "tool_end": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "status",
+        "kind",
+        "locations",
+        "result"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The tool call's id."
+        },
+        "name": {
+          "type": "string",
+          "description": "The tool's name."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "in_progress",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ],
+          "title": "ToolCallStatus",
+          "description": "How the call ended."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "read",
+            "edit",
+            "delete",
+            "move",
+            "search",
+            "execute",
+            "think",
+            "fetch",
+            "switch_mode",
+            "other"
+          ],
+          "title": "ToolKind",
+          "description": "What kind of tool it is, for a client that shows an icon."
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder, as the call names it."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolLocation",
+            "description": "A place a tool call touches."
+          },
+          "description": "The files the call touches."
+        },
+        "result": {
+          "description": "What the tool answered."
+        },
+        "raw_output_path": {
+          "type": "string",
+          "description": "The file that holds the whole output, when the result is a part of it."
+        },
+        "terminal_id": {
+          "type": "string",
+          "description": "The client's terminal the command ran in."
+        },
+        "signal": {
+          "type": "string",
+          "description": "The signal that ended the command."
+        },
+        "diff": {
+          "type": "object",
+          "required": [
+            "path",
+            "new_text"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file, as the call names it."
+            },
+            "old_text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The text before; absent or null: the file is new."
+            },
+            "new_text": {
+              "type": "string",
+              "description": "The text after."
+            }
+          },
+          "additionalProperties": false,
+          "title": "FileDiff",
+          "description": "The change of one file."
+        }
+      },
+      "additionalProperties": false,
+      "title": "ToolEnd",
+      "description": "A tool call ended."
+    },
+    "plan": {
+      "type": "object",
+      "required": [
+        "entries"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "content",
+              "priority",
+              "status"
+            ],
+            "properties": {
+              "content": {
+                "type": "string",
+                "description": "What is to do."
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "title": "PlanPriority",
+                "description": "How important the step is."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed"
+                ],
+                "title": "PlanEntryStatus",
+                "description": "Where the step stands."
+              }
+            },
+            "additionalProperties": false,
+            "title": "PlanEntry",
+            "description": "One step of the task list."
+          },
+          "description": "The steps, in order."
+        }
+      },
+      "additionalProperties": false,
+      "title": "PlanSteps",
+      "description": "The task list of the agent."
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "context_used",
+        "context_window",
+        "session_cost_usd"
+      ],
+      "properties": {
+        "prompt_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens of the call."
+        },
+        "completion_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Output tokens of the call."
+        },
+        "cached_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens read from the provider's cache."
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The cost of the call in US dollars; null when its price is not known."
+        },
+        "context_used": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The size in tokens of the next request, as ish counts it; null when not known."
+        },
+        "context_window": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The model's context window in tokens; null when not known."
+        },
+        "session_cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The cost of the session in US dollars; null when the price of a call is not known."
+        }
+      },
+      "title": "UsageReport",
+      "description": "What one model call used, and where the session stands."
+    },
+    "permission_requested": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "tool",
+        "kind",
+        "title",
+        "arguments",
+        "locations",
+        "options"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The id answer_permission takes."
+        },
+        "tool_call_id": {
+          "type": "string",
+          "description": "The tool call that asks; absent for a request without one."
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's name."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "read",
+            "edit",
+            "delete",
+            "move",
+            "search",
+            "execute",
+            "think",
+            "fetch",
+            "switch_mode",
+            "other"
+          ],
+          "title": "ToolKind",
+          "description": "What kind of tool it is, for a client that shows an icon."
+        },
+        "title": {
+          "type": "string",
+          "description": "What the call does, in one line."
+        },
+        "arguments": {
+          "description": "The call's arguments; secrets are hidden."
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file or folder, as the call names it."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolLocation",
+            "description": "A place a tool call touches."
+          },
+          "description": "The files the call touches."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "option_id",
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "option_id": {
+                "type": "string",
+                "enum": [
+                  "allow_once",
+                  "allow_session",
+                  "allow_project",
+                  "reject_once",
+                  "reject_session"
+                ],
+                "title": "PermissionOptionId",
+                "description": "The id answer_permission takes."
+              },
+              "name": {
+                "type": "string",
+                "description": "The text of the button."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "allow_once",
+                  "allow_always",
+                  "reject_once",
+                  "reject_always"
+                ],
+                "title": "PermissionOptionKind",
+                "description": "The kind of answer, in ACP's words."
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "rule_id",
+                    "effect",
+                    "scope",
+                    "kind",
+                    "text",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "rule_id": {
+                      "type": "string",
+                      "description": "The rule's id, which delete_rule takes."
+                    },
+                    "effect": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "ask",
+                        "reject"
+                      ],
+                      "title": "RuleEffect",
+                      "description": "What the rule does with a call it covers. reject wins over ask, and ask over allow."
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "session",
+                        "project",
+                        "user_file",
+                        "project_file"
+                      ],
+                      "title": "RuleScope",
+                      "description": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "command_prefix",
+                        "command_exact",
+                        "edit",
+                        "tool",
+                        "mcp_tool"
+                      ],
+                      "title": "RuleKind",
+                      "description": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`."
+                    },
+                    "words": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The first words of the command (command_prefix)."
+                    },
+                    "command": {
+                      "type": "string",
+                      "description": "The whole text of the command (command_exact)."
+                    },
+                    "folder": {
+                      "type": "string",
+                      "description": "The folder (edit)."
+                    },
+                    "tool": {
+                      "type": "string",
+                      "description": "The tool's name (tool, mcp_tool)."
+                    },
+                    "server": {
+                      "type": "string",
+                      "description": "The MCP server's name (mcp_tool)."
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "description": "The folder a command must run in for the rule to cover it; absent: any."
+                    },
+                    "unconfined": {
+                      "type": "boolean",
+                      "description": "The rule also covers running the command outside the sandbox; absent: it does not."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "What the rule covers, in words to show to the user."
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "description": "When the rule was added, as an RFC 3339 UTC time."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "SessionRule",
+                  "description": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has."
+                },
+                "description": "The rules this answer adds, one for each simple command not yet covered; absent: none."
+              }
+            },
+            "additionalProperties": false,
+            "title": "PermissionOption",
+            "description": "One answer a permission request offers."
+          },
+          "description": "The answers to choose from."
+        },
+        "diff": {
+          "type": "object",
+          "required": [
+            "path",
+            "new_text"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file, as the call names it."
+            },
+            "old_text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The text before; absent or null: the file is new."
+            },
+            "new_text": {
+              "type": "string",
+              "description": "The text after."
+            }
+          },
+          "additionalProperties": false,
+          "title": "FileDiff",
+          "description": "The change of one file."
+        },
+        "diff_omitted": {
+          "type": "string",
+          "enum": [
+            "too_large",
+            "binary",
+            "cleared"
+          ],
+          "title": "DiffOmitted",
+          "description": "Why there is no diff of a change."
+        },
+        "masked": {
+          "type": "boolean",
+          "description": "A part of what is asked for is hidden, as it holds a secret; absent: nothing is."
+        },
+        "unconfined": {
+          "type": "object",
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "Why, in the agent's words."
+            }
+          },
+          "additionalProperties": false,
+          "title": "UnconfinedAsk",
+          "description": "The command asks to run outside the sandbox."
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+        }
+      },
+      "additionalProperties": false,
+      "title": "PermissionRequested",
+      "description": "A tool call waits for permission."
+    },
+    "permission_resolved": {
+      "type": "object",
+      "required": [
+        "outcome"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The request; absent when the call was refused without one."
+        },
+        "tool_call_id": {
+          "type": "string",
+          "description": "The tool call it is about."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "allow_once",
+            "allow_session",
+            "allow_project",
+            "reject_once",
+            "reject_session",
+            "cancelled",
+            "interrupted",
+            "timed_out",
+            "rule",
+            "hook",
+            "policy",
+            "not_interactive"
+          ],
+          "title": "PermissionOutcome",
+          "description": "How it ended: the option that was chosen, or cancelled (the turn was cancelled), interrupted (the session ended), timed_out. Without a request, what refused the call: rule, hook, policy (the app's policy handler) or not_interactive (nobody can answer in this session)."
+        },
+        "rule_id": {
+          "type": "string",
+          "description": "The rule that refused the call."
+        },
+        "hook_id": {
+          "type": "string",
+          "description": "The hook that refused the call."
+        }
+      },
+      "additionalProperties": false,
+      "title": "PermissionResolved",
+      "description": "A permission request ended, or a call was refused without one."
+    },
+    "mode_changed": {
+      "type": "object",
+      "required": [
+        "mode",
+        "reason"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "readonly",
+            "plan"
+          ],
+          "title": "SessionMode",
+          "description": "The mode now."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "set",
+            "plan_approved"
+          ],
+          "title": "ModeReason",
+          "description": "set: with set_mode; plan_approved: with the approval of a plan."
+        }
+      },
+      "additionalProperties": false,
+      "title": "ModeChanged",
+      "description": "The session has another mode."
+    },
+    "config_changed": {
+      "type": "object",
+      "required": [
+        "key",
+        "value",
+        "options"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The option's key."
+        },
+        "value": {
+          "description": "The value now."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "name",
+              "value_type",
+              "value"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The option's display name."
+              },
+              "description": {
+                "type": "string"
+              },
+              "value_type": {
+                "type": "string",
+                "enum": [
+                  "enum",
+                  "bool",
+                  "string"
+                ],
+                "title": "ConfigValueType",
+                "description": "How a value is checked: enum against allowed_values, bool, string."
+              },
+              "value": {
+                "description": "The current value."
+              },
+              "allowed_values": {
+                "type": "array",
+                "items": {
+                  "x-ish-type": "json"
+                },
+                "description": "The values an `enum` option accepts."
+              },
+              "category": {
+                "type": "string",
+                "description": "What the option is about, for a client that places it: `model` or `thought_level`."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ConfigOption",
+            "description": "One session config option with its current value (for example the model or the thinking effort)."
+          },
+          "description": "Every option, as config answers them."
+        }
+      },
+      "additionalProperties": false,
+      "title": "ConfigChanged",
+      "description": "A config option has another value."
+    },
+    "available_commands": {
+      "type": "object",
+      "required": [
+        "commands"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "kind"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The name, without the slash."
+              },
+              "description": {
+                "type": "string",
+                "description": "What it does."
+              },
+              "input_hint": {
+                "type": "string",
+                "description": "What to write after the name."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Where it comes from."
+              }
+            },
+            "additionalProperties": false,
+            "title": "SessionCommand",
+            "description": "A command a prompt can start with."
+          },
+          "description": "The commands."
+        }
+      },
+      "additionalProperties": false,
+      "title": "AvailableCommands",
+      "description": "The commands a prompt can start with."
+    },
+    "background_job_started": {
+      "type": "object",
+      "required": [
+        "job_id",
+        "pid",
+        "command",
+        "started_at"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "description": "The job's id, which end_job and job_output take."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The process id."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command it runs."
+        },
+        "started_at": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Start time in milliseconds since the Unix epoch."
+        }
+      },
+      "additionalProperties": false,
+      "title": "JobStarted",
+      "description": "A background job began."
+    },
+    "background_job_ended": {
+      "type": "object",
+      "required": [
+        "job_id",
+        "exit_code",
+        "signal"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "description": "The job's id, which end_job and job_output take."
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The job's exit code; null when the platform cannot report it."
+        },
+        "signal": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
+        }
+      },
+      "additionalProperties": false,
+      "title": "JobEnded",
+      "description": "A background job ended."
+    },
+    "compaction": {
+      "type": "object",
+      "required": [
+        "compaction_id",
+        "status"
+      ],
+      "properties": {
+        "compaction_id": {
+          "type": "string",
+          "description": "The id its compaction_started event has."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "CompactStatus",
+          "description": "failed: the model call failed; cancelled: it was stopped. After both nothing changed."
+        },
+        "context_used_before": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The size of the conversation in tokens before, as ish counts it."
+        },
+        "context_used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The size of the conversation in tokens after."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "chunked",
+            "deterministic"
+          ],
+          "title": "CompactionKind",
+          "description": "How the conversation was made shorter: with one summary, with a summary of parts, or without a model."
+        },
+        "messages_before": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Messages before."
+        },
+        "messages_after": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Messages after."
+        },
+        "removed_messages": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Messages taken out."
+        },
+        "kept_messages": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Messages kept as they were."
+        },
+        "summary_calls": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Model calls it needed."
+        },
+        "archive": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The key of the archived messages; null without an archive."
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The message that stands for what was taken out."
+        }
+      },
+      "additionalProperties": false,
+      "title": "CompactionEnded",
+      "description": "A compaction ended. The counts are there when it completed."
+    },
+    "stream_retry": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "reason",
+        "status",
+        "delay_ms"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The attempt that begins, from 1."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the last attempt failed."
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The HTTP status the provider answered; null without one."
+        },
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The wait before the attempt, in milliseconds."
+        }
+      },
+      "additionalProperties": false,
+      "title": "StreamRetry",
+      "description": "A model call is tried again: the text of the attempts before is taken back."
+    },
+    "warning": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "One word that says what it is about. A session's own: checkpoint_files_large (its file copies take much space), checkpoint_files_partial (not every file could be copied), change_recording_stopped (what it changes is not recorded any more), programs_not_started (hooks or MCP servers of a settings file were not started), restore_cut_short (the process ended during a restore and a file could not be put in place). A run has codes of its own."
+        },
+        "message": {
+          "type": "string",
+          "description": "What happened."
+        },
+        "path": {
+          "type": "string",
+          "description": "The file it is about."
+        }
+      },
+      "title": "SessionWarning",
+      "description": "Something the user should know; the turn goes on."
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "The error's code."
+        },
+        "message": {
+          "type": "string",
+          "description": "What happened."
+        },
+        "details": {
+          "description": "More about the error, by its code."
+        },
+        "server": {
+          "type": "string",
+          "description": "The MCP server it is about."
+        },
+        "tool": {
+          "type": "string",
+          "description": "The MCP tool it is about."
+        }
+      },
+      "title": "ErrorReport",
+      "description": "What went wrong."
+    },
+    "turn_end": {
+      "type": "object",
+      "required": [
+        "turn_id",
+        "stop_reason"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string",
+          "description": "The turn's id."
+        },
+        "stop_reason": {
+          "type": "string",
+          "enum": [
+            "end_turn",
+            "length_error",
+            "max_turns",
+            "cancelled",
+            "refusal",
+            "empty_final",
+            "context_overflow",
+            "interrupted",
+            "error"
+          ],
+          "title": "TurnStopReason",
+          "description": "Why it ended."
+        },
+        "result": {
+          "type": "object",
+          "x-ish-type": "json_object",
+          "description": "What the run answered; absent when the process ended during the turn."
+        },
+        "message": {
+          "type": "string",
+          "description": "What went wrong."
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "The error's code."
+            },
+            "message": {
+              "type": "string",
+              "description": "What happened."
+            },
+            "details": {
+              "description": "More about the error, by its code."
+            },
+            "server": {
+              "type": "string",
+              "description": "The MCP server it is about."
+            },
+            "tool": {
+              "type": "string",
+              "description": "The MCP tool it is about."
+            }
+          },
+          "title": "ErrorReport",
+          "description": "What went wrong."
+        }
+      },
+      "additionalProperties": false,
+      "title": "TurnEnd",
+      "description": "A turn ended."
+    },
+    "session_closed": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Why, such as closed."
+        }
+      },
+      "additionalProperties": false,
+      "title": "SessionClosed",
+      "description": "The session was closed."
+    },
+    "queue_changed": {
+      "type": "object",
+      "required": [
+        "change",
+        "held"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "enum": [
+            "added",
+            "updated",
+            "removed",
+            "delivered",
+            "held",
+            "released"
+          ],
+          "title": "QueueChange",
+          "description": "What happened: a message was added, updated, removed or delivered to the agent, or the queue was held or released."
+        },
+        "message": {
+          "type": "object",
+          "required": [
+            "message_id",
+            "position",
+            "delivery",
+            "parts",
+            "created_at"
+          ],
+          "properties": {
+            "message_id": {
+              "type": "string",
+              "description": "The message's id."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The message's place among the waiting ones."
+            },
+            "delivery": {
+              "type": "string",
+              "enum": [
+                "queue",
+                "steer"
+              ],
+              "title": "MessageDelivery",
+              "description": "queue: the message starts the next turn; steer: it is given to the running turn before its next model request."
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ContentPart"
+              },
+              "description": "The message's content."
+            },
+            "created_at": {
+              "type": "string",
+              "description": "When the message was added, as an RFC 3339 UTC time."
+            }
+          },
+          "additionalProperties": false,
+          "title": "QueuedMessage",
+          "description": "The message as it waits now (added, updated)."
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The message it is about."
+        },
+        "delivered_as": {
+          "type": "string",
+          "enum": [
+            "prompt",
+            "steer"
+          ],
+          "title": "DeliveredAs",
+          "description": "How the message reached the agent: it began a turn, or it was given to the running one."
+        },
+        "turn_id": {
+          "type": "string",
+          "description": "The turn that got the message."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "The waiting messages start no turn by themselves until resume_queue is called."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "cancelled",
+            "turn_failed",
+            "reloaded",
+            "restored",
+            "blocked"
+          ],
+          "title": "QueueReason",
+          "description": "Why the queue is held (cancelled, turn_failed, reloaded, restored) or why the message left it (blocked: the input guardrail refused it)."
+        }
+      },
+      "additionalProperties": false,
+      "title": "QueueChanged",
+      "description": "The waiting messages changed.",
+      "$defs": {
+        "ContentPart": {
+          "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TextPart"
+            },
+            {
+              "$ref": "#/$defs/ImagePart"
+            },
+            {
+              "$ref": "#/$defs/ReasoningPart"
+            }
+          ]
+        },
+        "TextPart": {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "ImagePart": {
+          "type": "object",
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "media_type": {
+              "type": "string",
+              "description": "The image's media type, for example image/png."
+            },
+            "data": {
+              "type": "string",
+              "description": "The image bytes, base64."
+            }
+          },
+          "additionalProperties": false
+        },
+        "ReasoningPart": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "reasoning"
+            },
+            "text": {
+              "type": "string",
+              "description": "Readable reasoning, when the provider gives it."
+            },
+            "signature": {
+              "type": "string",
+              "description": "An Anthropic or Gemini signature."
+            },
+            "encrypted": {
+              "type": "string",
+              "description": "A Responses encrypted reasoning payload."
+            },
+            "provider_data": {
+              "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "question_requested": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "question",
+        "options",
+        "multiple",
+        "allow_text"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The id answer_question takes."
+        },
+        "tool_call_id": {
+          "type": "string",
+          "description": "The tool call that asks; absent for a request without one."
+        },
+        "question": {
+          "type": "string",
+          "description": "The question."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id answer_question takes."
+              },
+              "label": {
+                "type": "string",
+                "description": "The text of the answer."
+              },
+              "description": {
+                "type": "string",
+                "description": "More about the answer."
+              }
+            },
+            "additionalProperties": false,
+            "title": "QuestionOption",
+            "description": "One answer a question offers."
+          },
+          "description": "The answers to choose from; empty for a question answered in words."
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "More than one option may be chosen."
+        },
+        "allow_text": {
+          "type": "boolean",
+          "description": "An answer in words is allowed."
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+        }
+      },
+      "additionalProperties": false,
+      "title": "QuestionRequested",
+      "description": "The agent asks the user a question."
+    },
+    "question_resolved": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "outcome"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The request."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "answered",
+            "declined",
+            "timed_out",
+            "cancelled",
+            "interrupted"
+          ],
+          "title": "QuestionOutcome",
+          "description": "How the question ended."
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The ids of the chosen options."
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer in words."
+        }
+      },
+      "additionalProperties": false,
+      "title": "QuestionResolved",
+      "description": "A question ended."
+    },
+    "plan_presented": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "revision",
+        "text",
+        "options"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The id answer_plan takes."
+        },
+        "tool_call_id": {
+          "type": "string",
+          "description": "The tool call that asks; absent for a request without one."
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Which version of the plan it is."
+        },
+        "text": {
+          "type": "string",
+          "description": "The plan, as Markdown."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "option_id",
+              "name"
+            ],
+            "properties": {
+              "option_id": {
+                "type": "string",
+                "enum": [
+                  "approve_ask",
+                  "approve_auto",
+                  "reject"
+                ],
+                "title": "PlanOptionId",
+                "description": "approve_ask and approve_auto: approve it and carry it out in that mode; reject: reject it."
+              },
+              "name": {
+                "type": "string",
+                "description": "The text of the button."
+              }
+            },
+            "additionalProperties": false,
+            "title": "PlanOption",
+            "description": "One answer to a presented plan."
+          },
+          "description": "The answers to choose from."
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit."
+        }
+      },
+      "additionalProperties": false,
+      "title": "PlanPresented",
+      "description": "The agent presents a plan and waits for a decision."
+    },
+    "plan_resolved": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "outcome"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "description": "The request."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "rejected",
+            "changes_requested",
+            "timed_out",
+            "cancelled",
+            "interrupted"
+          ],
+          "title": "PlanOutcome",
+          "description": "How the plan was resolved."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "readonly",
+            "plan"
+          ],
+          "title": "SessionMode",
+          "description": "The mode an approved plan is carried out in."
+        },
+        "text": {
+          "type": "string",
+          "description": "What the user wants changed."
+        }
+      },
+      "additionalProperties": false,
+      "title": "PlanResolved",
+      "description": "A presented plan was decided about."
+    },
+    "rules_changed": {
+      "type": "object",
+      "required": [
+        "change",
+        "rule"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "enum": [
+            "added",
+            "removed"
+          ],
+          "title": "RuleChange",
+          "description": "What happened to the rule."
+        },
+        "rule": {
+          "type": "object",
+          "required": [
+            "rule_id",
+            "effect",
+            "scope",
+            "kind",
+            "text",
+            "created_at"
+          ],
+          "properties": {
+            "rule_id": {
+              "type": "string",
+              "description": "The rule's id, which delete_rule takes."
+            },
+            "effect": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "reject"
+              ],
+              "title": "RuleEffect",
+              "description": "What the rule does with a call it covers. reject wins over ask, and ask over allow."
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "session",
+                "project",
+                "user_file",
+                "project_file"
+              ],
+              "title": "RuleScope",
+              "description": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "command_prefix",
+                "command_exact",
+                "edit",
+                "tool",
+                "mcp_tool"
+              ],
+              "title": "RuleKind",
+              "description": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`."
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The first words of the command (command_prefix)."
+            },
+            "command": {
+              "type": "string",
+              "description": "The whole text of the command (command_exact)."
+            },
+            "folder": {
+              "type": "string",
+              "description": "The folder (edit)."
+            },
+            "tool": {
+              "type": "string",
+              "description": "The tool's name (tool, mcp_tool)."
+            },
+            "server": {
+              "type": "string",
+              "description": "The MCP server's name (mcp_tool)."
+            },
+            "cwd": {
+              "type": "string",
+              "description": "The folder a command must run in for the rule to cover it; absent: any."
+            },
+            "unconfined": {
+              "type": "boolean",
+              "description": "The rule also covers running the command outside the sandbox; absent: it does not."
+            },
+            "text": {
+              "type": "string",
+              "description": "What the rule covers, in words to show to the user."
+            },
+            "created_at": {
+              "type": "string",
+              "description": "When the rule was added, as an RFC 3339 UTC time."
+            }
+          },
+          "additionalProperties": false,
+          "title": "SessionRule",
+          "description": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has."
+        }
+      },
+      "additionalProperties": false,
+      "title": "RulesChanged",
+      "description": "A permission rule was added or removed."
+    },
+    "trust_changed": {
+      "type": "object",
+      "required": [
+        "path",
+        "settings_path",
+        "state",
+        "asks"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The folder's absolute path."
+        },
+        "settings_path": {
+          "type": "string",
+          "description": "The path of the folder's settings file."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "untrusted",
+            "trusted",
+            "declined"
+          ],
+          "title": "TrustState",
+          "description": "none: the folder has no settings file. untrusted: nobody decided about this content; only the file's reject and ask rules apply. trusted: all of it applies. declined: the user said no to this content."
+        },
+        "content_hash": {
+          "type": "string",
+          "description": "The hash of the file and of the programs it starts from the folder; set_trust takes it."
+        },
+        "asks": {
+          "type": "object",
+          "required": [
+            "mcp_servers",
+            "allow_rules",
+            "hooks",
+            "files"
+          ],
+          "properties": {
+            "mcp_servers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "transport",
+                  "env_from",
+                  "headers_from"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The server's name."
+                  },
+                  "transport": {
+                    "type": "string",
+                    "enum": [
+                      "stdio",
+                      "http",
+                      "sse"
+                    ],
+                    "title": "AskedMcpTransport",
+                    "description": "How the server is reached."
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The program and its arguments (stdio)."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The server's URL (http)."
+                  },
+                  "env_from": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The environment variables whose values the server receives."
+                  },
+                  "headers_from": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The environment variables whose values are sent as headers."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "AskedMcpServer",
+                "description": "An MCP server the settings start."
+              },
+              "description": "The MCP servers the settings start."
+            },
+            "allow_rules": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The rules that allow calls without a question, in words."
+            },
+            "hooks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "event",
+                  "command"
+                ],
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "enum": [
+                      "session_start",
+                      "prompt_submit",
+                      "before_tool",
+                      "after_tool",
+                      "turn_end"
+                    ],
+                    "title": "HookEvent",
+                    "description": "When the hook runs."
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The program and its arguments."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "AskedHook",
+                "description": "A hook the settings run."
+              },
+              "description": "The hooks the settings run."
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "covered"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file's path."
+                  },
+                  "covered": {
+                    "type": "boolean",
+                    "description": "content_hash covers the file: when it changes, the folder is no longer trusted."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "AskedFile",
+                "description": "A program or script in a workspace folder that the settings start."
+              },
+              "description": "The programs and scripts in workspace folders that the settings start."
+            },
+            "default_mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ask",
+                "readonly",
+                "plan"
+              ],
+              "title": "SessionMode",
+              "description": "The mode the settings give new sessions."
+            },
+            "sandbox": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "auto": {
+                  "type": "string",
+                  "enum": [
+                    "workspace",
+                    "workspace_network",
+                    "off"
+                  ],
+                  "title": "SandboxMode",
+                  "description": "The sandbox in auto mode."
+                },
+                "ask": {
+                  "type": "string",
+                  "enum": [
+                    "workspace",
+                    "workspace_network",
+                    "off"
+                  ],
+                  "title": "SandboxMode",
+                  "description": "The sandbox in ask mode."
+                }
+              },
+              "additionalProperties": false,
+              "title": "AskedSandbox",
+              "description": "The sandbox the settings ask for, by mode."
+            },
+            "model": {
+              "type": "string",
+              "description": "The model the settings choose."
+            }
+          },
+          "additionalProperties": false,
+          "title": "TrustAsks",
+          "description": "What trusting the folder allows, in full, to show to the user before the decision."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the settings file cannot be used."
+        }
+      },
+      "additionalProperties": false,
+      "title": "FolderTrust",
+      "description": "Whether the settings file of one workspace folder is trusted, and what it asks for."
+    },
+    "folders_changed": {
+      "type": "object",
+      "required": [
+        "cwd",
+        "folders",
+        "excluded"
+      ],
+      "properties": {
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session's working directory; null when it has none."
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "state"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The folder's absolute path."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "present",
+                  "missing"
+                ],
+                "title": "FolderPresence",
+                "description": "Whether the folder exists now. The session works without a missing one."
+              }
+            },
+            "additionalProperties": false,
+            "title": "WorkspaceFolder",
+            "description": "A folder the session's tools may work in."
+          },
+          "description": "The session's folders after the change."
+        },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "ish's own folders inside a workspace folder, which commands and checkpoints leave out."
+        }
+      },
+      "additionalProperties": false,
+      "title": "FoldersChanged",
+      "description": "The workspace folders changed."
+    },
+    "hook_run": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "hook_id",
+        "source",
+        "event",
+        "state"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "description": "The same in the event of its begin and of its end."
+        },
+        "hook_id": {
+          "type": "string",
+          "description": "The hook's id."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "user",
+            "project"
+          ],
+          "title": "HookSource",
+          "description": "Whose settings file names it."
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "session_start",
+            "prompt_submit",
+            "before_tool",
+            "after_tool",
+            "turn_end"
+          ],
+          "title": "HookEvent",
+          "description": "When the hook runs."
+        },
+        "tool_call_id": {
+          "type": "string",
+          "description": "The tool call it runs for."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "started",
+            "finished"
+          ],
+          "title": "HookState",
+          "description": "Whether it began or ended."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "blocked",
+            "failed",
+            "timed_out",
+            "cancelled"
+          ],
+          "title": "HookOutcome",
+          "description": "How it ended (finished); blocked: it refused what it was asked about."
+        },
+        "exit_code": {
+          "type": "integer",
+          "description": "The program's exit code."
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How long it ran, in milliseconds."
+        },
+        "message": {
+          "type": "string",
+          "description": "What it said."
+        }
+      },
+      "additionalProperties": false,
+      "title": "HookRun",
+      "description": "A hook began or ended."
+    },
+    "sandbox_state": {
+      "type": "object",
+      "required": [
+        "mode",
+        "files",
+        "network",
+        "backend",
+        "write_roots",
+        "limits"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "workspace_network",
+            "off"
+          ],
+          "title": "SandboxMode",
+          "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined."
+        },
+        "files": {
+          "type": "string",
+          "enum": [
+            "enforced",
+            "not_enforced",
+            "off"
+          ],
+          "title": "FilesConfinement",
+          "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for."
+        },
+        "network": {
+          "type": "string",
+          "enum": [
+            "enforced",
+            "not_enforced",
+            "allowed",
+            "off"
+          ],
+          "title": "NetworkConfinement",
+          "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined."
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "seatbelt",
+            "landlock",
+            "none"
+          ],
+          "title": "SandboxBackend",
+          "description": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing."
+        },
+        "write_roots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The folders commands may write in."
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "hook_programs_writable",
+              "git_config_writable",
+              "credentials_readable",
+              "keys_readable",
+              "unix_sockets_reachable",
+              "io_uring_reachable",
+              "file_metadata_writable",
+              "processes_reachable"
+            ],
+            "title": "SandboxLimit",
+            "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes."
+          },
+          "description": "What a confined command can still do."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "unsupported_platform",
+            "no_backend",
+            "network_filter_missing",
+            "probe_failed"
+          ],
+          "title": "SandboxReason",
+          "description": "Why something that was asked for is not enforced; present only then."
+        }
+      },
+      "additionalProperties": false,
+      "title": "SandboxState",
+      "description": "What confines the session's commands."
+    },
+    "compaction_started": {
+      "type": "object",
+      "required": [
+        "compaction_id",
+        "trigger"
+      ],
+      "properties": {
+        "compaction_id": {
+          "type": "string",
+          "description": "The id of the compaction."
+        },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "requested"
+          ],
+          "title": "CompactionTrigger",
+          "description": "automatic: the context was nearly full; requested: with compact."
+        }
+      },
+      "additionalProperties": false,
+      "title": "CompactionStarted",
+      "description": "The conversation is being made shorter."
+    },
+    "checkpoint_created": {
+      "type": "object",
+      "required": [
+        "checkpoint_id",
+        "number",
+        "source",
+        "files",
+        "not_recorded"
+      ],
+      "properties": {
+        "checkpoint_id": {
+          "type": "string",
+          "description": "The checkpoint's id."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Its number, from 1."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "turn",
+            "restore"
+          ],
+          "title": "CheckpointSource",
+          "description": "What it was made before: a turn or a restore."
+        },
+        "turn_id": {
+          "type": "string",
+          "description": "The turn it stands before."
+        },
+        "files": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ],
+          "title": "RecordedFiles",
+          "description": "Whether changed files can be restored: all, some or none of them were recorded."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "too_many_files",
+            "too_large",
+            "too_slow",
+            "disk_full",
+            "git_failed",
+            "read_only",
+            "forked",
+            "cleared",
+            "folder_missing",
+            "ignored",
+            "secret",
+            "nested_repository",
+            "special_file",
+            "permission",
+            "interrupted"
+          ],
+          "title": "RecordReason",
+          "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+        },
+        "not_recorded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "reason"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file's path."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "too_many_files",
+                  "too_large",
+                  "too_slow",
+                  "disk_full",
+                  "git_failed",
+                  "read_only",
+                  "forked",
+                  "cleared",
+                  "folder_missing",
+                  "ignored",
+                  "secret",
+                  "nested_repository",
+                  "special_file",
+                  "permission",
+                  "interrupted"
+                ],
+                "title": "RecordReason",
+                "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+              }
+            },
+            "additionalProperties": false,
+            "title": "PathReason",
+            "description": "A file and the reason it is listed."
+          },
+          "description": "Files that were not recorded, with the reason."
+        }
+      },
+      "additionalProperties": false,
+      "title": "CheckpointCreated",
+      "description": "A checkpoint was made."
+    },
+    "checkpoint_restored": {
+      "title": "CheckpointRestored",
+      "type": "object",
+      "properties": {
+        "checkpoint_id": {
+          "type": "string",
+          "description": "The checkpoint's id."
+        },
+        "restore": {
+          "type": "string",
+          "enum": [
+            "files",
+            "conversation",
+            "both"
+          ],
+          "title": "RestoreScope",
+          "description": "What is brought back: the files, the conversation or both."
+        },
+        "undo_checkpoint_id": {
+          "type": "string",
+          "description": "The checkpoint that undoes this restore."
+        },
+        "files": {
+          "type": "object",
+          "required": [
+            "restored",
+            "deleted",
+            "left",
+            "failed"
+          ],
+          "properties": {
+            "restored": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Files that are as they were before the session changed them."
+            },
+            "deleted": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Files the session had created, now deleted."
+            },
+            "left": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "reason"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file's path."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "too_many_files",
+                      "too_large",
+                      "too_slow",
+                      "disk_full",
+                      "git_failed",
+                      "read_only",
+                      "forked",
+                      "cleared",
+                      "folder_missing",
+                      "ignored",
+                      "secret",
+                      "nested_repository",
+                      "special_file",
+                      "permission",
+                      "interrupted",
+                      "conflict",
+                      "uncertain"
+                    ],
+                    "title": "LeftReason",
+                    "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "LeftPath",
+                "description": "A file a restore left as it is."
+              },
+              "description": "Files left as they are, with the reason."
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "reason"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file's path."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "too_many_files",
+                      "too_large",
+                      "too_slow",
+                      "disk_full",
+                      "git_failed",
+                      "read_only",
+                      "forked",
+                      "cleared",
+                      "folder_missing",
+                      "ignored",
+                      "secret",
+                      "nested_repository",
+                      "special_file",
+                      "permission",
+                      "interrupted"
+                    ],
+                    "title": "RecordReason",
+                    "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "PathReason",
+                "description": "A file and the reason it is listed."
+              },
+              "description": "Files that could not be written, with the reason."
+            }
+          },
+          "additionalProperties": false,
+          "title": "RestoredFiles",
+          "description": "What happened to the files; absent when only the conversation was restored."
+        },
+        "conversation": {
+          "type": "object",
+          "required": [
+            "turns",
+            "from_sequence",
+            "prompt"
+          ],
+          "properties": {
+            "turns": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many turns are hidden now."
+            },
+            "from_sequence": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The sequence of the first hidden event."
+            },
+            "prompt": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ContentPart"
+              },
+              "description": "The prompt the conversation now stands before, to edit or send again."
+            }
+          },
+          "additionalProperties": false,
+          "title": "RestoredConversation",
+          "description": "What happened to the conversation; absent when only files were restored."
+        },
+        "head_moved": {
+          "type": "boolean",
+          "description": "The repository's HEAD moved after the checkpoint; that is not undone."
+        }
+      },
+      "required": [
+        "checkpoint_id",
+        "restore",
+        "undo_checkpoint_id",
+        "head_moved"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "ContentPart": {
+          "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TextPart"
+            },
+            {
+              "$ref": "#/$defs/ImagePart"
+            },
+            {
+              "$ref": "#/$defs/ReasoningPart"
+            }
+          ]
+        },
+        "TextPart": {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "ImagePart": {
+          "type": "object",
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "media_type": {
+              "type": "string",
+              "description": "The image's media type, for example image/png."
+            },
+            "data": {
+              "type": "string",
+              "description": "The image bytes, base64."
+            }
+          },
+          "additionalProperties": false
+        },
+        "ReasoningPart": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "reasoning"
+            },
+            "text": {
+              "type": "string",
+              "description": "Readable reasoning, when the provider gives it."
+            },
+            "signature": {
+              "type": "string",
+              "description": "An Anthropic or Gemini signature."
+            },
+            "encrypted": {
+              "type": "string",
+              "description": "A Responses encrypted reasoning payload."
+            },
+            "provider_data": {
+              "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "What a restore did."
+    },
+    "checkpoints_changed": {
+      "type": "object",
+      "required": [
+        "cleared_through",
+        "freed_bytes"
+      ],
+      "properties": {
+        "cleared_through": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The number of the last checkpoint without copies."
+        },
+        "freed_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The space that became free, in bytes."
+        }
+      },
+      "additionalProperties": false,
+      "title": "CheckpointsChanged",
+      "description": "File copies of checkpoints were removed."
+    },
+    "files_changed": {
+      "type": "object",
+      "required": [
+        "turn_id",
+        "files",
+        "truncated"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string",
+          "description": "The turn."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "status",
+              "attribution"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file's path."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "modified",
+                  "deleted"
+                ],
+                "title": "ChangeStatus",
+                "description": "What happened to the file."
+              },
+              "attribution": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "command",
+                  "mixed"
+                ],
+                "title": "ChangeAttribution",
+                "description": "tool: the session's write and edit tools changed it; command: it changed while a command of the session ran; mixed: someone else changed it too."
+              }
+            },
+            "additionalProperties": false,
+            "title": "FileChange",
+            "description": "A file a turn changed."
+          },
+          "description": "The first 200 changed files."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "There are more files than the event names."
+        }
+      },
+      "additionalProperties": false,
+      "title": "FilesChanged",
+      "description": "A turn changed files."
+    },
+    "session_info_changed": {
+      "type": "object",
+      "required": [
+        "title",
+        "title_source"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The title."
+        },
+        "title_source": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "user"
+          ],
+          "title": "TitleSource",
+          "description": "auto: made from the first prompt; user: set with set_title."
+        }
+      },
+      "additionalProperties": false,
+      "title": "SessionInfoChanged",
+      "description": "The session has another title."
+    },
+    "session_forked": {
+      "type": "object",
+      "required": [
+        "from_session_id"
+      ],
+      "properties": {
+        "from_session_id": {
+          "type": "string",
+          "description": "The session it was copied from."
+        },
+        "checkpoint_id": {
+          "type": "string",
+          "description": "The checkpoint the copy stands before; absent: it holds the whole conversation."
+        }
+      },
+      "additionalProperties": false,
+      "title": "SessionForked",
+      "description": "The session is a copy of another one; the events before are copied."
+    }
+  },
+  "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given.",
+  "events_description": "`events` holds the schema of the payload of each event kind of a session (`CoreEvent.kind`)."
 }

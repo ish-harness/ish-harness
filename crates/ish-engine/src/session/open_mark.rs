@@ -108,7 +108,7 @@ mod tests {
         TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::{SessionOptions, UiError};
+    use ish_data_plane::events::{SessionOptions, UiError, UiErrorCode};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
@@ -220,6 +220,7 @@ mod tests {
         let (there, _) = host(Some(&db), "agent-a");
         let open = started(&there).await;
         let error = here.delete_session(&open).await.expect_err("refused");
+        assert_eq!(error.code, UiErrorCode::Conflict);
         assert!(error.message.contains("is open in"), "{}", error.message);
         assert!(!there.session(&open).unwrap().is_closed());
         assert!(mark_path(&db, &open).exists());
@@ -290,6 +291,7 @@ mod tests {
             "UPDATE ui_session_owners SET pid = 999999999, start_token = '0', host = 'gone'",
         );
         let error = here.load_session(&id, None).await.err().expect("refused");
+        assert_eq!(error.code, UiErrorCode::Conflict);
         assert!(error.message.contains("is open in"), "{}", error.message);
         // closed there, it loads here
         there.close_session(&id).await.unwrap();

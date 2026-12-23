@@ -136,6 +136,8 @@ pub(crate) fn read_rows(
     )?;
     let taken = taken.query_map(params![id, REMEMBERED as i64], |row| row.get(0))?;
     queue.taken = taken.collect::<Result<_, _>>()?;
+    // the oldest first, as `take` leaves them: that one is forgotten first
+    queue.taken.make_contiguous().reverse();
     queue.released_if_empty();
     Ok(())
 }

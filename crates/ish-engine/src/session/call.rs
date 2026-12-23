@@ -86,8 +86,7 @@ pub async fn call(
         }
         "session.delete" => {
             members.end()?;
-            host.delete_session(id).await?;
-            Ok(json!({}))
+            answer(host.delete_session(id).await?)
         }
         _ => call_open(&host.session(id)?, operation, members).await,
     }

@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 mod ops;
+mod payloads;
 pub use ops::*;
+pub use payloads::*;
 
 /// Event kind names (the SSE `event:` field and the `kind` of a stored event).
 pub mod kind {

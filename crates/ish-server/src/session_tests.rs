@@ -607,7 +607,7 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
         .await;
     assert_eq!(
         (status, body["code"].as_str()),
-        (400, Some("invalid_request")),
+        (409, Some("conflict")),
         "{body}"
     );
     assert!(body["error"].as_str().unwrap().contains("is open in"));

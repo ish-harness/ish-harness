@@ -665,7 +665,7 @@
     "invalid_argument": {
       "type": "InvalidArgument",
       "python_builtin": "ValueError",
-      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason).",
+      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason). A session operation rejects with it a member whose value has the wrong form or is out of range.",
       "details": {}
     },
     "invalid_type": {
@@ -821,7 +821,7 @@
     },
     "invalid_request": {
       "type": "InvalidRequest",
-      "description": "A session operation or an HTTP session route was refused: a malformed or conflicting request, or a session that is closed or closing.",
+      "description": "A session operation or an HTTP session route was refused: a missing or unknown member, a malformed or conflicting request, or a session that is closed or closing.",
       "details": {}
     },
     "auth_required": {
@@ -875,7 +875,7 @@
     },
     "unavailable": {
       "type": "Unavailable",
-      "description": "The feature cannot work here. details.reason is one word that says why, such as nothing_to_compact, no_model, no_log, disk_full or not_built.",
+      "description": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
       "details": {
         "reason": {
           "type": "string"

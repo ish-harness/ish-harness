@@ -1054,7 +1054,7 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
     }
     // decisions as an older build saved them
     let decisions = json!({"bash": "allow", "app:bash": "allow",
-        r#"mcp:["docs","http","","","https://docs.example/mcp","probe"]"#: "allow"});
+        r#"mcp:["docs","http",null,[],"https://docs.example/mcp","probe"]"#: "allow"});
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute(
@@ -1097,10 +1097,10 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
     let rules = loaded.session.state.lock().rules.clone();
     let kept: Vec<_> = rules.iter().map(|rule| rule.tool.as_deref()).collect();
     assert_eq!(kept, [Some("probe")]);
-    assert_eq!(
-        rules[0].server.as_deref(),
-        Some(r#"["docs","http","","","https://docs.example/mcp"]"#)
+    let server = serde_json::from_value(
+        json!({"name": "docs", "transport": "http", "url": "https://docs.example/mcp"}),
     );
+    assert_eq!(rules[0].server, Some(mcp::rule_server(&server.unwrap())));
     // the loaded session continues from the next number
     let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;
     assert_eq!(next[0].sequence, loaded.last_sequence + 1);

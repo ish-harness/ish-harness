@@ -12,6 +12,7 @@ use ish_data_plane::events::McpServerSpec;
 use ish_data_plane::events::MCP_URL_CUT;
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError, ToolOutput};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,42 +33,20 @@ pub struct McpConnection {
     pub rejected: Vec<(String, String)>,
 }
 
-/// The key a session keeps an "always" permission decision under for the tool a turn offers as
-/// `offered`. For a tool of one of the session's MCP servers it is the server (its name,
-/// transport, command and arguments or URL) and the tool's own name, so the decision is about
-/// that tool of that server: a different server that comes to offer a tool under the same name
-/// (after `session/load` with another server list) does not inherit it. For any other tool it is
-/// the tool's name. `None` for an MCP tool's name (`mcp__...`) that no connection offers in a
-/// session that has MCP servers (`has_servers`), as while the server list is being replaced: no
-/// decision about it is looked up or kept. The key is saved with the session, so it names a URL
-/// as that is saved ([`mcp_url_cut`](ish_data_plane::events::mcp_url_cut)).
-pub fn always_key(
-    connections: &[McpConnection],
-    offered: &str,
-    has_servers: bool,
-) -> Option<String> {
-    let has_servers = has_servers || !connections.is_empty();
-    connections
-        .iter()
-        .find_map(|connection| {
-            let names = connection.offered.lock().unwrap_or_else(|e| e.into_inner());
-            let own = names.get(offered)?;
-            let spec = &connection.spec;
-            Some(format!(
-                "mcp:{}",
-                json!([
-                    spec.name,
-                    spec.transport,
-                    spec.command,
-                    spec.args,
-                    spec.url.as_deref().map(|url| {
-                        ish_data_plane::events::mcp_url_cut(url).unwrap_or_else(|| url.to_string())
-                    }),
-                    own
-                ])
-            ))
-        })
-        .or_else(|| (!has_servers || !offered.starts_with("mcp__")).then(|| offered.to_string()))
+/// The server a permission rule about an MCP tool names (`Rule.server`): the name of the server
+/// and a hash of what makes it this one (name, transport, command and arguments or URL), so
+/// another server that comes under the same name does not inherit the rule. Arguments can hold a
+/// credential, so only their hash is there; of the URL it is what is saved
+/// ([`mcp_url_cut`](ish_data_plane::events::mcp_url_cut)), so a session's servers have the same
+/// identity before and after a load. Values of environment variables and headers have no part in it.
+pub(crate) fn rule_server(spec: &McpServerSpec) -> String {
+    let url = spec
+        .url
+        .as_deref()
+        .map(|url| ish_data_plane::events::mcp_url_cut(url).unwrap_or_else(|| url.to_string()));
+    let whole = json!([spec.name, spec.transport, spec.command, spec.args, url]);
+    let hash = format!("{:x}", Sha256::digest(whole.to_string()));
+    format!("{}#{}", spec.name, &hash[..32])
 }
 
 impl McpConnection {
@@ -1589,16 +1568,36 @@ for line in sys.stdin:
         assert!(!row.contains("q-93ab"), "{row}");
     }
 
-    /// While the server list is being replaced, a call of the turn before can ask about a tool
-    /// that no connection offers any more. Its answer is kept under nothing: an entry under the
-    /// offered name would never be looked up.
+    /// The identity a rule keeps of a server: the same before and after it is saved, another for
+    /// another server under the same name, and without any credential.
     #[test]
-    fn an_mcp_tool_no_server_offers_has_no_key_for_an_always_decision() {
-        let key = |offered, has_servers| super::always_key(&[], offered, has_servers);
-        assert_eq!(key("mcp__docs__search", true), None);
-        assert_eq!(key("bash", true).as_deref(), Some("bash"));
-        // a session without MCP servers: the name is a host tool's, asked about once
-        assert_eq!(key("mcp__x__y", false).as_deref(), Some("mcp__x__y"));
+    fn a_rule_names_a_server_by_what_makes_it_that_server() {
+        let spec =
+            |value: serde_json::Value| -> McpServerSpec { serde_json::from_value(value).unwrap() };
+        let http = |url: &str| {
+            super::rule_server(&spec(
+                json!({"name": "docs", "transport": "http", "url": url}),
+            ))
+        };
+        let plain = http("https://docs.example/mcp");
+        assert!(plain.starts_with("docs#"), "{plain}");
+        assert_ne!(plain, http("https://other.example/mcp"));
+        let keyed = "https://me:pass-51c@docs.example/mcp?key=q-93ab";
+        let saved = ish_data_plane::events::mcp_url_cut(keyed).unwrap();
+        assert_eq!(http(keyed), http(&saved));
+
+        let stdio = |args: serde_json::Value, token: &str| {
+            super::rule_server(&spec(json!({
+                "name": "docs", "transport": "stdio", "command": "serve", "args": args,
+                "env": [{"name": "TOKEN", "value": token}],
+            })))
+        };
+        let named = stdio(json!(["--key=arg-77d0"]), "env-1");
+        assert_eq!(named, stdio(json!(["--key=arg-77d0"]), "env-2"));
+        assert_ne!(named, stdio(json!([]), "env-1"));
+        for secret in ["pass-51c", "q-93ab", "arg-77d0", "env-1"] {
+            assert!(!format!("{named}{}", http(keyed)).contains(secret));
+        }
     }
 
     /// The path a cut result names stays readable when the session's server list is replaced,

@@ -1008,7 +1008,9 @@ impl SessionApi {
     async fn close(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
-            _ if deletes_stored(query) => self.host.delete_session(id).await?,
+            _ if deletes_stored(query) => {
+                return Ok(ok(json!(self.host.delete_session(id).await?)));
+            }
             None | Some("false") => self.host.close_session(id).await?,
             Some(_) => return Err(bad("'stored' must be true or false")),
         }

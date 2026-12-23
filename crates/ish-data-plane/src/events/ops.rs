@@ -1,7 +1,7 @@
 //! Requests, answers and records of the session operations, one shape for ACP, HTTP and the SDKs.
 //! Every `*_at` member is an RFC 3339 UTC text. The word lists of the enums here are closed.
 
-use super::{ConfigOption, ContentPart, Mode, UiError, UiErrorCode};
+use super::{ConfigOption, ContentPart, HookEvent, JobInfo, Mode, UiError, UiErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -10,6 +10,27 @@ pub fn rfc3339(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .unwrap_or_default()
         .to_rfc3339()
+}
+
+/// The limits of the session operations.
+pub mod limits {
+    /// Events of one `session.history` page.
+    pub const HISTORY_PAGE: u64 = 1_000;
+    /// Sessions of one `session.list` page.
+    pub const LIST_PAGE: u64 = 100;
+    /// Sessions of one `session.search` page, and how many it has when none are named.
+    pub const SEARCH_PAGE: u64 = 100;
+    pub const SEARCH_PAGE_DEFAULT: u64 = 20;
+    /// Bytes of one `session.job_output` answer.
+    pub const JOB_OUTPUT_BYTES: u64 = 1024 * 1024;
+    /// Characters of a title.
+    pub const TITLE_CHARS: usize = 200;
+    /// Characters of the instructions of `session.compact`.
+    pub const COMPACT_INSTRUCTIONS_CHARS: usize = 4_000;
+    /// Messages that wait at one time.
+    pub const QUEUED_MESSAGES: usize = 32;
+    /// Paths a `files_changed` event names.
+    pub const CHANGED_FILES: usize = 200;
 }
 
 /// An enum whose JSON form is one word of a closed list.
@@ -36,6 +57,7 @@ macro_rules! words {
         }
     };
 }
+pub(super) use words;
 
 // ----- messages while a turn runs -----
 
@@ -349,11 +371,19 @@ pub struct SetTrust {
     pub content_hash: String,
 }
 
+words! {
+    McpTransportKind {
+        Stdio = "stdio",
+        Http = "http",
+        Sse = "sse",
+    }
+}
+
 /// An MCP server a project's settings start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskedMcpServer {
     pub name: String,
-    pub transport: String,
+    pub transport: McpTransportKind,
     /// The program and its arguments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
@@ -367,7 +397,7 @@ pub struct AskedMcpServer {
 /// A hook a project's settings run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskedHook {
-    pub event: String,
+    pub event: HookEvent,
     pub command: Vec<String>,
 }
 
@@ -389,9 +419,18 @@ pub struct TrustAsks {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_mode: Option<Mode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox: Option<Value>,
+    pub sandbox: Option<AskedSandbox>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+}
+
+/// The sandbox a project's settings ask for, by mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AskedSandbox {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<SandboxMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<SandboxMode>,
 }
 
 /// The trust of one workspace folder.
@@ -586,11 +625,65 @@ words! {
     }
 }
 
+words! {
+    /// Why a file is not recorded, or was not restored.
+    RecordReason {
+        TooManyFiles = "too_many_files",
+        TooLarge = "too_large",
+        TooSlow = "too_slow",
+        DiskFull = "disk_full",
+        GitFailed = "git_failed",
+        ReadOnly = "read_only",
+        /// The files belong to the session this one was copied from.
+        Forked = "forked",
+        Cleared = "cleared",
+        FolderMissing = "folder_missing",
+        Ignored = "ignored",
+        Secret = "secret",
+        NestedRepository = "nested_repository",
+        SpecialFile = "special_file",
+        Permission = "permission",
+        Interrupted = "interrupted",
+    }
+}
+
+words! {
+    /// Why a restore left a file as it is: a [`RecordReason`], or one of the last two.
+    LeftReason {
+        TooManyFiles = "too_many_files",
+        TooLarge = "too_large",
+        TooSlow = "too_slow",
+        DiskFull = "disk_full",
+        GitFailed = "git_failed",
+        ReadOnly = "read_only",
+        Forked = "forked",
+        Cleared = "cleared",
+        FolderMissing = "folder_missing",
+        Ignored = "ignored",
+        Secret = "secret",
+        NestedRepository = "nested_repository",
+        SpecialFile = "special_file",
+        Permission = "permission",
+        Interrupted = "interrupted",
+        /// Something else changed it since.
+        Conflict = "conflict",
+        /// It is not known who changed it.
+        Uncertain = "uncertain",
+    }
+}
+
 /// A path with the word that says why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PathReason {
     pub path: String,
-    pub reason: String,
+    pub reason: RecordReason,
+}
+
+/// A file a restore left as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftPath {
+    pub path: String,
+    pub reason: LeftReason,
 }
 
 /// A restore that a crash cut short.
@@ -614,7 +707,7 @@ pub struct Checkpoint {
     pub changed_files: u64,
     pub files: RecordedFiles,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub reason: Option<RecordReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore_incomplete: Option<IncompleteRestore>,
 }
@@ -624,7 +717,7 @@ pub struct Checkpoint {
 pub struct Checkpoints {
     pub files: RecordedFiles,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub reason: Option<RecordReason>,
     pub files_bytes: u64,
     /// Newest first.
     pub checkpoints: Vec<Checkpoint>,
@@ -664,7 +757,7 @@ pub struct PreviewedFile {
     pub action: RestoreAction,
     pub state: RestoreReadiness,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub reason: Option<RecordReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -698,7 +791,7 @@ pub struct RestoreRequest {
 pub struct RestoredFiles {
     pub restored: Vec<String>,
     pub deleted: Vec<String>,
-    pub left: Vec<PathReason>,
+    pub left: Vec<LeftPath>,
     pub failed: Vec<PathReason>,
 }
 
@@ -888,9 +981,12 @@ pub struct PendingRequests {
 /// What a session used.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SessionUsage {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cached_tokens: u64,
+    /// Null when it is not known.
+    pub input_tokens: Option<u64>,
+    /// Null when it is not known.
+    pub output_tokens: Option<u64>,
+    /// Null when it is not known.
+    pub cached_tokens: Option<u64>,
     /// Null when the price of a call was not known.
     pub session_cost_usd: Option<f64>,
     /// ish's own count for the next request.
@@ -1069,6 +1165,7 @@ pub struct Forked {
 words! {
     CompactStatus {
         Completed = "completed",
+        Failed = "failed",
         Cancelled = "cancelled",
     }
 }
@@ -1082,6 +1179,24 @@ pub struct Compacted {
     pub messages_after: u64,
     pub context_used_before: u64,
     pub context_used: u64,
+}
+
+/// `session.delete`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SessionDeleted {
+    /// Background jobs of the session that may still run.
+    pub jobs_not_ended: Vec<JobInfo>,
+    /// What the user should know of files a restore had to give up.
+    pub warnings: Vec<String>,
+}
+
+words! {
+    JobState {
+        Running = "running",
+        Exited = "exited",
+        /// Alive, from an earlier process of ish.
+        Orphaned = "orphaned",
+    }
 }
 
 /// `session.job_output`.
@@ -1104,7 +1219,7 @@ pub struct JobOutput {
     pub first_available: u64,
     /// The job has ended and everything was read.
     pub end: bool,
-    pub state: String,
+    pub state: JobState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i64>,
 }

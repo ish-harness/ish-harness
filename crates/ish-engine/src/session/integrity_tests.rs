@@ -209,7 +209,7 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         .unwrap();
     let id = session.id().to_string();
     let refused = second.load_session(&id, None).await.err().expect("refused");
-    assert_eq!(refused.code, UiErrorCode::InvalidRequest);
+    assert_eq!(refused.code, UiErrorCode::Conflict);
     assert!(
         refused
             .message
@@ -475,10 +475,14 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     assert_eq!(kinds, ["mode_changed", "session_closed"]);
     assert_eq!(
         host.summary(&id).unwrap().closed_reason.as_deref(),
-        Some("deleted")
+        Some("closed")
     );
-    // the delete can be asked again
+    // no host finishes a delete that was said to have failed: the session opens again
     host.store().execute_batch("DROP TRIGGER keep_sessions;");
+    let other = host_on(host.store(), quiet_factory());
+    let loaded = other.load_session(&id, None).await.unwrap();
+    loaded.session.close().await;
+    // the delete can be asked again
     host.delete_session(&id).await.unwrap();
     assert!(!host.store().exists(&id).unwrap());
     assert_eq!(host.store().last_sequence(&id).unwrap(), 0);

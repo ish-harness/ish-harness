@@ -417,3 +417,31 @@ async fn a_message_whose_delivery_is_not_recorded_is_not_given() {
     let result = run(&model, steering, RunnerConfig::default()).await;
     assert!(!shape(&result.history).contains(&"user:unrecorded".to_string()));
 }
+
+/// After a load, as before it, the id taken first is the first to be forgotten.
+#[test]
+fn a_load_keeps_the_order_in_which_messages_were_taken() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER);",
+    )
+    .unwrap();
+    for n in 0..300 {
+        conn.execute(
+            "INSERT INTO ui_queue VALUES ('s', ?1, 0, 'queue', '[]', '', 'delivered', ?2)",
+            rusqlite::params![format!("m{n}"), n],
+        )
+        .unwrap();
+    }
+    let mut queue = QueueState::default();
+    super::queue::read_rows(&conn, "s", &mut queue).unwrap();
+    let known =
+        |queue: &mut QueueState, id: &str| matches!(queue.remove(id), Err(QueueError::Taken(_)));
+    assert!(!known(&mut queue, "m43"));
+    assert!(known(&mut queue, "m44") && known(&mut queue, "m299"));
+    let next = queue.add(text("next"), Queue).unwrap();
+    assert!(queue.take(&next));
+    assert!(!known(&mut queue, "m44"));
+    assert!(known(&mut queue, "m45") && known(&mut queue, "m299"));
+}

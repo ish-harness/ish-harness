@@ -719,7 +719,10 @@ async fn list_info_history_fork_and_delete_answer_on_every_server() {
         request("DELETE", &format!("{path}?stored=true"), None),
     )
     .await;
-    assert_eq!(deleted, (200, json!({})));
+    assert_eq!(
+        deleted,
+        (200, json!({"jobs_not_ended": [], "warnings": []}))
+    );
     assert_error(&api, request("GET", &path, None), 404, "session_not_found").await;
     let path = format!("/api/sessions/{id}");
     assert_eq!(json(&api, request("DELETE", &path, None)).await.0, 200);

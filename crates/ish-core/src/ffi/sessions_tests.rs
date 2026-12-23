@@ -2379,7 +2379,7 @@ fn a_session_live_under_one_agent_is_refused_to_another_agent_over_the_same_stor
         "session.load",
         json!({"agent": second_agent, "session_id": id}),
     );
-    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["code"], "conflict", "{refused}");
     let message = refused["error"].as_str().unwrap();
     assert!(
         message.contains("is open in another session host of this process"),
@@ -2403,7 +2403,7 @@ fn a_session_live_under_one_agent_is_refused_to_another_agent_over_the_same_stor
         "session.load",
         json!({"agent": first_agent, "session_id": id}),
     );
-    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["code"], "conflict", "{refused}");
     data("handle.close", json!({"handle": second["handle"]}));
     data("handle.close", json!({"handle": persistence}));
 }
