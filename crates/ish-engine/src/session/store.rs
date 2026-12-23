@@ -608,7 +608,7 @@ pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
 /// The single try of a write once its session is closing (its last writes get [`BUSY_WAIT`]).
 pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
 
-fn is_busy(error: &rusqlite::Error) -> bool {
+pub(super) fn is_busy(error: &rusqlite::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
     matches!(
         error.sqlite_error_code(),
@@ -618,7 +618,7 @@ fn is_busy(error: &rusqlite::Error) -> bool {
 
 /// Run `write` on a connection that waits [`BUSY_WAIT`] for another's lock: once without waiting,
 /// and when the store is locked, after `locked`, again, waiting off the async worker.
-fn now_or_waiting<'a, T>(
+pub(super) fn now_or_waiting<'a, T>(
     conn: &'a Connection,
     locked: impl FnOnce(),
     write: impl Fn(&'a Connection) -> rusqlite::Result<T>,
@@ -633,7 +633,7 @@ fn now_or_waiting<'a, T>(
     outcome
 }
 
-fn immediate(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+pub(super) fn immediate(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
     rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
 }
 
@@ -838,7 +838,11 @@ impl SessionStore {
     }
 
     fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, StoreError> {
-        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        let _ = now_or_waiting(
+            &conn,
+            || (),
+            |conn| conn.pragma_update(None, "journal_mode", "WAL"),
+        );
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
         conn.busy_timeout(BUSY_WAIT)?;
         let version = |conn: &Connection| -> Result<i64, StoreError> {

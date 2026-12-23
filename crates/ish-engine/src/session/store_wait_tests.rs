@@ -14,6 +14,8 @@ const HELD: Duration = Duration::from_secs(3);
 enum Taken {
     /// Another connection, as of another process, has the write lock.
     Written,
+    /// Another connection reads, so that the write-ahead log cannot be cut.
+    Read,
     /// Another thread uses this store's own connection.
     InUse,
 }
@@ -78,9 +80,14 @@ fn taken_while<F>(
             given_back.recv_timeout(HELD).is_ok()
         };
         match taken {
-            Taken::Written => {
+            Taken::Written | Taken::Read => {
                 let other = rusqlite::Connection::open(path).unwrap();
-                other.execute_batch("BEGIN IMMEDIATE").unwrap();
+                other
+                    .execute_batch(match taken {
+                        Taken::Read => "BEGIN; SELECT COUNT(*) FROM ui_sessions",
+                        _ => "BEGIN IMMEDIATE",
+                    })
+                    .unwrap();
                 let by_a_task = hold();
                 other.execute_batch("COMMIT").unwrap();
                 by_a_task
@@ -237,6 +244,40 @@ fn a_session_whose_event_waits_leaves_the_worker() {
         );
         setup.block_on(session.close());
     }
+}
+
+/// Open a store that was made ready with `before`: what the open finds taken is done once it is
+/// free.
+fn opens(taken: Taken, before: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    store
+        .create_session("s1", &SessionState::default())
+        .unwrap();
+    store.execute_batch(before);
+    let of = path.clone();
+    taken_while(&store, &path, taken, move |_| async move {
+        let opened = SessionStore::open(&of).unwrap();
+        assert!(opened.warnings().is_empty(), "{:?}", opened.warnings());
+        assert!(opened.exists("s1").unwrap());
+    });
+}
+
+#[test]
+fn an_open_that_waits_to_bring_the_tables_up_to_date_leaves_the_worker() {
+    let older = "ALTER TABLE ui_sessions DROP COLUMN indexed_sequence; PRAGMA user_version=0";
+    opens(Taken::Written, older);
+}
+
+#[test]
+fn an_open_that_waits_to_erase_old_values_leaves_the_worker() {
+    opens(Taken::Written, "DELETE FROM ui_store_marks");
+}
+
+#[test]
+fn an_open_that_waits_to_cut_the_log_leaves_the_worker() {
+    opens(Taken::Read, "DELETE FROM ui_store_marks");
 }
 
 /// On a runtime with one thread there is no other worker to hand over to: the write waits there,

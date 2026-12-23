@@ -197,6 +197,7 @@ impl ToolBackend for McpTool {
 /// from ordinary text.
 pub(crate) mod saved_specs {
     use super::McpServerSpec;
+    use crate::session::store::{immediate, is_busy, now_or_waiting};
     use ish_data_plane::events::mcp_url_cut;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use serde_json::Value;
@@ -304,9 +305,17 @@ pub(crate) mod saved_specs {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
-        let vacuum = || conn.execute_batch("VACUUM");
+        let vacuum = || patient(conn, |conn| conn.execute_batch("VACUUM"));
         Ok(erase(conn, existed, now, &vacuum)
             .unwrap_or_else(|error| Some(not_erased(&error.to_string()))))
+    }
+
+    /// Run `step`, waiting for another process's lock off the async worker.
+    fn patient<'a, T>(
+        conn: &'a rusqlite::Connection,
+        step: impl Fn(&'a rusqlite::Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        now_or_waiting(conn, || (), step)
     }
 
     fn not_erased(why: &str) -> String {
@@ -326,10 +335,12 @@ pub(crate) mod saved_specs {
     }
 
     fn mark(conn: &rusqlite::Connection, name: &str) -> rusqlite::Result<()> {
-        conn.execute(
-            "INSERT OR IGNORE INTO ui_store_marks(name) VALUES (?1)",
-            [name],
-        )?;
+        patient(conn, |conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO ui_store_marks(name) VALUES (?1)",
+                [name],
+            )
+        })?;
         Ok(())
     }
 
@@ -341,9 +352,11 @@ pub(crate) mod saved_specs {
         vacuum: &dyn Fn() -> rusqlite::Result<()>,
     ) -> rusqlite::Result<Option<String>> {
         // made here and not with the schema: a database that cannot be written still opens
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ui_store_marks(name TEXT PRIMARY KEY) WITHOUT ROWID",
-        )?;
+        patient(conn, |conn| {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS ui_store_marks(name TEXT PRIMARY KEY) WITHOUT ROWID",
+            )
+        })?;
         // read without a lock first: a database that is done with is opened without waiting
         if is_marked(conn, ERASED)? {
             return Ok(None);
@@ -364,10 +377,7 @@ pub(crate) mod saved_specs {
         if existed && !is_marked(conn, VACUUMED)? {
             // the write lock from the start: a transaction that begins by reading cannot take it
             // later when another process wrote in between, and fails at once
-            let tx = rusqlite::Transaction::new_unchecked(
-                conn,
-                rusqlite::TransactionBehavior::Immediate,
-            )?;
+            let tx = patient(conn, immediate)?;
             if is_marked(&tx, ERASED)? {
                 return Ok(None);
             }
@@ -395,16 +405,14 @@ pub(crate) mod saved_specs {
             }
             tx.commit()?;
             if let Err(error) = vacuum() {
-                let busy = matches!(
-                    error.sqlite_error_code(),
-                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-                );
-                if !busy {
+                if !is_busy(&error) {
                     // neither error replaces the one that is reported
-                    let _ = conn.execute(
-                        "DELETE FROM ui_store_marks WHERE instr(name, ?1) = 1",
-                        [VACUUM_FAILED],
-                    );
+                    let _ = patient(conn, |conn| {
+                        conn.execute(
+                            "DELETE FROM ui_store_marks WHERE instr(name, ?1) = 1",
+                            [VACUUM_FAILED],
+                        )
+                    });
                     let _ = mark(conn, &format!("{VACUUM_FAILED}{now}"));
                 }
                 return Ok(Some(not_erased(&format!(
@@ -414,10 +422,22 @@ pub(crate) mod saved_specs {
             mark(conn, VACUUMED)?;
         }
         if existed {
-            let busy: i64 =
-                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-            if busy != 0 {
-                return Ok(Some(not_erased("its write-ahead log is in use")));
+            let cut = patient(conn, |conn| {
+                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    match row.get::<_, i64>(0)? {
+                        0 => Ok(()),
+                        _ => Err(rusqlite::Error::SqliteFailure(
+                            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                            None,
+                        )),
+                    }
+                })
+            });
+            match cut {
+                Err(error) if is_busy(&error) => {
+                    return Ok(Some(not_erased("its write-ahead log is in use")));
+                }
+                cut => cut?,
             }
         }
         mark(conn, ERASED)?;
