@@ -266,7 +266,7 @@ impl LocalSandbox {
                 }
                 self.workspace_handle()
                     .and_then(|root| root.open_with(&relative, &options))
-                    .map_err(OpenFailure::Io)?
+                    .map_err(|error| OpenFailure::of(error, resolved))?
                     .into_std()
             }
             None => {
@@ -277,7 +277,9 @@ impl LocalSandbox {
                     use std::os::unix::fs::OpenOptionsExt;
                     options.custom_flags(libc::O_NONBLOCK);
                 }
-                options.open(resolved).map_err(OpenFailure::Io)?
+                options
+                    .open(resolved)
+                    .map_err(|error| OpenFailure::of(error, resolved))?
             }
         };
         // A link put in place after the path was checked.
@@ -1473,6 +1475,14 @@ enum OpenFailure {
 }
 
 impl OpenFailure {
+    /// Why `resolved` could not be opened. Windows opens no folder as a file, and calls that a denied access.
+    fn of(error: std::io::Error, resolved: &Path) -> Self {
+        if error.kind() == std::io::ErrorKind::PermissionDenied && resolved.is_dir() {
+            return OpenFailure::Directory;
+        }
+        OpenFailure::Io(error)
+    }
+
     /// The tool error; `verb` is "read" or "write".
     fn message(self, path: &str, verb: &str) -> String {
         match self {
@@ -2193,7 +2203,7 @@ mod unix_replace {
 
 /// Windows: the new file of a replace, created, checked and renamed through handles.
 #[cfg(windows)]
-mod windows_replace {
+pub(crate) mod windows_replace {
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::MetadataExt;
@@ -2360,13 +2370,27 @@ mod windows_replace {
 
     /// How many names the file has.
     pub(super) fn link_count(file: &std::fs::File) -> std::io::Result<u64> {
-        // BY_HANDLE_FILE_INFORMATION: 13 DWORDs, the number of links the 11th.
+        Ok(u64::from(information(file)?[10]))
+    }
+
+    /// The volume the file is on and its number there: the same for each of its names, another for another file.
+    pub(crate) fn file_id(file: &std::fs::File) -> std::io::Result<(u64, u64)> {
+        let info = information(file)?;
+        Ok((
+            u64::from(info[7]),
+            u64::from(info[11]) << 32 | u64::from(info[12]),
+        ))
+    }
+
+    /// BY_HANDLE_FILE_INFORMATION as its 13 DWORDs: the volume's number the 8th, the number of links the 11th,
+    /// the file's number the last two.
+    fn information(file: &std::fs::File) -> std::io::Result<[u32; 13]> {
         let mut info = [0u32; 13];
         // SAFETY: an open handle and a buffer of the structure's size.
         if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
             return Err(std::io::Error::last_os_error());
         }
-        Ok(u64::from(info[10]))
+        Ok(info)
     }
 
     /// A security descriptor (self-relative) in a buffer aligned for it.
