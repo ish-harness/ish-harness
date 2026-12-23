@@ -1009,9 +1009,19 @@ jobs:
           set -euo pipefail
           cache="$RUNNER_TEMP/go-bundled-cache"
           env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 ./ish ./tests
-          # The library the tests loaded is the module's copy, extracted under the cache folder the lookup chose.
-          found="$(find "$cache/ish/native" -name "$(basename "${{ matrix.library }}")" -type f | wc -l)"
-          if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $cache/ish/native, found $found" >&2; exit 1; fi
+          # The lookup says which file it loads: the module's copy, extracted under the cache folder or, where others can write that
+          # folder (RUNNER_TEMP on Windows), under the user's own temporary folder.
+          reported="$(env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 -v -run '^TestTheBundledCopyIsExtractedWhereTheLookupSays$' ./tests | tee /dev/stderr | tr -d '\r' | sed -n 's/^BUNDLED //p')"
+          if [[ -z "$reported" ]]; then echo "the SDK reported no extracted library" >&2; exit 1; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            reported="$(cygpath -u "$reported")"
+          elif [[ "$reported" != "$cache/ish/native/"* ]]; then
+            echo "expected the library under $cache/ish/native, the SDK reported $reported" >&2; exit 1
+          fi
+          cmp "$reported" "../../${{ matrix.library }}"
+          native="$(dirname "$(dirname "$reported")")"
+          found="$(find "$native" -name "$(basename "$reported")" -type f | wc -l)"
+          if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $native, found $found" >&2; exit 1; fi
 
   ish-binaries:
     name: ish binaries

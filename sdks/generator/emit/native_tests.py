@@ -332,6 +332,7 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 	cases := []struct{{ name, configured, outcome string }}{{
 {cases}
 	}}
+	ownCache(t)
 	for _, c := range cases {{
 		t.Run(c.name, func(t *testing.T) {{
 			configured := fill(c.configured)
@@ -382,7 +383,28 @@ func TestTheBundledCopyPathComesFromTheOnePlatformTable(t *testing.T) {{
 	}}
 }}
 
+// ownCache gives the test a cache folder of its own when none is set: a bundled copy is never extracted to the user's own cache folder.
+func ownCache(t *testing.T) {{
+	t.Helper()
+	if os.Getenv("ISH_CACHE_DIR") == "" {{
+		t.Setenv("ISH_CACHE_DIR", t.TempDir())
+	}}
+}}
+
+// A file the system loader refuses is library_load_failed with the operating system's own text as the cause.
+func TestAFileThatIsNoLibraryFailsWithTheSystemLoadersOwnText(t *testing.T) {{
+	file := filepath.Join(t.TempDir(), "ish_core.test")
+	if err := os.WriteFile(file, []byte("not a library"), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	failure := native.OpenAndRelease(file)
+	if failure == nil || failure.Code != "library_load_failed" || failure.Details["path"] != file || failure.Cause == nil || strings.TrimSpace(failure.Cause.Error()) == "" {{
+		t.Fatalf("got %+v, want library_load_failed naming %q with a cause", failure, file)
+	}}
+}}
+
 func TestALibraryInAFolderWhoseNameIsNotASCIILoads(t *testing.T) {{
+	ownCache(t)
 	source, failure := native.Locate(os.Getenv("ISH_NATIVE_LIBRARY"))
 	if failure != nil {{
 		t.Fatal(failure)
@@ -489,11 +511,13 @@ package tests
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -616,53 +640,160 @@ func TestTheExtractionFolderFollowsTheCacheRules(t *testing.T) {{
 	}}
 }}
 
-// A cache base others can write (a home whose folders are made group-writable) is not used and not changed: the bytes go under the
-// temporary base, and the cache base keeps its mode and stays empty.
-func TestACacheBaseOthersCanWriteIsLeftAsItIsAndTheTemporaryBaseIsUsed(t *testing.T) {{
-	if runtime.GOOS == "windows" {{
-		t.Skip("Windows folders carry access lists, not Unix modes")
-	}}
-	cache := t.TempDir()
-	base := filepath.Join(cache, "ish")
-	if err := errors.Join(os.Mkdir(base, 0o700), os.Chmod(base, 0o775)); err != nil {{
+// opened makes a folder other users can write: group-writable on Unix; on Windows an entry of its access list, like the one a folder on a
+// second drive inherits for Authenticated Users.
+func opened(t *testing.T, folder string) {{
+	t.Helper()
+	if err := errors.Join(os.Mkdir(folder, 0o700), os.Chmod(folder, 0o775)); err != nil {{
 		t.Fatal(err)
 	}}
+	if runtime.GOOS == "windows" {{
+		if err := icacls(t, folder, "/grant", "*S-1-5-11:(OI)(CI)M"); err != nil {{
+			t.Fatal(err)
+		}}
+	}}
+}}
+
+// access is who may do what with the folder: its mode, on Windows its access list.
+func access(t *testing.T, folder string) string {{
+	t.Helper()
+	if runtime.GOOS == "windows" {{
+		return accessList(t, folder)
+	}}
+	info, err := os.Stat(folder)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	return info.Mode().String()
+}}
+
+// setTemporary makes the folder this process's temporary directory (TMPDIR; TMP on Windows).
+func setTemporary(t *testing.T, folder string) {{
+	t.Helper()
+	t.Setenv("TMPDIR", folder)
+	t.Setenv("TMP", folder)
+}}
+
+// The library this build loads without ISH_NATIVE_LIBRARY is the copy its platform module carries, extracted under the cache base or, when
+// that base is refused (others can write it), under the user's own temporary base; the refused base stays empty. The path is printed, so
+// that CI can compare the file with the library it staged. A build whose module carries no copy has nothing to extract.
+func TestTheBundledCopyIsExtractedWhereTheLookupSays(t *testing.T) {{
+	ownCache(t)
+	path, failure := native.Locate("")
+	if failure != nil && failure.Code == "library_not_found" {{
+		t.Skip("this build's module carries no library")
+	}}
+	if failure != nil {{
+		t.Fatal(failure)
+	}}
+	user := native.UserTag()
+	base := native.CacheBase(os.Getenv, runtime.GOOS, os.TempDir(), user)
+	if !strings.HasPrefix(path, filepath.Join(base, "native")+string(filepath.Separator)) {{
+		if _, err := os.Stat(filepath.Join(base, "native")); err == nil {{
+			t.Fatalf("%q was used, yet the library is %q", base, path)
+		}}
+		if own := native.TemporaryBase(os.TempDir(), user); !strings.HasPrefix(path, filepath.Join(own, "native")+string(filepath.Separator)) {{
+			t.Fatalf("extracted to %q, want under %q or %q", path, base, own)
+		}}
+	}}
+	if !native.OwnerOnly(path) {{
+		t.Fatalf("others can write %q", path)
+	}}
+	fmt.Printf("BUNDLED %s\\n", path)
+}}
+
+// A cache base others can write (a home whose folders are made group-writable) is not used and not changed: the bytes go under the
+// temporary base, and the cache base keeps its mode or access list and stays empty.
+func TestACacheBaseOthersCanWriteIsLeftAsItIsAndTheTemporaryBaseIsUsed(t *testing.T) {{
+	cache := t.TempDir()
+	base := filepath.Join(cache, "ish")
+	opened(t, base)
+	before := access(t, base)
 	temporary := t.TempDir()
 	t.Setenv("ISH_CACHE_DIR", cache)
-	t.Setenv("TMPDIR", temporary)
+	setTemporary(t, temporary)
 	path, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe shared "+t.Name()))
 	want := native.TemporaryBase(temporary, native.UserTag())
 	if err != nil || !strings.HasPrefix(path, want+string(filepath.Separator)) {{
 		t.Fatalf("extracted to %q, %v; want under %q", path, err, want)
 	}}
-	info, err := os.Stat(base)
-	entries, _ := os.ReadDir(base)
-	if err != nil || info.Mode().Perm() != 0o775 || len(entries) != 0 {{
-		t.Fatalf("the cache base was changed: %v %v %v", info, err, entries)
+	entries, err := os.ReadDir(base)
+	if after := access(t, base); err != nil || after != before || len(entries) != 0 {{
+		t.Fatalf("the cache base was changed: %v %v\\n%s\\n%s", err, entries, before, after)
 	}}
 }}
 
 // When neither base can be used the failure is the cache base's: it names that folder.
 func TestWhenNoBaseCanBeUsedTheFailureNamesTheCacheBase(t *testing.T) {{
-	if runtime.GOOS == "windows" {{
-		t.Skip("Windows folders carry access lists, not Unix modes")
-	}}
 	cache := t.TempDir()
 	base := filepath.Join(cache, "ish")
-	if err := errors.Join(os.Mkdir(base, 0o700), os.Chmod(base, 0o775)); err != nil {{
-		t.Fatal(err)
-	}}
+	opened(t, base)
 	notAFolder := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(notAFolder, nil, 0o600); err != nil {{
 		t.Fatal(err)
 	}}
 	t.Setenv("ISH_CACHE_DIR", cache)
-	t.Setenv("TMPDIR", notAFolder)
+	setTemporary(t, notAFolder)
 	_, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe nowhere "+t.Name()))
 	refused(t, err)
 	var failure *native.Failure
 	if errors.As(err, &failure); failure.Details["path"] != base {{
 		t.Fatalf("the failure names %v, want %q", failure.Details["path"], base)
+	}}
+}}
+
+// A folder another user can swap things in holds no base, its own or a shared one: a base there could be replaced after its check. It is refused
+// before anything is created in it. A folder every user can only add to (the sticky bit of /tmp; the access list of C:\\Windows\\Temp) does.
+func TestABaseInAFolderWhereOthersCanSwapItIsRefused(t *testing.T) {{
+	data := []byte("ish native extraction probe enclosing " + t.Name())
+	folder := func(unix os.FileMode, rights string) string {{
+		made := filepath.Join(t.TempDir(), "enclosing")
+		if err := errors.Join(os.Mkdir(made, 0o700), os.Chmod(made, unix)); err != nil {{
+			t.Fatal(err)
+		}}
+		if runtime.GOOS == "windows" {{
+			if err := icacls(t, made, "/grant", "*S-1-1-0:"+rights); err != nil {{
+				t.Fatal(err)
+			}}
+		}}
+		return made
+	}}
+	for _, shared := range []bool{{false, true}} {{
+		for _, rights := range []string{{"(DC)", "(D)", "(WDAC)", "(WO)", "M", "F"}} {{
+			open := folder(0o777, rights)
+			_, err := native.ExtractBytesIn(filepath.Join(open, "ish"), shared, "libprobe.so", data)
+			refused(t, err)
+			var failure *native.Failure
+			if errors.As(err, &failure); failure.Details["path"] != open {{
+				t.Fatalf("the failure names %v, want %q", failure.Details["path"], open)
+			}}
+			if entries, _ := os.ReadDir(open); len(entries) != 0 {{
+				t.Fatalf("something was created in a refused folder: %v", entries)
+			}}
+		}}
+		for _, rights := range []string{{"(S,WD,AD,X)", "(OI)(CI)(IO)F"}} {{
+			if runtime.GOOS == "windows" && shared && strings.Contains(rights, "IO") {{
+				continue // what a shared base inherits is checked too, and never rewritten
+			}}
+			if _, err := native.ExtractBytesIn(filepath.Join(folder(0o777|os.ModeSticky, rights), "ish"), shared, "libprobe.so", data); err != nil {{
+				t.Fatalf("shared=%v, a folder others can only add to (%s): %v", shared, rights, err)
+			}}
+		}}
+	}}
+}}
+
+// The usual folders hold a base: this process's temporary directory and the system's shared one.
+func TestTheUsualTemporaryFoldersHoldABase(t *testing.T) {{
+	folders := []string{{os.TempDir(), "/tmp"}}
+	if runtime.GOOS == "windows" {{
+		folders[1] = filepath.Join(os.Getenv("SystemRoot"), "Temp")
+	}}
+	for _, folder := range folders {{
+		base := filepath.Join(folder, "ish-test-"+strconv.Itoa(os.Getpid()))
+		t.Cleanup(func() {{ os.RemoveAll(base) }})
+		if _, err := native.ExtractBytesIn(base, false, "libprobe.so", []byte("ish native extraction probe usual "+t.Name())); err != nil {{
+			t.Fatalf("%q: %v", folder, err)
+		}}
 	}}
 }}
 
