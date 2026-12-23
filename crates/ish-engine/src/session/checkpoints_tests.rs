@@ -95,6 +95,7 @@ struct Bench {
     dir: tempfile::TempDir,
     root: PathBuf,
     model: Arc<ScriptModel>,
+    jobs: Arc<ProcessJobs>,
     host: SessionHost,
     started: Arc<tokio::sync::Notify>,
     gate: Arc<tokio::sync::Notify>,
@@ -104,6 +105,7 @@ fn host_over(
     bench: &Path,
     root: &Path,
     model: &Arc<ScriptModel>,
+    jobs: &Arc<ProcessJobs>,
 ) -> (SessionHost, [Arc<tokio::sync::Notify>; 2]) {
     let (started, gate): (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) = Default::default();
     let tools: Vec<Arc<dyn ToolBackend>> = vec![
@@ -117,7 +119,7 @@ fn host_over(
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&bench.join("store/sessions.db")).unwrap()),
         factory: Arc::new(Keyed(TestFactory::new(model.clone(), tools))),
-        jobs: Arc::new(NoJobs),
+        jobs: jobs.clone(),
     });
     (host, [started, gate])
 }
@@ -146,11 +148,13 @@ impl Bench {
         std::fs::create_dir(&root).unwrap();
         std::fs::create_dir(base.join("store")).unwrap();
         let model = ScriptModel::new(script.into_iter().flatten().collect());
-        let (host, [started, gate]) = host_over(&base, &root, &model);
+        let jobs = ProcessJobs::new();
+        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs);
         Self {
             dir,
             root,
             model,
+            jobs,
             host,
             started,
             gate,
@@ -187,7 +191,8 @@ impl Bench {
     fn again(&mut self) {
         let base = ish_data_plane::paths::canonicalize(self.dir.path()).unwrap();
         // the old host lets go of the store first
-        (self.host, [self.started, self.gate]) = host_over(&base, &self.root, &self.model);
+        (self.host, [self.started, self.gate]) =
+            host_over(&base, &self.root, &self.model, &self.jobs);
     }
 
     fn copies(&self) -> usize {
@@ -943,6 +948,55 @@ async fn a_record_that_cannot_be_kept_stops_no_turn() {
         .collect();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0].payload["code"], "change_recording_stopped");
+}
+
+/// What changes while a job runs may be the job's; what changes after it ended is not the session's.
+#[tokio::test]
+async fn a_background_job_may_change_files_until_it_ends() {
+    let bench = Bench::new([
+        calls("bash", json!({"wait": true})),
+        write("agent.txt", "agent\n"),
+    ]);
+    let session = bench.session().await;
+    let running = tokio::spawn({
+        let session = session.clone();
+        async move { turn(&session, "serve").await }
+    });
+    bench.started.notified().await;
+    let job = json!({"job_id": "j1", "pid": std::process::id(), "command": "serve",
+        "started_at": 1, "state": "running"});
+    let job = serde_json::from_value(job).unwrap();
+    bench.jobs.started(session.id(), job);
+    bench.gate.notify_one();
+    running.await.unwrap();
+    bench.put("late.txt", "job or user\n");
+    bench.jobs.ended("j1", Some(0), None);
+    let database = bench.dir.path().join("store/sessions.db");
+    let periods = || {
+        let open = rusqlite::Connection::open(&database).unwrap();
+        let sql = "SELECT count(*) FROM ui_command_periods WHERE background=1";
+        open.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    let patience = std::time::Instant::now();
+    while periods() > 0 {
+        assert!(patience.elapsed() < Duration::from_secs(20), "still open");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    bench.put("mine.txt", "the user's\n");
+    turn(&session, "write").await;
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    let mut found: Vec<_> = (changes.files.iter())
+        .map(|file| (file.path.as_str(), file.attribution, file.certain))
+        .collect();
+    found.sort_by_key(|file| file.0.to_string());
+    let (agent, late) = (bench.path("agent.txt"), bench.path("late.txt"));
+    assert_eq!(
+        found,
+        [
+            (agent.as_str(), Attribution::Tool, true),
+            (late.as_str(), Attribution::Command, false),
+        ]
+    );
 }
 
 /// How a client asks for one operation of session `id`: its answer, or the code of its error.
