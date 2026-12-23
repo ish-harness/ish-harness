@@ -475,6 +475,13 @@ fn owner_runs(owner: &SessionOwner) -> bool {
 /// once it is stored. It runs under the session's locks: it must not wait nor call the session.
 pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
 
+/// A notice a session tells of its requests.
+struct Notified {
+    notice: Weak<RequestNotice>,
+    /// The end of the log when it was given, while the requests open there could not be read.
+    unread: Option<u64>,
+}
+
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
 #[derive(Clone)]
@@ -1306,6 +1313,16 @@ impl SessionHost {
             )?;
         }
         let last = self.inner.store.last_sequence(id).map_err(ui_store_error)?;
+        // read while the claim can still be given back: a turn that cannot be ended is not loaded
+        let interrupted = match open_turn(&self.inner.store, id, last) {
+            Ok(turn) => turn,
+            // a log that cannot be read can still be deleted
+            Err(error) if deleting => {
+                report(format_args!("{id}: cannot read its open turn: {error}"));
+                None
+            }
+            Err(error) => return Err(ui_store_error(error)),
+        };
         let mut state = state;
         // The stored record says what is true now: the session is open again, the options have
         // the values of the definition it is loaded under except where the client changed one,
@@ -1345,7 +1362,9 @@ impl SessionHost {
             .live
             .lock()
             .insert(id.to_string(), session.clone());
-        session.apply_interrupted_rules();
+        if let Some(turn) = interrupted {
+            session.apply_interrupted_rules(turn);
+        }
         // The state as it was loaded, with what the log and every client are told about it: a
         // choice of the client that no longer holds. A store that refuses it is in the host's log.
         let _ = session.commit(|state, events| {
@@ -1862,7 +1881,7 @@ pub struct Session {
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
     /// Told of every request for the user; one whose server is gone is told no more.
-    request_notices: Mutex<Vec<std::sync::Weak<RequestNotice>>>,
+    request_notices: Mutex<Vec<Notified>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -2322,35 +2341,51 @@ impl Session {
     /// Tell `notice` of the requests for the user that are open and of every later one, however its
     /// turn began. Told of each once, also when it is given more than once, and for as long as its
     /// owner keeps it. Those open now are read from the store on a thread of its own, which the
-    /// caller may wait for; `None` when the notice is known already.
+    /// caller may wait for; `None` when there is nothing to read. A read that failed is made again
+    /// the next time the notice is given.
     pub(crate) fn tell_requests_to(
         &self,
         notice: &Arc<RequestNotice>,
     ) -> Option<tokio::task::JoinHandle<Result<(), store::StoreError>>> {
         let given = Arc::downgrade(notice);
-        let known = |notices: &[std::sync::Weak<RequestNotice>]| {
-            notices.iter().any(|known| known.ptr_eq(&given))
+        // What is left to read of a notice that is known; taken, so one caller reads it.
+        let known = |notices: &mut [Notified]| {
+            let mut notices = notices.iter_mut();
+            let known = notices.find(|known| known.notice.ptr_eq(&given))?;
+            Some(known.unread.take())
         };
-        if known(&self.request_notices.lock()) {
-            return None;
-        }
-        // Under the log's lock: a request up to `last` is told from the store, a later one as it
-        // is recorded.
-        let last = {
-            let log = self.log.lock();
-            let mut notices = self.request_notices.lock();
-            if known(&notices) {
-                return None;
+        let left = known(&mut self.request_notices.lock());
+        let last = match left {
+            Some(unread) => unread?,
+            None => {
+                // Under the log's lock: a request up to `last` is told from the store, a later one
+                // as it is recorded.
+                let log = self.log.lock();
+                let mut notices = self.request_notices.lock();
+                if let Some(unread) = known(&mut notices) {
+                    unread?
+                } else {
+                    notices.retain(|known| known.notice.strong_count() > 0);
+                    notices.push(Notified {
+                        notice: given.clone(),
+                        unread: None,
+                    });
+                    *log
+                }
             }
-            notices.retain(|known| known.strong_count() > 0);
-            notices.push(given.clone());
-            *log
         };
-        let (store, id) = (self.host.store.clone(), self.id.clone());
+        let (store, id, session) = (self.host.store.clone(), self.id.clone(), self.weak.clone());
         Some(self.runtime.spawn_blocking(move || {
             // as the log stood then: one that is answered by now is told of all the same
             let turn = open_turn(&store, &id, last).inspect_err(|error| {
                 report(format_args!("{id}: cannot read its open requests: {error}"));
+                if let Some(session) = session.upgrade() {
+                    let mut notices = session.request_notices.lock();
+                    let mut notices = notices.iter_mut();
+                    if let Some(known) = notices.find(|known| known.notice.ptr_eq(&given)) {
+                        known.unread = Some(last);
+                    }
+                }
             })?;
             for request in turn.into_iter().flat_map(|turn| turn.pending) {
                 if let Some(notice) = given.upgrade() {
@@ -2367,8 +2402,8 @@ impl Session {
                 event.kind.as_str(),
                 kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
             ) {
-                for notice in self.request_notices.lock().iter() {
-                    if let Some(notice) = notice.upgrade() {
+                for known in self.request_notices.lock().iter() {
+                    if let Some(notice) = known.notice.upgrade() {
                         notice(event);
                     }
                 }
@@ -3273,23 +3308,12 @@ impl Session {
 
     /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
     /// requests as `interrupted`, appended as ordinary events (in that order).
-    fn apply_interrupted_rules(&self) {
-        let read = open_turn(&self.host.store, &self.id, self.last_sequence());
+    fn apply_interrupted_rules(&self, turn: OpenTurn) {
         let OpenTurn {
             turn_id,
             pending,
             calls,
-        } = match read {
-            Ok(Some(turn)) => turn,
-            Ok(None) => return,
-            Err(error) => {
-                report(format_args!(
-                    "{}: cannot read its open turn: {error}",
-                    self.id
-                ));
-                return;
-            }
-        };
+        } = turn;
         for request in &pending {
             let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
                 continue;

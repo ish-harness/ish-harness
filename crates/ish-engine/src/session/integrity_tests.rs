@@ -2304,19 +2304,90 @@ async fn events_are_recorded_while_the_open_requests_are_read() {
     assert_eq!(*heard.lock(), ["r1"]);
 }
 
+/// Damage the stored `permission_requested` of a log, or repair it.
+fn damage_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json='{' || payload_json WHERE kind='permission_requested'",
+    );
+}
+
+fn repair_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json=substr(payload_json, 2) WHERE kind='permission_requested'",
+    );
+}
+
+/// The later requests come as they are asked, the one it could not read once the store can be read.
 #[tokio::test]
-async fn a_notice_whose_first_read_fails_is_told_of_the_later_requests() {
+async fn a_notice_whose_first_read_fails_is_told_of_every_request_once() {
     let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let host = host_on(&store, factory);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
     session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
-    store.execute_batch("UPDATE ui_events SET payload_json='{' WHERE kind='permission_requested'");
+    damage_request(&store);
     let (notice, heard) = hearing();
     let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
     assert!(read.is_err(), "the store's error is known");
     session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
     assert_eq!(*heard.lock(), ["r2"]);
     assert!(!session.is_closed());
+
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "still damaged");
+    repair_request(&store);
+    let read = session.tell_requests_to(&notice).expect("read again");
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+    assert!(session.tell_requests_to(&notice).is_none(), "all is told");
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// A session file with a turn its process left open, whose request cannot be read.
+async fn damaged_turn(path: &std::path::Path) -> (Arc<SessionStore>, String) {
+    let store = Arc::new(SessionStore::open(path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    damage_request(&store);
+    (store.clone(), session.id().to_string())
+}
+
+#[tokio::test]
+async fn a_load_that_cannot_read_the_open_turn_fails_and_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let (store, id) = damaged_turn(&path).await;
+    let before = store.last_sequence(&id).unwrap();
+    let first = host_on(&store, quiet_factory());
+    let refused = first.load_session(&id, None).await.err().expect("refused");
+    assert!(
+        refused.message.starts_with("session store: "),
+        "{refused:?}"
+    );
+    assert!(first.session(&id).is_err(), "it is not live");
+    assert_eq!(store.last_sequence(&id).unwrap(), before);
+
+    // another host can own it while the first one lives, and then the first one again
+    repair_request(&store);
+    let other = Arc::new(SessionStore::open(&path).unwrap());
+    let second = host_on(&other, quiet_factory());
+    let loaded = second.load_session(&id, None).await.unwrap();
+    let added = second.stored_events(&id, before).unwrap();
+    let kinds: Vec<&str> = added.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds[..2], [kind::PERMISSION_RESOLVED, kind::TURN_END]);
+    loaded.session.close().await;
+    first.load_session(&id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
+    let host = host_on(&store, quiet_factory());
+    host.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
 }
