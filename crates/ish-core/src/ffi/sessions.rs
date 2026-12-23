@@ -135,6 +135,8 @@ impl Definition {
                 build,
             )
         });
+        let prepared = self.prepared.clone();
+        factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.options = self.options.clone();
         factory.auth_env_names = auth_env_names;
         factory.functions = handle;
