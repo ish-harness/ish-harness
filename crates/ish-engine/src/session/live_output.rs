@@ -30,6 +30,15 @@ impl LiveCalls {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn sinks(&self) -> Vec<Arc<dyn LiveSink>> {
+        let calls = self.0.lock();
+        calls
+            .values()
+            .map(|s| s.clone() as Arc<dyn LiveSink>)
+            .collect()
+    }
+
     /// The turn ends, and every call with it.
     pub(super) fn end_all(&self) {
         let sinks = std::mem::take(&mut *self.0.lock());

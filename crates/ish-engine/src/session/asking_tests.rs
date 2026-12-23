@@ -224,6 +224,8 @@ async fn an_approved_plan_goes_on_as_the_same_turn_in_the_mode_the_user_chose() 
         "{}",
         seen[2].history
     );
+    // Marked, so that no other provider of a cascade gets it.
+    assert!(seen[2].history.contains("\"holds_secret\":true"));
     let stored = json!(world.events(&session)).to_string()
         + &json!(session.history()).to_string()
         + &json!(plan_of(&session)).to_string();
@@ -571,7 +573,7 @@ struct Bash {
     command: &'static str,
     child: bool,
     /// Who watched the call.
-    watched: Mutex<Option<ish_caps::live_output::LiveOutput>>,
+    watched: Mutex<Vec<Arc<dyn ish_caps::live_output::LiveSink>>>,
 }
 
 impl Bash {
@@ -600,14 +602,19 @@ impl ToolBackend for Bash {
         "runs a command"
     }
     async fn call(&self, _arguments: Value) -> Result<String, String> {
+        let sinks = || {
+            let session = super::super::current_scope().unwrap().session().clone();
+            session.live_calls.sinks()
+        };
         if !self.child {
+            *self.watched.lock() = sinks();
             return self.run().await;
         }
         let parent = crate::subagents::CURRENT_CALL.with(|scope| scope.call_id.clone());
         let own = crate::subagents::CallScope::new("inner");
         let run = async {
             let live = super::super::live_output::of_current_call();
-            *self.watched.lock() = live.clone();
+            *self.watched.lock() = sinks();
             ish_caps::live_output::with_live_output(live, self.run()).await
         };
         let result = crate::subagents::CURRENT_CALL.scope(own, run).await;
@@ -644,8 +651,10 @@ async fn a_running_command_shows_what_it_prints_masked_and_before_its_end() {
         prompt(&session, "go").await;
 
         // An update that comes after the end of its call says nothing.
-        if let Some(live) = bash.watched.lock().take() {
-            live.sink.update(ish_caps::live_output::LiveUpdate {
+        let watched = std::mem::take(&mut *bash.watched.lock());
+        assert!(!watched.is_empty());
+        for sink in watched {
+            sink.update(ish_caps::live_output::LiveUpdate {
                 text: "late".into(),
                 ..Default::default()
             });
