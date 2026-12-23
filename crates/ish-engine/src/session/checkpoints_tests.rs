@@ -2283,3 +2283,55 @@ async fn a_load_puts_the_size_of_the_copies_right() {
     bench.host.load_session(&id, None).await.unwrap();
     assert_eq!(bench.host.info(&id).unwrap().files_bytes, kept);
 }
+
+/// A queue that is held stays held for its first reason through a restore, and one resume lets
+/// it go.
+#[tokio::test]
+async fn a_restore_leaves_the_reason_of_a_held_queue() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    session
+        .commit::<_, UiError>(|state, _| {
+            let queued = ish_data_plane::events::Delivery::Queue;
+            state.queue.add(text("later"), queued).unwrap();
+            state.queue.hold(HoldReason::Cancelled);
+            Ok(())
+        })
+        .unwrap();
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let queue = session.queue().unwrap();
+    assert_eq!(
+        (queue.held, queue.reason),
+        (true, Some(HoldReason::Cancelled))
+    );
+    let mut said = session.events(Some(session.last_sequence()));
+    assert!(session.resume_queue().await.unwrap().turn_id.is_some());
+    while let Some(event) = said.next().await {
+        if event.kind == "turn_end" {
+            break;
+        }
+    }
+    let queue = session.queue().unwrap();
+    assert_eq!((queue.held, queue.messages.len()), (false, 0));
+    assert_eq!(bench.shown(&id), ["first", "later"]);
+}
+
+/// A restore with nothing waiting holds nothing: the next prompt runs at once.
+#[tokio::test]
+async fn a_prompt_runs_at_once_after_a_restore_with_an_empty_queue() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert!(!session.queue().unwrap().held);
+    let next = turn(&session, "next").await;
+    assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
+}
