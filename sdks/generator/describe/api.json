@@ -59170,6 +59170,18 @@
      "doc": "The values an `enum` option accepts.",
      "plain": false,
      "render": "optional"
+    },
+    {
+     "key": "category",
+     "name": "category",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What the option is about, for a client that places it: `model` or `thought_level`.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
