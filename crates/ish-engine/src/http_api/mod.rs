@@ -26,7 +26,7 @@ mod guard;
 mod limits_tests;
 mod routes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use guard::{guard_request, GuardRefusal};
 use routes::Found;

@@ -27217,6 +27217,251 @@
       }
     },
     {
+      "id": "a_session_says_what_confines_its_commands_and_a_load_can_change_it",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.log"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "The first event of a session is sandbox_state, and session.info gives the same sandbox. A load that names a sandbox changes it and logs a second sandbox_state; a load that names none keeps it and logs none. (What is enforced differs per system, so only the mode is compared while a sandbox is on.)",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "sandbox": "workspace"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "last_sequence",
+            "sandbox.mode"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id",
+            "sandbox": "off"
+          },
+          "record": false
+        },
+        {
+          "key": "info_off",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.files",
+            "sandbox.network",
+            "sandbox.backend",
+            "sandbox.write_roots"
+          ]
+        },
+        {
+          "key": "close_off",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "info_kept",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "fields": [
+            "sandbox.mode"
+          ]
+        },
+        {
+          "key": "log",
+          "operation": "session.events",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "after_sequence": 0
+          },
+          "record": false
+        },
+        {
+          "key": "log_1",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.sequence",
+            "event.kind",
+            "event.payload.mode"
+          ]
+        },
+        {
+          "key": "log_2",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.mode",
+            "event.payload.files",
+            "event.payload.network",
+            "event.payload.backend",
+            "event.payload.write_roots"
+          ]
+        },
+        {
+          "key": "log_4",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "close_log",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:log.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "close_kept",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "info": {
+            "last_sequence": 1,
+            "sandbox.mode": "workspace"
+          },
+          "info_off": {
+            "sandbox.mode": "off",
+            "sandbox.files": "off",
+            "sandbox.network": "allowed",
+            "sandbox.backend": "none",
+            "sandbox.write_roots": []
+          },
+          "info_kept": {
+            "sandbox.mode": "off"
+          },
+          "log_1": {
+            "event.sequence": 1,
+            "event.kind": "sandbox_state",
+            "event.payload.mode": "workspace"
+          },
+          "log_2": {
+            "event.kind": "session_closed"
+          },
+          "log_3": {
+            "event.kind": "sandbox_state",
+            "event.payload.mode": "off",
+            "event.payload.files": "off",
+            "event.payload.network": "allowed",
+            "event.payload.backend": "none",
+            "event.payload.write_roots": []
+          },
+          "log_4": {
+            "event.kind": "session_closed"
+          }
+        }
+      }
+    },
+    {
       "id": "a_session_prompt_sends_its_text_and_image_parts_to_the_model",
       "kind": "basic",
       "level": "sdk",

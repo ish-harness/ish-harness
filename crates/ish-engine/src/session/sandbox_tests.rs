@@ -389,3 +389,141 @@ async fn only_the_sessions_own_bash_says_what_confines_it() {
         assert_eq!(turn(&session).await.0, Value::Null, "{name}");
     }
 }
+
+/// What a client is told of a call's confinement and of the session's, and that `beside` was reached or not.
+fn check_as_told(world: &World, confinement: &Value, sandbox: &Value, mode: &str) {
+    assert_eq!(sandbox["mode"], mode);
+    assert_eq!(confinement["files"], sandbox["files"]);
+    assert_eq!(confinement["network"], sandbox["network"]);
+    let out = world.at("beside/out");
+    assert_eq!(wrote(&out), sandbox["files"] != "enforced", "{sandbox}");
+    let _ = std::fs::remove_file(out);
+}
+
+/// Two sessions of one ACP client, each with a sandbox of its own, and one of them loaded again.
+#[tokio::test]
+async fn an_acp_client_sees_and_sets_the_sandbox_of_each_session() {
+    use crate::acp::test_support::serve;
+    let world = World::new();
+    let host = world.host(vec![world.touch("beside/out"); 3], SandboxMode::Workspace);
+    let client = serve(&host, Default::default());
+    client.initialize(json!({})).await;
+    let open = json!({"cwd": world.at("ws"), "mcpServers": []});
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let opened = client.request("session/new", open.clone()).await.unwrap();
+        ids.push(opened["sessionId"].as_str().unwrap().to_string());
+    }
+    let (first, second) = (ids[0].clone(), ids[1].clone());
+    let options = client
+        .request(
+            "session/set_config_option",
+            json!({"sessionId": second, "configId": "sandbox", "value": "off"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(options["configOptions"][0]["currentValue"], "off");
+    let info = |id: String| {
+        let client = client.clone();
+        async move {
+            let answer = client.request("_ish/session/info", json!({"sessionId": id}));
+            answer.await.unwrap()["sandbox"].clone()
+        }
+    };
+    let confinement = |id: &str| {
+        let updates = client.updates(id);
+        let start = updates.iter().rfind(|u| u["sessionUpdate"] == "tool_call");
+        let start = start.unwrap().to_string();
+        let start: Value = serde_json::from_str(&start).unwrap();
+        find(&start["_meta"], "confinement")
+            .unwrap_or_else(|| panic!("no confinement in {start}"))
+            .clone()
+    };
+    for (id, mode) in [(&first, "workspace"), (&second, "off")] {
+        client.prompt(id, "go").await.unwrap();
+        check_as_told(&world, &confinement(id), &info(id.clone()).await, mode);
+    }
+    // the change of the second between its turns
+    let changes = client.session_events(&second);
+    let last = changes.iter().rfind(|e| e["kind"] == "sandbox_state");
+    assert_eq!(last.unwrap()["payload"], info(second.clone()).await);
+    let loaded = json!({"sessionId": second, "cwd": world.at("ws"), "mcpServers": []});
+    client
+        .request("session/close", json!({"sessionId": second}))
+        .await
+        .unwrap();
+    client.request("session/load", loaded).await.unwrap();
+    client.prompt(&second, "go").await.unwrap();
+    check_as_told(
+        &world,
+        &confinement(&second),
+        &info(second.clone()).await,
+        "off",
+    );
+    client.finish().await;
+}
+
+/// The member `name` anywhere in `value`.
+fn find<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(members) => members
+            .get(name)
+            .or_else(|| members.values().find_map(|value| find(value, name))),
+        _ => None,
+    }
+}
+
+/// The same through HTTP, where a client may turn the sandbox off only when the host's option says so.
+#[tokio::test]
+async fn an_http_client_sees_and_sets_the_sandbox_of_each_session() {
+    use crate::http_api::tests::{create, drain, json as ask, request, serve_policy, sse};
+    use crate::http_api::{ClientLimits, SessionApi};
+    let world = World::new();
+    let host = world.host(vec![world.touch("beside/out"); 3], SandboxMode::Workspace);
+    let api = |allow_unconfined| {
+        let limits = ClientLimits {
+            allow_unconfined,
+            ..ClientLimits::default()
+        };
+        SessionApi::new(host.clone(), serve_policy(), limits)
+    };
+    let (strict, open) = (api(false), api(true));
+    let first = create(&strict, json!({})).await;
+    let second = create(&open, json!({"sandbox": "off"})).await;
+    let set = |id: &str, value: &str| {
+        let body = json!({"key": "sandbox", "value": value});
+        request("PATCH", &format!("/api/sessions/{id}/config"), Some(body))
+    };
+    let (status, refused) = ask(&strict, set(&first, "off")).await;
+    assert_eq!((status, &refused["code"]), (403, &json!("forbidden")));
+    let info = |id: &str| request("GET", &format!("/api/sessions/{id}"), None);
+    let mut run = Vec::new();
+    for (api, id, mode) in [(&strict, &first, "workspace"), (&open, &second, "off")] {
+        run.push((api, id, mode));
+    }
+    // a load that names no sandbox keeps what the session had
+    let load = request(
+        "POST",
+        &format!("/api/sessions/{second}/load"),
+        Some(json!({})),
+    );
+    for (nr, (api, id, mode)) in run.into_iter().chain([(&open, &second, "off")]).enumerate() {
+        if nr == 2 {
+            host.close_session(&second).await.unwrap();
+            let (status, body) = ask(&open, load.clone()).await;
+            assert_eq!(status, 200, "{body}");
+        }
+        let prompt = format!("/api/sessions/{id}/prompt");
+        let stream = sse(api, request("POST", &prompt, Some(json!({"text": "go"})))).await;
+        let frames = drain(stream).await;
+        let start = frames
+            .iter()
+            .find(|frame| frame.event.as_deref() == Some("tool_start"))
+            .unwrap();
+        let start: Value = serde_json::from_str(&start.data).unwrap();
+        let (status, body) = ask(api, info(id)).await;
+        assert_eq!(status, 200, "{body}");
+        let confinement = &start["payload"]["confinement"];
+        check_as_told(&world, confinement, &body["sandbox"], mode);
+    }
+}

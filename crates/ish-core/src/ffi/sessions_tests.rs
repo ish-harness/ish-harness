@@ -619,6 +619,74 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
     data("handle.close", json!({"handle": sandbox}));
 }
 
+/// The `bash` of an agent's sandbox runs confined in a session, though the sandbox itself was made without: the
+/// session says so, a load can turn it off, and two sessions of one agent are each confined as they say.
+#[test]
+fn an_agents_bash_is_confined_as_its_session_says() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let place = tempfile::tempdir().unwrap();
+    let top = place.path().canonicalize().unwrap();
+    let (root, beside) = (top.join("root"), top.join("beside"));
+    for folder in [&root, &beside] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    let made = json!({"root_dir": root.to_str().unwrap()});
+    let sandbox = data("sandbox.create", made)["handle"].clone();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools = catalog["tools"].as_array().unwrap().iter();
+    let tools: Vec<Value> = tools.filter(|t| t["name"] == "bash").cloned().collect();
+    let out = beside.join("out");
+    let command = json!({"command": format!("echo x > '{}'", out.display())});
+    let turn = || {
+        [
+            chat_tool_call_reply("bash", &command),
+            chat_reply("done", 3, 2),
+        ]
+    };
+    let model = Model::scripted((0..3).flat_map(|_| turn()).collect());
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    // What the session says, and that its next command meets just that.
+    let check = |handle: &Value, mode: &str| {
+        let info = data("session.info", json!({"handle": handle}));
+        assert_eq!(info["sandbox"]["mode"], mode, "{info}");
+        let prompt = json!({"handle": handle, "text": "go"});
+        let events = drain(data("session.prompt", prompt)["stream"].as_str().unwrap());
+        let started = events.iter().find(|e| e["event_type"] == "tool_start");
+        let started = started.unwrap_or_else(|| panic!("{events:?}")).to_string();
+        let files = info["sandbox"]["files"].as_str().unwrap();
+        assert!(
+            started.contains(&format!("\"files\":\"{files}\"")),
+            "{started}"
+        );
+        assert_eq!(out.exists(), files != "enforced", "{info}");
+        let _ = std::fs::remove_file(&out);
+        files.to_owned()
+    };
+    let first = data("session.start", json!({"agent": agent}));
+    let off = json!({"agent": agent, "options": {"sandbox": "off"}});
+    let second = data("session.start", off);
+    let files = check(&first["handle"], "workspace");
+    let machine = crate::caps::confine::status().files;
+    let expected = if machine { "enforced" } else { "not_enforced" };
+    assert_eq!(files, expected);
+    assert_eq!(check(&second["handle"], "off"), "off");
+    data("handle.close", json!({"handle": first["handle"]}));
+    let load = json!({"agent": agent, "session_id": first["session_id"], "sandbox": "off"});
+    let loaded = data("session.load", load);
+    assert_eq!(check(&loaded["handle"], "off"), "off");
+    for handle in [
+        &loaded["handle"],
+        &second["handle"],
+        &json!(persistence),
+        &sandbox,
+    ] {
+        data("handle.close", json!({"handle": handle}));
+    }
+}
+
 /// A model server that answers each request with `reply` only once the test opens its gate.
 fn gated_model(reply: &str) -> (String, std::sync::mpsc::Sender<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

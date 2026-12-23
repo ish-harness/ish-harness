@@ -21,7 +21,7 @@ use std::time::Duration;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
+pub(crate) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path.to_string(), Some(query.to_string())),
         None => (path.to_string(), None),
@@ -50,7 +50,7 @@ fn with_header(mut request: ApiRequest, name: &str, value: &str) -> ApiRequest {
     request
 }
 
-pub(super) fn serve_policy() -> ApiPolicy {
+pub(crate) fn serve_policy() -> ApiPolicy {
     ApiPolicy {
         allow_agent_options: false,
     }
@@ -76,21 +76,21 @@ pub(super) fn api_with(
     )
 }
 
-pub(super) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
+pub(crate) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
     match api.handle(request).await {
         ApiReply::Json { status, body } => (status, body),
         other => panic!("expected JSON, got {other:?}"),
     }
 }
 
-pub(super) async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
+pub(crate) async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
     match api.handle(request).await {
         ApiReply::Sse(stream) => stream,
         other => panic!("expected SSE, got {other:?}"),
     }
 }
 
-async fn drain(mut stream: SseStream) -> Vec<SseFrame> {
+pub(crate) async fn drain(mut stream: SseStream) -> Vec<SseFrame> {
     let mut frames = Vec::new();
     loop {
         match tokio::time::timeout(Duration::from_secs(20), stream.next_frame()).await {
@@ -140,7 +140,7 @@ fn assert_range(frames: &[SseFrame], first: u64) {
     assert_eq!(ids(frames), want, "gap or repeat: {:?}", kinds(frames));
 }
 
-pub(super) async fn create(api: &SessionApi, options: Value) -> String {
+pub(crate) async fn create(api: &SessionApi, options: Value) -> String {
     let (status, body) = json(
         api,
         request("POST", "/api/sessions", Some(json!({ "options": options }))),
