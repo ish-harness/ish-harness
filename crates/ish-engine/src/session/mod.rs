@@ -3315,10 +3315,17 @@ impl Session {
         };
         self.closing.cancel();
         // stop a running turn and wait for its end event
-        if let Some((cancel, done)) = self.running_turn() {
+        let turn = self.running_turn();
+        if let Some((cancel, done)) = &turn {
             cancel.cancel();
             self.pauses.withdraw_all(Withdrawal::Closed);
-            let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(&done)).await;
+            let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+        }
+        if self.whole_ended().await {
+            // the turn (of an `/undo`) can come to its end only now
+            if let Some((_, done)) = &turn {
+                let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+            }
         }
         self.pauses.withdraw_all(Withdrawal::Closed);
         // Tool calls of the turn that have not returned are ended (or, in a session that keeps its jobs,

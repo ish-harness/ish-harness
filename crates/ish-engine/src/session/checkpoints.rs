@@ -49,6 +49,8 @@ pub(crate) struct Recorder {
     workspaces: Mutex<Vec<PathBuf>>,
     /// What the user was told already.
     said: Mutex<HashSet<String>>,
+    /// Held while files go back or copies are removed, which nothing can stop half way.
+    whole: Arc<Mutex<()>>,
     /// The end of the background jobs was recorded.
     #[cfg(test)]
     pub(super) jobs_over: tokio::sync::Notify,
@@ -915,6 +917,33 @@ impl Session {
         self.jobs().iter().any(|job| job.state != "exited")
     }
 
+    /// Held by work on files or copies that cannot be stopped half way. A close waits for it however
+    /// long it takes: what follows a close (the next load, a delete) takes a restore that has not
+    /// ended for one that was cut short, and moves the files it is working with. Work that has not
+    /// begun when the session closes is refused. May block.
+    fn whole(&self) -> Result<parking_lot::MutexGuard<'_, ()>, UiError> {
+        let whole = self.recorder.whole.lock();
+        self.refuse_closed()?;
+        Ok(whole)
+    }
+
+    /// For a close, once the session refuses new work: wait until the work of [`Self::whole`] that
+    /// runs has ended. Whether there was any.
+    pub(super) async fn whole_ended(&self) -> bool {
+        if self.recorder.whole.try_lock().is_some() {
+            return false;
+        }
+        #[cfg(test)]
+        self.control_at("waits for files");
+        let whole = self.recorder.whole.clone();
+        let _ = blocking(move || {
+            drop(whole.lock());
+            Ok(())
+        })
+        .await;
+        true
+    }
+
     /// Run `work` in the turn slot, so that no turn runs meanwhile, to its end whoever waits.
     async fn alone<T: Send + 'static>(
         self: &Arc<Self>,
@@ -937,6 +966,10 @@ impl Session {
         let life = self.host.life.upgrade();
         let work = async move {
             let _life = life;
+            let work = |session: &Arc<Self>, tracker: &ChangeTracker| {
+                let _whole = session.whole()?;
+                work(session, tracker)
+            };
             let done = held.session.with_tracker(work).await;
             drop(held);
             done
@@ -1047,6 +1080,7 @@ impl Session {
     /// say so. After an error nothing was changed.
     pub(super) async fn undo_latest(self: &Arc<Self>, from: u64) -> Result<Undone, UiError> {
         self.with_tracker(move |session, tracker| {
+            let _whole = session.whole()?;
             let undone = session.undone();
             let Some(turn) = session.latest_turn(from)? else {
                 return Ok(Undone::Nothing);

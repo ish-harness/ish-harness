@@ -1668,6 +1668,64 @@ impl Drop for Stopped {
     }
 }
 
+/// A close waits for files that go back however long that takes: the restore ends whole, in the log
+/// of the open it began in, and the next load finds nothing to finish.
+#[tokio::test]
+async fn a_close_waits_for_a_restore_for_as_long_as_it_takes() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    let stopped = Stopped::at(&bench, "noted");
+    let restoring = tokio::spawn({
+        let session = session.clone();
+        async move {
+            let files = restore(RestoreScope::Files);
+            session.restore_checkpoint("cp-1", files).await
+        }
+    });
+    stopped.reached.notified().await;
+    let waits: Arc<tokio::sync::Notify> = Default::default();
+    *session.control_hook.lock() = Some(Arc::new({
+        let waits = waits.clone();
+        move |point: &str| {
+            if point == "waits for files" {
+                waits.notify_one();
+            }
+        }
+    }));
+    let mut closing = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    // the time a close gives a turn passes at once
+    tokio::time::pause();
+    loop {
+        tokio::select! {
+            biased;
+            () = waits.notified() => break,
+            _ = &mut closing => panic!("the close did not wait for the restore"),
+            () = tokio::time::advance(CLOSE_TURN_WAIT) => {}
+        }
+    }
+    tokio::time::resume();
+    stopped.go_on.send(()).unwrap();
+    restoring.await.unwrap().unwrap();
+    closing.await.unwrap();
+    assert_eq!(bench.read("a.txt").as_deref(), Some("zero\n"));
+    let events = bench.events(&id);
+    let at = |kind: &str| events.iter().position(|event| event.kind == kind);
+    assert!(at("checkpoint_restored").unwrap() < at("session_closed").unwrap());
+    drop(stopped);
+    let loaded = bench.host.load_session(&id, None).await.unwrap().session;
+    let list = loaded.checkpoints().await.unwrap();
+    assert!(list
+        .checkpoints
+        .iter()
+        .all(|c| c.restore_incomplete.is_none()));
+}
+
 /// While files go back no turn starts: a prompt is refused, and a message that waits is held until
 /// the user lets the queue go on.
 #[tokio::test]
