@@ -1160,3 +1160,48 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
     assert_eq!(refused.unwrap_err().code.as_str(), "forbidden");
     session.answer_permission(&id, "allow_once").unwrap();
 }
+
+/// A prompt whose caller goes away while its image is prepared.
+#[test]
+fn a_prompt_nobody_waits_for_any_more_lets_go_of_the_turn() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let model = Script::play(vec![]);
+        let world = World::new(&model, RunnerConfig::default());
+        let session = world.session().await;
+        // The one thread that prepares images is busy from the moment the prompt has the turn.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (wait, handle) = (Mutex::new(Some(wait)), tokio::runtime::Handle::current());
+        let (held, mut preparing) = tokio::sync::mpsc::unbounded_channel();
+        *session.control_hook.lock() = Some(Arc::new(move |point: &str| {
+            let wait = (point == "preparing").then(|| wait.lock().take()).flatten();
+            if let Some(wait) = wait {
+                handle.spawn_blocking(move || wait.recv());
+                held.send(()).unwrap();
+            }
+        }));
+        let image = ContentPart::Image {
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into(),
+            mime_type: "image/png".into(),
+            uri: None,
+        };
+        let prompted = session.clone();
+        let caller = tokio::spawn(async move { prompted.prompt(vec![image]).await.map(drop) });
+        tokio::time::timeout(Duration::from_secs(20), preparing.recv())
+            .await
+            .expect("the prompt has the turn");
+        assert!(session.turn_running());
+        add(&session, "behind", Delivery::Queue);
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+        go.send(()).unwrap();
+        world.quiet(&session, 1).await;
+        prompt(&session, "again").await;
+        assert_eq!(prompts(&world.events(&session)), ["behind", "again"]);
+    });
+}

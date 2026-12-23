@@ -2166,8 +2166,10 @@ impl Session {
             }
             let (turn, slot) = ActiveTurn::new(cancel);
             *active = Some(turn);
-            slot
+            turn::Preparing::new(self, slot)
         };
+        #[cfg(test)]
+        self.control_at("preparing");
         let (message, start) = match self.start_prompt(parts, &slot.cancel, turn_id).await {
             Ok(started) => started,
             Err(refused) => {
@@ -2178,13 +2180,11 @@ impl Session {
                         Ok(())
                     });
                 }
-                self.finish_turn(&slot.done);
-                // Someone may have left a message behind it.
-                self.run_waiting();
+                // (Which `slot` lets go of.)
                 return Err(refused);
             }
         };
-        let handle = self.spawn_turn(slot, message);
+        let handle = self.spawn_turn(slot.started(), message);
         let cursor = EventCursor::new(self.clone(), start.saturating_sub(1), Some(kind::TURN_END));
         Ok(TurnHandle {
             cursor,

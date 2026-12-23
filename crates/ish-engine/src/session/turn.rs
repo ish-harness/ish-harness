@@ -93,6 +93,44 @@ pub(super) struct Slot {
     pub done: Arc<CancellationToken>,
 }
 
+/// The slot of a turn that is being prepared. A prompt that is refused or whose caller goes away
+/// (its future is dropped) lets go of it, and what waits behind it runs.
+pub(super) struct Preparing {
+    session: Arc<Session>,
+    slot: Option<Slot>,
+}
+
+impl Preparing {
+    pub(super) fn new(session: &Arc<Session>, slot: Slot) -> Self {
+        Self {
+            session: session.clone(),
+            slot: Some(slot),
+        }
+    }
+
+    /// The turn has started: its end lets go of the slot.
+    pub(super) fn started(mut self) -> Slot {
+        self.slot.take().expect("held until here")
+    }
+}
+
+impl std::ops::Deref for Preparing {
+    type Target = Slot;
+    fn deref(&self) -> &Slot {
+        self.slot.as_ref().expect("held until it is started")
+    }
+}
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        if let Some(slot) = self.slot.take() {
+            self.session.finish_turn(&slot.done);
+            // Someone may have left a message behind it.
+            self.session.run_waiting();
+        }
+    }
+}
+
 /// What a turn starts with.
 pub(super) enum Message {
     /// A prompt whose start is recorded.
