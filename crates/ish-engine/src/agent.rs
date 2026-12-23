@@ -19,6 +19,8 @@ pub struct AgentBuilder {
     tools: Vec<Arc<dyn ToolBackend>>,
     /// The sandbox apart from this machine the agent works in.
     apart: Option<ish_caps::backend::SeparateSandbox>,
+    /// How many sandboxes it was given: it works in one.
+    sandboxes: usize,
     context: Option<ContextStore>,
     memory: Option<MemoryStore>,
     skills: Option<(SkillCatalog, Option<usize>)>,
@@ -33,6 +35,7 @@ impl AgentBuilder {
             instructions: String::new(),
             tools: Vec::new(),
             apart: None,
+            sandboxes: 0,
             context: None,
             memory: None,
             skills: None,
@@ -74,7 +77,7 @@ impl AgentBuilder {
     }
 
     /// Attach the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`)
-    /// bound to `sandbox`.
+    /// bound to `sandbox`. An agent works in one sandbox: a second one is an error of [`Self::build`].
     pub fn sandbox(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
         let sandbox = self.works_in(sandbox.into());
         self.tools.extend(sandbox.agent_tools());
@@ -89,6 +92,7 @@ impl AgentBuilder {
     }
 
     fn works_in(&mut self, sandbox: ish_caps::Sandbox) -> ish_caps::Sandbox {
+        self.sandboxes += 1;
         self.apart = sandbox.separate().cloned();
         sandbox
     }
@@ -122,6 +126,9 @@ impl AgentBuilder {
     }
 
     pub fn build(mut self) -> Result<Agent, String> {
+        if self.sandboxes > 1 {
+            return Err("an agent works in one sandbox, and a second one was given".into());
+        }
         let context = self.context.or_else(|| self.config.context_store.clone());
         let mut tools = self.tools;
         if let Some(context) = context {

@@ -67,4 +67,21 @@ pub(crate) mod tests {
         let barrier = config.artifact_barrier.as_ref().unwrap();
         assert!(matches!(barrier.files, ArtifactFiles::Elsewhere(_)));
     }
+
+    #[test]
+    fn a_second_sandbox_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let local = ish_caps::LocalSandbox::new(folder.path().to_str().unwrap());
+        let agent = |first: ish_caps::Sandbox, second: ish_caps::Sandbox| {
+            let model = Arc::new(MockModel::new(Vec::new()));
+            Agent::builder(model).sandbox(first).sandbox(second).build()
+        };
+        for (first, second) in [
+            (unstarted().into(), local.into()),
+            (unstarted().into(), unstarted().into()),
+        ] {
+            let error = agent(first, second).err().expect("refused");
+            assert!(error.contains("one sandbox"), "{error}");
+        }
+    }
 }
