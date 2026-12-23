@@ -944,3 +944,170 @@ async fn a_record_that_cannot_be_kept_stops_no_turn() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0].payload["code"], "change_recording_stopped");
 }
+
+/// How a client asks for one operation of session `id`: its answer, or the code of its error.
+#[async_trait]
+trait Client {
+    async fn ask(&self, operation: &str, id: &str, members: Value) -> Result<Value, String>;
+    async fn load(&self, id: &str);
+}
+
+struct OverAcp(Arc<crate::acp::test_support::MockClient>, String);
+
+#[async_trait]
+impl Client for OverAcp {
+    async fn ask(&self, operation: &str, id: &str, mut members: Value) -> Result<Value, String> {
+        let method = match operation {
+            "checkpoints" => "_ish/session/checkpoints/list",
+            "preview" => "_ish/session/checkpoints/preview",
+            "restore" => "_ish/session/checkpoints/restore",
+            "clear" => "_ish/session/checkpoints/clear_files",
+            _ => "_ish/session/changes",
+        };
+        members["sessionId"] = json!(id);
+        let answer = self.0.request(method, members).await;
+        answer.map_err(|error| error["data"]["code"].as_str().unwrap_or("?").to_string())
+    }
+    async fn load(&self, id: &str) {
+        let members = json!({"sessionId": id, "cwd": self.1, "mcpServers": []});
+        self.0.request("session/load", members).await.unwrap();
+    }
+}
+
+struct OverHttp(crate::http_api::SessionApi);
+
+impl OverHttp {
+    async fn send(&self, method: &str, path: String, body: Option<Value>) -> Result<Value, String> {
+        let (path, query) = match path.split_once('?') {
+            Some((path, query)) => (path.to_string(), Some(query.to_string())),
+            None => (path, None),
+        };
+        let request = crate::http_api::ApiRequest {
+            method: method.into(),
+            path,
+            query,
+            headers: vec![],
+            body: body
+                .map(|body| body.to_string().into_bytes())
+                .unwrap_or_default(),
+        };
+        match self.0.handle(request).await {
+            crate::http_api::ApiReply::Json { status: 200, body } => Ok(body),
+            crate::http_api::ApiReply::Json { body, .. } => {
+                Err(body["code"].as_str().unwrap_or("?").to_string())
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[async_trait]
+impl Client for OverHttp {
+    async fn ask(&self, operation: &str, id: &str, mut members: Value) -> Result<Value, String> {
+        let base = format!("/api/sessions/{id}");
+        let checkpoint = members["checkpoint_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let (method, path) = match operation {
+            "checkpoints" => ("GET", format!("{base}/checkpoints")),
+            "preview" => {
+                let restore = members["restore"].as_str().unwrap();
+                (
+                    "GET",
+                    format!("{base}/checkpoints/{checkpoint}?restore={restore}"),
+                )
+            }
+            "restore" => {
+                members.as_object_mut().unwrap().remove("checkpoint_id");
+                ("POST", format!("{base}/checkpoints/{checkpoint}/restore"))
+            }
+            "clear" => ("POST", format!("{base}/checkpoints/clear_files")),
+            _ => ("GET", format!("{base}/changes?diff=true")),
+        };
+        let body = (method == "POST").then_some(members);
+        self.send(method, path, body).await
+    }
+    async fn load(&self, id: &str) {
+        let path = format!("/api/sessions/{id}/load");
+        self.send("POST", path, Some(json!({}))).await.unwrap();
+    }
+}
+
+async fn over_acp(bench: &Bench) -> Box<dyn Client> {
+    let client = crate::acp::test_support::serve(&bench.host, Default::default());
+    client.initialize(json!({})).await;
+    Box::new(OverAcp(client, bench.root.display().to_string()))
+}
+
+fn over_http(bench: &Bench) -> Box<dyn Client> {
+    Box::new(OverHttp(crate::http_api::SessionApi::new(
+        bench.host.clone(),
+        crate::http_api::ApiPolicy {
+            allow_agent_options: false,
+        },
+        crate::http_api::ClientLimits::default(),
+    )))
+}
+
+/// Every operation as a client asks for it, with two sessions in one folder, and after a restart.
+#[tokio::test]
+async fn a_client_goes_back_over_acp_and_over_http() {
+    for http in [false, true] {
+        let bench = Bench::new([write("a.txt", "one\n"), write("theirs.txt", "theirs\n")]);
+        bench.put("a.txt", "zero\n");
+        let (ours, theirs) = (bench.session().await, bench.session().await);
+        turn(&ours, "ours").await;
+        turn(&theirs, "theirs").await;
+        let (id, other) = (ours.id().to_string(), theirs.id().to_string());
+        drop((ours, theirs));
+        let client = if http {
+            over_http(&bench)
+        } else {
+            over_acp(&bench).await
+        };
+        let list = client.ask("checkpoints", &id, json!({})).await.unwrap();
+        assert_eq!(list["checkpoints"][0]["checkpoint_id"], "cp-1");
+        assert_eq!(list["checkpoints"][0]["prompt_preview"], "ours");
+        drop(client);
+
+        let bench = bench.restart().await;
+        let client = if http {
+            over_http(&bench)
+        } else {
+            over_acp(&bench).await
+        };
+        let missing = client.ask("checkpoints", &id, json!({})).await;
+        assert_eq!(missing.unwrap_err(), "session_not_found");
+        client.load(&id).await;
+        client.load(&other).await;
+        let again = client.ask("checkpoints", &id, json!({})).await.unwrap();
+        assert_eq!(again, list);
+        let changes = client
+            .ask("changes", &id, json!({"diff": true}))
+            .await
+            .unwrap();
+        assert_eq!(changes["files"].as_array().unwrap().len(), 1);
+        assert_eq!(changes["files"][0]["path"], bench.path("a.txt"));
+        assert_eq!(changes["files"][0]["certain"], true);
+        let both = json!({"checkpoint_id": "cp-1", "restore": "both"});
+        let plan = client.ask("preview", &id, both.clone()).await.unwrap();
+        assert_eq!(plan["files"][0]["state"], "ready");
+        assert_eq!(plan["conversation"]["turns"], 1);
+        let done = client.ask("restore", &id, both).await.unwrap();
+        assert_eq!(done["files"]["restored"], json!([bench.path("a.txt")]));
+        assert_eq!(done["conversation"]["prompt"][0]["text"], "ours");
+        assert_eq!(done["head_moved"], false);
+        assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+        assert_eq!(bench.read("theirs.txt").unwrap(), "theirs\n");
+        let cleared = client.ask("clear", &id, json!({})).await.unwrap();
+        assert_eq!(cleared["checkpoints_cleared"], 2);
+        let refused = json!({"checkpoint_id": "cp-1", "restore": "files"});
+        let refused = client.ask("restore", &id, refused).await;
+        assert_eq!(refused.unwrap_err(), "unavailable");
+        // the other session has its own
+        let list = client.ask("checkpoints", &other, json!({})).await.unwrap();
+        assert_eq!(list["checkpoints"].as_array().unwrap().len(), 1);
+        assert_eq!(list["files"], "available");
+    }
+}
