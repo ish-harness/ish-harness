@@ -38,7 +38,6 @@ regex = "1.10"
 tracing = "0.1"
 wasmtime = { version = "50.0.3", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
-pythonize = "0.30"
 
 [profile.release]
 opt-level = 3

@@ -1643,7 +1643,6 @@ dependencies = [
  "jsonschema",
  "libc",
  "parking_lot",
- "proptest",
  "regex",
  "rusqlite",
  "serde",
@@ -1691,7 +1690,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
 ]
 
 [[package]]
@@ -1722,7 +1720,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "tokio",
  "uuid",
 ]
