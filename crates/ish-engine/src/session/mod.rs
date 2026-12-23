@@ -653,9 +653,9 @@ impl HostInner {
                 delay *= 2;
                 // under the load lock: a session this host opened again keeps its row
                 let _load_guard = host.lock_session(&id).await;
-                if host.live.lock().contains_key(&id)
-                    || host.store.release(&id, &host.owner).is_ok()
-                {
+                // (the live sessions are not held while the store waits for its lock)
+                let live = host.live.lock().contains_key(&id);
+                if live || host.store.release(&id, &host.owner).is_ok() {
                     return;
                 }
             }
