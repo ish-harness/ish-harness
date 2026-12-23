@@ -319,6 +319,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private finishAsync(): undefined {{
     this.ended = true;
+    this.call?.session.forget();
     return undefined;
   }}
 

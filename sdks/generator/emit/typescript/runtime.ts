@@ -658,6 +658,8 @@ export class Host {
     if (this.shared === undefined) {
       this.shared = this.native.ish_ffi_pump_create();
       this.native.ish_ffi_pump_watch(this.shared, this.trampoline, 0);
+      // The environment that ends (a worker thread) releases its pump, and Rust the thread that watches it.
+      process.once("exit", () => this.native.ish_ffi_pump_release(this.shared));
     }
     return this.shared;
   }
