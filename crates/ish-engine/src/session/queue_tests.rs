@@ -453,7 +453,7 @@ fn only_the_rows_of_what_changed_are_written() {
     .unwrap();
     let mut queue = QueueState::default();
     let [a, b] = ["a", "b"].map(|word| queue.add(text(word), Queue).unwrap());
-    // The rows written, each with the one time its content was made JSON, and no other.
+    // The rows written, and how often a content was made JSON.
     let written = |queue: &QueueState| {
         let before = conn.total_changes();
         let made = super::queue::JSON_MADE.get();
@@ -484,11 +484,12 @@ fn only_the_rows_of_what_changed_are_written() {
         ..Edit::default()
     };
     queue.change(&a.id, edit).unwrap();
-    assert_eq!(written(&queue), (2, 2));
+    // A place or a delivery alone is written without the content.
+    assert_eq!(written(&queue), (2, 0));
     queue.set_delivery(&b.id, Steered).unwrap();
-    assert_eq!(written(&queue), (1, 1));
+    assert_eq!(written(&queue), (1, 0));
     queue.remove(&b.id).unwrap();
-    assert_eq!((written(&queue), written(&queue)), ((2, 1), (0, 0)));
+    assert_eq!((written(&queue), written(&queue)), ((2, 0), (0, 0)));
 }
 
 /// SQLite reads a column that lies behind a large value through all of it.
