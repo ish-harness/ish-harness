@@ -65107,7 +65107,7 @@
      "name": "backend",
      "type": {
       "k": "type",
-      "name": "SandboxBackend"
+      "name": "ConfinementBackend"
      },
      "required": true,
      "nullable": false,
@@ -65240,9 +65240,9 @@
    ],
    "public": true
   },
-  "SandboxBackend": {
+  "ConfinementBackend": {
    "kind": "enum",
-   "name": "SandboxBackend",
+   "name": "ConfinementBackend",
    "doc": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing.",
    "values": [
     {
@@ -143676,6 +143676,7 @@
    "ConfigChanged",
    "ConfigOption",
    "ConfigValueType",
+   "ConfinementBackend",
    "ConnectionMode",
    "ContentPart",
    "ContextAgentToolsRequest",
@@ -144439,7 +144440,6 @@
    "SafetyKind",
    "SandboxAssessRequest",
    "SandboxAssessResponse",
-   "SandboxBackend",
    "SandboxBashRequest",
    "SandboxBashResponse",
    "SandboxCreateRequest",

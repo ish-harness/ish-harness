@@ -1263,6 +1263,9 @@ index.types: ConfigOption.value_type: ConfigValueType
 index.types: ConfigValueType.readonly BOOL: "bool"
 index.types: ConfigValueType.readonly ENUM: "enum"
 index.types: ConfigValueType.readonly STRING: "string"
+index.types: ConfinementBackend.readonly LANDLOCK: "landlock"
+index.types: ConfinementBackend.readonly NONE: "none"
+index.types: ConfinementBackend.readonly SEATBELT: "seatbelt"
 index.types: ConnectionMode.readonly CLOSE: "close"
 index.types: ConnectionMode.readonly KEEP_ALIVE: "keep-alive"
 index.types: ContextAgentToolsRequest.agent_name?: string
@@ -3683,9 +3686,6 @@ index.types: SandboxAssessResponse.backend?: string
 index.types: SandboxAssessResponse.isolation_level: string
 index.types: SandboxAssessResponse.profile: unknown
 index.types: SandboxAssessResponse.unsupported: string[]
-index.types: SandboxBackend.readonly LANDLOCK: "landlock"
-index.types: SandboxBackend.readonly NONE: "none"
-index.types: SandboxBackend.readonly SEATBELT: "seatbelt"
 index.types: SandboxBashRequest.command: string
 index.types: SandboxBashRequest.cwd?: string
 index.types: SandboxBashRequest.timeout?: number
@@ -3798,7 +3798,7 @@ index.types: SandboxReason.readonly PROBE_FAILED: "probe_failed"
 index.types: SandboxReason.readonly UNSUPPORTED_PLATFORM: "unsupported_platform"
 index.types: SandboxResolveRequest.path: string
 index.types: SandboxResolveResponse.path: string
-index.types: SandboxState.backend: SandboxBackend
+index.types: SandboxState.backend: ConfinementBackend
 index.types: SandboxState.files: FilesConfinement
 index.types: SandboxState.limits: SandboxLimit[]
 index.types: SandboxState.mode: SandboxMode
@@ -6371,6 +6371,7 @@ index.types: export type CompareOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "
 index.types: export type Condition = ConditionAll | ConditionAny | ConditionNot | ConditionCompare | ConditionUnary
 index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not" | (string & {})
 index.types: export type ConfigValueType = "enum" | "bool" | "string" | (string & {})
+index.types: export type ConfinementBackend = "seatbelt" | "landlock" | "none" | (string & {})
 index.types: export type ConnectionMode = "close" | "keep-alive" | (string & {})
 index.types: export type ContentPart = TextPart | ImagePart | ReasoningPart
 index.types: export type ContextToolName = "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice" | (string & {})
@@ -6457,7 +6458,6 @@ index.types: export type RuleEffect = "allow" | "ask" | "reject" | (string & {})
 index.types: export type RuleKind = "command_prefix" | "command_exact" | "edit" | "tool" | "mcp_tool" | (string & {})
 index.types: export type RuleScope = "session" | "project" | "user_file" | "project_file" | (string & {})
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
-index.types: export type SandboxBackend = "seatbelt" | "landlock" | "none" | (string & {})
 index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | (string & {})
 index.types: export type SandboxMode = "workspace" | "workspace_network" | "off" | (string & {})
 index.types: export type SandboxReason = "unsupported_platform" | "no_backend" | "network_filter_missing" | "probe_failed" | (string & {})

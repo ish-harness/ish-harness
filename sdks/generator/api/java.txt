@@ -3719,6 +3719,13 @@ ConfigValueType: public static final ConfigValueType BOOL
 ConfigValueType: public static final ConfigValueType ENUM
 ConfigValueType: public static final ConfigValueType STRING
 ConfigValueType: record-component ConfigValueType: String value
+ConfinementBackend: public ConfinementBackend(String value)
+ConfinementBackend: public record ConfinementBackend
+ConfinementBackend: public static ConfinementBackend of(String text)
+ConfinementBackend: public static final ConfinementBackend LANDLOCK
+ConfinementBackend: public static final ConfinementBackend NONE
+ConfinementBackend: public static final ConfinementBackend SEATBELT
+ConfinementBackend: record-component ConfinementBackend: String value
 ConflictDetails: public ConflictDetails withOwnerPid(Long value)
 ConflictDetails: public ConflictDetails withOwnerPid(long value)
 ConflictDetails: public ConflictDetails withSessionId(String value)
@@ -14297,13 +14304,6 @@ SandboxAssessResponse: public String toString()
 SandboxAssessResponse: public boolean equals(Object other)
 SandboxAssessResponse: public final class SandboxAssessResponse
 SandboxAssessResponse: public int hashCode()
-SandboxBackend: public SandboxBackend(String value)
-SandboxBackend: public record SandboxBackend
-SandboxBackend: public static SandboxBackend of(String text)
-SandboxBackend: public static final SandboxBackend LANDLOCK
-SandboxBackend: public static final SandboxBackend NONE
-SandboxBackend: public static final SandboxBackend SEATBELT
-SandboxBackend: record-component SandboxBackend: String value
 SandboxBashRequest: public Double getTimeout()
 SandboxBashRequest: public SandboxBashRequest withCommand(String value)
 SandboxBashRequest: public SandboxBashRequest withCwd(String value)
@@ -14772,14 +14772,14 @@ SandboxResolveResponse: public String toString()
 SandboxResolveResponse: public boolean equals(Object other)
 SandboxResolveResponse: public final class SandboxResolveResponse
 SandboxResolveResponse: public int hashCode()
+SandboxState: public ConfinementBackend getBackend()
 SandboxState: public FilesConfinement getFiles()
 SandboxState: public List<SandboxLimit> getLimits()
 SandboxState: public List<String> getWriteRoots()
 SandboxState: public NetworkConfinement getNetwork()
-SandboxState: public SandboxBackend getBackend()
 SandboxState: public SandboxMode getMode()
 SandboxState: public SandboxReason getReason()
-SandboxState: public SandboxState withBackend(SandboxBackend value)
+SandboxState: public SandboxState withBackend(ConfinementBackend value)
 SandboxState: public SandboxState withBackend(String value)
 SandboxState: public SandboxState withFiles(FilesConfinement value)
 SandboxState: public SandboxState withFiles(String value)

@@ -547,6 +547,21 @@ fn an_earlier_permission_allows_nothing_the_policy_handler_refuses() {
     let (events, refused) = turn(&session, "go on", "allow_once");
     assert_eq!(refused["code"], "data_plane_policy_violation", "{refused}");
     assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
+    // the refused call is in the stream like any other
+    let of_call = |event: &&Value| {
+        let kind = event["event_type"].as_str().unwrap();
+        ["tool_start", "permission_resolved", "tool_end"].contains(&kind)
+    };
+    let seen: Vec<&Value> = events.iter().filter(of_call).collect();
+    let kinds: Vec<&Value> = seen.iter().map(|event| &event["event_type"]).collect();
+    assert_eq!(
+        kinds,
+        ["tool_start", "permission_resolved", "tool_end"],
+        "{seen:?}"
+    );
+    assert_eq!(seen[1]["data"]["outcome"], "policy", "{seen:?}");
+    assert_eq!(seen[2]["data"]["status"], "failed", "{seen:?}");
+    assert_eq!(seen[2]["data"]["refused"], "policy", "{seen:?}");
     assert_eq!(sent(), 1);
     close(&session["handle"]);
     app.release();
