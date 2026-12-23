@@ -869,7 +869,7 @@ fn options_that_change_what_a_command_does_are_asked_about() {
         "git diff --stat -- sub",
         "git push origin main",
         "git push -n origin",
-        "git push origin main:refs/heads/a::b",
+        "git push origin main:refs/heads/ab::c",
         "git commit -m 'fix Foo::bar'",
         "git commit -m std::mem",
         "git grep std::mem",
@@ -888,6 +888,9 @@ fn options_that_change_what_a_command_does_are_asked_about() {
     ] {
         assert!(place.covered(&rules, text), "{text}");
     }
+    // One letter before a colon is a drive on Windows, and its files are outside the session's folders.
+    let drive = "git push origin main:refs/heads/a::b";
+    assert_eq!(place.covered(&rules, drive), !cfg!(windows));
     for text in [
         "git log --output=x",
         "git log --outp=x",
