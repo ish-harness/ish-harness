@@ -2304,7 +2304,7 @@ pub(crate) fn network_or_device_path(path: &str, root: &Path) -> Option<String> 
 /// the real folder reached so far. From the first component that does not exist, the rest is
 /// appended as named (with `..` removing the previous name). A link loop stops the walk; the
 /// rest is appended as named, and opening the result then fails.
-fn resolve_through_links(path: &Path) -> PathBuf {
+pub(crate) fn resolve_through_links(path: &Path) -> PathBuf {
     let resolved = walk_links(path, &mut |_| true);
     // The folders that exist are spelled as the file system spells them (on a file system that
     // ignores case, `resolved` may hold a name written in another case), so the result compares
@@ -2334,7 +2334,7 @@ fn resolve_through_links(path: &Path) -> PathBuf {
 
 /// The network or device path ([`network_or_device_path`]) a link on the way of `path` leads to.
 /// Only the text of the links is read: a link to such a place is not followed.
-fn link_to_network_path(path: &Path, root: &Path) -> Option<String> {
+pub(crate) fn link_to_network_path(path: &Path, root: &Path) -> Option<String> {
     let mut found = None;
     walk_links(path, &mut |target| {
         let text = target.to_string_lossy().replace('/', "\\");

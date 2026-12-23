@@ -3,7 +3,7 @@
 
 Inputs (all Rust-owned or authored once, never per language):
   sdks/c/abi/operations.json                      operation names, ABI version
-  crates/ish-core/schemas/operation-schemas.json  request/response schemas
+  crates/ish-core/schemas/operation-schemas.json  request/response schemas, and the payload schema of each session event kind
   crates/ish-core/schemas/error-codes.json        the error catalogue
   crates/ish-core/schemas/host-callbacks.json     callback kinds, entry points, notices
   sdks/c/abi/facades.json                         handle kinds and classes (v2: which class owns which operation)
@@ -160,6 +160,8 @@ def build() -> dict:
         M.root(name, host["callbacks"][cb]["request_schema"], "response")
     for vname, vschema in value_types["structs"].items():
         M.root(vname, vschema, "response")
+    # The payload of each kind of session event. An event carries it as a JSON object; the types are public, for a caller that reads one.
+    event_payloads = {kind: M.payload(pascal(kind), schema)["name"] for kind, schema in catalog["events"].items()}
 
     if M.positional:
         raise SystemExit("type names the generator would derive from a position; name each with `title` (an inline object or string "
@@ -205,7 +207,7 @@ def build() -> dict:
 
     response_roots = {t["response"] for t in op_types.values() if t["response"]} | {t["response"] for t in entry_types.values() if t["response"]}
     rust_sent = reach(response_roots | {"HostModelRequest", "HostSubagentRequest", "FleetSubagentRequest", "HostPersistenceRequest", "LifecycleRequest", "StorageRequest",
-                                   "SandboxCommand", "SandboxUpload", "SandboxDownload", "SandboxSession"})
+                                   "SandboxCommand", "SandboxUpload", "SandboxDownload", "SandboxSession"} | set(event_payloads.values()))
     for n, t in M.types.items():
         if t["kind"] == "struct":
             t["all_optional"] = n not in rust_sent
@@ -335,10 +337,11 @@ def build() -> dict:
     M.types["AgentStreamAdvanceRequest"]["fields"].append({"key": None, "name": "cancellation", "type": {"k": "cancellation"}, "required": False, "nullable": False,
                                                            "doc": "Cancels the call: only the wait for the event.", "plain": False, "host": {"kind": "cancellation"}})
 
-    # Event codes the schema's payload documentation does not name (runtime.json event_codes): appended to it.
+    # Appended to the schema's payload documentation: the event codes it does not name (runtime.json event_codes) and the payload types.
     codes = " ".join(f"{kind} code `{code}`: {meaning}." for kind, entries in runtime["event_codes"].items() if kind != "description" for code, meaning in entries.items())
     payload = next(f for f in M.types["CoreEvent"]["fields"] if f["name"] == "payload")
-    payload["doc"] = f"{payload['doc']} {codes}"
+    named = ", ".join(f"{kind} {name}" for kind, name in event_payloads.items())
+    payload["doc"] = f"{payload['doc']} {codes} The type of each payload: {named}."
 
     # How every generated SDK renders each data-type member (rules 20, 21; contract-description.md section 13):
     #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one; a member (required
@@ -588,6 +591,7 @@ def build() -> dict:
         "classes": classes,
         "namespaces": namespaces,
         "entries": entries,
+        "event_payloads": event_payloads,
         "notices": host["notices"],
         "errors": error_out,
         "runtime": runtime,

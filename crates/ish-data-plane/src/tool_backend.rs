@@ -385,6 +385,11 @@ pub trait ToolBackend: Send + Sync {
     fn available_to_model(&self) -> bool {
         true
     }
+    /// Why the mode of the session hides the tool now: what the model reads when it calls it
+    /// nevertheless. `None`: the mode does not hide it.
+    fn hidden_by_mode(&self) -> Option<String> {
+        None
+    }
     /// Declares who owns opaque handle resolution for this tool.
     ///
     /// `Core` means ISH resolves portable `$SOURCE_DATA`/`$DATA` references
@@ -422,15 +427,15 @@ pub trait ToolBackend: Send + Sync {
     fn declared_read_only(&self) -> bool {
         self.read_only() && !self.mutates()
     }
-    /// Whether host-side work for multiple invocations may overlap. This is
-    /// separate from logical read-only status: adapters with thread-affine or
-    /// otherwise non-parallel-safe callbacks can opt out. Existing backends
-    /// inherit `read_only` behavior.
-    /// One of ish's own tools: a call may use every spelling of a parameter ish knows
-    /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's or an MCP server's tool gets only the common
-    /// ones.
+    /// One of the tools ish builds itself, so its name says what it does.
     fn own_tool(&self) -> bool {
         false
+    }
+    /// Whether a call may use every spelling of a parameter ish knows
+    /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's function and an MCP server's tool get
+    /// only the common ones.
+    fn takes_every_spelling(&self) -> bool {
+        self.own_tool()
     }
     /// Whether ish gave the tool its name, so that the name tells the tool's kind. An operation an application
     /// mounts under a name of its choice is one of ish's tools ([`own_tool`](Self::own_tool)) without that.
@@ -443,8 +448,23 @@ pub trait ToolBackend: Send + Sync {
     fn host_function(&self) -> Option<bool> {
         None
     }
+    /// Whether host-side work for multiple invocations may overlap. This is
+    /// separate from logical read-only status: adapters with thread-affine or
+    /// otherwise non-parallel-safe callbacks can opt out. Existing backends
+    /// inherit `read_only` behavior.
     fn parallel_safe(&self) -> bool {
         self.read_only()
+    }
+    /// Whether a call hands work to a run the core does not control (a subagent the host runs), so
+    /// that no declaration of this tool says what the call may change.
+    fn hands_off_work(&self) -> bool {
+        false
+    }
+    /// Asked before the application's policy handler sees the arguments of call `call_id`: whether
+    /// the call may still run. One that may not is not put to the handler; the tool refuses it
+    /// when it is called.
+    async fn before_policy(&self, _call_id: &str, _arguments: &serde_json::Value) -> bool {
+        true
     }
     /// The tool that reads what this one stores when its result is cut for the model, under the name the
     /// omission marker gives. An agent that has this tool needs it, whatever its tool list says. `None`: this

@@ -341,6 +341,11 @@ fn unicode_environment(
 
 /// The environment of a `bash` call: [`child_environment`], plus `DEBIAN_FRONTEND`, `GIT_PAGER`
 /// and `PAGER`, which are always set.
+///
+/// Never passed on: `CDPATH`, with which `cd sub` goes elsewhere, and `BASH_ENV`, a file `bash` runs first. git is told
+/// to take no folder for a bare repository unless it is named (`safe.bareRepository`): the settings of one, which any
+/// command can write, name programs git runs. An entry of `PATH` that is empty or not absolute is left out: it finds
+/// programs in whatever folder a command runs in.
 pub fn shell_environment(
     host: &BTreeMap<String, String>,
     isolated: bool,
@@ -351,7 +356,44 @@ pub fn shell_environment(
     env.insert("DEBIAN_FRONTEND".into(), "noninteractive".into());
     env.insert("GIT_PAGER".into(), "cat".into());
     env.insert("PAGER".into(), "cat".into());
+    env.retain(|name, _| {
+        !["CDPATH", "BASH_ENV"]
+            .iter()
+            .any(|dropped| same_variable(name, dropped))
+    });
+    for (name, value) in &mut env {
+        if same_variable(name, "PATH") {
+            keep_absolute_entries(value);
+        }
+    }
+    // After the user's own entries, so that it holds.
+    let count = env
+        .get("GIT_CONFIG_COUNT")
+        .and_then(|count| count.trim().parse::<u16>().ok())
+        .unwrap_or(0);
+    let entry = [("KEY", "safe.bareRepository"), ("VALUE", "explicit")];
+    for (part, value) in entry {
+        env.insert(format!("GIT_CONFIG_{part}_{count}"), value.into());
+    }
+    env.insert(
+        "GIT_CONFIG_COUNT".into(),
+        (u32::from(count) + 1).to_string(),
+    );
     env
+}
+
+fn keep_absolute_entries(path: &mut String) {
+    let entries: Vec<PathBuf> = std::env::split_paths(&*path).collect();
+    if entries.iter().all(|entry| entry.is_absolute()) {
+        return;
+    }
+    let kept = entries.iter().filter(|entry| entry.is_absolute());
+    let kept = std::env::join_paths(kept).ok();
+    // An empty `PATH` is the current folder to a shell.
+    *path = kept
+        .and_then(|kept| kept.into_string().ok())
+        .filter(|kept| !kept.is_empty())
+        .unwrap_or_else(|| if cfg!(windows) { "" } else { "/usr/bin:/bin" }.into());
 }
 
 /// Longest wait for a `git` call of this module; a `git` that does not
@@ -1304,6 +1346,45 @@ mod tests {
             "NO_PROXY",
         ] {
             assert!(!child.contains_key(gone), "{gone} leaked: {child:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_starts_without_files_and_folders_of_others() {
+        let env = host(&[
+            ("CDPATH", "/elsewhere"),
+            ("BASH_ENV", "/x.sh"),
+            ("OTHER", "x"),
+        ]);
+        let shell = shell_environment(&env, true, &[], &[]);
+        assert!(!shell.contains_key("CDPATH") && !shell.contains_key("BASH_ENV"));
+        assert_eq!(shell["OTHER"], "x");
+        for (count, at) in [(None, 0), (Some("2"), 2), (Some("x"), 0)] {
+            let env = host(&[("GIT_CONFIG_COUNT", count.unwrap_or("0"))]);
+            let shell = shell_environment(&env, true, &[], &[]);
+            assert_eq!(shell["GIT_CONFIG_COUNT"], (at + 1).to_string());
+            assert_eq!(
+                shell[&format!("GIT_CONFIG_KEY_{at}")],
+                "safe.bareRepository"
+            );
+            assert_eq!(shell[&format!("GIT_CONFIG_VALUE_{at}")], "explicit");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_finds_no_program_in_the_folder_it_runs_in() {
+        for (path, wanted) in [
+            ("/usr/bin:/a b", "/usr/bin:/a b"),
+            (".:/bin:bin:/usr/bin", "/bin:/usr/bin"),
+            (":/bin", "/bin"),
+            ("/bin:", "/bin"),
+            ("/bin::/x", "/bin:/x"),
+            (".", "/usr/bin:/bin"),
+            ("", "/usr/bin:/bin"),
+        ] {
+            let shell = shell_environment(&host(&[("PATH", path)]), true, &[], &[]);
+            assert_eq!(shell["PATH"], wanted, "{path:?}");
         }
     }
 

@@ -407,12 +407,12 @@ def test_an_async_tool_is_served_in_the_async_form():
 
 
 def session_agent(tool, read_only=True):
-    """An agent whose model calls the async tool `echo` once and then answers with the tool's result."""
+    """An agent whose model calls the async tool `echo` once in each turn and then answers with the tool's result."""
 
     def model(request, chunks):
-        results = ["".join(part["text"] for part in message["content"]) for message in request.messages if message["role"] == "tool"]
-        if results:
-            return types.ModelResponse(content=results[-1])
+        last = request.messages[-1]
+        if last["role"] == "tool":
+            return types.ModelResponse(content="".join(part["text"] for part in last["content"]))
         return types.ModelResponse(tool_calls=[types.ToolCall(id="c", name="echo", arguments={"text": "a"})])
 
     return Agent(tools=[AsyncTool("echo", "Echo", "text: string", tool, read_only=read_only)], model_handler=model)

@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 6.0, with 504 operation names and 504 published request schemas.
+- **C ABI:** version 6.0, with 531 operation names and 531 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -166,7 +166,7 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Open enums | `str` subclass | string union and constants | `type X string` | `readonly struct` | `record` | `struct` over a string | The same wire strings, and unknown values are accepted the same way |
 | Native library file | bundled in the wheel | bundled in the npm package | embedded per-platform Go module, extracted to a cache file | bundled in the NuGet package | extracted from the jar to a cache file | linked into the crate | The same lookup order (`ISH_NATIVE_LIBRARY`, bundled copy, system loader), errors and ABI check |
 | Cleanup without `close` | finalizer | `FinalizationRegistry` | `runtime.AddCleanup` | finalizer | `Cleaner` | `Drop` | Calling `close` gives identical behaviour; only the timing of garbage-collected cleanup differs |
-| Blocking call inside a running event loop | blocks the loop; an async function on that loop that the call cannot end without is refused (`async_handler_in_sync_call`) | blocks the event loop; the same refusal | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
+| Blocking call inside a running event loop | blocks the loop; an async function on that loop that the call cannot end without is refused | blocks the event loop; the same refusal | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The refusal is `async_handler_in_sync_call`; the Rust operation, result and errors are the same |
 | Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
 | Invalid characters in C-string arguments (operation name, error code, library path) | raises Python's `UnicodeEncodeError` | escaped, then refused by Rust | refused by Rust | refused by Rust | refused by Rust | not representable | Invalid characters in JSON text are refused by Rust in all six |
 | Async results from blocking handlers | awaitables | real `Promise`s only | cannot compile | cannot compile | cannot compile | cannot compile | Refused through Rust's `async_handler_in_sync_call` error |

@@ -662,6 +662,7 @@ jobs:
           python3 sdks/conformance/check_no_deprecated.py
           python3 sdks/conformance/check_portable_abi_parity.py
           python3 sdks/conformance/check_operation_coverage.py
+          python3 sdks/conformance/check_pending_items.py
           python3 sdks/conformance/check_sdk_ops_generated.py
           python3 sdks/conformance/check_sdk_size_budget.py
           python3 sdks/generator/check_generated.py

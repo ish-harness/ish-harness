@@ -510,6 +510,11 @@ Agent: public CompletableFuture<AgentSession> startSessionAsync()
 Agent: public CompletableFuture<AgentSession> startSessionAsync(SessionStartRequest options)
 Agent: public CompletableFuture<AgentStream> streamAsync(String prompt)
 Agent: public CompletableFuture<AgentStream> streamAsync(String prompt, AgentRunRequest options)
+Agent: public CompletableFuture<SessionDeleteResponse> deleteSessionAsync(String sessionId)
+Agent: public CompletableFuture<SessionListResponse> sessionsAsync()
+Agent: public CompletableFuture<SessionListResponse> sessionsAsync(SessionListRequest options)
+Agent: public CompletableFuture<SessionSearchResponse> searchSessionsAsync(String query)
+Agent: public CompletableFuture<SessionSearchResponse> searchSessionsAsync(String query, SessionSearchRequest options)
 Agent: public CompletableFuture<Void> serveAcpAsync()
 Agent: public CompletableFuture<Void> serveAcpAsync(SessionServeAcpRequest options)
 Agent: public CompletableFuture<Void> validateAsync()
@@ -571,6 +576,11 @@ Agent: public Plan getPlan()
 Agent: public RunSpent getSpent()
 Agent: public Sandbox getSandbox()
 Agent: public SecretMasker getSecretMasker()
+Agent: public SessionDeleteResponse deleteSession(String sessionId)
+Agent: public SessionListResponse sessions()
+Agent: public SessionListResponse sessions(SessionListRequest options)
+Agent: public SessionSearchResponse searchSessions(String query)
+Agent: public SessionSearchResponse searchSessions(String query, SessionSearchRequest options)
 Agent: public Skills getSkills()
 Agent: public String getCatalogFormat()
 Agent: public String getContextDefaultKey()
@@ -1130,46 +1140,132 @@ AgentRunResponse: public String toString()
 AgentRunResponse: public boolean equals(Object other)
 AgentRunResponse: public final class AgentRunResponse
 AgentRunResponse: public int hashCode()
+AgentSession: public AgentSession fork()
+AgentSession: public AgentSession fork(SessionForkRequest options)
 AgentSession: public AgentStream prompt(String text)
 AgentSession: public AgentStream promptParts(List<ContentPart> parts)
+AgentSession: public CheckpointRestored restoreCheckpoint(String checkpointId, RestoreScope restore)
+AgentSession: public CheckpointRestored restoreCheckpoint(String checkpointId, RestoreScope restore, SessionRestoreCheckpointRequest options)
+AgentSession: public CompletableFuture<AgentSession> forkAsync()
+AgentSession: public CompletableFuture<AgentSession> forkAsync(SessionForkRequest options)
 AgentSession: public CompletableFuture<AgentStream> promptAsync(String text)
 AgentSession: public CompletableFuture<AgentStream> promptPartsAsync(List<ContentPart> parts)
+AgentSession: public CompletableFuture<CheckpointRestored> restoreCheckpointAsync(String checkpointId, RestoreScope restore)
+AgentSession: public CompletableFuture<CheckpointRestored> restoreCheckpointAsync(String checkpointId, RestoreScope restore, SessionRestoreCheckpointRequest options)
 AgentSession: public CompletableFuture<ConfigOption> setConfigAsync(String key, Object value)
 AgentSession: public CompletableFuture<List<ConfigOption>> configAsync()
-AgentSession: public CompletableFuture<List<Job>> jobsAsync()
+AgentSession: public CompletableFuture<List<FolderTrust>> trustAsync()
+AgentSession: public CompletableFuture<List<JobInfo>> jobsAsync()
+AgentSession: public CompletableFuture<List<SessionRule>> rulesAsync()
 AgentSession: public CompletableFuture<Object> trajectoryAsync()
 AgentSession: public CompletableFuture<Object> trajectoryAsync(SessionTrajectoryRequest options)
+AgentSession: public CompletableFuture<PlanOutcome> answerPlanAsync(String requestId, PlanDecision decision)
+AgentSession: public CompletableFuture<PlanOutcome> answerPlanAsync(String requestId, PlanDecision decision, SessionAnswerPlanRequest options)
+AgentSession: public CompletableFuture<QuestionOutcome> answerQuestionAsync(String requestId)
+AgentSession: public CompletableFuture<QuestionOutcome> answerQuestionAsync(String requestId, SessionAnswerQuestionRequest options)
+AgentSession: public CompletableFuture<SessionAddFolderResponse> registerFolderAsync(String path)
+AgentSession: public CompletableFuture<SessionChangesResponse> changesAsync()
+AgentSession: public CompletableFuture<SessionChangesResponse> changesAsync(SessionChangesRequest options)
+AgentSession: public CompletableFuture<SessionCheckpointsResponse> checkpointsAsync()
+AgentSession: public CompletableFuture<SessionClearCheckpointFilesResponse> clearCheckpointFilesAsync()
+AgentSession: public CompletableFuture<SessionClearCheckpointFilesResponse> clearCheckpointFilesAsync(SessionClearCheckpointFilesRequest options)
+AgentSession: public CompletableFuture<SessionCompactResponse> compactAsync()
+AgentSession: public CompletableFuture<SessionCompactResponse> compactAsync(SessionCompactRequest options)
 AgentSession: public CompletableFuture<SessionEndJobResponse> endJobAsync(String jobId)
+AgentSession: public CompletableFuture<SessionEnqueueResponse> enqueueAsync(List<ContentPart> parts)
+AgentSession: public CompletableFuture<SessionEnqueueResponse> enqueueAsync(List<ContentPart> parts, SessionEnqueueRequest options)
 AgentSession: public CompletableFuture<SessionEventStream> eventsAsync()
 AgentSession: public CompletableFuture<SessionEventStream> eventsAsync(SessionEventsRequest options)
+AgentSession: public CompletableFuture<SessionHistoryResponse> historyAsync()
+AgentSession: public CompletableFuture<SessionHistoryResponse> historyAsync(SessionHistoryRequest options)
+AgentSession: public CompletableFuture<SessionInfoResponse> infoAsync()
+AgentSession: public CompletableFuture<SessionJobOutputResponse> jobOutputAsync(String jobId)
+AgentSession: public CompletableFuture<SessionJobOutputResponse> jobOutputAsync(String jobId, SessionJobOutputRequest options)
 AgentSession: public CompletableFuture<SessionMode> setModeAsync(SessionMode mode)
+AgentSession: public CompletableFuture<SessionPreviewCheckpointResponse> previewCheckpointAsync(String checkpointId, RestoreScope restore)
+AgentSession: public CompletableFuture<SessionPreviewCheckpointResponse> previewCheckpointAsync(String checkpointId, RestoreScope restore, SessionPreviewCheckpointRequest options)
+AgentSession: public CompletableFuture<SessionQueueResponse> queueAsync()
+AgentSession: public CompletableFuture<SessionRemoveFolderResponse> unregisterFolderAsync(String path)
+AgentSession: public CompletableFuture<SessionResumeQueueResponse> resumeQueueAsync()
+AgentSession: public CompletableFuture<SessionSetTrustResponse> setTrustAsync(String path, TrustDecision decision, String contentHash)
+AgentSession: public CompletableFuture<SessionUpdateQueuedResponse> updateQueuedAsync(String messageId)
+AgentSession: public CompletableFuture<SessionUpdateQueuedResponse> updateQueuedAsync(String messageId, SessionUpdateQueuedRequest options)
+AgentSession: public CompletableFuture<String> setTitleAsync(String title)
 AgentSession: public CompletableFuture<Void> answerPermissionAsync(String requestId, PermissionOptionId optionId)
 AgentSession: public CompletableFuture<Void> cancelAsync()
 AgentSession: public CompletableFuture<Void> closeAsync()
+AgentSession: public CompletableFuture<Void> deleteQueuedAsync(String messageId)
+AgentSession: public CompletableFuture<Void> deleteRuleAsync(String ruleId)
 AgentSession: public ConfigOption setConfig(String key, Object value)
 AgentSession: public List<ConfigOption> config()
-AgentSession: public List<Job> jobs()
+AgentSession: public List<FolderTrust> trust()
+AgentSession: public List<JobInfo> jobs()
+AgentSession: public List<SessionRule> rules()
 AgentSession: public Object trajectory()
 AgentSession: public Object trajectory(SessionTrajectoryRequest options)
+AgentSession: public PlanOutcome answerPlan(String requestId, PlanDecision decision)
+AgentSession: public PlanOutcome answerPlan(String requestId, PlanDecision decision, SessionAnswerPlanRequest options)
+AgentSession: public QuestionOutcome answerQuestion(String requestId)
+AgentSession: public QuestionOutcome answerQuestion(String requestId, SessionAnswerQuestionRequest options)
+AgentSession: public SessionAddFolderResponse registerFolder(String path)
+AgentSession: public SessionChangesResponse changes()
+AgentSession: public SessionChangesResponse changes(SessionChangesRequest options)
+AgentSession: public SessionCheckpointsResponse checkpoints()
+AgentSession: public SessionClearCheckpointFilesResponse clearCheckpointFiles()
+AgentSession: public SessionClearCheckpointFilesResponse clearCheckpointFiles(SessionClearCheckpointFilesRequest options)
+AgentSession: public SessionCompactResponse compact()
+AgentSession: public SessionCompactResponse compact(SessionCompactRequest options)
 AgentSession: public SessionEndJobResponse endJob(String jobId)
+AgentSession: public SessionEnqueueResponse enqueue(List<ContentPart> parts)
+AgentSession: public SessionEnqueueResponse enqueue(List<ContentPart> parts, SessionEnqueueRequest options)
 AgentSession: public SessionEventStream events()
 AgentSession: public SessionEventStream events(SessionEventsRequest options)
+AgentSession: public SessionHistoryResponse history()
+AgentSession: public SessionHistoryResponse history(SessionHistoryRequest options)
+AgentSession: public SessionInfoResponse info()
+AgentSession: public SessionJobOutputResponse jobOutput(String jobId)
+AgentSession: public SessionJobOutputResponse jobOutput(String jobId, SessionJobOutputRequest options)
 AgentSession: public SessionMode setMode(SessionMode mode)
+AgentSession: public SessionPreviewCheckpointResponse previewCheckpoint(String checkpointId, RestoreScope restore)
+AgentSession: public SessionPreviewCheckpointResponse previewCheckpoint(String checkpointId, RestoreScope restore, SessionPreviewCheckpointRequest options)
+AgentSession: public SessionQueueResponse queue()
+AgentSession: public SessionRemoveFolderResponse unregisterFolder(String path)
+AgentSession: public SessionResumeQueueResponse resumeQueue()
+AgentSession: public SessionSetTrustResponse setTrust(String path, TrustDecision decision, String contentHash)
+AgentSession: public SessionUpdateQueuedResponse updateQueued(String messageId)
+AgentSession: public SessionUpdateQueuedResponse updateQueued(String messageId, SessionUpdateQueuedRequest options)
 AgentSession: public String handleId()
 AgentSession: public String id()
+AgentSession: public String setTitle(String title)
 AgentSession: public final class AgentSession implements AutoCloseable, HandleOwner
 AgentSession: public void answerPermission(String requestId, PermissionOptionId optionId)
 AgentSession: public void cancel()
 AgentSession: public void close()
+AgentSession: public void deleteQueued(String messageId)
+AgentSession: public void deleteRule(String ruleId)
+AgentSessionOptions: public AgentSessionOptions withAdditionalFolders(List<String> value)
+AgentSessionOptions: public AgentSessionOptions withAnswerTimeoutSeconds(Double value)
+AgentSessionOptions: public AgentSessionOptions withAnswerTimeoutSeconds(double value)
+AgentSessionOptions: public AgentSessionOptions withCommands(Boolean value)
+AgentSessionOptions: public AgentSessionOptions withCommands(boolean value)
 AgentSessionOptions: public AgentSessionOptions withCwd(String value)
 AgentSessionOptions: public AgentSessionOptions withInteractive(Boolean value)
 AgentSessionOptions: public AgentSessionOptions withInteractive(boolean value)
 AgentSessionOptions: public AgentSessionOptions withMcpServers(List<McpServerSpec> value)
 AgentSessionOptions: public AgentSessionOptions withMode(SessionMode value)
 AgentSessionOptions: public AgentSessionOptions withMode(String value)
+AgentSessionOptions: public AgentSessionOptions withSandbox(SandboxMode value)
+AgentSessionOptions: public AgentSessionOptions withSandbox(String value)
+AgentSessionOptions: public AgentSessionOptions withSettingsFiles(Boolean value)
+AgentSessionOptions: public AgentSessionOptions withSettingsFiles(boolean value)
 AgentSessionOptions: public AgentSessionOptions()
+AgentSessionOptions: public Boolean getCommands()
 AgentSessionOptions: public Boolean getInteractive()
+AgentSessionOptions: public Boolean getSettingsFiles()
+AgentSessionOptions: public Double getAnswerTimeoutSeconds()
 AgentSessionOptions: public List<McpServerSpec> getMcpServers()
+AgentSessionOptions: public List<String> getAdditionalFolders()
+AgentSessionOptions: public SandboxMode getSandbox()
 AgentSessionOptions: public SessionMode getMode()
 AgentSessionOptions: public String getCwd()
 AgentSessionOptions: public String toString()
@@ -2163,6 +2259,12 @@ ApprovalSnapshotPrepareResponse: public String toString()
 ApprovalSnapshotPrepareResponse: public boolean equals(Object other)
 ApprovalSnapshotPrepareResponse: public final class ApprovalSnapshotPrepareResponse
 ApprovalSnapshotPrepareResponse: public int hashCode()
+ApprovedPlanMode: public ApprovedPlanMode(String value)
+ApprovedPlanMode: public record ApprovedPlanMode
+ApprovedPlanMode: public static ApprovedPlanMode of(String text)
+ApprovedPlanMode: public static final ApprovedPlanMode ASK
+ApprovedPlanMode: public static final ApprovedPlanMode AUTO
+ApprovedPlanMode: record-component ApprovedPlanMode: String value
 ArgumentKind: public ArgumentKind(String value)
 ArgumentKind: public record ArgumentKind
 ArgumentKind: public static ArgumentKind of(String text)
@@ -2180,6 +2282,62 @@ ArgumentSlot: public static final ArgumentSlot PERSISTENCE_HANDLE
 ArgumentSlot: public static final ArgumentSlot RESOLVE
 ArgumentSlot: public static final ArgumentSlot STORE
 ArgumentSlot: record-component ArgumentSlot: String value
+AskedFile: public AskedFile withCovered(Boolean value)
+AskedFile: public AskedFile withCovered(boolean value)
+AskedFile: public AskedFile withPath(String value)
+AskedFile: public AskedFile()
+AskedFile: public Boolean getCovered()
+AskedFile: public String getPath()
+AskedFile: public String toString()
+AskedFile: public boolean equals(Object other)
+AskedFile: public final class AskedFile
+AskedFile: public int hashCode()
+AskedHook: public AskedHook withCommand(List<String> value)
+AskedHook: public AskedHook withEvent(HookEvent value)
+AskedHook: public AskedHook withEvent(String value)
+AskedHook: public AskedHook()
+AskedHook: public HookEvent getEvent()
+AskedHook: public List<String> getCommand()
+AskedHook: public String toString()
+AskedHook: public boolean equals(Object other)
+AskedHook: public final class AskedHook
+AskedHook: public int hashCode()
+AskedMcpServer: public AskedMcpServer withCommand(List<String> value)
+AskedMcpServer: public AskedMcpServer withEnvFrom(List<String> value)
+AskedMcpServer: public AskedMcpServer withHeadersFrom(List<String> value)
+AskedMcpServer: public AskedMcpServer withName(String value)
+AskedMcpServer: public AskedMcpServer withTransport(AskedMcpTransport value)
+AskedMcpServer: public AskedMcpServer withTransport(String value)
+AskedMcpServer: public AskedMcpServer withUrl(String value)
+AskedMcpServer: public AskedMcpServer()
+AskedMcpServer: public AskedMcpTransport getTransport()
+AskedMcpServer: public List<String> getCommand()
+AskedMcpServer: public List<String> getEnvFrom()
+AskedMcpServer: public List<String> getHeadersFrom()
+AskedMcpServer: public String getName()
+AskedMcpServer: public String getUrl()
+AskedMcpServer: public String toString()
+AskedMcpServer: public boolean equals(Object other)
+AskedMcpServer: public final class AskedMcpServer
+AskedMcpServer: public int hashCode()
+AskedMcpTransport: public AskedMcpTransport(String value)
+AskedMcpTransport: public record AskedMcpTransport
+AskedMcpTransport: public static AskedMcpTransport of(String text)
+AskedMcpTransport: public static final AskedMcpTransport HTTP
+AskedMcpTransport: public static final AskedMcpTransport SSE
+AskedMcpTransport: public static final AskedMcpTransport STDIO
+AskedMcpTransport: record-component AskedMcpTransport: String value
+AskedSandbox: public AskedSandbox withAsk(SandboxMode value)
+AskedSandbox: public AskedSandbox withAsk(String value)
+AskedSandbox: public AskedSandbox withAuto(SandboxMode value)
+AskedSandbox: public AskedSandbox withAuto(String value)
+AskedSandbox: public AskedSandbox()
+AskedSandbox: public SandboxMode getAsk()
+AskedSandbox: public SandboxMode getAuto()
+AskedSandbox: public String toString()
+AskedSandbox: public boolean equals(Object other)
+AskedSandbox: public final class AskedSandbox
+AskedSandbox: public int hashCode()
 AsyncFleetCancelRequest: public AsyncFleetCancelRequest withJobId(String value)
 AsyncFleetCancelRequest: public AsyncFleetCancelRequest()
 AsyncFleetCancelRequest: public String getJobId()
@@ -2810,6 +2968,13 @@ AuthRequiredDetails: public int hashCode()
 AuthRequiredError: public AuthRequiredDetails getDetails()
 AuthRequiredError: public AuthRequiredError(String message, AuthRequiredDetails details)
 AuthRequiredError: public final class AuthRequiredError extends IshError
+AvailableCommands: public AvailableCommands withCommands(List<SessionCommand> value)
+AvailableCommands: public AvailableCommands()
+AvailableCommands: public List<SessionCommand> getCommands()
+AvailableCommands: public String toString()
+AvailableCommands: public boolean equals(Object other)
+AvailableCommands: public final class AvailableCommands
+AvailableCommands: public int hashCode()
 BlackboardAction: public BlackboardAction(String value)
 BlackboardAction: public record BlackboardAction
 BlackboardAction: public static BlackboardAction of(String text)
@@ -3163,6 +3328,64 @@ CatalogKind: public static final CatalogKind PROMPTS
 CatalogKind: public static final CatalogKind RESOURCES
 CatalogKind: public static final CatalogKind TOOLS
 CatalogKind: record-component CatalogKind: String value
+ChangeAttribution: public ChangeAttribution(String value)
+ChangeAttribution: public record ChangeAttribution
+ChangeAttribution: public static ChangeAttribution of(String text)
+ChangeAttribution: public static final ChangeAttribution COMMAND
+ChangeAttribution: public static final ChangeAttribution MIXED
+ChangeAttribution: public static final ChangeAttribution TOOL
+ChangeAttribution: record-component ChangeAttribution: String value
+ChangeStatus: public ChangeStatus(String value)
+ChangeStatus: public record ChangeStatus
+ChangeStatus: public static ChangeStatus of(String text)
+ChangeStatus: public static final ChangeStatus ADDED
+ChangeStatus: public static final ChangeStatus DELETED
+ChangeStatus: public static final ChangeStatus MODIFIED
+ChangeStatus: record-component ChangeStatus: String value
+ChangedFile: public Boolean getBinary()
+ChangedFile: public Boolean getCertain()
+ChangedFile: public Boolean getCurrent()
+ChangedFile: public ChangeAttribution getAttribution()
+ChangedFile: public ChangeStatus getStatus()
+ChangedFile: public ChangedFile withAdditions(Long value)
+ChangedFile: public ChangedFile withAdditions(long value)
+ChangedFile: public ChangedFile withAttribution(ChangeAttribution value)
+ChangedFile: public ChangedFile withAttribution(String value)
+ChangedFile: public ChangedFile withBinary(Boolean value)
+ChangedFile: public ChangedFile withBinary(boolean value)
+ChangedFile: public ChangedFile withCertain(Boolean value)
+ChangedFile: public ChangedFile withCertain(boolean value)
+ChangedFile: public ChangedFile withCurrent(Boolean value)
+ChangedFile: public ChangedFile withCurrent(boolean value)
+ChangedFile: public ChangedFile withDeletions(Long value)
+ChangedFile: public ChangedFile withDeletions(long value)
+ChangedFile: public ChangedFile withDiff(String value)
+ChangedFile: public ChangedFile withDiffOmitted(DiffOmitted value)
+ChangedFile: public ChangedFile withDiffOmitted(String value)
+ChangedFile: public ChangedFile withFolder(String value)
+ChangedFile: public ChangedFile withPath(String value)
+ChangedFile: public ChangedFile withStatus(ChangeStatus value)
+ChangedFile: public ChangedFile withStatus(String value)
+ChangedFile: public ChangedFile()
+ChangedFile: public DiffOmitted getDiffOmitted()
+ChangedFile: public Long getAdditions()
+ChangedFile: public Long getDeletions()
+ChangedFile: public String getDiff()
+ChangedFile: public String getFolder()
+ChangedFile: public String getPath()
+ChangedFile: public String toString()
+ChangedFile: public boolean equals(Object other)
+ChangedFile: public final class ChangedFile
+ChangedFile: public int hashCode()
+ChangesSince: public ChangesSince withCheckpointId(String value)
+ChangesSince: public ChangesSince withCreatedAt(String value)
+ChangesSince: public ChangesSince()
+ChangesSince: public String getCheckpointId()
+ChangesSince: public String getCreatedAt()
+ChangesSince: public String toString()
+ChangesSince: public boolean equals(Object other)
+ChangesSince: public final class ChangesSince
+ChangesSince: public int hashCode()
 ChatMessage: public ChatMessage withContent(List<ContentPart> value)
 ChatMessage: public ChatMessage withName(String value)
 ChatMessage: public ChatMessage withRole(String value)
@@ -3178,6 +3401,29 @@ ChatMessage: public String toString()
 ChatMessage: public boolean equals(Object other)
 ChatMessage: public final class ChatMessage
 ChatMessage: public int hashCode()
+CheckpointCreated: public CheckpointCreated withCheckpointId(String value)
+CheckpointCreated: public CheckpointCreated withFiles(RecordedFiles value)
+CheckpointCreated: public CheckpointCreated withFiles(String value)
+CheckpointCreated: public CheckpointCreated withNotRecorded(List<PathReason> value)
+CheckpointCreated: public CheckpointCreated withNumber(Long value)
+CheckpointCreated: public CheckpointCreated withNumber(long value)
+CheckpointCreated: public CheckpointCreated withReason(RecordReason value)
+CheckpointCreated: public CheckpointCreated withReason(String value)
+CheckpointCreated: public CheckpointCreated withSource(CheckpointSource value)
+CheckpointCreated: public CheckpointCreated withSource(String value)
+CheckpointCreated: public CheckpointCreated withTurnId(String value)
+CheckpointCreated: public CheckpointCreated()
+CheckpointCreated: public CheckpointSource getSource()
+CheckpointCreated: public List<PathReason> getNotRecorded()
+CheckpointCreated: public Long getNumber()
+CheckpointCreated: public RecordReason getReason()
+CheckpointCreated: public RecordedFiles getFiles()
+CheckpointCreated: public String getCheckpointId()
+CheckpointCreated: public String getTurnId()
+CheckpointCreated: public String toString()
+CheckpointCreated: public boolean equals(Object other)
+CheckpointCreated: public final class CheckpointCreated
+CheckpointCreated: public int hashCode()
 CheckpointDetails: public CheckpointDetails withKind(String value)
 CheckpointDetails: public CheckpointDetails withMessage(String value)
 CheckpointDetails: public CheckpointDetails withReason(String value)
@@ -3192,6 +3438,42 @@ CheckpointDetails: public int hashCode()
 CheckpointError: public CheckpointDetails getDetails()
 CheckpointError: public CheckpointError(String message, CheckpointDetails details)
 CheckpointError: public final class CheckpointError extends IshError
+CheckpointRestored: public Boolean getHeadMoved()
+CheckpointRestored: public CheckpointRestored withCheckpointId(String value)
+CheckpointRestored: public CheckpointRestored withConversation(RestoredConversation value)
+CheckpointRestored: public CheckpointRestored withFiles(RestoredFiles value)
+CheckpointRestored: public CheckpointRestored withHeadMoved(Boolean value)
+CheckpointRestored: public CheckpointRestored withHeadMoved(boolean value)
+CheckpointRestored: public CheckpointRestored withRestore(RestoreScope value)
+CheckpointRestored: public CheckpointRestored withRestore(String value)
+CheckpointRestored: public CheckpointRestored withUndoCheckpointId(String value)
+CheckpointRestored: public CheckpointRestored()
+CheckpointRestored: public RestoreScope getRestore()
+CheckpointRestored: public RestoredConversation getConversation()
+CheckpointRestored: public RestoredFiles getFiles()
+CheckpointRestored: public String getCheckpointId()
+CheckpointRestored: public String getUndoCheckpointId()
+CheckpointRestored: public String toString()
+CheckpointRestored: public boolean equals(Object other)
+CheckpointRestored: public final class CheckpointRestored
+CheckpointRestored: public int hashCode()
+CheckpointSource: public CheckpointSource(String value)
+CheckpointSource: public record CheckpointSource
+CheckpointSource: public static CheckpointSource of(String text)
+CheckpointSource: public static final CheckpointSource RESTORE
+CheckpointSource: public static final CheckpointSource TURN
+CheckpointSource: record-component CheckpointSource: String value
+CheckpointsChanged: public CheckpointsChanged withClearedThrough(Long value)
+CheckpointsChanged: public CheckpointsChanged withClearedThrough(long value)
+CheckpointsChanged: public CheckpointsChanged withFreedBytes(Long value)
+CheckpointsChanged: public CheckpointsChanged withFreedBytes(long value)
+CheckpointsChanged: public CheckpointsChanged()
+CheckpointsChanged: public Long getClearedThrough()
+CheckpointsChanged: public Long getFreedBytes()
+CheckpointsChanged: public String toString()
+CheckpointsChanged: public boolean equals(Object other)
+CheckpointsChanged: public final class CheckpointsChanged
+CheckpointsChanged: public int hashCode()
 ChunkRefusedDetails: public ChunkRefusedDetails withReason(String value)
 ChunkRefusedDetails: public ChunkRefusedDetails withStatus(Long value)
 ChunkRefusedDetails: public ChunkRefusedDetails withStatus(long value)
@@ -3228,6 +3510,82 @@ CodeEvaluator: public static CompletableFuture<String> evalAsync(String code)
 CodeEvaluator: public static String eval(String code)
 CodecError: public CodecError(String message)
 CodecError: public final class CodecError extends IshError
+CommandRules: public CommandRules(String value)
+CommandRules: public record CommandRules
+CommandRules: public static CommandRules of(String text)
+CommandRules: public static final CommandRules ASKED
+CommandRules: public static final CommandRules MATCHED
+CommandRules: record-component CommandRules: String value
+CompactStatus: public CompactStatus(String value)
+CompactStatus: public record CompactStatus
+CompactStatus: public static CompactStatus of(String text)
+CompactStatus: public static final CompactStatus CANCELLED
+CompactStatus: public static final CompactStatus COMPLETED
+CompactStatus: public static final CompactStatus FAILED
+CompactStatus: record-component CompactStatus: String value
+CompactionEnded: public CompactStatus getStatus()
+CompactionEnded: public CompactionEnded withArchive(String value)
+CompactionEnded: public CompactionEnded withCompactionId(String value)
+CompactionEnded: public CompactionEnded withContextUsed(Long value)
+CompactionEnded: public CompactionEnded withContextUsed(long value)
+CompactionEnded: public CompactionEnded withContextUsedBefore(Long value)
+CompactionEnded: public CompactionEnded withContextUsedBefore(long value)
+CompactionEnded: public CompactionEnded withError(String value)
+CompactionEnded: public CompactionEnded withKeptMessages(Long value)
+CompactionEnded: public CompactionEnded withKeptMessages(long value)
+CompactionEnded: public CompactionEnded withKind(CompactionKind value)
+CompactionEnded: public CompactionEnded withKind(String value)
+CompactionEnded: public CompactionEnded withMessagesAfter(Long value)
+CompactionEnded: public CompactionEnded withMessagesAfter(long value)
+CompactionEnded: public CompactionEnded withMessagesBefore(Long value)
+CompactionEnded: public CompactionEnded withMessagesBefore(long value)
+CompactionEnded: public CompactionEnded withRemovedMessages(Long value)
+CompactionEnded: public CompactionEnded withRemovedMessages(long value)
+CompactionEnded: public CompactionEnded withStatus(CompactStatus value)
+CompactionEnded: public CompactionEnded withStatus(String value)
+CompactionEnded: public CompactionEnded withSummary(String value)
+CompactionEnded: public CompactionEnded withSummaryCalls(Long value)
+CompactionEnded: public CompactionEnded withSummaryCalls(long value)
+CompactionEnded: public CompactionEnded()
+CompactionEnded: public CompactionKind getKind()
+CompactionEnded: public Long getContextUsed()
+CompactionEnded: public Long getContextUsedBefore()
+CompactionEnded: public Long getKeptMessages()
+CompactionEnded: public Long getMessagesAfter()
+CompactionEnded: public Long getMessagesBefore()
+CompactionEnded: public Long getRemovedMessages()
+CompactionEnded: public Long getSummaryCalls()
+CompactionEnded: public String getArchive()
+CompactionEnded: public String getCompactionId()
+CompactionEnded: public String getError()
+CompactionEnded: public String getSummary()
+CompactionEnded: public String toString()
+CompactionEnded: public boolean equals(Object other)
+CompactionEnded: public final class CompactionEnded
+CompactionEnded: public int hashCode()
+CompactionKind: public CompactionKind(String value)
+CompactionKind: public record CompactionKind
+CompactionKind: public static CompactionKind of(String text)
+CompactionKind: public static final CompactionKind CHUNKED
+CompactionKind: public static final CompactionKind DETERMINISTIC
+CompactionKind: public static final CompactionKind SUMMARY
+CompactionKind: record-component CompactionKind: String value
+CompactionStarted: public CompactionStarted withCompactionId(String value)
+CompactionStarted: public CompactionStarted withTrigger(CompactionTrigger value)
+CompactionStarted: public CompactionStarted withTrigger(String value)
+CompactionStarted: public CompactionStarted()
+CompactionStarted: public CompactionTrigger getTrigger()
+CompactionStarted: public String getCompactionId()
+CompactionStarted: public String toString()
+CompactionStarted: public boolean equals(Object other)
+CompactionStarted: public final class CompactionStarted
+CompactionStarted: public int hashCode()
+CompactionTrigger: public CompactionTrigger(String value)
+CompactionTrigger: public record CompactionTrigger
+CompactionTrigger: public static CompactionTrigger of(String text)
+CompactionTrigger: public static final CompactionTrigger AUTOMATIC
+CompactionTrigger: public static final CompactionTrigger REQUESTED
+CompactionTrigger: record-component CompactionTrigger: String value
 CompareOperator: public CompareOperator(String value)
 CompareOperator: public record CompareOperator
 CompareOperator: public static CompareOperator of(String text)
@@ -3323,6 +3681,17 @@ ConditionalEdges: public String toString()
 ConditionalEdges: public boolean equals(Object other)
 ConditionalEdges: public final class ConditionalEdges
 ConditionalEdges: public int hashCode()
+ConfigChanged: public ConfigChanged withKey(String value)
+ConfigChanged: public ConfigChanged withOptions(List<ConfigOption> value)
+ConfigChanged: public ConfigChanged withValue(Object value)
+ConfigChanged: public ConfigChanged()
+ConfigChanged: public List<ConfigOption> getOptions()
+ConfigChanged: public Object getValue()
+ConfigChanged: public String getKey()
+ConfigChanged: public String toString()
+ConfigChanged: public boolean equals(Object other)
+ConfigChanged: public final class ConfigChanged
+ConfigChanged: public int hashCode()
 ConfigOption: public ConfigOption withAllowedValues(List<Object> value)
 ConfigOption: public ConfigOption withCategory(String value)
 ConfigOption: public ConfigOption withDescription(String value)
@@ -3350,6 +3719,26 @@ ConfigValueType: public static final ConfigValueType BOOL
 ConfigValueType: public static final ConfigValueType ENUM
 ConfigValueType: public static final ConfigValueType STRING
 ConfigValueType: record-component ConfigValueType: String value
+ConfinementBackend: public ConfinementBackend(String value)
+ConfinementBackend: public record ConfinementBackend
+ConfinementBackend: public static ConfinementBackend of(String text)
+ConfinementBackend: public static final ConfinementBackend LANDLOCK
+ConfinementBackend: public static final ConfinementBackend NONE
+ConfinementBackend: public static final ConfinementBackend SEATBELT
+ConfinementBackend: record-component ConfinementBackend: String value
+ConflictDetails: public ConflictDetails withOwnerPid(Long value)
+ConflictDetails: public ConflictDetails withOwnerPid(long value)
+ConflictDetails: public ConflictDetails withSessionId(String value)
+ConflictDetails: public ConflictDetails()
+ConflictDetails: public Long getOwnerPid()
+ConflictDetails: public String getSessionId()
+ConflictDetails: public String toString()
+ConflictDetails: public boolean equals(Object other)
+ConflictDetails: public final class ConflictDetails
+ConflictDetails: public int hashCode()
+ConflictError: public ConflictDetails getDetails()
+ConflictError: public ConflictError(String message, ConflictDetails details)
+ConflictError: public final class ConflictError extends IshError
 ConnectionMode: public ConnectionMode(String value)
 ConnectionMode: public record ConnectionMode
 ConnectionMode: public static ConnectionMode of(String text)
@@ -4509,20 +4898,37 @@ CoreEventKind: public static CoreEventKind of(String text)
 CoreEventKind: public static final CoreEventKind AVAILABLE_COMMANDS
 CoreEventKind: public static final CoreEventKind BACKGROUND_JOB_ENDED
 CoreEventKind: public static final CoreEventKind BACKGROUND_JOB_STARTED
+CoreEventKind: public static final CoreEventKind CHECKPOINTS_CHANGED
+CoreEventKind: public static final CoreEventKind CHECKPOINT_CREATED
+CoreEventKind: public static final CoreEventKind CHECKPOINT_RESTORED
 CoreEventKind: public static final CoreEventKind COMPACTION
+CoreEventKind: public static final CoreEventKind COMPACTION_STARTED
 CoreEventKind: public static final CoreEventKind CONFIG_CHANGED
 CoreEventKind: public static final CoreEventKind ERROR
+CoreEventKind: public static final CoreEventKind FILES_CHANGED
+CoreEventKind: public static final CoreEventKind FOLDERS_CHANGED
+CoreEventKind: public static final CoreEventKind HOOK_RUN
 CoreEventKind: public static final CoreEventKind MODE_CHANGED
 CoreEventKind: public static final CoreEventKind PERMISSION_REQUESTED
 CoreEventKind: public static final CoreEventKind PERMISSION_RESOLVED
 CoreEventKind: public static final CoreEventKind PLAN
+CoreEventKind: public static final CoreEventKind PLAN_PRESENTED
+CoreEventKind: public static final CoreEventKind PLAN_RESOLVED
+CoreEventKind: public static final CoreEventKind QUESTION_REQUESTED
+CoreEventKind: public static final CoreEventKind QUESTION_RESOLVED
+CoreEventKind: public static final CoreEventKind QUEUE_CHANGED
+CoreEventKind: public static final CoreEventKind RULES_CHANGED
+CoreEventKind: public static final CoreEventKind SANDBOX_STATE
 CoreEventKind: public static final CoreEventKind SESSION_CLOSED
+CoreEventKind: public static final CoreEventKind SESSION_FORKED
+CoreEventKind: public static final CoreEventKind SESSION_INFO_CHANGED
 CoreEventKind: public static final CoreEventKind STREAM_RETRY
 CoreEventKind: public static final CoreEventKind THOUGHT
 CoreEventKind: public static final CoreEventKind TOKEN
 CoreEventKind: public static final CoreEventKind TOOL_END
 CoreEventKind: public static final CoreEventKind TOOL_START
 CoreEventKind: public static final CoreEventKind TOOL_UPDATE
+CoreEventKind: public static final CoreEventKind TRUST_CHANGED
 CoreEventKind: public static final CoreEventKind TURN_END
 CoreEventKind: public static final CoreEventKind TURN_START
 CoreEventKind: public static final CoreEventKind USAGE
@@ -5357,6 +5763,12 @@ DelegationState: public String toString()
 DelegationState: public boolean equals(Object other)
 DelegationState: public final class DelegationState
 DelegationState: public int hashCode()
+DeliveredAs: public DeliveredAs(String value)
+DeliveredAs: public record DeliveredAs
+DeliveredAs: public static DeliveredAs of(String text)
+DeliveredAs: public static final DeliveredAs PROMPT
+DeliveredAs: public static final DeliveredAs STEER
+DeliveredAs: record-component DeliveredAs: String value
 DeliveryGap: public DeliveryGap withFirstMissingSequence(Long value)
 DeliveryGap: public DeliveryGap withFirstMissingSequence(long value)
 DeliveryGap: public DeliveryGap withGapCount(Long value)
@@ -5390,6 +5802,13 @@ Diagnostic: public String toString()
 Diagnostic: public boolean equals(Object other)
 Diagnostic: public final class Diagnostic
 Diagnostic: public int hashCode()
+DiffOmitted: public DiffOmitted(String value)
+DiffOmitted: public record DiffOmitted
+DiffOmitted: public static DiffOmitted of(String text)
+DiffOmitted: public static final DiffOmitted BINARY
+DiffOmitted: public static final DiffOmitted CLEARED
+DiffOmitted: public static final DiffOmitted TOO_LARGE
+DiffOmitted: record-component DiffOmitted: String value
 DocumentIndex: public CompletableFuture<DocumentIndexStatsResponse> statsAsync()
 DocumentIndex: public CompletableFuture<String> compareAsync(List<DocumentQuery> queries)
 DocumentIndex: public CompletableFuture<String> compareAsync(List<DocumentQuery> queries, DocumentIndexCompareRequest options)
@@ -5614,6 +6033,12 @@ DurableStepOptions: public String toString()
 DurableStepOptions: public boolean equals(Object other)
 DurableStepOptions: public final class DurableStepOptions
 DurableStepOptions: public int hashCode()
+EnqueuedState: public EnqueuedState(String value)
+EnqueuedState: public record EnqueuedState
+EnqueuedState: public static EnqueuedState of(String text)
+EnqueuedState: public static final EnqueuedState STARTED
+EnqueuedState: public static final EnqueuedState WAITING
+EnqueuedState: record-component EnqueuedState: String value
 EntityType: public EntityType(String value)
 EntityType: public record EntityType
 EntityType: public static EntityType of(String text)
@@ -5659,6 +6084,21 @@ EnvironmentFingerprint: public String toString()
 EnvironmentFingerprint: public boolean equals(Object other)
 EnvironmentFingerprint: public final class EnvironmentFingerprint
 EnvironmentFingerprint: public int hashCode()
+ErrorReport: public ErrorReport withCode(String value)
+ErrorReport: public ErrorReport withDetails(Object value)
+ErrorReport: public ErrorReport withMessage(String value)
+ErrorReport: public ErrorReport withServer(String value)
+ErrorReport: public ErrorReport withTool(String value)
+ErrorReport: public ErrorReport()
+ErrorReport: public Object getDetails()
+ErrorReport: public String getCode()
+ErrorReport: public String getMessage()
+ErrorReport: public String getServer()
+ErrorReport: public String getTool()
+ErrorReport: public String toString()
+ErrorReport: public boolean equals(Object other)
+ErrorReport: public final class ErrorReport
+ErrorReport: public int hashCode()
 EvalAggregate: public Double getAccuracyPct()
 EvalAggregate: public Double getAvgDurationMs()
 EvalAggregate: public Double getTotalCostUsd()
@@ -7157,6 +7597,30 @@ ExecutorSupport: public final class ExecutorSupport
 ExecutorSupport: public int hashCode()
 FeatureDisabledError: public FeatureDisabledError(String message)
 FeatureDisabledError: public final class FeatureDisabledError extends IshError
+FileChange: public ChangeAttribution getAttribution()
+FileChange: public ChangeStatus getStatus()
+FileChange: public FileChange withAttribution(ChangeAttribution value)
+FileChange: public FileChange withAttribution(String value)
+FileChange: public FileChange withPath(String value)
+FileChange: public FileChange withStatus(ChangeStatus value)
+FileChange: public FileChange withStatus(String value)
+FileChange: public FileChange()
+FileChange: public String getPath()
+FileChange: public String toString()
+FileChange: public boolean equals(Object other)
+FileChange: public final class FileChange
+FileChange: public int hashCode()
+FileDiff: public FileDiff withNewText(String value)
+FileDiff: public FileDiff withOldText(String value)
+FileDiff: public FileDiff withPath(String value)
+FileDiff: public FileDiff()
+FileDiff: public String getNewText()
+FileDiff: public String getOldText()
+FileDiff: public String getPath()
+FileDiff: public String toString()
+FileDiff: public boolean equals(Object other)
+FileDiff: public final class FileDiff
+FileDiff: public int hashCode()
 FileEdit: public FileEdit withNewString(String value)
 FileEdit: public FileEdit withOldString(String value)
 FileEdit: public FileEdit()
@@ -7176,6 +7640,25 @@ FileNotFoundDetails: public int hashCode()
 FileNotFoundError: public FileNotFoundDetails getDetails()
 FileNotFoundError: public FileNotFoundError(String message, FileNotFoundDetails details)
 FileNotFoundError: public final class FileNotFoundError extends IshError
+FilesChanged: public Boolean getTruncated()
+FilesChanged: public FilesChanged withFiles(List<FileChange> value)
+FilesChanged: public FilesChanged withTruncated(Boolean value)
+FilesChanged: public FilesChanged withTruncated(boolean value)
+FilesChanged: public FilesChanged withTurnId(String value)
+FilesChanged: public FilesChanged()
+FilesChanged: public List<FileChange> getFiles()
+FilesChanged: public String getTurnId()
+FilesChanged: public String toString()
+FilesChanged: public boolean equals(Object other)
+FilesChanged: public final class FilesChanged
+FilesChanged: public int hashCode()
+FilesConfinement: public FilesConfinement(String value)
+FilesConfinement: public record FilesConfinement
+FilesConfinement: public static FilesConfinement of(String text)
+FilesConfinement: public static final FilesConfinement ENFORCED
+FilesConfinement: public static final FilesConfinement NOT_ENFORCED
+FilesConfinement: public static final FilesConfinement OFF
+FilesConfinement: record-component FilesConfinement: String value
 Fleet: public AsyncFleetCancelResponse cancel(String jobId)
 Fleet: public AsyncFleetDrainResponse drain()
 Fleet: public AsyncFleetDrainResponse drain(AsyncFleetDrainRequest options)
@@ -7218,6 +7701,56 @@ FleetSubagentRequest: public String toString()
 FleetSubagentRequest: public boolean equals(Object other)
 FleetSubagentRequest: public final class FleetSubagentRequest
 FleetSubagentRequest: public int hashCode()
+FolderPresence: public FolderPresence(String value)
+FolderPresence: public record FolderPresence
+FolderPresence: public static FolderPresence of(String text)
+FolderPresence: public static final FolderPresence MISSING
+FolderPresence: public static final FolderPresence PRESENT
+FolderPresence: record-component FolderPresence: String value
+FolderTrust: public FolderTrust withAsks(TrustAsks value)
+FolderTrust: public FolderTrust withContentHash(String value)
+FolderTrust: public FolderTrust withError(String value)
+FolderTrust: public FolderTrust withPath(String value)
+FolderTrust: public FolderTrust withSettingsPath(String value)
+FolderTrust: public FolderTrust withState(String value)
+FolderTrust: public FolderTrust withState(TrustState value)
+FolderTrust: public FolderTrust()
+FolderTrust: public String getContentHash()
+FolderTrust: public String getError()
+FolderTrust: public String getPath()
+FolderTrust: public String getSettingsPath()
+FolderTrust: public String toString()
+FolderTrust: public TrustAsks getAsks()
+FolderTrust: public TrustState getState()
+FolderTrust: public boolean equals(Object other)
+FolderTrust: public final class FolderTrust
+FolderTrust: public int hashCode()
+FoldersChanged: public FoldersChanged withCwd(String value)
+FoldersChanged: public FoldersChanged withExcluded(List<String> value)
+FoldersChanged: public FoldersChanged withFolders(List<WorkspaceFolder> value)
+FoldersChanged: public FoldersChanged()
+FoldersChanged: public List<String> getExcluded()
+FoldersChanged: public List<WorkspaceFolder> getFolders()
+FoldersChanged: public String getCwd()
+FoldersChanged: public String toString()
+FoldersChanged: public boolean equals(Object other)
+FoldersChanged: public final class FoldersChanged
+FoldersChanged: public int hashCode()
+ForbiddenDetails: public Boolean getStored()
+ForbiddenDetails: public ForbiddenDetails withField(String value)
+ForbiddenDetails: public ForbiddenDetails withOption(String value)
+ForbiddenDetails: public ForbiddenDetails withStored(Boolean value)
+ForbiddenDetails: public ForbiddenDetails withStored(boolean value)
+ForbiddenDetails: public ForbiddenDetails()
+ForbiddenDetails: public String getField()
+ForbiddenDetails: public String getOption()
+ForbiddenDetails: public String toString()
+ForbiddenDetails: public boolean equals(Object other)
+ForbiddenDetails: public final class ForbiddenDetails
+ForbiddenDetails: public int hashCode()
+ForbiddenError: public ForbiddenDetails getDetails()
+ForbiddenError: public ForbiddenError(String message, ForbiddenDetails details)
+ForbiddenError: public final class ForbiddenError extends IshError
 FunctionSignature: public FunctionSignature withDoc(String value)
 FunctionSignature: public FunctionSignature withExtra(Map<String, JsonNode> value)
 FunctionSignature: public FunctionSignature withName(String value)
@@ -7503,6 +8036,67 @@ HandlerOperation: public static final HandlerOperation MCP_SERVER_SERVE_STDIO
 HandlerOperation: record-component HandlerOperation: String value
 HandlerTimeoutError: public HandlerTimeoutError(String message)
 HandlerTimeoutError: public final class HandlerTimeoutError extends IshError
+HookEvent: public HookEvent(String value)
+HookEvent: public record HookEvent
+HookEvent: public static HookEvent of(String text)
+HookEvent: public static final HookEvent AFTER_TOOL
+HookEvent: public static final HookEvent BEFORE_TOOL
+HookEvent: public static final HookEvent PROMPT_SUBMIT
+HookEvent: public static final HookEvent SESSION_START
+HookEvent: public static final HookEvent TURN_END
+HookEvent: record-component HookEvent: String value
+HookOutcome: public HookOutcome(String value)
+HookOutcome: public record HookOutcome
+HookOutcome: public static HookOutcome of(String text)
+HookOutcome: public static final HookOutcome BLOCKED
+HookOutcome: public static final HookOutcome CANCELLED
+HookOutcome: public static final HookOutcome FAILED
+HookOutcome: public static final HookOutcome OK
+HookOutcome: public static final HookOutcome TIMED_OUT
+HookOutcome: record-component HookOutcome: String value
+HookRun: public HookEvent getEvent()
+HookRun: public HookOutcome getOutcome()
+HookRun: public HookRun withDurationMs(Long value)
+HookRun: public HookRun withDurationMs(long value)
+HookRun: public HookRun withEvent(HookEvent value)
+HookRun: public HookRun withEvent(String value)
+HookRun: public HookRun withExitCode(Long value)
+HookRun: public HookRun withExitCode(long value)
+HookRun: public HookRun withHookId(String value)
+HookRun: public HookRun withMessage(String value)
+HookRun: public HookRun withOutcome(HookOutcome value)
+HookRun: public HookRun withOutcome(String value)
+HookRun: public HookRun withRunId(String value)
+HookRun: public HookRun withSource(HookSource value)
+HookRun: public HookRun withSource(String value)
+HookRun: public HookRun withState(HookState value)
+HookRun: public HookRun withState(String value)
+HookRun: public HookRun withToolCallId(String value)
+HookRun: public HookRun()
+HookRun: public HookSource getSource()
+HookRun: public HookState getState()
+HookRun: public Long getDurationMs()
+HookRun: public Long getExitCode()
+HookRun: public String getHookId()
+HookRun: public String getMessage()
+HookRun: public String getRunId()
+HookRun: public String getToolCallId()
+HookRun: public String toString()
+HookRun: public boolean equals(Object other)
+HookRun: public final class HookRun
+HookRun: public int hashCode()
+HookSource: public HookSource(String value)
+HookSource: public record HookSource
+HookSource: public static HookSource of(String text)
+HookSource: public static final HookSource PROJECT
+HookSource: public static final HookSource USER
+HookSource: record-component HookSource: String value
+HookState: public HookState(String value)
+HookState: public record HookState
+HookState: public static HookState of(String text)
+HookState: public static final HookState FINISHED
+HookState: public static final HookState STARTED
+HookState: record-component HookState: String value
 HostCallbackFailedDetails: public HostCallbackFailedDetails withMessage(String value)
 HostCallbackFailedDetails: public HostCallbackFailedDetails()
 HostCallbackFailedDetails: public String getMessage()
@@ -8179,6 +8773,21 @@ ImageSettings: public String toString()
 ImageSettings: public boolean equals(Object other)
 ImageSettings: public final class ImageSettings
 ImageSettings: public int hashCode()
+IncompleteRestore: public Boolean getIncludeCommandChanges()
+IncompleteRestore: public IncompleteRestore withCheckpointId(String value)
+IncompleteRestore: public IncompleteRestore withIncludeCommandChanges(Boolean value)
+IncompleteRestore: public IncompleteRestore withIncludeCommandChanges(boolean value)
+IncompleteRestore: public IncompleteRestore withPaths(List<String> value)
+IncompleteRestore: public IncompleteRestore withRestore(RestoreScope value)
+IncompleteRestore: public IncompleteRestore withRestore(String value)
+IncompleteRestore: public IncompleteRestore()
+IncompleteRestore: public List<String> getPaths()
+IncompleteRestore: public RestoreScope getRestore()
+IncompleteRestore: public String getCheckpointId()
+IncompleteRestore: public String toString()
+IncompleteRestore: public boolean equals(Object other)
+IncompleteRestore: public final class IncompleteRestore
+IncompleteRestore: public int hashCode()
 InterruptedDetails: public InterruptedDetails withEvent(Map<String, JsonNode> value)
 InterruptedDetails: public InterruptedDetails withExt(List<JsonNode> value)
 InterruptedDetails: public InterruptedDetails withStopReason(String value)
@@ -8198,12 +8807,15 @@ InvalidArgumentDetails: public InvalidArgumentDetails withExt(List<JsonNode> val
 InvalidArgumentDetails: public InvalidArgumentDetails withIndex(Long value)
 InvalidArgumentDetails: public InvalidArgumentDetails withIndex(long value)
 InvalidArgumentDetails: public InvalidArgumentDetails withKind(String value)
+InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(Long value)
+InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(long value)
 InvalidArgumentDetails: public InvalidArgumentDetails withMessage(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withReason(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withStopReason(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails()
 InvalidArgumentDetails: public List<JsonNode> getExt()
 InvalidArgumentDetails: public Long getIndex()
+InvalidArgumentDetails: public Long getMaxCharacters()
 InvalidArgumentDetails: public Map<String, JsonNode> getEvent()
 InvalidArgumentDetails: public String getKind()
 InvalidArgumentDetails: public String getMessage()
@@ -8253,10 +8865,6 @@ InvalidRequestDetails: public InvalidRequestDetails withMaxMcpServers(Long value
 InvalidRequestDetails: public InvalidRequestDetails withMaxMcpServers(long value)
 InvalidRequestDetails: public InvalidRequestDetails withMaxSessions(Long value)
 InvalidRequestDetails: public InvalidRequestDetails withMaxSessions(long value)
-InvalidRequestDetails: public InvalidRequestDetails withOption(String value)
-InvalidRequestDetails: public InvalidRequestDetails withOwnerPid(Long value)
-InvalidRequestDetails: public InvalidRequestDetails withOwnerPid(long value)
-InvalidRequestDetails: public InvalidRequestDetails withSessionId(String value)
 InvalidRequestDetails: public InvalidRequestDetails withStopReason(String value)
 InvalidRequestDetails: public InvalidRequestDetails withStored(Boolean value)
 InvalidRequestDetails: public InvalidRequestDetails withStored(boolean value)
@@ -8264,12 +8872,9 @@ InvalidRequestDetails: public InvalidRequestDetails()
 InvalidRequestDetails: public List<JsonNode> getExt()
 InvalidRequestDetails: public Long getMaxMcpServers()
 InvalidRequestDetails: public Long getMaxSessions()
-InvalidRequestDetails: public Long getOwnerPid()
 InvalidRequestDetails: public Map<String, JsonNode> getEvent()
 InvalidRequestDetails: public String getField()
 InvalidRequestDetails: public String getKind()
-InvalidRequestDetails: public String getOption()
-InvalidRequestDetails: public String getSessionId()
 InvalidRequestDetails: public String getStopReason()
 InvalidRequestDetails: public String toString()
 InvalidRequestDetails: public boolean equals(Object other)
@@ -8295,6 +8900,18 @@ IshError: public String getCode()
 IshError: public String toString()
 IshError: public String type()
 IshError: public class IshError extends RuntimeException
+ItemNotFoundDetails: public ItemNotFoundDetails withId(String value)
+ItemNotFoundDetails: public ItemNotFoundDetails withKind(String value)
+ItemNotFoundDetails: public ItemNotFoundDetails()
+ItemNotFoundDetails: public String getId()
+ItemNotFoundDetails: public String getKind()
+ItemNotFoundDetails: public String toString()
+ItemNotFoundDetails: public boolean equals(Object other)
+ItemNotFoundDetails: public final class ItemNotFoundDetails
+ItemNotFoundDetails: public int hashCode()
+ItemNotFoundError: public ItemNotFoundDetails getDetails()
+ItemNotFoundError: public ItemNotFoundError(String message, ItemNotFoundDetails details)
+ItemNotFoundError: public final class ItemNotFoundError extends IshError
 Job: public Boolean getUnattributed()
 Job: public Job withCallId(String value)
 Job: public Job withCommand(String value)
@@ -8340,6 +8957,44 @@ JobAction: public static final JobAction CANCEL
 JobAction: public static final JobAction LAUNCH
 JobAction: public static final JobAction RESPOND
 JobAction: record-component JobAction: String value
+JobEnded: public JobEnded withExitCode(Long value)
+JobEnded: public JobEnded withExitCode(long value)
+JobEnded: public JobEnded withJobId(String value)
+JobEnded: public JobEnded withSignal(String value)
+JobEnded: public JobEnded()
+JobEnded: public Long getExitCode()
+JobEnded: public String getJobId()
+JobEnded: public String getSignal()
+JobEnded: public String toString()
+JobEnded: public boolean equals(Object other)
+JobEnded: public final class JobEnded
+JobEnded: public int hashCode()
+JobInfo: public JobInfo withCommand(String value)
+JobInfo: public JobInfo withExitCode(Long value)
+JobInfo: public JobInfo withExitCode(long value)
+JobInfo: public JobInfo withJobId(String value)
+JobInfo: public JobInfo withLogPath(String value)
+JobInfo: public JobInfo withPid(Long value)
+JobInfo: public JobInfo withPid(long value)
+JobInfo: public JobInfo withStartedAt(Long value)
+JobInfo: public JobInfo withStartedAt(long value)
+JobInfo: public JobInfo withState(JobState value)
+JobInfo: public JobInfo withState(String value)
+JobInfo: public JobInfo withTracking(JobTracking value)
+JobInfo: public JobInfo withTracking(String value)
+JobInfo: public JobInfo()
+JobInfo: public JobState getState()
+JobInfo: public JobTracking getTracking()
+JobInfo: public Long getExitCode()
+JobInfo: public Long getPid()
+JobInfo: public Long getStartedAt()
+JobInfo: public String getCommand()
+JobInfo: public String getJobId()
+JobInfo: public String getLogPath()
+JobInfo: public String toString()
+JobInfo: public boolean equals(Object other)
+JobInfo: public final class JobInfo
+JobInfo: public int hashCode()
 JobNotEndedDetails: public JobNotEndedDetails withJobId(String value)
 JobNotEndedDetails: public JobNotEndedDetails()
 JobNotEndedDetails: public String getJobId()
@@ -8360,6 +9015,21 @@ JobNotFoundDetails: public int hashCode()
 JobNotFoundError: public JobNotFoundDetails getDetails()
 JobNotFoundError: public JobNotFoundError(String message, JobNotFoundDetails details)
 JobNotFoundError: public final class JobNotFoundError extends IshError
+JobStarted: public JobStarted withCommand(String value)
+JobStarted: public JobStarted withJobId(String value)
+JobStarted: public JobStarted withPid(Long value)
+JobStarted: public JobStarted withPid(long value)
+JobStarted: public JobStarted withStartedAt(Long value)
+JobStarted: public JobStarted withStartedAt(long value)
+JobStarted: public JobStarted()
+JobStarted: public Long getPid()
+JobStarted: public Long getStartedAt()
+JobStarted: public String getCommand()
+JobStarted: public String getJobId()
+JobStarted: public String toString()
+JobStarted: public boolean equals(Object other)
+JobStarted: public final class JobStarted
+JobStarted: public int hashCode()
 JobState: public JobState(String value)
 JobState: public record JobState
 JobState: public static JobState of(String text)
@@ -8402,6 +9072,37 @@ JsonlCase: public String toString()
 JsonlCase: public boolean equals(Object other)
 JsonlCase: public final class JsonlCase
 JsonlCase: public int hashCode()
+LeftPath: public LeftPath withPath(String value)
+LeftPath: public LeftPath withReason(LeftReason value)
+LeftPath: public LeftPath withReason(String value)
+LeftPath: public LeftPath()
+LeftPath: public LeftReason getReason()
+LeftPath: public String getPath()
+LeftPath: public String toString()
+LeftPath: public boolean equals(Object other)
+LeftPath: public final class LeftPath
+LeftPath: public int hashCode()
+LeftReason: public LeftReason(String value)
+LeftReason: public record LeftReason
+LeftReason: public static LeftReason of(String text)
+LeftReason: public static final LeftReason CLEARED
+LeftReason: public static final LeftReason CONFLICT
+LeftReason: public static final LeftReason DISK_FULL
+LeftReason: public static final LeftReason FOLDER_MISSING
+LeftReason: public static final LeftReason FORKED
+LeftReason: public static final LeftReason GIT_FAILED
+LeftReason: public static final LeftReason IGNORED
+LeftReason: public static final LeftReason INTERRUPTED
+LeftReason: public static final LeftReason NESTED_REPOSITORY
+LeftReason: public static final LeftReason PERMISSION
+LeftReason: public static final LeftReason READ_ONLY
+LeftReason: public static final LeftReason SECRET
+LeftReason: public static final LeftReason SPECIAL_FILE
+LeftReason: public static final LeftReason TOO_LARGE
+LeftReason: public static final LeftReason TOO_MANY_FILES
+LeftReason: public static final LeftReason TOO_SLOW
+LeftReason: public static final LeftReason UNCERTAIN
+LeftReason: record-component LeftReason: String value
 LifecycleContext: public Double getDurationMs()
 LifecycleContext: public EntityType getEntityType()
 LifecycleContext: public LifecycleContext withDurationMs(Double value)
@@ -8508,6 +9209,28 @@ LineSlice: public String toString()
 LineSlice: public boolean equals(Object other)
 LineSlice: public final class LineSlice
 LineSlice: public int hashCode()
+ListedSession: public List<String> getFolders()
+ListedSession: public ListedSession withClosedReason(String value)
+ListedSession: public ListedSession withCreatedAt(String value)
+ListedSession: public ListedSession withCwd(String value)
+ListedSession: public ListedSession withFolders(List<String> value)
+ListedSession: public ListedSession withLastSequence(Long value)
+ListedSession: public ListedSession withLastSequence(long value)
+ListedSession: public ListedSession withSessionId(String value)
+ListedSession: public ListedSession withTitle(String value)
+ListedSession: public ListedSession withUpdatedAt(String value)
+ListedSession: public ListedSession()
+ListedSession: public Long getLastSequence()
+ListedSession: public String getClosedReason()
+ListedSession: public String getCreatedAt()
+ListedSession: public String getCwd()
+ListedSession: public String getSessionId()
+ListedSession: public String getTitle()
+ListedSession: public String getUpdatedAt()
+ListedSession: public String toString()
+ListedSession: public boolean equals(Object other)
+ListedSession: public final class ListedSession
+ListedSession: public int hashCode()
 Mailbox: public Boolean ack(Long seq, String leaseToken)
 Mailbox: public CompletableFuture<Boolean> ackAsync(Long seq, String leaseToken)
 Mailbox: public CompletableFuture<EventsMailboxStatsResponse> statsAsync()
@@ -9605,6 +10328,12 @@ MessageClass: public static final MessageClass DURABLE_MAILBOX_MESSAGES
 MessageClass: public static final MessageClass ORDINARY_NOTIFICATIONS
 MessageClass: public static final MessageClass WORKFLOW_STATE_TRANSITIONS
 MessageClass: record-component MessageClass: String value
+MessageDelivery: public MessageDelivery(String value)
+MessageDelivery: public record MessageDelivery
+MessageDelivery: public static MessageDelivery of(String text)
+MessageDelivery: public static final MessageDelivery QUEUE
+MessageDelivery: public static final MessageDelivery STEER
+MessageDelivery: record-component MessageDelivery: String value
 Metrics: public CompletableFuture<LifecycleObserver> observerAsync()
 Metrics: public CompletableFuture<LifecycleObserver> observerAsync(MetricsObserverRequest options)
 Metrics: public CompletableFuture<MetricsSnapshotResponse> snapshotAsync()
@@ -9732,6 +10461,23 @@ MissingHandleDetails: public int hashCode()
 MissingHandleError: public MissingHandleDetails getDetails()
 MissingHandleError: public MissingHandleError(String message, MissingHandleDetails details)
 MissingHandleError: public final class MissingHandleError extends IshError
+ModeChanged: public ModeChanged withMode(SessionMode value)
+ModeChanged: public ModeChanged withMode(String value)
+ModeChanged: public ModeChanged withReason(ModeReason value)
+ModeChanged: public ModeChanged withReason(String value)
+ModeChanged: public ModeChanged()
+ModeChanged: public ModeReason getReason()
+ModeChanged: public SessionMode getMode()
+ModeChanged: public String toString()
+ModeChanged: public boolean equals(Object other)
+ModeChanged: public final class ModeChanged
+ModeChanged: public int hashCode()
+ModeReason: public ModeReason(String value)
+ModeReason: public record ModeReason
+ModeReason: public static ModeReason of(String text)
+ModeReason: public static final ModeReason PLAN_APPROVED
+ModeReason: public static final ModeReason SET
+ModeReason: record-component ModeReason: String value
 Model: public CompletableFuture<ModelGenerateResponse> generateAsync(String prompt)
 Model: public CompletableFuture<ModelGenerateResponse> generateAsync(String prompt, ModelGenerateRequest options)
 Model: public Double getTimeout()
@@ -10533,6 +11279,14 @@ NativeLibraryDetails: public int hashCode()
 NativeLibraryError: public NativeLibraryDetails getDetails()
 NativeLibraryError: public NativeLibraryError(String message, NativeLibraryDetails details)
 NativeLibraryError: public final class NativeLibraryError extends IshError
+NetworkConfinement: public NetworkConfinement(String value)
+NetworkConfinement: public record NetworkConfinement
+NetworkConfinement: public static NetworkConfinement of(String text)
+NetworkConfinement: public static final NetworkConfinement ALLOWED
+NetworkConfinement: public static final NetworkConfinement ENFORCED
+NetworkConfinement: public static final NetworkConfinement NOT_ENFORCED
+NetworkConfinement: public static final NetworkConfinement OFF
+NetworkConfinement: record-component NetworkConfinement: String value
 NodeKind: public NodeKind(String value)
 NodeKind: public record NodeKind
 NodeKind: public static NodeKind of(String text)
@@ -11149,6 +11903,16 @@ ParameterKind: public static final ParameterKind NAMED
 ParameterKind: public static final ParameterKind POSITIONAL
 ParameterKind: public static final ParameterKind VARIADIC
 ParameterKind: record-component ParameterKind: String value
+PathReason: public PathReason withPath(String value)
+PathReason: public PathReason withReason(RecordReason value)
+PathReason: public PathReason withReason(String value)
+PathReason: public PathReason()
+PathReason: public RecordReason getReason()
+PathReason: public String getPath()
+PathReason: public String toString()
+PathReason: public boolean equals(Object other)
+PathReason: public final class PathReason
+PathReason: public int hashCode()
 PendingAction: public Map<String, JsonNode> getExtra()
 PendingAction: public PendingAction withExtra(Map<String, JsonNode> value)
 PendingAction: public PendingAction withId(String value)
@@ -11160,6 +11924,17 @@ PendingAction: public String toString()
 PendingAction: public boolean equals(Object other)
 PendingAction: public final class PendingAction
 PendingAction: public int hashCode()
+PendingRequests: public List<PermissionRequested> getPermissions()
+PendingRequests: public List<QuestionRequested> getQuestions()
+PendingRequests: public PendingRequests withPermissions(List<PermissionRequested> value)
+PendingRequests: public PendingRequests withPlan(PlanPresented value)
+PendingRequests: public PendingRequests withQuestions(List<QuestionRequested> value)
+PendingRequests: public PendingRequests()
+PendingRequests: public PlanPresented getPlan()
+PendingRequests: public String toString()
+PendingRequests: public boolean equals(Object other)
+PendingRequests: public final class PendingRequests
+PendingRequests: public int hashCode()
 PermissionDeniedDetails: public PermissionDeniedDetails withMessage(String value)
 PermissionDeniedDetails: public PermissionDeniedDetails()
 PermissionDeniedDetails: public String getMessage()
@@ -11170,14 +11945,106 @@ PermissionDeniedDetails: public int hashCode()
 PermissionDeniedError: public PermissionDeniedDetails getDetails()
 PermissionDeniedError: public PermissionDeniedError(String message, PermissionDeniedDetails details)
 PermissionDeniedError: public final class PermissionDeniedError extends IshError
+PermissionOption: public List<SessionRule> getRules()
+PermissionOption: public PermissionOption withKind(PermissionOptionKind value)
+PermissionOption: public PermissionOption withKind(String value)
+PermissionOption: public PermissionOption withName(String value)
+PermissionOption: public PermissionOption withOptionId(PermissionOptionId value)
+PermissionOption: public PermissionOption withOptionId(String value)
+PermissionOption: public PermissionOption withRules(List<SessionRule> value)
+PermissionOption: public PermissionOption()
+PermissionOption: public PermissionOptionId getOptionId()
+PermissionOption: public PermissionOptionKind getKind()
+PermissionOption: public String getName()
+PermissionOption: public String toString()
+PermissionOption: public boolean equals(Object other)
+PermissionOption: public final class PermissionOption
+PermissionOption: public int hashCode()
 PermissionOptionId: public PermissionOptionId(String value)
 PermissionOptionId: public record PermissionOptionId
 PermissionOptionId: public static PermissionOptionId of(String text)
-PermissionOptionId: public static final PermissionOptionId ALLOW_ALWAYS
 PermissionOptionId: public static final PermissionOptionId ALLOW_ONCE
-PermissionOptionId: public static final PermissionOptionId REJECT_ALWAYS
+PermissionOptionId: public static final PermissionOptionId ALLOW_PROJECT
+PermissionOptionId: public static final PermissionOptionId ALLOW_SESSION
 PermissionOptionId: public static final PermissionOptionId REJECT_ONCE
+PermissionOptionId: public static final PermissionOptionId REJECT_SESSION
 PermissionOptionId: record-component PermissionOptionId: String value
+PermissionOptionKind: public PermissionOptionKind(String value)
+PermissionOptionKind: public record PermissionOptionKind
+PermissionOptionKind: public static PermissionOptionKind of(String text)
+PermissionOptionKind: public static final PermissionOptionKind ALLOW_ALWAYS
+PermissionOptionKind: public static final PermissionOptionKind ALLOW_ONCE
+PermissionOptionKind: public static final PermissionOptionKind REJECT_ALWAYS
+PermissionOptionKind: public static final PermissionOptionKind REJECT_ONCE
+PermissionOptionKind: record-component PermissionOptionKind: String value
+PermissionOutcome: public PermissionOutcome(String value)
+PermissionOutcome: public record PermissionOutcome
+PermissionOutcome: public static PermissionOutcome of(String text)
+PermissionOutcome: public static final PermissionOutcome ALLOW_ONCE
+PermissionOutcome: public static final PermissionOutcome ALLOW_PROJECT
+PermissionOutcome: public static final PermissionOutcome ALLOW_SESSION
+PermissionOutcome: public static final PermissionOutcome CANCELLED
+PermissionOutcome: public static final PermissionOutcome EXCLUDED
+PermissionOutcome: public static final PermissionOutcome HOOK
+PermissionOutcome: public static final PermissionOutcome INTERRUPTED
+PermissionOutcome: public static final PermissionOutcome MODE
+PermissionOutcome: public static final PermissionOutcome NOT_INTERACTIVE
+PermissionOutcome: public static final PermissionOutcome POLICY
+PermissionOutcome: public static final PermissionOutcome REJECT_ONCE
+PermissionOutcome: public static final PermissionOutcome REJECT_SESSION
+PermissionOutcome: public static final PermissionOutcome RULE
+PermissionOutcome: public static final PermissionOutcome TIMED_OUT
+PermissionOutcome: record-component PermissionOutcome: String value
+PermissionRequested: public Boolean getMasked()
+PermissionRequested: public DiffOmitted getDiffOmitted()
+PermissionRequested: public FileDiff getDiff()
+PermissionRequested: public List<PermissionOption> getOptions()
+PermissionRequested: public List<ToolLocation> getLocations()
+PermissionRequested: public Object getArguments()
+PermissionRequested: public PermissionRequested withArguments(Object value)
+PermissionRequested: public PermissionRequested withDiff(FileDiff value)
+PermissionRequested: public PermissionRequested withDiffOmitted(DiffOmitted value)
+PermissionRequested: public PermissionRequested withDiffOmitted(String value)
+PermissionRequested: public PermissionRequested withExpiresAt(String value)
+PermissionRequested: public PermissionRequested withKind(String value)
+PermissionRequested: public PermissionRequested withKind(ToolKind value)
+PermissionRequested: public PermissionRequested withLocations(List<ToolLocation> value)
+PermissionRequested: public PermissionRequested withMasked(Boolean value)
+PermissionRequested: public PermissionRequested withMasked(boolean value)
+PermissionRequested: public PermissionRequested withOptions(List<PermissionOption> value)
+PermissionRequested: public PermissionRequested withRequestId(String value)
+PermissionRequested: public PermissionRequested withTitle(String value)
+PermissionRequested: public PermissionRequested withTool(String value)
+PermissionRequested: public PermissionRequested withToolCallId(String value)
+PermissionRequested: public PermissionRequested withUnconfined(UnconfinedAsk value)
+PermissionRequested: public PermissionRequested()
+PermissionRequested: public String getExpiresAt()
+PermissionRequested: public String getRequestId()
+PermissionRequested: public String getTitle()
+PermissionRequested: public String getTool()
+PermissionRequested: public String getToolCallId()
+PermissionRequested: public String toString()
+PermissionRequested: public ToolKind getKind()
+PermissionRequested: public UnconfinedAsk getUnconfined()
+PermissionRequested: public boolean equals(Object other)
+PermissionRequested: public final class PermissionRequested
+PermissionRequested: public int hashCode()
+PermissionResolved: public PermissionOutcome getOutcome()
+PermissionResolved: public PermissionResolved withHookId(String value)
+PermissionResolved: public PermissionResolved withOutcome(PermissionOutcome value)
+PermissionResolved: public PermissionResolved withOutcome(String value)
+PermissionResolved: public PermissionResolved withRequestId(String value)
+PermissionResolved: public PermissionResolved withRuleId(String value)
+PermissionResolved: public PermissionResolved withToolCallId(String value)
+PermissionResolved: public PermissionResolved()
+PermissionResolved: public String getHookId()
+PermissionResolved: public String getRequestId()
+PermissionResolved: public String getRuleId()
+PermissionResolved: public String getToolCallId()
+PermissionResolved: public String toString()
+PermissionResolved: public boolean equals(Object other)
+PermissionResolved: public final class PermissionResolved
+PermissionResolved: public int hashCode()
 PermissionRule: public List<String> getOperations()
 PermissionRule: public List<String> getPaths()
 PermissionRule: public PermissionRule withMode(String value)
@@ -12299,6 +13166,33 @@ PlanCreateResponse: public String toString()
 PlanCreateResponse: public boolean equals(Object other)
 PlanCreateResponse: public final class PlanCreateResponse
 PlanCreateResponse: public int hashCode()
+PlanDecision: public PlanDecision(String value)
+PlanDecision: public record PlanDecision
+PlanDecision: public static PlanDecision of(String text)
+PlanDecision: public static final PlanDecision APPROVED
+PlanDecision: public static final PlanDecision CHANGES_REQUESTED
+PlanDecision: public static final PlanDecision REJECTED
+PlanDecision: record-component PlanDecision: String value
+PlanEntry: public PlanEntry withContent(String value)
+PlanEntry: public PlanEntry withPriority(PlanPriority value)
+PlanEntry: public PlanEntry withPriority(String value)
+PlanEntry: public PlanEntry withStatus(PlanEntryStatus value)
+PlanEntry: public PlanEntry withStatus(String value)
+PlanEntry: public PlanEntry()
+PlanEntry: public PlanEntryStatus getStatus()
+PlanEntry: public PlanPriority getPriority()
+PlanEntry: public String getContent()
+PlanEntry: public String toString()
+PlanEntry: public boolean equals(Object other)
+PlanEntry: public final class PlanEntry
+PlanEntry: public int hashCode()
+PlanEntryStatus: public PlanEntryStatus(String value)
+PlanEntryStatus: public record PlanEntryStatus
+PlanEntryStatus: public static PlanEntryStatus of(String text)
+PlanEntryStatus: public static final PlanEntryStatus COMPLETED
+PlanEntryStatus: public static final PlanEntryStatus IN_PROGRESS
+PlanEntryStatus: public static final PlanEntryStatus PENDING
+PlanEntryStatus: record-component PlanEntryStatus: String value
 PlanMarkdownRequest: public PlanMarkdownRequest()
 PlanMarkdownRequest: public String toString()
 PlanMarkdownRequest: public boolean equals(Object other)
@@ -12313,6 +13207,82 @@ PlanMarkdownResponse: public String toString()
 PlanMarkdownResponse: public boolean equals(Object other)
 PlanMarkdownResponse: public final class PlanMarkdownResponse
 PlanMarkdownResponse: public int hashCode()
+PlanOption: public PlanOption withName(String value)
+PlanOption: public PlanOption withOptionId(PlanOptionId value)
+PlanOption: public PlanOption withOptionId(String value)
+PlanOption: public PlanOption()
+PlanOption: public PlanOptionId getOptionId()
+PlanOption: public String getName()
+PlanOption: public String toString()
+PlanOption: public boolean equals(Object other)
+PlanOption: public final class PlanOption
+PlanOption: public int hashCode()
+PlanOptionId: public PlanOptionId(String value)
+PlanOptionId: public record PlanOptionId
+PlanOptionId: public static PlanOptionId of(String text)
+PlanOptionId: public static final PlanOptionId APPROVE_ASK
+PlanOptionId: public static final PlanOptionId APPROVE_AUTO
+PlanOptionId: public static final PlanOptionId REJECT
+PlanOptionId: record-component PlanOptionId: String value
+PlanOutcome: public PlanOutcome(String value)
+PlanOutcome: public record PlanOutcome
+PlanOutcome: public static PlanOutcome of(String text)
+PlanOutcome: public static final PlanOutcome APPROVED
+PlanOutcome: public static final PlanOutcome CANCELLED
+PlanOutcome: public static final PlanOutcome CHANGES_REQUESTED
+PlanOutcome: public static final PlanOutcome INTERRUPTED
+PlanOutcome: public static final PlanOutcome REJECTED
+PlanOutcome: public static final PlanOutcome TIMED_OUT
+PlanOutcome: record-component PlanOutcome: String value
+PlanPresented: public List<PlanOption> getOptions()
+PlanPresented: public Long getRevision()
+PlanPresented: public PlanPresented withExpiresAt(String value)
+PlanPresented: public PlanPresented withOptions(List<PlanOption> value)
+PlanPresented: public PlanPresented withRequestId(String value)
+PlanPresented: public PlanPresented withRevision(Long value)
+PlanPresented: public PlanPresented withRevision(long value)
+PlanPresented: public PlanPresented withText(String value)
+PlanPresented: public PlanPresented withToolCallId(String value)
+PlanPresented: public PlanPresented()
+PlanPresented: public String getExpiresAt()
+PlanPresented: public String getRequestId()
+PlanPresented: public String getText()
+PlanPresented: public String getToolCallId()
+PlanPresented: public String toString()
+PlanPresented: public boolean equals(Object other)
+PlanPresented: public final class PlanPresented
+PlanPresented: public int hashCode()
+PlanPriority: public PlanPriority(String value)
+PlanPriority: public record PlanPriority
+PlanPriority: public static PlanPriority of(String text)
+PlanPriority: public static final PlanPriority HIGH
+PlanPriority: public static final PlanPriority LOW
+PlanPriority: public static final PlanPriority MEDIUM
+PlanPriority: record-component PlanPriority: String value
+PlanResolved: public PlanOutcome getOutcome()
+PlanResolved: public PlanResolved withMode(SessionMode value)
+PlanResolved: public PlanResolved withMode(String value)
+PlanResolved: public PlanResolved withOutcome(PlanOutcome value)
+PlanResolved: public PlanResolved withOutcome(String value)
+PlanResolved: public PlanResolved withRequestId(String value)
+PlanResolved: public PlanResolved withText(String value)
+PlanResolved: public PlanResolved()
+PlanResolved: public SessionMode getMode()
+PlanResolved: public String getRequestId()
+PlanResolved: public String getText()
+PlanResolved: public String toString()
+PlanResolved: public boolean equals(Object other)
+PlanResolved: public final class PlanResolved
+PlanResolved: public int hashCode()
+PlanState: public PlanState(String value)
+PlanState: public record PlanState
+PlanState: public static PlanState of(String text)
+PlanState: public static final PlanState APPROVED
+PlanState: public static final PlanState CHANGES_REQUESTED
+PlanState: public static final PlanState PRESENTED
+PlanState: public static final PlanState REJECTED
+PlanState: public static final PlanState UNDECIDED
+PlanState: record-component PlanState: String value
 PlanStep: public PlanStep withId(String value)
 PlanStep: public PlanStep withNotes(String value)
 PlanStep: public PlanStep withStatus(PlanStepStatus value)
@@ -12361,6 +13331,13 @@ PlanStepUpdate: public String toString()
 PlanStepUpdate: public boolean equals(Object other)
 PlanStepUpdate: public final class PlanStepUpdate
 PlanStepUpdate: public int hashCode()
+PlanSteps: public List<PlanEntry> getEntries()
+PlanSteps: public PlanSteps withEntries(List<PlanEntry> value)
+PlanSteps: public PlanSteps()
+PlanSteps: public String toString()
+PlanSteps: public boolean equals(Object other)
+PlanSteps: public final class PlanSteps
+PlanSteps: public int hashCode()
 PlanStepsRequest: public PlanStepsRequest()
 PlanStepsRequest: public String toString()
 PlanStepsRequest: public boolean equals(Object other)
@@ -12373,6 +13350,13 @@ PlanStepsResponse: public String toString()
 PlanStepsResponse: public boolean equals(Object other)
 PlanStepsResponse: public final class PlanStepsResponse
 PlanStepsResponse: public int hashCode()
+PlanUndecidedReason: public PlanUndecidedReason(String value)
+PlanUndecidedReason: public record PlanUndecidedReason
+PlanUndecidedReason: public static PlanUndecidedReason of(String text)
+PlanUndecidedReason: public static final PlanUndecidedReason CANCELLED
+PlanUndecidedReason: public static final PlanUndecidedReason INTERRUPTED
+PlanUndecidedReason: public static final PlanUndecidedReason TIMED_OUT
+PlanUndecidedReason: record-component PlanUndecidedReason: String value
 PlanUpdateRequest: public List<PlanStepUpdate> getSteps()
 PlanUpdateRequest: public PlanUpdateRequest withSteps(List<PlanStepUpdate> value)
 PlanUpdateRequest: public PlanUpdateRequest()
@@ -12405,6 +13389,35 @@ PolicyDecision: public String toString()
 PolicyDecision: public boolean equals(Object other)
 PolicyDecision: public final class PolicyDecision
 PolicyDecision: public int hashCode()
+PreviewedConversation: public Long getFromSequence()
+PreviewedConversation: public Long getTurns()
+PreviewedConversation: public PreviewedConversation withFromSequence(Long value)
+PreviewedConversation: public PreviewedConversation withFromSequence(long value)
+PreviewedConversation: public PreviewedConversation withTurns(Long value)
+PreviewedConversation: public PreviewedConversation withTurns(long value)
+PreviewedConversation: public PreviewedConversation()
+PreviewedConversation: public String toString()
+PreviewedConversation: public boolean equals(Object other)
+PreviewedConversation: public final class PreviewedConversation
+PreviewedConversation: public int hashCode()
+PreviewedFile: public PreviewedFile withAction(RestoreAction value)
+PreviewedFile: public PreviewedFile withAction(String value)
+PreviewedFile: public PreviewedFile withFolder(String value)
+PreviewedFile: public PreviewedFile withPath(String value)
+PreviewedFile: public PreviewedFile withReason(RecordReason value)
+PreviewedFile: public PreviewedFile withReason(String value)
+PreviewedFile: public PreviewedFile withState(RestoreReadiness value)
+PreviewedFile: public PreviewedFile withState(String value)
+PreviewedFile: public PreviewedFile()
+PreviewedFile: public RecordReason getReason()
+PreviewedFile: public RestoreAction getAction()
+PreviewedFile: public RestoreReadiness getState()
+PreviewedFile: public String getFolder()
+PreviewedFile: public String getPath()
+PreviewedFile: public String toString()
+PreviewedFile: public boolean equals(Object other)
+PreviewedFile: public final class PreviewedFile
+PreviewedFile: public int hashCode()
 ProcessExecution: public Boolean getTimedOut()
 ProcessExecution: public Long getExitCode()
 ProcessExecution: public ProcessExecution withExitCode(Long value)
@@ -12486,6 +13499,61 @@ QualityCheck: public String toString()
 QualityCheck: public boolean equals(Object other)
 QualityCheck: public final class QualityCheck
 QualityCheck: public int hashCode()
+QuestionOption: public QuestionOption withDescription(String value)
+QuestionOption: public QuestionOption withId(String value)
+QuestionOption: public QuestionOption withLabel(String value)
+QuestionOption: public QuestionOption()
+QuestionOption: public String getDescription()
+QuestionOption: public String getId()
+QuestionOption: public String getLabel()
+QuestionOption: public String toString()
+QuestionOption: public boolean equals(Object other)
+QuestionOption: public final class QuestionOption
+QuestionOption: public int hashCode()
+QuestionOutcome: public QuestionOutcome(String value)
+QuestionOutcome: public record QuestionOutcome
+QuestionOutcome: public static QuestionOutcome of(String text)
+QuestionOutcome: public static final QuestionOutcome ANSWERED
+QuestionOutcome: public static final QuestionOutcome CANCELLED
+QuestionOutcome: public static final QuestionOutcome DECLINED
+QuestionOutcome: public static final QuestionOutcome INTERRUPTED
+QuestionOutcome: public static final QuestionOutcome TIMED_OUT
+QuestionOutcome: record-component QuestionOutcome: String value
+QuestionRequested: public Boolean getAllowText()
+QuestionRequested: public Boolean getMultiple()
+QuestionRequested: public List<QuestionOption> getOptions()
+QuestionRequested: public QuestionRequested withAllowText(Boolean value)
+QuestionRequested: public QuestionRequested withAllowText(boolean value)
+QuestionRequested: public QuestionRequested withExpiresAt(String value)
+QuestionRequested: public QuestionRequested withMultiple(Boolean value)
+QuestionRequested: public QuestionRequested withMultiple(boolean value)
+QuestionRequested: public QuestionRequested withOptions(List<QuestionOption> value)
+QuestionRequested: public QuestionRequested withQuestion(String value)
+QuestionRequested: public QuestionRequested withRequestId(String value)
+QuestionRequested: public QuestionRequested withToolCallId(String value)
+QuestionRequested: public QuestionRequested()
+QuestionRequested: public String getExpiresAt()
+QuestionRequested: public String getQuestion()
+QuestionRequested: public String getRequestId()
+QuestionRequested: public String getToolCallId()
+QuestionRequested: public String toString()
+QuestionRequested: public boolean equals(Object other)
+QuestionRequested: public final class QuestionRequested
+QuestionRequested: public int hashCode()
+QuestionResolved: public List<String> getSelected()
+QuestionResolved: public QuestionOutcome getOutcome()
+QuestionResolved: public QuestionResolved withOutcome(QuestionOutcome value)
+QuestionResolved: public QuestionResolved withOutcome(String value)
+QuestionResolved: public QuestionResolved withRequestId(String value)
+QuestionResolved: public QuestionResolved withSelected(List<String> value)
+QuestionResolved: public QuestionResolved withText(String value)
+QuestionResolved: public QuestionResolved()
+QuestionResolved: public String getRequestId()
+QuestionResolved: public String getText()
+QuestionResolved: public String toString()
+QuestionResolved: public boolean equals(Object other)
+QuestionResolved: public final class QuestionResolved
+QuestionResolved: public int hashCode()
 QuestionType: public QuestionType(String value)
 QuestionType: public record QuestionType
 QuestionType: public static QuestionType of(String text)
@@ -12493,6 +13561,73 @@ QuestionType: public static final QuestionType CHOICE
 QuestionType: public static final QuestionType PREDICATE
 QuestionType: public static final QuestionType SCORE
 QuestionType: record-component QuestionType: String value
+QueueChange: public QueueChange(String value)
+QueueChange: public record QueueChange
+QueueChange: public static QueueChange of(String text)
+QueueChange: public static final QueueChange ADDED
+QueueChange: public static final QueueChange DELIVERED
+QueueChange: public static final QueueChange HELD
+QueueChange: public static final QueueChange RELEASED
+QueueChange: public static final QueueChange REMOVED
+QueueChange: public static final QueueChange UPDATED
+QueueChange: record-component QueueChange: String value
+QueueChanged: public Boolean getHeld()
+QueueChanged: public DeliveredAs getDeliveredAs()
+QueueChanged: public QueueChange getChange()
+QueueChanged: public QueueChanged withChange(QueueChange value)
+QueueChanged: public QueueChanged withChange(String value)
+QueueChanged: public QueueChanged withDeliveredAs(DeliveredAs value)
+QueueChanged: public QueueChanged withDeliveredAs(String value)
+QueueChanged: public QueueChanged withHeld(Boolean value)
+QueueChanged: public QueueChanged withHeld(boolean value)
+QueueChanged: public QueueChanged withMessage(QueuedMessage value)
+QueueChanged: public QueueChanged withMessageId(String value)
+QueueChanged: public QueueChanged withReason(QueueReason value)
+QueueChanged: public QueueChanged withReason(String value)
+QueueChanged: public QueueChanged withTurnId(String value)
+QueueChanged: public QueueChanged()
+QueueChanged: public QueueReason getReason()
+QueueChanged: public QueuedMessage getMessage()
+QueueChanged: public String getMessageId()
+QueueChanged: public String getTurnId()
+QueueChanged: public String toString()
+QueueChanged: public boolean equals(Object other)
+QueueChanged: public final class QueueChanged
+QueueChanged: public int hashCode()
+QueueHoldReason: public QueueHoldReason(String value)
+QueueHoldReason: public record QueueHoldReason
+QueueHoldReason: public static QueueHoldReason of(String text)
+QueueHoldReason: public static final QueueHoldReason CANCELLED
+QueueHoldReason: public static final QueueHoldReason RELOADED
+QueueHoldReason: public static final QueueHoldReason RESTORED
+QueueHoldReason: public static final QueueHoldReason TURN_FAILED
+QueueHoldReason: record-component QueueHoldReason: String value
+QueueReason: public QueueReason(String value)
+QueueReason: public record QueueReason
+QueueReason: public static QueueReason of(String text)
+QueueReason: public static final QueueReason BLOCKED
+QueueReason: public static final QueueReason CANCELLED
+QueueReason: public static final QueueReason RELOADED
+QueueReason: public static final QueueReason RESTORED
+QueueReason: public static final QueueReason TURN_FAILED
+QueueReason: record-component QueueReason: String value
+QueuedMessage: public List<ContentPart> getParts()
+QueuedMessage: public Long getPosition()
+QueuedMessage: public MessageDelivery getDelivery()
+QueuedMessage: public QueuedMessage withCreatedAt(String value)
+QueuedMessage: public QueuedMessage withDelivery(MessageDelivery value)
+QueuedMessage: public QueuedMessage withDelivery(String value)
+QueuedMessage: public QueuedMessage withMessageId(String value)
+QueuedMessage: public QueuedMessage withParts(List<ContentPart> value)
+QueuedMessage: public QueuedMessage withPosition(Long value)
+QueuedMessage: public QueuedMessage withPosition(long value)
+QueuedMessage: public QueuedMessage()
+QueuedMessage: public String getCreatedAt()
+QueuedMessage: public String getMessageId()
+QueuedMessage: public String toString()
+QueuedMessage: public boolean equals(Object other)
+QueuedMessage: public final class QueuedMessage
+QueuedMessage: public int hashCode()
 ReasoningPart: public Object getProviderData()
 ReasoningPart: public ReasoningPart withEncrypted(String value)
 ReasoningPart: public ReasoningPart withProviderData(Object value)
@@ -12514,6 +13649,32 @@ ReconcileResolution: public static ReconcileResolution of(String text)
 ReconcileResolution: public static final ReconcileResolution COMPLETED
 ReconcileResolution: public static final ReconcileResolution RETRY
 ReconcileResolution: record-component ReconcileResolution: String value
+RecordReason: public RecordReason(String value)
+RecordReason: public record RecordReason
+RecordReason: public static RecordReason of(String text)
+RecordReason: public static final RecordReason CLEARED
+RecordReason: public static final RecordReason DISK_FULL
+RecordReason: public static final RecordReason FOLDER_MISSING
+RecordReason: public static final RecordReason FORKED
+RecordReason: public static final RecordReason GIT_FAILED
+RecordReason: public static final RecordReason IGNORED
+RecordReason: public static final RecordReason INTERRUPTED
+RecordReason: public static final RecordReason NESTED_REPOSITORY
+RecordReason: public static final RecordReason PERMISSION
+RecordReason: public static final RecordReason READ_ONLY
+RecordReason: public static final RecordReason SECRET
+RecordReason: public static final RecordReason SPECIAL_FILE
+RecordReason: public static final RecordReason TOO_LARGE
+RecordReason: public static final RecordReason TOO_MANY_FILES
+RecordReason: public static final RecordReason TOO_SLOW
+RecordReason: record-component RecordReason: String value
+RecordedFiles: public RecordedFiles(String value)
+RecordedFiles: public record RecordedFiles
+RecordedFiles: public static RecordedFiles of(String text)
+RecordedFiles: public static final RecordedFiles AVAILABLE
+RecordedFiles: public static final RecordedFiles PARTIAL
+RecordedFiles: public static final RecordedFiles UNAVAILABLE
+RecordedFiles: record-component RecordedFiles: String value
 RecursionDepthExceededDetails: public List<JsonNode> getChain()
 RecursionDepthExceededDetails: public Long getDepth()
 RecursionDepthExceededDetails: public Long getMaxDepth()
@@ -12530,6 +13691,19 @@ RecursionDepthExceededDetails: public int hashCode()
 RecursionDepthExceededError: public RecursionDepthExceededDetails getDetails()
 RecursionDepthExceededError: public RecursionDepthExceededError(String message, RecursionDepthExceededDetails details)
 RecursionDepthExceededError: public final class RecursionDepthExceededError extends IshError
+RefusedBy: public RefusedBy(String value)
+RefusedBy: public record RefusedBy
+RefusedBy: public static RefusedBy of(String text)
+RefusedBy: public static final RefusedBy EXCLUDED
+RefusedBy: public static final RefusedBy HOOK
+RefusedBy: public static final RefusedBy INVALID_ARGUMENTS
+RefusedBy: public static final RefusedBy MODE
+RefusedBy: public static final RefusedBy NOT_INTERACTIVE
+RefusedBy: public static final RefusedBy POLICY
+RefusedBy: public static final RefusedBy RULE
+RefusedBy: public static final RefusedBy UNKNOWN_TOOL
+RefusedBy: public static final RefusedBy USER
+RefusedBy: record-component RefusedBy: String value
 RegisterAccessRule: public RegisterAccessRule withAgentPattern(String value)
 RegisterAccessRule: public RegisterAccessRule withMode(String value)
 RegisterAccessRule: public RegisterAccessRule withSourceToolPattern(String value)
@@ -12609,6 +13783,55 @@ ResponseOutcome: public static final ResponseOutcome SERVER_ERROR
 ResponseOutcome: public static final ResponseOutcome TIMEOUT
 ResponseOutcome: public static final ResponseOutcome UNAUTHORIZED
 ResponseOutcome: record-component ResponseOutcome: String value
+RestoreAction: public RestoreAction(String value)
+RestoreAction: public record RestoreAction
+RestoreAction: public static RestoreAction of(String text)
+RestoreAction: public static final RestoreAction DELETE
+RestoreAction: public static final RestoreAction NONE
+RestoreAction: public static final RestoreAction RECREATE
+RestoreAction: public static final RestoreAction RESTORE
+RestoreAction: record-component RestoreAction: String value
+RestoreReadiness: public RestoreReadiness(String value)
+RestoreReadiness: public record RestoreReadiness
+RestoreReadiness: public static RestoreReadiness of(String text)
+RestoreReadiness: public static final RestoreReadiness CONFLICT
+RestoreReadiness: public static final RestoreReadiness NOT_RECORDED
+RestoreReadiness: public static final RestoreReadiness READY
+RestoreReadiness: public static final RestoreReadiness UNCERTAIN
+RestoreReadiness: record-component RestoreReadiness: String value
+RestoreScope: public RestoreScope(String value)
+RestoreScope: public record RestoreScope
+RestoreScope: public static RestoreScope of(String text)
+RestoreScope: public static final RestoreScope BOTH
+RestoreScope: public static final RestoreScope CONVERSATION
+RestoreScope: public static final RestoreScope FILES
+RestoreScope: record-component RestoreScope: String value
+RestoredConversation: public List<ContentPart> getPrompt()
+RestoredConversation: public Long getFromSequence()
+RestoredConversation: public Long getTurns()
+RestoredConversation: public RestoredConversation withFromSequence(Long value)
+RestoredConversation: public RestoredConversation withFromSequence(long value)
+RestoredConversation: public RestoredConversation withPrompt(List<ContentPart> value)
+RestoredConversation: public RestoredConversation withTurns(Long value)
+RestoredConversation: public RestoredConversation withTurns(long value)
+RestoredConversation: public RestoredConversation()
+RestoredConversation: public String toString()
+RestoredConversation: public boolean equals(Object other)
+RestoredConversation: public final class RestoredConversation
+RestoredConversation: public int hashCode()
+RestoredFiles: public List<LeftPath> getLeft()
+RestoredFiles: public List<PathReason> getFailed()
+RestoredFiles: public List<String> getDeleted()
+RestoredFiles: public List<String> getRestored()
+RestoredFiles: public RestoredFiles withDeleted(List<String> value)
+RestoredFiles: public RestoredFiles withFailed(List<PathReason> value)
+RestoredFiles: public RestoredFiles withLeft(List<LeftPath> value)
+RestoredFiles: public RestoredFiles withRestored(List<String> value)
+RestoredFiles: public RestoredFiles()
+RestoredFiles: public String toString()
+RestoredFiles: public boolean equals(Object other)
+RestoredFiles: public final class RestoredFiles
+RestoredFiles: public int hashCode()
 ResumeClaim: public Double getUpdatedAt()
 ResumeClaim: public ResumeClaim withStatus(String value)
 ResumeClaim: public ResumeClaim withUpdatedAt(Double value)
@@ -12651,6 +13874,46 @@ RouteAction: public static final RouteAction NOT_FOUND
 RouteAction: public static final RouteAction RUN
 RouteAction: public static final RouteAction STREAM
 RouteAction: record-component RouteAction: String value
+RuleChange: public RuleChange(String value)
+RuleChange: public record RuleChange
+RuleChange: public static RuleChange of(String text)
+RuleChange: public static final RuleChange ADDED
+RuleChange: public static final RuleChange REMOVED
+RuleChange: record-component RuleChange: String value
+RuleEffect: public RuleEffect(String value)
+RuleEffect: public record RuleEffect
+RuleEffect: public static RuleEffect of(String text)
+RuleEffect: public static final RuleEffect ALLOW
+RuleEffect: public static final RuleEffect ASK
+RuleEffect: public static final RuleEffect REJECT
+RuleEffect: record-component RuleEffect: String value
+RuleKind: public RuleKind(String value)
+RuleKind: public record RuleKind
+RuleKind: public static RuleKind of(String text)
+RuleKind: public static final RuleKind COMMAND_EXACT
+RuleKind: public static final RuleKind COMMAND_PREFIX
+RuleKind: public static final RuleKind EDIT
+RuleKind: public static final RuleKind MCP_TOOL
+RuleKind: public static final RuleKind TOOL
+RuleKind: record-component RuleKind: String value
+RuleScope: public RuleScope(String value)
+RuleScope: public record RuleScope
+RuleScope: public static RuleScope of(String text)
+RuleScope: public static final RuleScope PROJECT
+RuleScope: public static final RuleScope PROJECT_FILE
+RuleScope: public static final RuleScope SESSION
+RuleScope: public static final RuleScope USER_FILE
+RuleScope: record-component RuleScope: String value
+RulesChanged: public RuleChange getChange()
+RulesChanged: public RulesChanged withChange(RuleChange value)
+RulesChanged: public RulesChanged withChange(String value)
+RulesChanged: public RulesChanged withRule(SessionRule value)
+RulesChanged: public RulesChanged()
+RulesChanged: public SessionRule getRule()
+RulesChanged: public String toString()
+RulesChanged: public boolean equals(Object other)
+RulesChanged: public final class RulesChanged
+RulesChanged: public int hashCode()
 RunAssignment: public EvalCase getCase_()
 RunAssignment: public Long getIndex()
 RunAssignment: public RunAssignment withAssignmentId(String value)
@@ -13430,6 +14693,18 @@ SandboxGrepResponse: public String toString()
 SandboxGrepResponse: public boolean equals(Object other)
 SandboxGrepResponse: public final class SandboxGrepResponse
 SandboxGrepResponse: public int hashCode()
+SandboxLimit: public SandboxLimit(String value)
+SandboxLimit: public record SandboxLimit
+SandboxLimit: public static SandboxLimit of(String text)
+SandboxLimit: public static final SandboxLimit CREDENTIALS_READABLE
+SandboxLimit: public static final SandboxLimit FILE_METADATA_WRITABLE
+SandboxLimit: public static final SandboxLimit GIT_CONFIG_WRITABLE
+SandboxLimit: public static final SandboxLimit HOOK_PROGRAMS_WRITABLE
+SandboxLimit: public static final SandboxLimit IO_URING_REACHABLE
+SandboxLimit: public static final SandboxLimit KEYS_READABLE
+SandboxLimit: public static final SandboxLimit PROCESSES_REACHABLE
+SandboxLimit: public static final SandboxLimit UNIX_SOCKETS_REACHABLE
+SandboxLimit: record-component SandboxLimit: String value
 SandboxLsRequest: public SandboxLsRequest withPath(String value)
 SandboxLsRequest: public SandboxLsRequest()
 SandboxLsRequest: public String getPath()
@@ -13444,6 +14719,13 @@ SandboxLsResponse: public String toString()
 SandboxLsResponse: public boolean equals(Object other)
 SandboxLsResponse: public final class SandboxLsResponse
 SandboxLsResponse: public int hashCode()
+SandboxMode: public SandboxMode(String value)
+SandboxMode: public record SandboxMode
+SandboxMode: public static SandboxMode of(String text)
+SandboxMode: public static final SandboxMode OFF
+SandboxMode: public static final SandboxMode WORKSPACE
+SandboxMode: public static final SandboxMode WORKSPACE_NETWORK
+SandboxMode: record-component SandboxMode: String value
 SandboxMount: public Boolean getWritable()
 SandboxMount: public SandboxMount withSource(String value)
 SandboxMount: public SandboxMount withTarget(String value)
@@ -13676,6 +14958,14 @@ SandboxReadResponse: public String toString()
 SandboxReadResponse: public boolean equals(Object other)
 SandboxReadResponse: public final class SandboxReadResponse
 SandboxReadResponse: public int hashCode()
+SandboxReason: public SandboxReason(String value)
+SandboxReason: public record SandboxReason
+SandboxReason: public static SandboxReason of(String text)
+SandboxReason: public static final SandboxReason NETWORK_FILTER_MISSING
+SandboxReason: public static final SandboxReason NO_BACKEND
+SandboxReason: public static final SandboxReason PROBE_FAILED
+SandboxReason: public static final SandboxReason UNSUPPORTED_PLATFORM
+SandboxReason: record-component SandboxReason: String value
 SandboxResolveRequest: public SandboxResolveRequest withPath(String value)
 SandboxResolveRequest: public SandboxResolveRequest()
 SandboxResolveRequest: public String getPath()
@@ -13703,6 +14993,30 @@ SandboxSession: public String toString()
 SandboxSession: public boolean equals(Object other)
 SandboxSession: public final class SandboxSession
 SandboxSession: public int hashCode()
+SandboxState: public ConfinementBackend getBackend()
+SandboxState: public FilesConfinement getFiles()
+SandboxState: public List<SandboxLimit> getLimits()
+SandboxState: public List<String> getWriteRoots()
+SandboxState: public NetworkConfinement getNetwork()
+SandboxState: public SandboxMode getMode()
+SandboxState: public SandboxReason getReason()
+SandboxState: public SandboxState withBackend(ConfinementBackend value)
+SandboxState: public SandboxState withBackend(String value)
+SandboxState: public SandboxState withFiles(FilesConfinement value)
+SandboxState: public SandboxState withFiles(String value)
+SandboxState: public SandboxState withLimits(List<SandboxLimit> value)
+SandboxState: public SandboxState withMode(SandboxMode value)
+SandboxState: public SandboxState withMode(String value)
+SandboxState: public SandboxState withNetwork(NetworkConfinement value)
+SandboxState: public SandboxState withNetwork(String value)
+SandboxState: public SandboxState withReason(SandboxReason value)
+SandboxState: public SandboxState withReason(String value)
+SandboxState: public SandboxState withWriteRoots(List<String> value)
+SandboxState: public SandboxState()
+SandboxState: public String toString()
+SandboxState: public boolean equals(Object other)
+SandboxState: public final class SandboxState
+SandboxState: public int hashCode()
 SandboxToolsRequest: public SandboxToolsRequest withTool(String value)
 SandboxToolsRequest: public SandboxToolsRequest withToolToggles(ToolToggles value)
 SandboxToolsRequest: public SandboxToolsRequest()
@@ -13984,6 +15298,22 @@ ScratchpadSetResponse: public String toString()
 ScratchpadSetResponse: public boolean equals(Object other)
 ScratchpadSetResponse: public final class ScratchpadSetResponse
 ScratchpadSetResponse: public int hashCode()
+SearchMatchKind: public SearchMatchKind(String value)
+SearchMatchKind: public record SearchMatchKind
+SearchMatchKind: public static SearchMatchKind of(String text)
+SearchMatchKind: public static final SearchMatchKind PROMPT
+SearchMatchKind: public static final SearchMatchKind REPLY
+SearchMatchKind: public static final SearchMatchKind TITLE
+SearchMatchKind: record-component SearchMatchKind: String value
+SearchSnippet: public List<List<Long>> getMatches()
+SearchSnippet: public SearchSnippet withMatches(List<List<Long>> value)
+SearchSnippet: public SearchSnippet withText(String value)
+SearchSnippet: public SearchSnippet()
+SearchSnippet: public String getText()
+SearchSnippet: public String toString()
+SearchSnippet: public boolean equals(Object other)
+SearchSnippet: public final class SearchSnippet
+SearchSnippet: public int hashCode()
 SecretMasker: public Boolean hasToken(String token)
 SecretMasker: public Boolean isValidToken(String token)
 SecretMasker: public Boolean revokeToken(String token)
@@ -14693,6 +16023,22 @@ ServerValidateRequestResponse: public String toString()
 ServerValidateRequestResponse: public boolean equals(Object other)
 ServerValidateRequestResponse: public final class ServerValidateRequestResponse
 ServerValidateRequestResponse: public int hashCode()
+SessionAddFolderRequest: public SessionAddFolderRequest withPath(String value)
+SessionAddFolderRequest: public SessionAddFolderRequest()
+SessionAddFolderRequest: public String getPath()
+SessionAddFolderRequest: public String toString()
+SessionAddFolderRequest: public boolean equals(Object other)
+SessionAddFolderRequest: public final class SessionAddFolderRequest
+SessionAddFolderRequest: public int hashCode()
+SessionAddFolderResponse: public List<WorkspaceFolder> getFolders()
+SessionAddFolderResponse: public SessionAddFolderResponse withCwd(String value)
+SessionAddFolderResponse: public SessionAddFolderResponse withFolders(List<WorkspaceFolder> value)
+SessionAddFolderResponse: public SessionAddFolderResponse()
+SessionAddFolderResponse: public String getCwd()
+SessionAddFolderResponse: public String toString()
+SessionAddFolderResponse: public boolean equals(Object other)
+SessionAddFolderResponse: public final class SessionAddFolderResponse
+SessionAddFolderResponse: public int hashCode()
 SessionAnswerPermissionRequest: public PermissionOptionId getOptionId()
 SessionAnswerPermissionRequest: public SessionAnswerPermissionRequest withOptionId(PermissionOptionId value)
 SessionAnswerPermissionRequest: public SessionAnswerPermissionRequest withOptionId(String value)
@@ -14708,6 +16054,51 @@ SessionAnswerPermissionResponse: public String toString()
 SessionAnswerPermissionResponse: public boolean equals(Object other)
 SessionAnswerPermissionResponse: public final class SessionAnswerPermissionResponse
 SessionAnswerPermissionResponse: public int hashCode()
+SessionAnswerPlanRequest: public ApprovedPlanMode getMode()
+SessionAnswerPlanRequest: public PlanDecision getDecision()
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withDecision(PlanDecision value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withDecision(String value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withMode(ApprovedPlanMode value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withMode(String value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withRequestId(String value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest withText(String value)
+SessionAnswerPlanRequest: public SessionAnswerPlanRequest()
+SessionAnswerPlanRequest: public String getRequestId()
+SessionAnswerPlanRequest: public String getText()
+SessionAnswerPlanRequest: public String toString()
+SessionAnswerPlanRequest: public boolean equals(Object other)
+SessionAnswerPlanRequest: public final class SessionAnswerPlanRequest
+SessionAnswerPlanRequest: public int hashCode()
+SessionAnswerPlanResponse: public PlanOutcome getOutcome()
+SessionAnswerPlanResponse: public SessionAnswerPlanResponse withOutcome(PlanOutcome value)
+SessionAnswerPlanResponse: public SessionAnswerPlanResponse withOutcome(String value)
+SessionAnswerPlanResponse: public SessionAnswerPlanResponse()
+SessionAnswerPlanResponse: public String toString()
+SessionAnswerPlanResponse: public boolean equals(Object other)
+SessionAnswerPlanResponse: public final class SessionAnswerPlanResponse
+SessionAnswerPlanResponse: public int hashCode()
+SessionAnswerQuestionRequest: public Boolean getDeclined()
+SessionAnswerQuestionRequest: public List<String> getSelected()
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest withDeclined(Boolean value)
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest withDeclined(boolean value)
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest withRequestId(String value)
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest withSelected(List<String> value)
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest withText(String value)
+SessionAnswerQuestionRequest: public SessionAnswerQuestionRequest()
+SessionAnswerQuestionRequest: public String getRequestId()
+SessionAnswerQuestionRequest: public String getText()
+SessionAnswerQuestionRequest: public String toString()
+SessionAnswerQuestionRequest: public boolean equals(Object other)
+SessionAnswerQuestionRequest: public final class SessionAnswerQuestionRequest
+SessionAnswerQuestionRequest: public int hashCode()
+SessionAnswerQuestionResponse: public QuestionOutcome getOutcome()
+SessionAnswerQuestionResponse: public SessionAnswerQuestionResponse withOutcome(QuestionOutcome value)
+SessionAnswerQuestionResponse: public SessionAnswerQuestionResponse withOutcome(String value)
+SessionAnswerQuestionResponse: public SessionAnswerQuestionResponse()
+SessionAnswerQuestionResponse: public String toString()
+SessionAnswerQuestionResponse: public boolean equals(Object other)
+SessionAnswerQuestionResponse: public final class SessionAnswerQuestionResponse
+SessionAnswerQuestionResponse: public int hashCode()
 SessionCancelRequest: public SessionCancelRequest()
 SessionCancelRequest: public String toString()
 SessionCancelRequest: public boolean equals(Object other)
@@ -14718,6 +16109,148 @@ SessionCancelResponse: public String toString()
 SessionCancelResponse: public boolean equals(Object other)
 SessionCancelResponse: public final class SessionCancelResponse
 SessionCancelResponse: public int hashCode()
+SessionChangesRequest: public Boolean getDiff()
+SessionChangesRequest: public SessionChangesRequest withCheckpointId(String value)
+SessionChangesRequest: public SessionChangesRequest withDiff(Boolean value)
+SessionChangesRequest: public SessionChangesRequest withDiff(boolean value)
+SessionChangesRequest: public SessionChangesRequest()
+SessionChangesRequest: public String getCheckpointId()
+SessionChangesRequest: public String toString()
+SessionChangesRequest: public boolean equals(Object other)
+SessionChangesRequest: public final class SessionChangesRequest
+SessionChangesRequest: public int hashCode()
+SessionChangesResponse: public Boolean getTruncated()
+SessionChangesResponse: public ChangesSince getSince()
+SessionChangesResponse: public List<ChangedFile> getFiles()
+SessionChangesResponse: public List<PathReason> getNotRecorded()
+SessionChangesResponse: public SessionChangesResponse withFiles(List<ChangedFile> value)
+SessionChangesResponse: public SessionChangesResponse withNotRecorded(List<PathReason> value)
+SessionChangesResponse: public SessionChangesResponse withSince(ChangesSince value)
+SessionChangesResponse: public SessionChangesResponse withTruncated(Boolean value)
+SessionChangesResponse: public SessionChangesResponse withTruncated(boolean value)
+SessionChangesResponse: public SessionChangesResponse()
+SessionChangesResponse: public String toString()
+SessionChangesResponse: public boolean equals(Object other)
+SessionChangesResponse: public final class SessionChangesResponse
+SessionChangesResponse: public int hashCode()
+SessionCheckpoint: public CheckpointSource getSource()
+SessionCheckpoint: public IncompleteRestore getRestoreIncomplete()
+SessionCheckpoint: public Long getChangedFiles()
+SessionCheckpoint: public Long getNumber()
+SessionCheckpoint: public RecordReason getReason()
+SessionCheckpoint: public RecordedFiles getFiles()
+SessionCheckpoint: public SessionCheckpoint withChangedFiles(Long value)
+SessionCheckpoint: public SessionCheckpoint withChangedFiles(long value)
+SessionCheckpoint: public SessionCheckpoint withCheckpointId(String value)
+SessionCheckpoint: public SessionCheckpoint withCreatedAt(String value)
+SessionCheckpoint: public SessionCheckpoint withFiles(RecordedFiles value)
+SessionCheckpoint: public SessionCheckpoint withFiles(String value)
+SessionCheckpoint: public SessionCheckpoint withNumber(Long value)
+SessionCheckpoint: public SessionCheckpoint withNumber(long value)
+SessionCheckpoint: public SessionCheckpoint withPromptPreview(String value)
+SessionCheckpoint: public SessionCheckpoint withReason(RecordReason value)
+SessionCheckpoint: public SessionCheckpoint withReason(String value)
+SessionCheckpoint: public SessionCheckpoint withRestoreIncomplete(IncompleteRestore value)
+SessionCheckpoint: public SessionCheckpoint withSource(CheckpointSource value)
+SessionCheckpoint: public SessionCheckpoint withSource(String value)
+SessionCheckpoint: public SessionCheckpoint withTurnId(String value)
+SessionCheckpoint: public SessionCheckpoint()
+SessionCheckpoint: public String getCheckpointId()
+SessionCheckpoint: public String getCreatedAt()
+SessionCheckpoint: public String getPromptPreview()
+SessionCheckpoint: public String getTurnId()
+SessionCheckpoint: public String toString()
+SessionCheckpoint: public boolean equals(Object other)
+SessionCheckpoint: public final class SessionCheckpoint
+SessionCheckpoint: public int hashCode()
+SessionCheckpointsRequest: public SessionCheckpointsRequest()
+SessionCheckpointsRequest: public String toString()
+SessionCheckpointsRequest: public boolean equals(Object other)
+SessionCheckpointsRequest: public final class SessionCheckpointsRequest
+SessionCheckpointsRequest: public int hashCode()
+SessionCheckpointsResponse: public List<SessionCheckpoint> getCheckpoints()
+SessionCheckpointsResponse: public Long getFilesBytes()
+SessionCheckpointsResponse: public RecordReason getReason()
+SessionCheckpointsResponse: public RecordedFiles getFiles()
+SessionCheckpointsResponse: public SessionCheckpointsResponse withCheckpoints(List<SessionCheckpoint> value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withFiles(RecordedFiles value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withFiles(String value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withFilesBytes(Long value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withFilesBytes(long value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withReason(RecordReason value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse withReason(String value)
+SessionCheckpointsResponse: public SessionCheckpointsResponse()
+SessionCheckpointsResponse: public String toString()
+SessionCheckpointsResponse: public boolean equals(Object other)
+SessionCheckpointsResponse: public final class SessionCheckpointsResponse
+SessionCheckpointsResponse: public int hashCode()
+SessionClearCheckpointFilesRequest: public SessionClearCheckpointFilesRequest withThroughCheckpointId(String value)
+SessionClearCheckpointFilesRequest: public SessionClearCheckpointFilesRequest()
+SessionClearCheckpointFilesRequest: public String getThroughCheckpointId()
+SessionClearCheckpointFilesRequest: public String toString()
+SessionClearCheckpointFilesRequest: public boolean equals(Object other)
+SessionClearCheckpointFilesRequest: public final class SessionClearCheckpointFilesRequest
+SessionClearCheckpointFilesRequest: public int hashCode()
+SessionClearCheckpointFilesResponse: public Long getCheckpointsCleared()
+SessionClearCheckpointFilesResponse: public Long getFreedBytes()
+SessionClearCheckpointFilesResponse: public SessionClearCheckpointFilesResponse withCheckpointsCleared(Long value)
+SessionClearCheckpointFilesResponse: public SessionClearCheckpointFilesResponse withCheckpointsCleared(long value)
+SessionClearCheckpointFilesResponse: public SessionClearCheckpointFilesResponse withFreedBytes(Long value)
+SessionClearCheckpointFilesResponse: public SessionClearCheckpointFilesResponse withFreedBytes(long value)
+SessionClearCheckpointFilesResponse: public SessionClearCheckpointFilesResponse()
+SessionClearCheckpointFilesResponse: public String toString()
+SessionClearCheckpointFilesResponse: public boolean equals(Object other)
+SessionClearCheckpointFilesResponse: public final class SessionClearCheckpointFilesResponse
+SessionClearCheckpointFilesResponse: public int hashCode()
+SessionClosed: public SessionClosed withReason(String value)
+SessionClosed: public SessionClosed()
+SessionClosed: public String getReason()
+SessionClosed: public String toString()
+SessionClosed: public boolean equals(Object other)
+SessionClosed: public final class SessionClosed
+SessionClosed: public int hashCode()
+SessionCommand: public SessionCommand withDescription(String value)
+SessionCommand: public SessionCommand withInputHint(String value)
+SessionCommand: public SessionCommand withKind(String value)
+SessionCommand: public SessionCommand withName(String value)
+SessionCommand: public SessionCommand()
+SessionCommand: public String getDescription()
+SessionCommand: public String getInputHint()
+SessionCommand: public String getKind()
+SessionCommand: public String getName()
+SessionCommand: public String toString()
+SessionCommand: public boolean equals(Object other)
+SessionCommand: public final class SessionCommand
+SessionCommand: public int hashCode()
+SessionCompactRequest: public SessionCompactRequest withInstructions(String value)
+SessionCompactRequest: public SessionCompactRequest()
+SessionCompactRequest: public String getInstructions()
+SessionCompactRequest: public String toString()
+SessionCompactRequest: public boolean equals(Object other)
+SessionCompactRequest: public final class SessionCompactRequest
+SessionCompactRequest: public int hashCode()
+SessionCompactResponse: public CompactStatus getStatus()
+SessionCompactResponse: public Long getContextUsed()
+SessionCompactResponse: public Long getContextUsedBefore()
+SessionCompactResponse: public Long getMessagesAfter()
+SessionCompactResponse: public Long getMessagesBefore()
+SessionCompactResponse: public SessionCompactResponse withCompactionId(String value)
+SessionCompactResponse: public SessionCompactResponse withContextUsed(Long value)
+SessionCompactResponse: public SessionCompactResponse withContextUsed(long value)
+SessionCompactResponse: public SessionCompactResponse withContextUsedBefore(Long value)
+SessionCompactResponse: public SessionCompactResponse withContextUsedBefore(long value)
+SessionCompactResponse: public SessionCompactResponse withMessagesAfter(Long value)
+SessionCompactResponse: public SessionCompactResponse withMessagesAfter(long value)
+SessionCompactResponse: public SessionCompactResponse withMessagesBefore(Long value)
+SessionCompactResponse: public SessionCompactResponse withMessagesBefore(long value)
+SessionCompactResponse: public SessionCompactResponse withStatus(CompactStatus value)
+SessionCompactResponse: public SessionCompactResponse withStatus(String value)
+SessionCompactResponse: public SessionCompactResponse()
+SessionCompactResponse: public String getCompactionId()
+SessionCompactResponse: public String toString()
+SessionCompactResponse: public boolean equals(Object other)
+SessionCompactResponse: public final class SessionCompactResponse
+SessionCompactResponse: public int hashCode()
 SessionConfigRequest: public SessionConfigRequest()
 SessionConfigRequest: public String toString()
 SessionConfigRequest: public boolean equals(Object other)
@@ -14730,6 +16263,22 @@ SessionConfigResponse: public String toString()
 SessionConfigResponse: public boolean equals(Object other)
 SessionConfigResponse: public final class SessionConfigResponse
 SessionConfigResponse: public int hashCode()
+SessionDeleteRequest: public SessionDeleteRequest withSessionId(String value)
+SessionDeleteRequest: public SessionDeleteRequest()
+SessionDeleteRequest: public String getSessionId()
+SessionDeleteRequest: public String toString()
+SessionDeleteRequest: public boolean equals(Object other)
+SessionDeleteRequest: public final class SessionDeleteRequest
+SessionDeleteRequest: public int hashCode()
+SessionDeleteResponse: public List<JobInfo> getJobsNotEnded()
+SessionDeleteResponse: public List<String> getWarnings()
+SessionDeleteResponse: public SessionDeleteResponse withJobsNotEnded(List<JobInfo> value)
+SessionDeleteResponse: public SessionDeleteResponse withWarnings(List<String> value)
+SessionDeleteResponse: public SessionDeleteResponse()
+SessionDeleteResponse: public String toString()
+SessionDeleteResponse: public boolean equals(Object other)
+SessionDeleteResponse: public final class SessionDeleteResponse
+SessionDeleteResponse: public int hashCode()
 SessionEndJobRequest: public SessionEndJobRequest withJobId(String value)
 SessionEndJobRequest: public SessionEndJobRequest()
 SessionEndJobRequest: public String getJobId()
@@ -14749,6 +16298,36 @@ SessionEndJobResponse: public String toString()
 SessionEndJobResponse: public boolean equals(Object other)
 SessionEndJobResponse: public final class SessionEndJobResponse
 SessionEndJobResponse: public int hashCode()
+SessionEnqueueRequest: public List<ContentPart> getParts()
+SessionEnqueueRequest: public MessageDelivery getDelivery()
+SessionEnqueueRequest: public SessionEnqueueRequest withDelivery(MessageDelivery value)
+SessionEnqueueRequest: public SessionEnqueueRequest withDelivery(String value)
+SessionEnqueueRequest: public SessionEnqueueRequest withMessageId(String value)
+SessionEnqueueRequest: public SessionEnqueueRequest withParts(List<ContentPart> value)
+SessionEnqueueRequest: public SessionEnqueueRequest()
+SessionEnqueueRequest: public String getMessageId()
+SessionEnqueueRequest: public String toString()
+SessionEnqueueRequest: public boolean equals(Object other)
+SessionEnqueueRequest: public final class SessionEnqueueRequest
+SessionEnqueueRequest: public int hashCode()
+SessionEnqueueResponse: public Boolean getHeld()
+SessionEnqueueResponse: public EnqueuedState getState()
+SessionEnqueueResponse: public Long getPosition()
+SessionEnqueueResponse: public SessionEnqueueResponse withHeld(Boolean value)
+SessionEnqueueResponse: public SessionEnqueueResponse withHeld(boolean value)
+SessionEnqueueResponse: public SessionEnqueueResponse withMessageId(String value)
+SessionEnqueueResponse: public SessionEnqueueResponse withPosition(Long value)
+SessionEnqueueResponse: public SessionEnqueueResponse withPosition(long value)
+SessionEnqueueResponse: public SessionEnqueueResponse withState(EnqueuedState value)
+SessionEnqueueResponse: public SessionEnqueueResponse withState(String value)
+SessionEnqueueResponse: public SessionEnqueueResponse withTurnId(String value)
+SessionEnqueueResponse: public SessionEnqueueResponse()
+SessionEnqueueResponse: public String getMessageId()
+SessionEnqueueResponse: public String getTurnId()
+SessionEnqueueResponse: public String toString()
+SessionEnqueueResponse: public boolean equals(Object other)
+SessionEnqueueResponse: public final class SessionEnqueueResponse
+SessionEnqueueResponse: public int hashCode()
 SessionEventStream: public CompletableFuture<Optional<CoreEvent>> nextAsync()
 SessionEventStream: public CompletableFuture<Optional<CoreEvent>> nextAsync(SessionEventsAdvanceRequest options)
 SessionEventStream: public CompletableFuture<Void> closeAsync()
@@ -14795,6 +16374,60 @@ SessionEventsResponse: public String toString()
 SessionEventsResponse: public boolean equals(Object other)
 SessionEventsResponse: public final class SessionEventsResponse
 SessionEventsResponse: public int hashCode()
+SessionForkRequest: public SessionForkRequest withCheckpointId(String value)
+SessionForkRequest: public SessionForkRequest()
+SessionForkRequest: public String getCheckpointId()
+SessionForkRequest: public String toString()
+SessionForkRequest: public boolean equals(Object other)
+SessionForkRequest: public final class SessionForkRequest
+SessionForkRequest: public int hashCode()
+SessionForkResponse: public Long getLastSequence()
+SessionForkResponse: public SessionForkResponse withFiles(String value)
+SessionForkResponse: public SessionForkResponse withLastSequence(Long value)
+SessionForkResponse: public SessionForkResponse withLastSequence(long value)
+SessionForkResponse: public SessionForkResponse withSessionId(String value)
+SessionForkResponse: public SessionForkResponse withTitle(String value)
+SessionForkResponse: public SessionForkResponse()
+SessionForkResponse: public String getFiles()
+SessionForkResponse: public String getSessionId()
+SessionForkResponse: public String getTitle()
+SessionForkResponse: public String toString()
+SessionForkResponse: public boolean equals(Object other)
+SessionForkResponse: public final class SessionForkResponse
+SessionForkResponse: public int hashCode()
+SessionForked: public SessionForked withCheckpointId(String value)
+SessionForked: public SessionForked withFromSessionId(String value)
+SessionForked: public SessionForked()
+SessionForked: public String getCheckpointId()
+SessionForked: public String getFromSessionId()
+SessionForked: public String toString()
+SessionForked: public boolean equals(Object other)
+SessionForked: public final class SessionForked
+SessionForked: public int hashCode()
+SessionHistoryRequest: public Long getBefore()
+SessionHistoryRequest: public Long getLimit()
+SessionHistoryRequest: public SessionHistoryRequest withBefore(Long value)
+SessionHistoryRequest: public SessionHistoryRequest withBefore(long value)
+SessionHistoryRequest: public SessionHistoryRequest withLimit(Long value)
+SessionHistoryRequest: public SessionHistoryRequest withLimit(long value)
+SessionHistoryRequest: public SessionHistoryRequest()
+SessionHistoryRequest: public String toString()
+SessionHistoryRequest: public boolean equals(Object other)
+SessionHistoryRequest: public final class SessionHistoryRequest
+SessionHistoryRequest: public int hashCode()
+SessionHistoryResponse: public Boolean getHasMore()
+SessionHistoryResponse: public List<CoreEvent> getEvents()
+SessionHistoryResponse: public Long getFirstSequence()
+SessionHistoryResponse: public SessionHistoryResponse withEvents(List<CoreEvent> value)
+SessionHistoryResponse: public SessionHistoryResponse withFirstSequence(Long value)
+SessionHistoryResponse: public SessionHistoryResponse withFirstSequence(long value)
+SessionHistoryResponse: public SessionHistoryResponse withHasMore(Boolean value)
+SessionHistoryResponse: public SessionHistoryResponse withHasMore(boolean value)
+SessionHistoryResponse: public SessionHistoryResponse()
+SessionHistoryResponse: public String toString()
+SessionHistoryResponse: public boolean equals(Object other)
+SessionHistoryResponse: public final class SessionHistoryResponse
+SessionHistoryResponse: public int hashCode()
 SessionHttpAddressRequest: public SessionHttpAddressRequest()
 SessionHttpAddressRequest: public String toString()
 SessionHttpAddressRequest: public boolean equals(Object other)
@@ -14816,6 +16449,7 @@ SessionHttpServerOptions: public Boolean getAllowPrivateMcpServers()
 SessionHttpServerOptions: public Boolean getAllowPrivateWebhooks()
 SessionHttpServerOptions: public Boolean getAllowSessionCwd()
 SessionHttpServerOptions: public Boolean getAllowStdioMcpServers()
+SessionHttpServerOptions: public Boolean getAllowUnconfined()
 SessionHttpServerOptions: public Double getKeepaliveSeconds()
 SessionHttpServerOptions: public Double getRequestTimeoutSeconds()
 SessionHttpServerOptions: public Double getSessionIdleSeconds()
@@ -14833,6 +16467,8 @@ SessionHttpServerOptions: public SessionHttpServerOptions withAllowSessionCwd(Bo
 SessionHttpServerOptions: public SessionHttpServerOptions withAllowSessionCwd(boolean value)
 SessionHttpServerOptions: public SessionHttpServerOptions withAllowStdioMcpServers(Boolean value)
 SessionHttpServerOptions: public SessionHttpServerOptions withAllowStdioMcpServers(boolean value)
+SessionHttpServerOptions: public SessionHttpServerOptions withAllowUnconfined(Boolean value)
+SessionHttpServerOptions: public SessionHttpServerOptions withAllowUnconfined(boolean value)
 SessionHttpServerOptions: public SessionHttpServerOptions withAuthToken(String value)
 SessionHttpServerOptions: public SessionHttpServerOptions withHost(String value)
 SessionHttpServerOptions: public SessionHttpServerOptions withKeepaliveSeconds(Double value)
@@ -14864,22 +16500,170 @@ SessionHttpServerOptions: public String toString()
 SessionHttpServerOptions: public boolean equals(Object other)
 SessionHttpServerOptions: public final class SessionHttpServerOptions
 SessionHttpServerOptions: public int hashCode()
+SessionInfoChanged: public SessionInfoChanged withTitle(String value)
+SessionInfoChanged: public SessionInfoChanged withTitleSource(String value)
+SessionInfoChanged: public SessionInfoChanged withTitleSource(TitleSource value)
+SessionInfoChanged: public SessionInfoChanged()
+SessionInfoChanged: public String getTitle()
+SessionInfoChanged: public String toString()
+SessionInfoChanged: public TitleSource getTitleSource()
+SessionInfoChanged: public boolean equals(Object other)
+SessionInfoChanged: public final class SessionInfoChanged
+SessionInfoChanged: public int hashCode()
+SessionInfoRequest: public SessionInfoRequest()
+SessionInfoRequest: public String toString()
+SessionInfoRequest: public boolean equals(Object other)
+SessionInfoRequest: public final class SessionInfoRequest
+SessionInfoRequest: public int hashCode()
+SessionInfoResponse: public Boolean getQueueHeld()
+SessionInfoResponse: public Boolean getTurnRunning()
+SessionInfoResponse: public CommandRules getCommandRules()
+SessionInfoResponse: public List<ConfigOption> getConfig()
+SessionInfoResponse: public List<FolderTrust> getTrust()
+SessionInfoResponse: public List<String> getExcluded()
+SessionInfoResponse: public List<WorkspaceFolder> getFolders()
+SessionInfoResponse: public Long getFilesBytes()
+SessionInfoResponse: public Long getLastSequence()
+SessionInfoResponse: public Long getOutputsBytes()
+SessionInfoResponse: public PendingRequests getPending()
+SessionInfoResponse: public SandboxState getSandbox()
+SessionInfoResponse: public SessionInfoResponse withCommandRules(CommandRules value)
+SessionInfoResponse: public SessionInfoResponse withCommandRules(String value)
+SessionInfoResponse: public SessionInfoResponse withConfig(List<ConfigOption> value)
+SessionInfoResponse: public SessionInfoResponse withCreatedAt(String value)
+SessionInfoResponse: public SessionInfoResponse withCwd(String value)
+SessionInfoResponse: public SessionInfoResponse withExcluded(List<String> value)
+SessionInfoResponse: public SessionInfoResponse withFilesBytes(Long value)
+SessionInfoResponse: public SessionInfoResponse withFilesBytes(long value)
+SessionInfoResponse: public SessionInfoResponse withFolders(List<WorkspaceFolder> value)
+SessionInfoResponse: public SessionInfoResponse withLastSequence(Long value)
+SessionInfoResponse: public SessionInfoResponse withLastSequence(long value)
+SessionInfoResponse: public SessionInfoResponse withMode(SessionMode value)
+SessionInfoResponse: public SessionInfoResponse withMode(String value)
+SessionInfoResponse: public SessionInfoResponse withOptions(SessionOptionsInForce value)
+SessionInfoResponse: public SessionInfoResponse withOutputsBytes(Long value)
+SessionInfoResponse: public SessionInfoResponse withOutputsBytes(long value)
+SessionInfoResponse: public SessionInfoResponse withPending(PendingRequests value)
+SessionInfoResponse: public SessionInfoResponse withPlan(SessionPlan value)
+SessionInfoResponse: public SessionInfoResponse withQueueHeld(Boolean value)
+SessionInfoResponse: public SessionInfoResponse withQueueHeld(boolean value)
+SessionInfoResponse: public SessionInfoResponse withSandbox(SandboxState value)
+SessionInfoResponse: public SessionInfoResponse withSessionId(String value)
+SessionInfoResponse: public SessionInfoResponse withTitle(String value)
+SessionInfoResponse: public SessionInfoResponse withTitleSource(String value)
+SessionInfoResponse: public SessionInfoResponse withTitleSource(TitleSource value)
+SessionInfoResponse: public SessionInfoResponse withTrust(List<FolderTrust> value)
+SessionInfoResponse: public SessionInfoResponse withTurnRunning(Boolean value)
+SessionInfoResponse: public SessionInfoResponse withTurnRunning(boolean value)
+SessionInfoResponse: public SessionInfoResponse withUpdatedAt(String value)
+SessionInfoResponse: public SessionInfoResponse withUsage(SessionUsage value)
+SessionInfoResponse: public SessionInfoResponse()
+SessionInfoResponse: public SessionMode getMode()
+SessionInfoResponse: public SessionOptionsInForce getOptions()
+SessionInfoResponse: public SessionPlan getPlan()
+SessionInfoResponse: public SessionUsage getUsage()
+SessionInfoResponse: public String getCreatedAt()
+SessionInfoResponse: public String getCwd()
+SessionInfoResponse: public String getSessionId()
+SessionInfoResponse: public String getTitle()
+SessionInfoResponse: public String getUpdatedAt()
+SessionInfoResponse: public String toString()
+SessionInfoResponse: public TitleSource getTitleSource()
+SessionInfoResponse: public boolean equals(Object other)
+SessionInfoResponse: public final class SessionInfoResponse
+SessionInfoResponse: public int hashCode()
+SessionJobOutputRequest: public Long getMaxBytes()
+SessionJobOutputRequest: public Long getPosition()
+SessionJobOutputRequest: public SessionJobOutputRequest withJobId(String value)
+SessionJobOutputRequest: public SessionJobOutputRequest withMaxBytes(Long value)
+SessionJobOutputRequest: public SessionJobOutputRequest withMaxBytes(long value)
+SessionJobOutputRequest: public SessionJobOutputRequest withPosition(Long value)
+SessionJobOutputRequest: public SessionJobOutputRequest withPosition(long value)
+SessionJobOutputRequest: public SessionJobOutputRequest()
+SessionJobOutputRequest: public String getJobId()
+SessionJobOutputRequest: public String toString()
+SessionJobOutputRequest: public boolean equals(Object other)
+SessionJobOutputRequest: public final class SessionJobOutputRequest
+SessionJobOutputRequest: public int hashCode()
+SessionJobOutputResponse: public Boolean getEnd()
+SessionJobOutputResponse: public JobState getState()
+SessionJobOutputResponse: public Long getExitCode()
+SessionJobOutputResponse: public Long getFirstAvailable()
+SessionJobOutputResponse: public Long getNextPosition()
+SessionJobOutputResponse: public Long getPosition()
+SessionJobOutputResponse: public SessionJobOutputResponse withEnd(Boolean value)
+SessionJobOutputResponse: public SessionJobOutputResponse withEnd(boolean value)
+SessionJobOutputResponse: public SessionJobOutputResponse withExitCode(Long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withExitCode(long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withFirstAvailable(Long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withFirstAvailable(long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withNextPosition(Long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withNextPosition(long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withPosition(Long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withPosition(long value)
+SessionJobOutputResponse: public SessionJobOutputResponse withState(JobState value)
+SessionJobOutputResponse: public SessionJobOutputResponse withState(String value)
+SessionJobOutputResponse: public SessionJobOutputResponse withText(String value)
+SessionJobOutputResponse: public SessionJobOutputResponse()
+SessionJobOutputResponse: public String getText()
+SessionJobOutputResponse: public String toString()
+SessionJobOutputResponse: public boolean equals(Object other)
+SessionJobOutputResponse: public final class SessionJobOutputResponse
+SessionJobOutputResponse: public int hashCode()
 SessionJobsRequest: public SessionJobsRequest()
 SessionJobsRequest: public String toString()
 SessionJobsRequest: public boolean equals(Object other)
 SessionJobsRequest: public final class SessionJobsRequest
 SessionJobsRequest: public int hashCode()
-SessionJobsResponse: public List<Job> getJobs()
-SessionJobsResponse: public SessionJobsResponse withJobs(List<Job> value)
+SessionJobsResponse: public List<JobInfo> getJobs()
+SessionJobsResponse: public SessionJobsResponse withJobs(List<JobInfo> value)
 SessionJobsResponse: public SessionJobsResponse()
 SessionJobsResponse: public String toString()
 SessionJobsResponse: public boolean equals(Object other)
 SessionJobsResponse: public final class SessionJobsResponse
 SessionJobsResponse: public int hashCode()
+SessionListRequest: public Long getLimit()
+SessionListRequest: public SessionListRequest withCursor(String value)
+SessionListRequest: public SessionListRequest withCwd(String value)
+SessionListRequest: public SessionListRequest withLimit(Long value)
+SessionListRequest: public SessionListRequest withLimit(long value)
+SessionListRequest: public SessionListRequest()
+SessionListRequest: public String getCursor()
+SessionListRequest: public String getCwd()
+SessionListRequest: public String toString()
+SessionListRequest: public boolean equals(Object other)
+SessionListRequest: public final class SessionListRequest
+SessionListRequest: public int hashCode()
+SessionListResponse: public List<ListedSession> getSessions()
+SessionListResponse: public SessionListResponse withNextCursor(String value)
+SessionListResponse: public SessionListResponse withSessions(List<ListedSession> value)
+SessionListResponse: public SessionListResponse()
+SessionListResponse: public String getNextCursor()
+SessionListResponse: public String toString()
+SessionListResponse: public boolean equals(Object other)
+SessionListResponse: public final class SessionListResponse
+SessionListResponse: public int hashCode()
+SessionLoadRequest: public Boolean getCommands()
+SessionLoadRequest: public Boolean getInteractive()
+SessionLoadRequest: public Boolean getSettingsFiles()
+SessionLoadRequest: public Double getAnswerTimeoutSeconds()
 SessionLoadRequest: public List<McpServerSpec> getMcpServers()
+SessionLoadRequest: public List<String> getAdditionalFolders()
+SessionLoadRequest: public SandboxMode getSandbox()
+SessionLoadRequest: public SessionLoadRequest withAdditionalFolders(List<String> value)
+SessionLoadRequest: public SessionLoadRequest withAnswerTimeoutSeconds(Double value)
+SessionLoadRequest: public SessionLoadRequest withAnswerTimeoutSeconds(double value)
+SessionLoadRequest: public SessionLoadRequest withCommands(Boolean value)
+SessionLoadRequest: public SessionLoadRequest withCommands(boolean value)
 SessionLoadRequest: public SessionLoadRequest withCwd(String value)
+SessionLoadRequest: public SessionLoadRequest withInteractive(Boolean value)
+SessionLoadRequest: public SessionLoadRequest withInteractive(boolean value)
 SessionLoadRequest: public SessionLoadRequest withMcpServers(List<McpServerSpec> value)
+SessionLoadRequest: public SessionLoadRequest withSandbox(SandboxMode value)
+SessionLoadRequest: public SessionLoadRequest withSandbox(String value)
 SessionLoadRequest: public SessionLoadRequest withSessionId(String value)
+SessionLoadRequest: public SessionLoadRequest withSettingsFiles(Boolean value)
+SessionLoadRequest: public SessionLoadRequest withSettingsFiles(boolean value)
 SessionLoadRequest: public SessionLoadRequest()
 SessionLoadRequest: public String getCwd()
 SessionLoadRequest: public String getSessionId()
@@ -14902,10 +16686,33 @@ SessionMode: public record SessionMode
 SessionMode: public static SessionMode of(String text)
 SessionMode: public static final SessionMode ASK
 SessionMode: public static final SessionMode AUTO
+SessionMode: public static final SessionMode PLAN
 SessionMode: public static final SessionMode READONLY
 SessionMode: record-component SessionMode: String value
 SessionNotFoundError: public SessionNotFoundError(String message)
 SessionNotFoundError: public final class SessionNotFoundError extends IshError
+SessionOptionsInForce: public Boolean getCommands()
+SessionOptionsInForce: public Boolean getInteractive()
+SessionOptionsInForce: public Boolean getSettingsFiles()
+SessionOptionsInForce: public Double getAnswerTimeoutSeconds()
+SessionOptionsInForce: public List<String> getAdditionalFolders()
+SessionOptionsInForce: public SandboxMode getSandbox()
+SessionOptionsInForce: public SessionOptionsInForce withAdditionalFolders(List<String> value)
+SessionOptionsInForce: public SessionOptionsInForce withAnswerTimeoutSeconds(Double value)
+SessionOptionsInForce: public SessionOptionsInForce withAnswerTimeoutSeconds(double value)
+SessionOptionsInForce: public SessionOptionsInForce withCommands(Boolean value)
+SessionOptionsInForce: public SessionOptionsInForce withCommands(boolean value)
+SessionOptionsInForce: public SessionOptionsInForce withInteractive(Boolean value)
+SessionOptionsInForce: public SessionOptionsInForce withInteractive(boolean value)
+SessionOptionsInForce: public SessionOptionsInForce withSandbox(SandboxMode value)
+SessionOptionsInForce: public SessionOptionsInForce withSandbox(String value)
+SessionOptionsInForce: public SessionOptionsInForce withSettingsFiles(Boolean value)
+SessionOptionsInForce: public SessionOptionsInForce withSettingsFiles(boolean value)
+SessionOptionsInForce: public SessionOptionsInForce()
+SessionOptionsInForce: public String toString()
+SessionOptionsInForce: public boolean equals(Object other)
+SessionOptionsInForce: public final class SessionOptionsInForce
+SessionOptionsInForce: public int hashCode()
 SessionPersistenceDetails: public SessionPersistenceDetails withKind(String value)
 SessionPersistenceDetails: public SessionPersistenceDetails withMessage(String value)
 SessionPersistenceDetails: public SessionPersistenceDetails()
@@ -14918,6 +16725,58 @@ SessionPersistenceDetails: public int hashCode()
 SessionPersistenceError: public SessionPersistenceDetails getDetails()
 SessionPersistenceError: public SessionPersistenceError(String message, SessionPersistenceDetails details)
 SessionPersistenceError: public final class SessionPersistenceError extends IshError
+SessionPlan: public Long getRevision()
+SessionPlan: public PlanState getState()
+SessionPlan: public PlanUndecidedReason getReason()
+SessionPlan: public SessionMode getMode()
+SessionPlan: public SessionPlan withMode(SessionMode value)
+SessionPlan: public SessionPlan withMode(String value)
+SessionPlan: public SessionPlan withReason(PlanUndecidedReason value)
+SessionPlan: public SessionPlan withReason(String value)
+SessionPlan: public SessionPlan withRequestId(String value)
+SessionPlan: public SessionPlan withRevision(Long value)
+SessionPlan: public SessionPlan withRevision(long value)
+SessionPlan: public SessionPlan withState(PlanState value)
+SessionPlan: public SessionPlan withState(String value)
+SessionPlan: public SessionPlan withText(String value)
+SessionPlan: public SessionPlan withUpdatedAt(String value)
+SessionPlan: public SessionPlan()
+SessionPlan: public String getRequestId()
+SessionPlan: public String getText()
+SessionPlan: public String getUpdatedAt()
+SessionPlan: public String toString()
+SessionPlan: public boolean equals(Object other)
+SessionPlan: public final class SessionPlan
+SessionPlan: public int hashCode()
+SessionPreviewCheckpointRequest: public List<String> getPaths()
+SessionPreviewCheckpointRequest: public RestoreScope getRestore()
+SessionPreviewCheckpointRequest: public SessionPreviewCheckpointRequest withCheckpointId(String value)
+SessionPreviewCheckpointRequest: public SessionPreviewCheckpointRequest withPaths(List<String> value)
+SessionPreviewCheckpointRequest: public SessionPreviewCheckpointRequest withRestore(RestoreScope value)
+SessionPreviewCheckpointRequest: public SessionPreviewCheckpointRequest withRestore(String value)
+SessionPreviewCheckpointRequest: public SessionPreviewCheckpointRequest()
+SessionPreviewCheckpointRequest: public String getCheckpointId()
+SessionPreviewCheckpointRequest: public String toString()
+SessionPreviewCheckpointRequest: public boolean equals(Object other)
+SessionPreviewCheckpointRequest: public final class SessionPreviewCheckpointRequest
+SessionPreviewCheckpointRequest: public int hashCode()
+SessionPreviewCheckpointResponse: public Boolean getJobsRunning()
+SessionPreviewCheckpointResponse: public List<PreviewedFile> getFiles()
+SessionPreviewCheckpointResponse: public PreviewedConversation getConversation()
+SessionPreviewCheckpointResponse: public RestoreScope getRestore()
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withCheckpointId(String value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withConversation(PreviewedConversation value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withFiles(List<PreviewedFile> value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withJobsRunning(Boolean value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withJobsRunning(boolean value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withRestore(RestoreScope value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withRestore(String value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse()
+SessionPreviewCheckpointResponse: public String getCheckpointId()
+SessionPreviewCheckpointResponse: public String toString()
+SessionPreviewCheckpointResponse: public boolean equals(Object other)
+SessionPreviewCheckpointResponse: public final class SessionPreviewCheckpointResponse
+SessionPreviewCheckpointResponse: public int hashCode()
 SessionPromptPartsRequest: public List<ContentPart> getParts()
 SessionPromptPartsRequest: public SessionPromptPartsRequest withParts(List<ContentPart> value)
 SessionPromptPartsRequest: public SessionPromptPartsRequest()
@@ -14946,6 +16805,207 @@ SessionPromptResponse: public String toString()
 SessionPromptResponse: public boolean equals(Object other)
 SessionPromptResponse: public final class SessionPromptResponse
 SessionPromptResponse: public int hashCode()
+SessionQueueRequest: public SessionQueueRequest()
+SessionQueueRequest: public String toString()
+SessionQueueRequest: public boolean equals(Object other)
+SessionQueueRequest: public final class SessionQueueRequest
+SessionQueueRequest: public int hashCode()
+SessionQueueResponse: public Boolean getHeld()
+SessionQueueResponse: public List<QueuedMessage> getMessages()
+SessionQueueResponse: public QueueHoldReason getReason()
+SessionQueueResponse: public SessionQueueResponse withHeld(Boolean value)
+SessionQueueResponse: public SessionQueueResponse withHeld(boolean value)
+SessionQueueResponse: public SessionQueueResponse withMessages(List<QueuedMessage> value)
+SessionQueueResponse: public SessionQueueResponse withReason(QueueHoldReason value)
+SessionQueueResponse: public SessionQueueResponse withReason(String value)
+SessionQueueResponse: public SessionQueueResponse()
+SessionQueueResponse: public String toString()
+SessionQueueResponse: public boolean equals(Object other)
+SessionQueueResponse: public final class SessionQueueResponse
+SessionQueueResponse: public int hashCode()
+SessionRemoveFolderRequest: public SessionRemoveFolderRequest withPath(String value)
+SessionRemoveFolderRequest: public SessionRemoveFolderRequest()
+SessionRemoveFolderRequest: public String getPath()
+SessionRemoveFolderRequest: public String toString()
+SessionRemoveFolderRequest: public boolean equals(Object other)
+SessionRemoveFolderRequest: public final class SessionRemoveFolderRequest
+SessionRemoveFolderRequest: public int hashCode()
+SessionRemoveFolderResponse: public List<WorkspaceFolder> getFolders()
+SessionRemoveFolderResponse: public SessionRemoveFolderResponse withCwd(String value)
+SessionRemoveFolderResponse: public SessionRemoveFolderResponse withFolders(List<WorkspaceFolder> value)
+SessionRemoveFolderResponse: public SessionRemoveFolderResponse()
+SessionRemoveFolderResponse: public String getCwd()
+SessionRemoveFolderResponse: public String toString()
+SessionRemoveFolderResponse: public boolean equals(Object other)
+SessionRemoveFolderResponse: public final class SessionRemoveFolderResponse
+SessionRemoveFolderResponse: public int hashCode()
+SessionRemoveQueuedRequest: public SessionRemoveQueuedRequest withMessageId(String value)
+SessionRemoveQueuedRequest: public SessionRemoveQueuedRequest()
+SessionRemoveQueuedRequest: public String getMessageId()
+SessionRemoveQueuedRequest: public String toString()
+SessionRemoveQueuedRequest: public boolean equals(Object other)
+SessionRemoveQueuedRequest: public final class SessionRemoveQueuedRequest
+SessionRemoveQueuedRequest: public int hashCode()
+SessionRemoveQueuedResponse: public SessionRemoveQueuedResponse()
+SessionRemoveQueuedResponse: public String toString()
+SessionRemoveQueuedResponse: public boolean equals(Object other)
+SessionRemoveQueuedResponse: public final class SessionRemoveQueuedResponse
+SessionRemoveQueuedResponse: public int hashCode()
+SessionRemoveRuleRequest: public SessionRemoveRuleRequest withRuleId(String value)
+SessionRemoveRuleRequest: public SessionRemoveRuleRequest()
+SessionRemoveRuleRequest: public String getRuleId()
+SessionRemoveRuleRequest: public String toString()
+SessionRemoveRuleRequest: public boolean equals(Object other)
+SessionRemoveRuleRequest: public final class SessionRemoveRuleRequest
+SessionRemoveRuleRequest: public int hashCode()
+SessionRemoveRuleResponse: public SessionRemoveRuleResponse()
+SessionRemoveRuleResponse: public String toString()
+SessionRemoveRuleResponse: public boolean equals(Object other)
+SessionRemoveRuleResponse: public final class SessionRemoveRuleResponse
+SessionRemoveRuleResponse: public int hashCode()
+SessionRestoreCheckpointRequest: public Boolean getIncludeCommandChanges()
+SessionRestoreCheckpointRequest: public List<String> getPaths()
+SessionRestoreCheckpointRequest: public RestoreScope getRestore()
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withCheckpointId(String value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withIncludeCommandChanges(Boolean value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withIncludeCommandChanges(boolean value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withPaths(List<String> value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withRestore(RestoreScope value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest withRestore(String value)
+SessionRestoreCheckpointRequest: public SessionRestoreCheckpointRequest()
+SessionRestoreCheckpointRequest: public String getCheckpointId()
+SessionRestoreCheckpointRequest: public String toString()
+SessionRestoreCheckpointRequest: public boolean equals(Object other)
+SessionRestoreCheckpointRequest: public final class SessionRestoreCheckpointRequest
+SessionRestoreCheckpointRequest: public int hashCode()
+SessionResumeQueueRequest: public SessionResumeQueueRequest()
+SessionResumeQueueRequest: public String toString()
+SessionResumeQueueRequest: public boolean equals(Object other)
+SessionResumeQueueRequest: public final class SessionResumeQueueRequest
+SessionResumeQueueRequest: public int hashCode()
+SessionResumeQueueResponse: public Boolean getHeld()
+SessionResumeQueueResponse: public SessionResumeQueueResponse withHeld(Boolean value)
+SessionResumeQueueResponse: public SessionResumeQueueResponse withHeld(boolean value)
+SessionResumeQueueResponse: public SessionResumeQueueResponse withTurnId(String value)
+SessionResumeQueueResponse: public SessionResumeQueueResponse()
+SessionResumeQueueResponse: public String getTurnId()
+SessionResumeQueueResponse: public String toString()
+SessionResumeQueueResponse: public boolean equals(Object other)
+SessionResumeQueueResponse: public final class SessionResumeQueueResponse
+SessionResumeQueueResponse: public int hashCode()
+SessionRule: public Boolean getUnconfined()
+SessionRule: public List<String> getWords()
+SessionRule: public RuleEffect getEffect()
+SessionRule: public RuleKind getKind()
+SessionRule: public RuleScope getScope()
+SessionRule: public SessionRule withCommand(String value)
+SessionRule: public SessionRule withCreatedAt(String value)
+SessionRule: public SessionRule withCwd(String value)
+SessionRule: public SessionRule withEffect(RuleEffect value)
+SessionRule: public SessionRule withEffect(String value)
+SessionRule: public SessionRule withFolder(String value)
+SessionRule: public SessionRule withKind(RuleKind value)
+SessionRule: public SessionRule withKind(String value)
+SessionRule: public SessionRule withRuleId(String value)
+SessionRule: public SessionRule withScope(RuleScope value)
+SessionRule: public SessionRule withScope(String value)
+SessionRule: public SessionRule withServer(String value)
+SessionRule: public SessionRule withText(String value)
+SessionRule: public SessionRule withTool(String value)
+SessionRule: public SessionRule withUnconfined(Boolean value)
+SessionRule: public SessionRule withUnconfined(boolean value)
+SessionRule: public SessionRule withWords(List<String> value)
+SessionRule: public SessionRule()
+SessionRule: public String getCommand()
+SessionRule: public String getCreatedAt()
+SessionRule: public String getCwd()
+SessionRule: public String getFolder()
+SessionRule: public String getRuleId()
+SessionRule: public String getServer()
+SessionRule: public String getText()
+SessionRule: public String getTool()
+SessionRule: public String toString()
+SessionRule: public boolean equals(Object other)
+SessionRule: public final class SessionRule
+SessionRule: public int hashCode()
+SessionRulesRequest: public SessionRulesRequest()
+SessionRulesRequest: public String toString()
+SessionRulesRequest: public boolean equals(Object other)
+SessionRulesRequest: public final class SessionRulesRequest
+SessionRulesRequest: public int hashCode()
+SessionRulesResponse: public List<SessionRule> getRules()
+SessionRulesResponse: public SessionRulesResponse withRules(List<SessionRule> value)
+SessionRulesResponse: public SessionRulesResponse()
+SessionRulesResponse: public String toString()
+SessionRulesResponse: public boolean equals(Object other)
+SessionRulesResponse: public final class SessionRulesResponse
+SessionRulesResponse: public int hashCode()
+SessionSearchMatch: public Long getSequence()
+SessionSearchMatch: public SearchMatchKind getKind()
+SessionSearchMatch: public SearchSnippet getSnippet()
+SessionSearchMatch: public SessionSearchMatch withKind(SearchMatchKind value)
+SessionSearchMatch: public SessionSearchMatch withKind(String value)
+SessionSearchMatch: public SessionSearchMatch withSequence(Long value)
+SessionSearchMatch: public SessionSearchMatch withSequence(long value)
+SessionSearchMatch: public SessionSearchMatch withSnippet(SearchSnippet value)
+SessionSearchMatch: public SessionSearchMatch()
+SessionSearchMatch: public String toString()
+SessionSearchMatch: public boolean equals(Object other)
+SessionSearchMatch: public final class SessionSearchMatch
+SessionSearchMatch: public int hashCode()
+SessionSearchRequest: public Long getLimit()
+SessionSearchRequest: public Long getSinceMs()
+SessionSearchRequest: public Long getUntilMs()
+SessionSearchRequest: public SessionSearchRequest withCursor(String value)
+SessionSearchRequest: public SessionSearchRequest withCwd(String value)
+SessionSearchRequest: public SessionSearchRequest withLimit(Long value)
+SessionSearchRequest: public SessionSearchRequest withLimit(long value)
+SessionSearchRequest: public SessionSearchRequest withQuery(String value)
+SessionSearchRequest: public SessionSearchRequest withSinceMs(Long value)
+SessionSearchRequest: public SessionSearchRequest withSinceMs(long value)
+SessionSearchRequest: public SessionSearchRequest withUntilMs(Long value)
+SessionSearchRequest: public SessionSearchRequest withUntilMs(long value)
+SessionSearchRequest: public SessionSearchRequest()
+SessionSearchRequest: public String getCursor()
+SessionSearchRequest: public String getCwd()
+SessionSearchRequest: public String getQuery()
+SessionSearchRequest: public String toString()
+SessionSearchRequest: public boolean equals(Object other)
+SessionSearchRequest: public final class SessionSearchRequest
+SessionSearchRequest: public int hashCode()
+SessionSearchResponse: public Boolean getIndexing()
+SessionSearchResponse: public Boolean getScanned()
+SessionSearchResponse: public Boolean getTruncated()
+SessionSearchResponse: public List<SessionSearchResult> getResults()
+SessionSearchResponse: public SessionSearchResponse withIndexing(Boolean value)
+SessionSearchResponse: public SessionSearchResponse withIndexing(boolean value)
+SessionSearchResponse: public SessionSearchResponse withNextCursor(String value)
+SessionSearchResponse: public SessionSearchResponse withResults(List<SessionSearchResult> value)
+SessionSearchResponse: public SessionSearchResponse withScanned(Boolean value)
+SessionSearchResponse: public SessionSearchResponse withScanned(boolean value)
+SessionSearchResponse: public SessionSearchResponse withTruncated(Boolean value)
+SessionSearchResponse: public SessionSearchResponse withTruncated(boolean value)
+SessionSearchResponse: public SessionSearchResponse()
+SessionSearchResponse: public String getNextCursor()
+SessionSearchResponse: public String toString()
+SessionSearchResponse: public boolean equals(Object other)
+SessionSearchResponse: public final class SessionSearchResponse
+SessionSearchResponse: public int hashCode()
+SessionSearchResult: public List<SessionSearchMatch> getMatches()
+SessionSearchResult: public SessionSearchResult withCwd(String value)
+SessionSearchResult: public SessionSearchResult withMatches(List<SessionSearchMatch> value)
+SessionSearchResult: public SessionSearchResult withSessionId(String value)
+SessionSearchResult: public SessionSearchResult withTitle(String value)
+SessionSearchResult: public SessionSearchResult withUpdatedAt(String value)
+SessionSearchResult: public SessionSearchResult()
+SessionSearchResult: public String getCwd()
+SessionSearchResult: public String getSessionId()
+SessionSearchResult: public String getTitle()
+SessionSearchResult: public String getUpdatedAt()
+SessionSearchResult: public String toString()
+SessionSearchResult: public boolean equals(Object other)
+SessionSearchResult: public final class SessionSearchResult
+SessionSearchResult: public int hashCode()
 SessionServeAcpRequest: public List<String> getAuthEnvNames()
 SessionServeAcpRequest: public SessionServeAcpRequest withAuthEnvNames(List<String> value)
 SessionServeAcpRequest: public SessionServeAcpRequest()
@@ -15009,6 +17069,50 @@ SessionSetModeResponse: public String toString()
 SessionSetModeResponse: public boolean equals(Object other)
 SessionSetModeResponse: public final class SessionSetModeResponse
 SessionSetModeResponse: public int hashCode()
+SessionSetTitleRequest: public SessionSetTitleRequest withTitle(String value)
+SessionSetTitleRequest: public SessionSetTitleRequest()
+SessionSetTitleRequest: public String getTitle()
+SessionSetTitleRequest: public String toString()
+SessionSetTitleRequest: public boolean equals(Object other)
+SessionSetTitleRequest: public final class SessionSetTitleRequest
+SessionSetTitleRequest: public int hashCode()
+SessionSetTitleResponse: public SessionSetTitleResponse withTitle(String value)
+SessionSetTitleResponse: public SessionSetTitleResponse()
+SessionSetTitleResponse: public String getTitle()
+SessionSetTitleResponse: public String toString()
+SessionSetTitleResponse: public boolean equals(Object other)
+SessionSetTitleResponse: public final class SessionSetTitleResponse
+SessionSetTitleResponse: public int hashCode()
+SessionSetTrustRequest: public SessionSetTrustRequest withContentHash(String value)
+SessionSetTrustRequest: public SessionSetTrustRequest withDecision(String value)
+SessionSetTrustRequest: public SessionSetTrustRequest withDecision(TrustDecision value)
+SessionSetTrustRequest: public SessionSetTrustRequest withPath(String value)
+SessionSetTrustRequest: public SessionSetTrustRequest()
+SessionSetTrustRequest: public String getContentHash()
+SessionSetTrustRequest: public String getPath()
+SessionSetTrustRequest: public String toString()
+SessionSetTrustRequest: public TrustDecision getDecision()
+SessionSetTrustRequest: public boolean equals(Object other)
+SessionSetTrustRequest: public final class SessionSetTrustRequest
+SessionSetTrustRequest: public int hashCode()
+SessionSetTrustResponse: public SessionSetTrustResponse withAsks(TrustAsks value)
+SessionSetTrustResponse: public SessionSetTrustResponse withContentHash(String value)
+SessionSetTrustResponse: public SessionSetTrustResponse withError(String value)
+SessionSetTrustResponse: public SessionSetTrustResponse withPath(String value)
+SessionSetTrustResponse: public SessionSetTrustResponse withSettingsPath(String value)
+SessionSetTrustResponse: public SessionSetTrustResponse withState(String value)
+SessionSetTrustResponse: public SessionSetTrustResponse withState(TrustState value)
+SessionSetTrustResponse: public SessionSetTrustResponse()
+SessionSetTrustResponse: public String getContentHash()
+SessionSetTrustResponse: public String getError()
+SessionSetTrustResponse: public String getPath()
+SessionSetTrustResponse: public String getSettingsPath()
+SessionSetTrustResponse: public String toString()
+SessionSetTrustResponse: public TrustAsks getAsks()
+SessionSetTrustResponse: public TrustState getState()
+SessionSetTrustResponse: public boolean equals(Object other)
+SessionSetTrustResponse: public final class SessionSetTrustResponse
+SessionSetTrustResponse: public int hashCode()
 SessionStartRequest: public AgentSessionOptions getOptions()
 SessionStartRequest: public SessionStartRequest withOptions(AgentSessionOptions value)
 SessionStartRequest: public SessionStartRequest()
@@ -15040,6 +17144,87 @@ SessionTrajectoryResponse: public String toString()
 SessionTrajectoryResponse: public boolean equals(Object other)
 SessionTrajectoryResponse: public final class SessionTrajectoryResponse
 SessionTrajectoryResponse: public int hashCode()
+SessionTrustRequest: public SessionTrustRequest()
+SessionTrustRequest: public String toString()
+SessionTrustRequest: public boolean equals(Object other)
+SessionTrustRequest: public final class SessionTrustRequest
+SessionTrustRequest: public int hashCode()
+SessionTrustResponse: public List<FolderTrust> getFolders()
+SessionTrustResponse: public SessionTrustResponse withFolders(List<FolderTrust> value)
+SessionTrustResponse: public SessionTrustResponse()
+SessionTrustResponse: public String toString()
+SessionTrustResponse: public boolean equals(Object other)
+SessionTrustResponse: public final class SessionTrustResponse
+SessionTrustResponse: public int hashCode()
+SessionUpdateQueuedRequest: public List<ContentPart> getParts()
+SessionUpdateQueuedRequest: public Long getPosition()
+SessionUpdateQueuedRequest: public MessageDelivery getDelivery()
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withDelivery(MessageDelivery value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withDelivery(String value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withMessageId(String value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withParts(List<ContentPart> value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withPosition(Long value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest withPosition(long value)
+SessionUpdateQueuedRequest: public SessionUpdateQueuedRequest()
+SessionUpdateQueuedRequest: public String getMessageId()
+SessionUpdateQueuedRequest: public String toString()
+SessionUpdateQueuedRequest: public boolean equals(Object other)
+SessionUpdateQueuedRequest: public final class SessionUpdateQueuedRequest
+SessionUpdateQueuedRequest: public int hashCode()
+SessionUpdateQueuedResponse: public List<ContentPart> getParts()
+SessionUpdateQueuedResponse: public Long getPosition()
+SessionUpdateQueuedResponse: public MessageDelivery getDelivery()
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withCreatedAt(String value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withDelivery(MessageDelivery value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withDelivery(String value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withMessageId(String value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withParts(List<ContentPart> value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withPosition(Long value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse withPosition(long value)
+SessionUpdateQueuedResponse: public SessionUpdateQueuedResponse()
+SessionUpdateQueuedResponse: public String getCreatedAt()
+SessionUpdateQueuedResponse: public String getMessageId()
+SessionUpdateQueuedResponse: public String toString()
+SessionUpdateQueuedResponse: public boolean equals(Object other)
+SessionUpdateQueuedResponse: public final class SessionUpdateQueuedResponse
+SessionUpdateQueuedResponse: public int hashCode()
+SessionUsage: public Boolean getContextEstimated()
+SessionUsage: public Double getSessionCostUsd()
+SessionUsage: public Long getCachedTokens()
+SessionUsage: public Long getContextUsed()
+SessionUsage: public Long getContextWindow()
+SessionUsage: public Long getInputTokens()
+SessionUsage: public Long getOutputTokens()
+SessionUsage: public SessionUsage withCachedTokens(Long value)
+SessionUsage: public SessionUsage withCachedTokens(long value)
+SessionUsage: public SessionUsage withContextEstimated(Boolean value)
+SessionUsage: public SessionUsage withContextEstimated(boolean value)
+SessionUsage: public SessionUsage withContextUsed(Long value)
+SessionUsage: public SessionUsage withContextUsed(long value)
+SessionUsage: public SessionUsage withContextWindow(Long value)
+SessionUsage: public SessionUsage withContextWindow(long value)
+SessionUsage: public SessionUsage withInputTokens(Long value)
+SessionUsage: public SessionUsage withInputTokens(long value)
+SessionUsage: public SessionUsage withOutputTokens(Long value)
+SessionUsage: public SessionUsage withOutputTokens(long value)
+SessionUsage: public SessionUsage withSessionCostUsd(Double value)
+SessionUsage: public SessionUsage withSessionCostUsd(double value)
+SessionUsage: public SessionUsage()
+SessionUsage: public String toString()
+SessionUsage: public boolean equals(Object other)
+SessionUsage: public final class SessionUsage
+SessionUsage: public int hashCode()
+SessionWarning: public SessionWarning withCode(String value)
+SessionWarning: public SessionWarning withMessage(String value)
+SessionWarning: public SessionWarning withPath(String value)
+SessionWarning: public SessionWarning()
+SessionWarning: public String getCode()
+SessionWarning: public String getMessage()
+SessionWarning: public String getPath()
+SessionWarning: public String toString()
+SessionWarning: public boolean equals(Object other)
+SessionWarning: public final class SessionWarning
+SessionWarning: public int hashCode()
 ShellSettings: public Boolean getGitFallbackIdentity()
 ShellSettings: public Boolean getNoninteractive()
 ShellSettings: public Double getDefaultTimeoutSeconds()
@@ -16076,6 +18261,22 @@ StreamNotFinishedError: public StreamNotFinishedError(String message)
 StreamNotFinishedError: public final class StreamNotFinishedError extends IshError
 StreamNotOpenError: public StreamNotOpenError(String message)
 StreamNotOpenError: public final class StreamNotOpenError extends IshError
+StreamRetry: public Long getAttempt()
+StreamRetry: public Long getDelayMs()
+StreamRetry: public Long getStatus()
+StreamRetry: public StreamRetry withAttempt(Long value)
+StreamRetry: public StreamRetry withAttempt(long value)
+StreamRetry: public StreamRetry withDelayMs(Long value)
+StreamRetry: public StreamRetry withDelayMs(long value)
+StreamRetry: public StreamRetry withReason(String value)
+StreamRetry: public StreamRetry withStatus(Long value)
+StreamRetry: public StreamRetry withStatus(long value)
+StreamRetry: public StreamRetry()
+StreamRetry: public String getReason()
+StreamRetry: public String toString()
+StreamRetry: public boolean equals(Object other)
+StreamRetry: public final class StreamRetry
+StreamRetry: public int hashCode()
 StructuredOutputConfigurationDetails: public String getKind()
 StructuredOutputConfigurationDetails: public String getMessage()
 StructuredOutputConfigurationDetails: public String toString()
@@ -16414,6 +18615,16 @@ TerminalStatus: public static final TerminalStatus CANCELLED
 TerminalStatus: public static final TerminalStatus COMPLETED
 TerminalStatus: public static final TerminalStatus FAILED
 TerminalStatus: record-component TerminalStatus: String value
+TextChunk: public Long getAttempt()
+TextChunk: public String getText()
+TextChunk: public String toString()
+TextChunk: public TextChunk withAttempt(Long value)
+TextChunk: public TextChunk withAttempt(long value)
+TextChunk: public TextChunk withText(String value)
+TextChunk: public TextChunk()
+TextChunk: public boolean equals(Object other)
+TextChunk: public final class TextChunk
+TextChunk: public int hashCode()
 TextPart: public String getText()
 TextPart: public String getType()
 TextPart: public String toString()
@@ -16440,6 +18651,12 @@ TimeoutSettings: public TimeoutSettings()
 TimeoutSettings: public boolean equals(Object other)
 TimeoutSettings: public final class TimeoutSettings
 TimeoutSettings: public int hashCode()
+TitleSource: public TitleSource(String value)
+TitleSource: public record TitleSource
+TitleSource: public static TitleSource of(String text)
+TitleSource: public static final TitleSource AUTO
+TitleSource: public static final TitleSource USER
+TitleSource: record-component TitleSource: String value
 Tool: public BiFunction<ObjectNode, Cancellation, Object> getFunction()
 Tool: public Boolean getExposedToModel()
 Tool: public Boolean getMutates()
@@ -16539,6 +18756,26 @@ ToolCall: public ToolCall()
 ToolCall: public boolean equals(Object other)
 ToolCall: public final class ToolCall
 ToolCall: public int hashCode()
+ToolCallStatus: public ToolCallStatus(String value)
+ToolCallStatus: public record ToolCallStatus
+ToolCallStatus: public static ToolCallStatus of(String text)
+ToolCallStatus: public static final ToolCallStatus CANCELLED
+ToolCallStatus: public static final ToolCallStatus COMPLETED
+ToolCallStatus: public static final ToolCallStatus FAILED
+ToolCallStatus: public static final ToolCallStatus INTERRUPTED
+ToolCallStatus: public static final ToolCallStatus IN_PROGRESS
+ToolCallStatus: record-component ToolCallStatus: String value
+ToolConfinement: public FilesConfinement getFiles()
+ToolConfinement: public NetworkConfinement getNetwork()
+ToolConfinement: public String toString()
+ToolConfinement: public ToolConfinement withFiles(FilesConfinement value)
+ToolConfinement: public ToolConfinement withFiles(String value)
+ToolConfinement: public ToolConfinement withNetwork(NetworkConfinement value)
+ToolConfinement: public ToolConfinement withNetwork(String value)
+ToolConfinement: public ToolConfinement()
+ToolConfinement: public boolean equals(Object other)
+ToolConfinement: public final class ToolConfinement
+ToolConfinement: public int hashCode()
 ToolDispatchDetails: public Long getCallCount()
 ToolDispatchDetails: public Long getLimit()
 ToolDispatchDetails: public String getKind()
@@ -16561,6 +18798,36 @@ ToolDispatchDetails: public int hashCode()
 ToolDispatchError: public ToolDispatchDetails getDetails()
 ToolDispatchError: public ToolDispatchError(String message, ToolDispatchDetails details)
 ToolDispatchError: public final class ToolDispatchError extends IshError
+ToolEnd: public FileDiff getDiff()
+ToolEnd: public List<ToolLocation> getLocations()
+ToolEnd: public Object getResult()
+ToolEnd: public RefusedBy getRefused()
+ToolEnd: public String getId()
+ToolEnd: public String getName()
+ToolEnd: public String getRawOutputPath()
+ToolEnd: public String getSignal()
+ToolEnd: public String getTerminalId()
+ToolEnd: public String toString()
+ToolEnd: public ToolCallStatus getStatus()
+ToolEnd: public ToolEnd withDiff(FileDiff value)
+ToolEnd: public ToolEnd withId(String value)
+ToolEnd: public ToolEnd withKind(String value)
+ToolEnd: public ToolEnd withKind(ToolKind value)
+ToolEnd: public ToolEnd withLocations(List<ToolLocation> value)
+ToolEnd: public ToolEnd withName(String value)
+ToolEnd: public ToolEnd withRawOutputPath(String value)
+ToolEnd: public ToolEnd withRefused(RefusedBy value)
+ToolEnd: public ToolEnd withRefused(String value)
+ToolEnd: public ToolEnd withResult(Object value)
+ToolEnd: public ToolEnd withSignal(String value)
+ToolEnd: public ToolEnd withStatus(String value)
+ToolEnd: public ToolEnd withStatus(ToolCallStatus value)
+ToolEnd: public ToolEnd withTerminalId(String value)
+ToolEnd: public ToolEnd()
+ToolEnd: public ToolKind getKind()
+ToolEnd: public boolean equals(Object other)
+ToolEnd: public final class ToolEnd
+ToolEnd: public int hashCode()
 ToolErrorPolicy: public ToolErrorPolicy(String value)
 ToolErrorPolicy: public record ToolErrorPolicy
 ToolErrorPolicy: public static ToolErrorPolicy of(String text)
@@ -16618,6 +18885,30 @@ ToolInvocation: public ToolInvocation()
 ToolInvocation: public boolean equals(Object other)
 ToolInvocation: public final class ToolInvocation
 ToolInvocation: public int hashCode()
+ToolKind: public ToolKind(String value)
+ToolKind: public record ToolKind
+ToolKind: public static ToolKind of(String text)
+ToolKind: public static final ToolKind DELETE
+ToolKind: public static final ToolKind EDIT
+ToolKind: public static final ToolKind EXECUTE
+ToolKind: public static final ToolKind FETCH
+ToolKind: public static final ToolKind MOVE
+ToolKind: public static final ToolKind OTHER
+ToolKind: public static final ToolKind READ
+ToolKind: public static final ToolKind SEARCH
+ToolKind: public static final ToolKind SWITCH_MODE
+ToolKind: public static final ToolKind THINK
+ToolKind: record-component ToolKind: String value
+ToolLocation: public Long getLine()
+ToolLocation: public String getPath()
+ToolLocation: public String toString()
+ToolLocation: public ToolLocation withLine(Long value)
+ToolLocation: public ToolLocation withLine(long value)
+ToolLocation: public ToolLocation withPath(String value)
+ToolLocation: public ToolLocation()
+ToolLocation: public boolean equals(Object other)
+ToolLocation: public final class ToolLocation
+ToolLocation: public int hashCode()
 ToolNamesValidateRequest: public List<Object> getTools()
 ToolNamesValidateRequest: public List<String> getNames()
 ToolNamesValidateRequest: public String toString()
@@ -16690,6 +18981,19 @@ ToolOperationResultResponse: public ToolOperationResultResponse()
 ToolOperationResultResponse: public boolean equals(Object other)
 ToolOperationResultResponse: public final class ToolOperationResultResponse
 ToolOperationResultResponse: public int hashCode()
+ToolOutput: public Boolean getTruncated()
+ToolOutput: public Long getOffset()
+ToolOutput: public String getText()
+ToolOutput: public String toString()
+ToolOutput: public ToolOutput withOffset(Long value)
+ToolOutput: public ToolOutput withOffset(long value)
+ToolOutput: public ToolOutput withText(String value)
+ToolOutput: public ToolOutput withTruncated(Boolean value)
+ToolOutput: public ToolOutput withTruncated(boolean value)
+ToolOutput: public ToolOutput()
+ToolOutput: public boolean equals(Object other)
+ToolOutput: public final class ToolOutput
+ToolOutput: public int hashCode()
 ToolParameters: public Boolean getAdditionalProperties()
 ToolParameters: public List<String> getRequired()
 ToolParameters: public Object getProperties()
@@ -16730,6 +19034,28 @@ ToolSchemaFromSignatureResponse: public ToolSchemaFromSignatureResponse()
 ToolSchemaFromSignatureResponse: public boolean equals(Object other)
 ToolSchemaFromSignatureResponse: public final class ToolSchemaFromSignatureResponse
 ToolSchemaFromSignatureResponse: public int hashCode()
+ToolStart: public List<ToolLocation> getLocations()
+ToolStart: public Object getArguments()
+ToolStart: public String getAllowedBy()
+ToolStart: public String getId()
+ToolStart: public String getName()
+ToolStart: public String getTitle()
+ToolStart: public String toString()
+ToolStart: public ToolConfinement getConfinement()
+ToolStart: public ToolKind getKind()
+ToolStart: public ToolStart withAllowedBy(String value)
+ToolStart: public ToolStart withArguments(Object value)
+ToolStart: public ToolStart withConfinement(ToolConfinement value)
+ToolStart: public ToolStart withId(String value)
+ToolStart: public ToolStart withKind(String value)
+ToolStart: public ToolStart withKind(ToolKind value)
+ToolStart: public ToolStart withLocations(List<ToolLocation> value)
+ToolStart: public ToolStart withName(String value)
+ToolStart: public ToolStart withTitle(String value)
+ToolStart: public ToolStart()
+ToolStart: public boolean equals(Object other)
+ToolStart: public final class ToolStart
+ToolStart: public int hashCode()
 ToolToggles: public Boolean getContext()
 ToolToggles: public Boolean getDelete()
 ToolToggles: public Boolean getEvalCode()
@@ -16762,6 +19088,22 @@ ToolToggles: public ToolToggles()
 ToolToggles: public boolean equals(Object other)
 ToolToggles: public final class ToolToggles
 ToolToggles: public int hashCode()
+ToolUpdate: public List<ToolLocation> getLocations()
+ToolUpdate: public String getId()
+ToolUpdate: public String getTerminalId()
+ToolUpdate: public String toString()
+ToolUpdate: public ToolCallStatus getStatus()
+ToolUpdate: public ToolOutput getOutput()
+ToolUpdate: public ToolUpdate withId(String value)
+ToolUpdate: public ToolUpdate withLocations(List<ToolLocation> value)
+ToolUpdate: public ToolUpdate withOutput(ToolOutput value)
+ToolUpdate: public ToolUpdate withStatus(String value)
+ToolUpdate: public ToolUpdate withStatus(ToolCallStatus value)
+ToolUpdate: public ToolUpdate withTerminalId(String value)
+ToolUpdate: public ToolUpdate()
+ToolUpdate: public boolean equals(Object other)
+ToolUpdate: public final class ToolUpdate
+ToolUpdate: public int hashCode()
 TopicGrammar: public TopicGrammar(String value)
 TopicGrammar: public record TopicGrammar
 TopicGrammar: public static TopicGrammar of(String text)
@@ -16964,12 +19306,110 @@ TransactionalSideEffectRunRequest: public TransactionalSideEffectRunRequest()
 TransactionalSideEffectRunRequest: public boolean equals(Object other)
 TransactionalSideEffectRunRequest: public final class TransactionalSideEffectRunRequest
 TransactionalSideEffectRunRequest: public int hashCode()
+TrustAsks: public AskedSandbox getSandbox()
+TrustAsks: public List<AskedFile> getFiles()
+TrustAsks: public List<AskedHook> getHooks()
+TrustAsks: public List<AskedMcpServer> getMcpServers()
+TrustAsks: public List<String> getAllowRules()
+TrustAsks: public SessionMode getDefaultMode()
+TrustAsks: public String getModel()
+TrustAsks: public String toString()
+TrustAsks: public TrustAsks withAllowRules(List<String> value)
+TrustAsks: public TrustAsks withDefaultMode(SessionMode value)
+TrustAsks: public TrustAsks withDefaultMode(String value)
+TrustAsks: public TrustAsks withFiles(List<AskedFile> value)
+TrustAsks: public TrustAsks withHooks(List<AskedHook> value)
+TrustAsks: public TrustAsks withMcpServers(List<AskedMcpServer> value)
+TrustAsks: public TrustAsks withModel(String value)
+TrustAsks: public TrustAsks withSandbox(AskedSandbox value)
+TrustAsks: public TrustAsks()
+TrustAsks: public boolean equals(Object other)
+TrustAsks: public final class TrustAsks
+TrustAsks: public int hashCode()
+TrustDecision: public TrustDecision(String value)
+TrustDecision: public record TrustDecision
+TrustDecision: public static TrustDecision of(String text)
+TrustDecision: public static final TrustDecision DECLINED
+TrustDecision: public static final TrustDecision TRUSTED
+TrustDecision: record-component TrustDecision: String value
+TrustState: public TrustState(String value)
+TrustState: public record TrustState
+TrustState: public static TrustState of(String text)
+TrustState: public static final TrustState DECLINED
+TrustState: public static final TrustState NONE
+TrustState: public static final TrustState TRUSTED
+TrustState: public static final TrustState UNTRUSTED
+TrustState: record-component TrustState: String value
+TurnEnd: public ErrorReport getError()
+TurnEnd: public ObjectNode getResult()
+TurnEnd: public String getMessage()
+TurnEnd: public String getTurnId()
+TurnEnd: public String toString()
+TurnEnd: public TurnEnd withError(ErrorReport value)
+TurnEnd: public TurnEnd withMessage(String value)
+TurnEnd: public TurnEnd withResult(ObjectNode value)
+TurnEnd: public TurnEnd withStopReason(String value)
+TurnEnd: public TurnEnd withStopReason(TurnStopReason value)
+TurnEnd: public TurnEnd withTurnId(String value)
+TurnEnd: public TurnEnd()
+TurnEnd: public TurnStopReason getStopReason()
+TurnEnd: public boolean equals(Object other)
+TurnEnd: public final class TurnEnd
+TurnEnd: public int hashCode()
+TurnRunningError: public TurnRunningError(String message)
+TurnRunningError: public final class TurnRunningError extends IshError
+TurnSource: public TurnSource(String value)
+TurnSource: public record TurnSource
+TurnSource: public static TurnSource of(String text)
+TurnSource: public static final TurnSource COMMAND
+TurnSource: public static final TurnSource PROMPT
+TurnSource: public static final TurnSource QUEUE
+TurnSource: record-component TurnSource: String value
+TurnStart: public List<ContentPart> getPrompt()
+TurnStart: public String getCommand()
+TurnStart: public String getMessageId()
+TurnStart: public String getTurnId()
+TurnStart: public String toString()
+TurnStart: public TurnSource getSource()
+TurnStart: public TurnStart withCommand(String value)
+TurnStart: public TurnStart withMessageId(String value)
+TurnStart: public TurnStart withPrompt(List<ContentPart> value)
+TurnStart: public TurnStart withSource(String value)
+TurnStart: public TurnStart withSource(TurnSource value)
+TurnStart: public TurnStart withTurnId(String value)
+TurnStart: public TurnStart()
+TurnStart: public boolean equals(Object other)
+TurnStart: public final class TurnStart
+TurnStart: public int hashCode()
+TurnStopReason: public TurnStopReason(String value)
+TurnStopReason: public record TurnStopReason
+TurnStopReason: public static TurnStopReason of(String text)
+TurnStopReason: public static final TurnStopReason CANCELLED
+TurnStopReason: public static final TurnStopReason CONTEXT_OVERFLOW
+TurnStopReason: public static final TurnStopReason EMPTY_FINAL
+TurnStopReason: public static final TurnStopReason END_TURN
+TurnStopReason: public static final TurnStopReason ERROR
+TurnStopReason: public static final TurnStopReason INTERRUPTED
+TurnStopReason: public static final TurnStopReason LENGTH_ERROR
+TurnStopReason: public static final TurnStopReason MAX_TURNS
+TurnStopReason: public static final TurnStopReason REFUSAL
+TurnStopReason: record-component TurnStopReason: String value
 UnaryOperator: public UnaryOperator(String value)
 UnaryOperator: public record UnaryOperator
 UnaryOperator: public static UnaryOperator of(String text)
 UnaryOperator: public static final UnaryOperator EXISTS
 UnaryOperator: public static final UnaryOperator IS_EMPTY
 UnaryOperator: record-component UnaryOperator: String value
+UnavailableDetails: public String getReason()
+UnavailableDetails: public String toString()
+UnavailableDetails: public UnavailableDetails withReason(String value)
+UnavailableDetails: public UnavailableDetails()
+UnavailableDetails: public boolean equals(Object other)
+UnavailableDetails: public final class UnavailableDetails
+UnavailableDetails: public int hashCode()
+UnavailableError: public UnavailableDetails getDetails()
+UnavailableError: public UnavailableError(String message, UnavailableDetails details)
+UnavailableError: public final class UnavailableError extends IshError
 UnclassifiedDetails: public Long getInputTokens()
 UnclassifiedDetails: public Long getOutputTokens()
 UnclassifiedDetails: public String getKind()
@@ -16988,6 +19428,13 @@ UnclassifiedDetails: public int hashCode()
 UnclassifiedError: public UnclassifiedDetails getDetails()
 UnclassifiedError: public UnclassifiedError(String message, UnclassifiedDetails details)
 UnclassifiedError: public final class UnclassifiedError extends IshError
+UnconfinedAsk: public String getReason()
+UnconfinedAsk: public String toString()
+UnconfinedAsk: public UnconfinedAsk withReason(String value)
+UnconfinedAsk: public UnconfinedAsk()
+UnconfinedAsk: public boolean equals(Object other)
+UnconfinedAsk: public final class UnconfinedAsk
+UnconfinedAsk: public int hashCode()
 UnfoldStrategy: public UnfoldStrategy(String value)
 UnfoldStrategy: public record UnfoldStrategy
 UnfoldStrategy: public static UnfoldStrategy of(String text)
@@ -17041,6 +19488,35 @@ UsageCounts: public UsageCounts()
 UsageCounts: public boolean equals(Object other)
 UsageCounts: public final class UsageCounts
 UsageCounts: public int hashCode()
+UsageReport: public Boolean getContextEstimated()
+UsageReport: public Double getCostUsd()
+UsageReport: public Double getSessionCostUsd()
+UsageReport: public Long getCachedTokens()
+UsageReport: public Long getCompletionTokens()
+UsageReport: public Long getContextUsed()
+UsageReport: public Long getContextWindow()
+UsageReport: public Long getPromptTokens()
+UsageReport: public String toString()
+UsageReport: public UsageReport withCachedTokens(Long value)
+UsageReport: public UsageReport withCachedTokens(long value)
+UsageReport: public UsageReport withCompletionTokens(Long value)
+UsageReport: public UsageReport withCompletionTokens(long value)
+UsageReport: public UsageReport withContextEstimated(Boolean value)
+UsageReport: public UsageReport withContextEstimated(boolean value)
+UsageReport: public UsageReport withContextUsed(Long value)
+UsageReport: public UsageReport withContextUsed(long value)
+UsageReport: public UsageReport withContextWindow(Long value)
+UsageReport: public UsageReport withContextWindow(long value)
+UsageReport: public UsageReport withCostUsd(Double value)
+UsageReport: public UsageReport withCostUsd(double value)
+UsageReport: public UsageReport withPromptTokens(Long value)
+UsageReport: public UsageReport withPromptTokens(long value)
+UsageReport: public UsageReport withSessionCostUsd(Double value)
+UsageReport: public UsageReport withSessionCostUsd(double value)
+UsageReport: public UsageReport()
+UsageReport: public boolean equals(Object other)
+UsageReport: public final class UsageReport
+UsageReport: public int hashCode()
 VerificationStatus: public VerificationStatus(String value)
 VerificationStatus: public record VerificationStatus
 VerificationStatus: public static VerificationStatus of(String text)
@@ -17807,3 +20283,13 @@ WorkflowSummary: public WorkflowSummary()
 WorkflowSummary: public boolean equals(Object other)
 WorkflowSummary: public final class WorkflowSummary
 WorkflowSummary: public int hashCode()
+WorkspaceFolder: public FolderPresence getState()
+WorkspaceFolder: public String getPath()
+WorkspaceFolder: public String toString()
+WorkspaceFolder: public WorkspaceFolder withPath(String value)
+WorkspaceFolder: public WorkspaceFolder withState(FolderPresence value)
+WorkspaceFolder: public WorkspaceFolder withState(String value)
+WorkspaceFolder: public WorkspaceFolder()
+WorkspaceFolder: public boolean equals(Object other)
+WorkspaceFolder: public final class WorkspaceFolder
+WorkspaceFolder: public int hashCode()

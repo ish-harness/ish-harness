@@ -557,6 +557,7 @@ mod mcp;
 mod node_api;
 mod notifier;
 mod overrides;
+mod own_tools;
 mod permissions;
 mod persistence;
 mod persistence_snapshots;
@@ -587,6 +588,7 @@ mod separate_sandbox_tests;
 mod server_host;
 #[cfg(test)]
 mod session_host_tests;
+mod session_ops;
 mod sessions;
 #[cfg(test)]
 mod sessions_tests;
@@ -3135,6 +3137,9 @@ impl ToolBackend for JsonOperationTool {
     }
 
     fn own_tool(&self) -> bool {
+        self.arguments_field.is_none() && own_tools::is_own(&self.name, &self.operation)
+    }
+    fn takes_every_spelling(&self) -> bool {
         self.arguments_field.is_none()
     }
 

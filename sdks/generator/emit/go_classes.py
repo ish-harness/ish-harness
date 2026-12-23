@@ -707,6 +707,7 @@ class ClassesMixin:
             layer = [f"\trequest := core.Nested({json.dumps(parent)}, options)\n"]
         sig_ret = f"(result {result}, err error)" if result else "(err error)"
         zero = "return result, err" if result else "return err"
+        build = None
         if call["op"] == "agent.options.validate":
             # one layer, the agent's own members as Rust answers them (`agent.request.layer`), as in every SDK
             build = f"core.AlonePayload(c, c.objects, {json.dumps(call['members_key'])}, nil, top)"
@@ -723,7 +724,7 @@ class ClassesMixin:
                     + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
             build = f"core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)"
-        if build:
+        if build is not None:
             body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top) + f"\tpayload, err := {build}\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
         rs = "core.Raw" if m["result"]["kind"] == "object" else f"types.{response}"  # the handle member is the SDK's: the type does not carry it
         call_expr = (f"core.CallCancellable[{rs}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else

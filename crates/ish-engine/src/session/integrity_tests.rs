@@ -209,7 +209,7 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         .unwrap();
     let id = session.id().to_string();
     let refused = second.load_session(&id, None).await.err().expect("refused");
-    assert_eq!(refused.code, UiErrorCode::InvalidRequest);
+    assert_eq!(refused.code, UiErrorCode::Conflict);
     assert!(
         refused
             .message
@@ -348,8 +348,8 @@ struct Defined {
 }
 
 impl SessionFactory for Defined {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        let mut options = self.inner.config_options();
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let mut options = self.inner.config_options(context);
         options.push(ConfigOption {
             key: "model".into(),
             name: "Model".into(),
@@ -475,10 +475,14 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     assert_eq!(kinds, ["mode_changed", "session_closed"]);
     assert_eq!(
         host.summary(&id).unwrap().closed_reason.as_deref(),
-        Some("deleted")
+        Some("closed")
     );
-    // the delete can be asked again
+    // no host finishes a delete that was said to have failed: the session opens again
     host.store().execute_batch("DROP TRIGGER keep_sessions;");
+    let other = host_on(host.store(), quiet_factory());
+    let loaded = other.load_session(&id, None).await.unwrap();
+    loaded.session.close().await;
+    // the delete can be asked again
     host.delete_session(&id).await.unwrap();
     assert!(!host.store().exists(&id).unwrap());
     assert_eq!(host.store().last_sequence(&id).unwrap(), 0);
@@ -574,7 +578,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // the first owner (the handle that started it) is closing while a second one loads
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(!loaded.newly_live);
     assert!(!session.close_unless_held().await);
     assert!(!loaded.session.is_closed(), "the second owner's session");
@@ -583,7 +587,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     assert!(session.close_unless_held().await);
     assert!(session.is_closed());
     // a stored session loaded for an owner is held the same way
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(loaded.newly_live && loaded.hold.is_some());
     assert!(!loaded.session.close_unless_held().await);
     // and a load for nobody holds nothing
@@ -874,9 +878,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     // a name only the guard knows: the connection uses the guard's answer, not a lookup of its own
     table.set("pinned.test", Ok(vec![LOOPBACK]));
     let spec = stub.spec("pinned", "pinned.test");
-    let connection = mcp::start_server(&spec, None, true, Some(&guard))
-        .await
-        .expect("connected where the guard said");
+    let connection = mcp::start_server(
+        &mcp::ServerStart::new(spec.clone(), None),
+        true,
+        Some(&guard),
+    )
+    .await
+    .expect("connected where the guard said");
     assert_eq!(connection.tools.len(), 1);
     let asked = table.asked.load(Ordering::SeqCst);
     assert!(asked >= 2, "asked for each connection, {asked} times");
@@ -895,8 +903,7 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     let literal = McpStub::start(OnDelete::Answer).await;
     table.set("127.0.0.1", Err("its address 127.0.0.1 is not public"));
     let error = mcp::start_server(
-        &literal.spec("literal", "127.0.0.1"),
-        None,
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
         true,
         Some(&guard),
     )
@@ -906,9 +913,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     assert!(error.contains("is not public"), "{error}");
     assert!(literal.requests.lock().is_empty());
     // and without a guard the same server is reached
-    let open = mcp::start_server(&literal.spec("literal", "127.0.0.1"), None, true, None)
-        .await
-        .unwrap();
+    let open = mcp::start_server(
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
+        true,
+        None,
+    )
+    .await
+    .unwrap();
     mcp::stop_all(vec![open]).await;
 }
 
@@ -951,7 +962,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Together(arrived.clone(), 3)).await;
         let spec = stub.spec(&format!("s{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -965,7 +980,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Never).await;
         let spec = stub.spec(&format!("n{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -1349,7 +1368,7 @@ async fn an_abandoned_load_does_not_close_the_session_of_the_next_caller() {
     assert!(first.await.unwrap_err().is_cancelled());
     let second = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
-        async move { host.load_session_held(&id, None, None).await }
+        async move { host.load_session_held(&id, None).await }
     });
     crate::session::lifecycle_tests::load_waits_or(&host, &id, || second.is_finished()).await;
     while !second.is_finished() {
@@ -1404,6 +1423,7 @@ async fn a_running_turn_keeps_its_session_owned_when_the_host_is_dropped() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await
@@ -1664,7 +1684,7 @@ async fn a_panicked_turn_ends_its_open_calls_with_their_terminal_and_signal() {
         kind: ish_data_plane::events::ToolKind::Execute,
         locations: Vec::new(),
         gated: false,
-        rejected: false,
+        refused: None,
         terminal_id: Some("term-1".into()),
         signal: Some("SIGKILL".into()),
         unfinished: true,
@@ -1740,7 +1760,7 @@ async fn a_load_ahead_of_a_sparing_close_gets_its_servers() {
     let loading = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
         async move {
-            let loaded = host.load_session_held(&id, None, servers).await.unwrap();
+            let loaded = host.load_session_held(&id, servers).await.unwrap();
             let count = loaded.session.mcp.lock().await.len();
             (loaded, count)
         }
@@ -1861,8 +1881,7 @@ async fn an_answer_nobody_read_closes_the_session() {
             let session = host.start_session(SessionOptions::default()).await.unwrap();
             let id = session.id().to_string();
             session.close().await;
-            drop_after_the_answer(&host, host.load_session_for_client(&id, None, None, origin))
-                .await;
+            drop_after_the_answer(&host, host.load_session_for_client(&id, None, origin)).await;
         } else {
             let options = SessionOptions::default();
             drop_after_the_answer(&host, host.start_session_for_client(options, origin)).await;
@@ -1915,6 +1934,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
         let (host, _jobs) = host_with(quiet_factory());
         let options = SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         };
         let session = host.start_session(options).await.unwrap();
@@ -1959,7 +1979,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
 struct Models(Vec<&'static str>, Arc<TestFactory>);
 
 impl SessionFactory for Models {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         let names = self.0.iter().map(|name| json!(name)).collect();
         vec![ConfigOption::model("The model", self.0[0], names)]
     }

@@ -1009,7 +1009,11 @@ mod tests {
             ("plan.agent_tools", json!({"handle": plan})),
             ("plan.markdown", json!({"handle": plan})),
             ("events.agent_tools", json!({"handle": events})),
-            ("sandbox.tools", json!({"handle": sandbox})),
+            (
+                "sandbox.tools",
+                json!({"handle": sandbox, "tool_toggles":
+                {"ls": true, "eval_code": true, "delete": true, "grep": true, "glob": true}}),
+            ),
             ("web.tools", json!({})),
             ("async_job.tool_definitions", json!({})),
             (
@@ -1053,6 +1057,7 @@ mod tests {
                     .map(|handle| ("mcp.transport.agent_tools", json!({"handle": handle}))),
             )
             .chain([("async_fleet.tool_definitions", json!({"handle": fleet}))]);
+        let mut unknown = Vec::new();
         for (operation, payload) in produced {
             let tools = data(operation, payload)["tools"].clone();
             assert!(!tools.as_array().unwrap().is_empty(), "{operation}");
@@ -1062,6 +1067,14 @@ mod tests {
                     "{operation}: {tool}"
                 );
                 assert!(tool.get("parameters").is_none(), "{operation}: {tool}");
+                // a tool whose arguments go to an operation as they are is in the table of own tools
+                let text = |member: &str| tool.get(member).and_then(Value::as_str);
+                if let (Some(runs), None) = (text("operation"), text("arguments_field")) {
+                    let name = text("name").unwrap();
+                    if !super::super::own_tools::is_own(name, runs) {
+                        unknown.push(format!("{operation}: {name} runs {runs}"));
+                    }
+                }
             }
             // agent.run takes them as its tools (the request check and the preparation both accept them).
             let request = json!({"tools": tools, "user_prompt": "p"});
@@ -1075,6 +1088,7 @@ mod tests {
                 assert!(tool["parameters"].is_object(), "{operation}: {tool}");
             }
         }
+        assert!(unknown.is_empty(), "{unknown:#?}");
         std::fs::remove_dir_all(&directory).ok();
         if let Some(transport) = transport {
             data("handle.close", json!({"handle": transport}));

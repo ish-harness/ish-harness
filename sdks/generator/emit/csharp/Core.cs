@@ -100,6 +100,12 @@ internal static partial class Core
         if (value is not null) body[key] = value;
     }
 
+    /// <summary>Serves a function of the application under `route` when it is given.</summary>
+    internal static void Serve(Dictionary<string, ToolHandler> table, string route, Delegate? given, ToolHandler handler)
+    {
+        if (given is not null) table[route] = handler;
+    }
+
     /// <summary>A plain text member (`empty_unset` in api.json): the empty string is not set, like null, so the member is not sent.</summary>
     internal static string? Plain(string? value) => value is "" ? null : value;
 

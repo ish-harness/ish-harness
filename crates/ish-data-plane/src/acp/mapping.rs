@@ -6,16 +6,21 @@
 //! far); `tool_start` → `tool_call`; `tool_update` / `tool_end` →
 //! `tool_call_update`; `plan` → `plan`; `available_commands` → `available_commands_update`;
 //! `mode_changed` → `current_mode_update`; `permission_requested` → the agent-to-client request
-//! `session/request_permission`; `turn_end` → the `session/prompt` response.
+//! `session/request_permission`; `question_requested` → `elicitation/create`; `plan_presented` →
+//! `session/request_permission`; `session_info_changed` → `session_info_update`; `usage` with both
+//! numbers of the context → `usage_update`; `turn_end` → the `session/prompt` response. For a client
+//! that says it has them ([`ClientCaps`]): `compaction_started` / `compaction` → `compaction_update`,
+//! `warning` and an unenforced `sandbox_state` → `notice`, a subagent → a session of its own.
 //!
 //! Every other core event travels in `_meta.ish` attached to a standard update during a turn, or as
 //! the `_ish/session_event` notification between turns. Every standard message also carries
 //! `_meta.ish.event` (id, sequence, kind and the payload members ACP cannot hold), so a client can
 //! rebuild the exact core event; a client that ignores `_meta` loses only that.
 
+use super::client::{plan_params, plan_text_update, question_params, ClientCaps};
 use crate::events::{
-    kind, ConfigOption, ContentPart, CoreEvent, McpServerSpec, Mode, NameValue, StopReason,
-    UiError, UiErrorCode,
+    kind, rfc3339, ConfigOption, ContentPart, CoreEvent, McpServerSpec, Mode, NameValue,
+    StopReason, UiError, UiErrorCode,
 };
 use serde_json::{json, Map, Value};
 
@@ -26,6 +31,10 @@ pub enum Outbound {
     Update(Value),
     /// `session/request_permission` params, plus the core request id it answers.
     Permission { request_id: String, params: Value },
+    /// `elicitation/create` params, plus the core request id it answers.
+    Question { request_id: String, params: Value },
+    /// `session/request_permission` params for a plan, plus the core request id it answers.
+    Plan { request_id: String, params: Value },
     /// `_ish/session_event` params (`{sessionId, event}`): no standard counterpart.
     Extension(Value),
 }
@@ -44,6 +53,51 @@ pub struct Mapper {
     cwd: Option<std::path::PathBuf>,
     /// What each running subagent has said so far, by the tool call that runs it.
     children: std::collections::HashMap<String, ChildText>,
+    client: ClientCaps,
+    /// The title of each running call, for the subagent it may start.
+    titles: std::collections::HashMap<String, String>,
+    /// The calls whose subagent the client was shown as a session.
+    child_sessions: std::collections::HashSet<String>,
+    /// The end of what each running command has written.
+    outputs: std::collections::HashMap<String, LiveOutput>,
+}
+
+/// The most bytes of a running command's output its call shows: the end of it.
+pub const OUTPUT_SHOWN: usize = 32 * 1024;
+
+#[derive(Debug, Default)]
+struct LiveOutput {
+    text: String,
+    /// The offset the next part should have.
+    next: u64,
+}
+
+impl LiveOutput {
+    fn push(&mut self, offset: u64, part: &str) {
+        if offset > self.next {
+            self.text.push_str("\n…\n");
+        }
+        self.next = offset + part.len() as u64;
+        self.text.push_str(part);
+        let mut cut = self.text.len().saturating_sub(OUTPUT_SHOWN);
+        while !self.text.is_char_boundary(cut) {
+            cut += 1;
+        }
+        self.text.drain(..cut);
+    }
+}
+
+/// The id under which a client that shows subagents sees the one that call `call_id` runs. It is as
+/// safe in a file name as a session id.
+pub fn child_session_id(session_id: &str, call_id: &str) -> String {
+    let call: String = call_id
+        .chars()
+        .map(|c| match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' => c,
+            _ => '_',
+        })
+        .collect();
+    format!("{session_id}_{call}")
 }
 
 /// The most characters of a subagent's thinking, and of its text, a tool call shows while the
@@ -144,6 +198,11 @@ impl Mapper {
         }
     }
 
+    pub fn for_client(mut self, client: ClientCaps) -> Self {
+        self.client = client;
+        self
+    }
+
     /// Go on with live events after a replay: what the replay learned about the calls still
     /// running is kept, so their next update continues where the replay ended.
     pub fn follow(mut self) -> Self {
@@ -161,12 +220,85 @@ impl Mapper {
     /// Map one event. May return nothing (queued) or one message, preceded by the content of a
     /// subagent's call when that subagent stops talking with some of it not yet sent.
     pub fn map(&mut self, event: &CoreEvent) -> Vec<Outbound> {
-        let held = self.held_back(event);
-        let mut out = self.map_event(event);
-        if let Some(held) = held {
-            out.insert(0, held);
-        }
+        let mut out: Vec<Outbound> = self.held_back(event).into_iter().collect();
+        out.extend(self.child_begins(event));
+        out.extend(self.map_event(event));
+        out.extend(self.child_ends(event));
         out
+    }
+
+    /// A turn the client did not start with `session/prompt`: its prompt as user message chunks.
+    pub fn announce(&mut self, event: &CoreEvent) -> Vec<Outbound> {
+        let mut chunks = user_chunks_update(event);
+        if let Some(first) = chunks.first_mut() {
+            let extra = pick(
+                &event.payload,
+                &["turn_id", "source", "message_id", "command"],
+            );
+            let mut ish = Map::new();
+            ish.insert("event".into(), event_meta(event, extra));
+            if !self.replay && !self.pending_ext.is_empty() {
+                ish.insert("ext".into(), Value::Array(self.take_pending()));
+            }
+            first["_meta"] = json!({"ish": ish});
+        }
+        chunks
+            .into_iter()
+            .map(|update| {
+                Outbound::Update(json!({"sessionId": event.session_id, "update": update}))
+            })
+            .collect()
+    }
+
+    /// The state of the subagent that call `call_id` runs, for a client that shows subagents.
+    fn child_state(&self, event: &CoreEvent, call_id: &str, state: Value) -> Outbound {
+        Outbound::Update(json!({
+            "sessionId": event.session_id,
+            "update": {
+                "sessionUpdate": "subagent_update",
+                "sessionId": child_session_id(&event.session_id, call_id),
+                "title": self.titles.get(call_id),
+                "capabilities": {},
+                "state": state,
+            },
+        }))
+    }
+
+    fn child_begins(&mut self, event: &CoreEvent) -> Option<Outbound> {
+        if event.kind == kind::TOOL_START {
+            if let (Some(id), Some(title)) = (event.payload_str("id"), event.payload_str("title")) {
+                self.titles.insert(id.to_string(), title.to_string());
+            }
+        }
+        let parent = event
+            .parent_tool_call_id
+            .as_deref()
+            .filter(|_| self.client.subagents)?;
+        let first = self.child_sessions.insert(parent.to_string());
+        let state = match event.kind.as_str() {
+            kind::PERMISSION_REQUESTED => "requires_action",
+            kind::PERMISSION_RESOLVED => "running",
+            _ if first => "running",
+            _ => return None,
+        };
+        Some(self.child_state(event, parent, json!({"state": state})))
+    }
+
+    fn child_ends(&mut self, event: &CoreEvent) -> Option<Outbound> {
+        if event.kind != kind::TOOL_END {
+            return None;
+        }
+        let id = event.payload_str("id")?;
+        let ended = self.child_sessions.remove(id).then(|| {
+            let reason = match event.payload_str("status") {
+                Some("cancelled" | "interrupted") => "cancelled",
+                Some("failed") => "error",
+                _ => "end_turn",
+            };
+            self.child_state(event, id, json!({"state": "idle", "stopReason": reason}))
+        });
+        self.titles.remove(id);
+        ended
     }
 
     /// The content still owed to the call of the subagent `event` comes from, if `event` ends
@@ -195,7 +327,13 @@ impl Mapper {
     }
 
     fn map_event(&mut self, event: &CoreEvent) -> Vec<Outbound> {
-        let session_id = &event.session_id;
+        let of_child = event
+            .parent_tool_call_id
+            .as_deref()
+            .filter(|_| self.client.subagents)
+            .map(|parent| child_session_id(&event.session_id, parent));
+        let session_id = of_child.as_ref().unwrap_or(&event.session_id);
+        let own = event.parent_tool_call_id.is_none() || of_child.is_some();
         // A subagent's text is not the agent's own message: it is content of the tool call that
         // runs the subagent, never an `agent_message_chunk`.
         if let Some(said) = event
@@ -214,22 +352,32 @@ impl Mapper {
             }
         }
         let child_update = match (event.kind.as_str(), event.parent_tool_call_id.as_deref()) {
-            (kind::TOKEN | kind::THOUGHT, Some(parent)) => Some(self.child_update(parent, event)),
+            (kind::TOKEN | kind::THOUGHT, Some(parent)) if of_child.is_none() => {
+                Some(self.child_update(parent, event))
+            }
             _ => None,
         };
         if event.kind == kind::TOOL_END {
             // the call's result takes the place of what its subagent said while it ran
             if let Some(id) = event.payload_str("id") {
                 self.children.remove(id);
+                self.outputs.remove(id);
             }
         }
+        let output = self.live_output(event);
         let cwd = self.cwd.as_deref();
         let standard = match event.kind.as_str() {
             _ if child_update.is_some() => child_update,
             kind::TOKEN => Some(chunk_update("agent_message_chunk", event)),
             kind::THOUGHT => Some(chunk_update("agent_thought_chunk", event)),
             kind::TOOL_START => Some(tool_call_update_for_start(event, cwd)),
-            kind::TOOL_UPDATE => Some(tool_call_update(event, cwd, !self.replay)),
+            kind::TOOL_UPDATE => {
+                let mut update = tool_call_update(event, cwd, !self.replay);
+                if let Some(output) = output {
+                    update["content"] = output;
+                }
+                Some(update)
+            }
             kind::TOOL_END => Some(tool_call_update(event, cwd, false)),
             kind::PLAN => Some(plan_update(event)),
             kind::AVAILABLE_COMMANDS => Some(commands_update(event)),
@@ -237,22 +385,7 @@ impl Mapper {
                 "sessionUpdate": "current_mode_update",
                 "currentModeId": event.payload_str("mode").unwrap_or("auto"),
             })),
-            kind::TURN_START if self.replay => {
-                // the prompt's text, then each of its images, as user message chunks
-                let mut chunks = user_chunks_update(event).into_iter();
-                let first = chunks.next();
-                let mut out = Vec::new();
-                if let Some(mut update) = first {
-                    update["_meta"] = json!({"ish": {"event": event_meta(event, Value::Null)}});
-                    out.push(Outbound::Update(
-                        json!({"sessionId": session_id, "update": update}),
-                    ));
-                }
-                out.extend(chunks.map(|update| {
-                    Outbound::Update(json!({"sessionId": session_id, "update": update}))
-                }));
-                return out;
-            }
+            kind::TURN_START if self.replay => return self.announce(event),
             kind::PERMISSION_REQUESTED => {
                 if self.replay {
                     return vec![Outbound::Update(self.replayed_permission(event))];
@@ -262,41 +395,99 @@ impl Mapper {
                     params: permission_params(event, cwd),
                 }];
             }
+            kind::QUESTION_REQUESTED if !self.replay && self.client.elicitation_form => {
+                return vec![Outbound::Question {
+                    request_id: event.payload_str("request_id").unwrap_or("").to_string(),
+                    params: question_params(event, event_meta(event, whole(event))),
+                }];
+            }
+            kind::PLAN_PRESENTED => {
+                let mut out = Vec::new();
+                if self.client.plan {
+                    let text = event.payload_str("text").unwrap_or("");
+                    out.push(self.update(event, session_id, plan_text_update(session_id, text)));
+                } else if self.replay {
+                    return vec![extension(event)];
+                }
+                if !self.replay {
+                    out.push(Outbound::Plan {
+                        request_id: event.payload_str("request_id").unwrap_or("").to_string(),
+                        params: plan_params(event, event_meta(event, whole(event))),
+                    });
+                }
+                return out;
+            }
+            kind::SESSION_INFO_CHANGED => Some(json!({
+                "sessionUpdate": "session_info_update",
+                "title": event.payload.get("title"),
+                "updatedAt": rfc3339(event.time_ms),
+            })),
+            kind::USAGE if event.parent_tool_call_id.is_none() => usage_update(&event.payload),
+            kind::COMPACTION_STARTED | kind::COMPACTION if own && self.client.compaction => {
+                Some(compaction_update(event))
+            }
+            kind::WARNING if own && self.client.notices => {
+                let message = event.payload_str("message").filter(|m| !m.is_empty());
+                let title = message.or(event.payload_str("code")).unwrap_or("warning");
+                Some(notice(title))
+            }
+            kind::SANDBOX_STATE if self.client.notices => {
+                sandbox_warning(&event.payload).map(|title| notice(&title))
+            }
             _ => None,
         };
         match standard {
-            Some(mut update) => {
-                let mut ish = Map::new();
-                let extra = with_paths_as_written(standard_extra(event), event, &update);
-                ish.insert("event".into(), event_meta(event, extra));
-                if event.kind == kind::TOOL_END {
-                    // ACP has only `completed` and `failed`: how the call really ended
-                    if let Some(status) = event.payload.get("status") {
-                        ish.insert("outcome".into(), status.clone());
-                    }
-                }
-                if !self.pending_ext.is_empty() {
-                    ish.insert(
-                        "ext".into(),
-                        Value::Array(std::mem::take(&mut self.pending_ext)),
-                    );
-                }
-                update["_meta"] = json!({"ish": Value::Object(ish)});
-                vec![Outbound::Update(
-                    json!({"sessionId": session_id, "update": update}),
-                )]
-            }
+            Some(update) => vec![self.update(event, session_id, update)],
             None => {
                 if self.replay {
-                    vec![Outbound::Extension(
-                        json!({"sessionId": session_id, "event": event.to_json()}),
-                    )]
+                    vec![extension(event)]
                 } else {
                     self.pending_ext.push(event.to_json());
                     Vec::new()
                 }
             }
         }
+    }
+
+    /// `update` as the message for `event`: with what the event has beyond it and the extension
+    /// events that wait.
+    fn update(&mut self, event: &CoreEvent, session_id: &str, mut update: Value) -> Outbound {
+        let mut ish = Map::new();
+        let extra = with_paths_as_written(standard_extra(event), event, &update);
+        let mut meta = event_meta(event, extra);
+        if session_id != event.session_id {
+            meta["session_id"] = json!(event.session_id);
+        }
+        ish.insert("event".into(), meta);
+        if event.kind == kind::TOOL_END {
+            // ACP has only `completed` and `failed`: how the call really ended
+            if let Some(status) = event.payload.get("status") {
+                ish.insert("outcome".into(), status.clone());
+            }
+        }
+        if !self.pending_ext.is_empty() {
+            ish.insert("ext".into(), Value::Array(self.take_pending()));
+        }
+        update["_meta"] = json!({"ish": ish});
+        Outbound::Update(json!({"sessionId": session_id, "update": update}))
+    }
+
+    /// The content of a running command's call with the output of `event`: what it wrote so far
+    /// (ACP replaces a call's content), the end of it.
+    fn live_output(&mut self, event: &CoreEvent) -> Option<Value> {
+        let output = event
+            .payload
+            .get("output")
+            .filter(|output| event.kind == kind::TOOL_UPDATE && output.is_object())?;
+        let shown = self
+            .outputs
+            .entry(event.payload_str("id").unwrap_or("").to_string())
+            .or_default();
+        shown.push(
+            output["offset"].as_u64().unwrap_or(shown.next),
+            output["text"].as_str().unwrap_or(""),
+        );
+        Some(json!([{"type": "content", "content": text_block(&shown.text)}]))
     }
 
     /// The update of tool call `parent` for a chunk its subagent produced: the call's content
@@ -322,6 +513,22 @@ impl Mapper {
         update
     }
 
+    /// What a client that has the history needs to show the session as it is: the last commands,
+    /// title, usage and task list in `events` (its history view).
+    pub fn current_state(&mut self, events: &[CoreEvent]) -> Vec<Outbound> {
+        let kinds = [
+            kind::AVAILABLE_COMMANDS,
+            kind::SESSION_INFO_CHANGED,
+            kind::USAGE,
+            kind::PLAN,
+        ];
+        let last = kinds.iter().filter_map(|kind| {
+            let mut own = events.iter().rev();
+            own.find(|event| event.kind == *kind && event.parent_tool_call_id.is_none())
+        });
+        last.flat_map(|event| self.map(event)).collect()
+    }
+
     /// Extension events still waiting (flush them as `_ish/session_event` between turns, or put
     /// them in the prompt response's `_meta.ish.ext`).
     pub fn take_pending(&mut self) -> Vec<Value> {
@@ -336,7 +543,8 @@ impl Mapper {
             "toolCallId": tool_call_id,
         });
         let mut ish = Map::new();
-        ish.insert("event".into(), event_meta(event, Value::Null));
+        let extra = pick(&event.payload, PERMISSION_EXTRA);
+        ish.insert("event".into(), event_meta(event, extra));
         ish.insert(
             "permission".into(),
             self.outcomes
@@ -368,28 +576,34 @@ fn event_meta(event: &CoreEvent, extra: Value) -> Value {
     meta
 }
 
+/// The members of `payload` named in `keys`, or null when it has none of them.
+fn pick(payload: &Value, keys: &[&str]) -> Value {
+    let out: Map<String, Value> = keys
+        .iter()
+        .filter_map(|key| Some(((*key).to_string(), payload.get(*key)?.clone())))
+        .collect();
+    if out.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(out)
+    }
+}
+
+/// The whole payload, for a message that holds little of it.
+fn whole(event: &CoreEvent) -> Value {
+    json!({"payload": event.payload})
+}
+
 /// Payload members the standard ACP message cannot carry.
 fn standard_extra(event: &CoreEvent) -> Value {
-    let p = &event.payload;
-    let pick = |keys: &[&str]| {
-        let mut out = Map::new();
-        for key in keys {
-            if let Some(value) = p.get(*key) {
-                out.insert((*key).to_string(), value.clone());
-            }
-        }
-        if out.is_empty() {
-            Value::Null
-        } else {
-            Value::Object(out)
-        }
-    };
+    let pick = |keys: &[&str]| pick(&event.payload, keys);
     match event.kind.as_str() {
         // a subagent's chunk is not the message's content: the chunk itself rides here
         kind::TOKEN | kind::THOUGHT if event.parent_tool_call_id.is_some() => {
             pick(&["attempt", "text"])
         }
         kind::TOKEN | kind::THOUGHT => pick(&["attempt"]),
+        kind::TOOL_START => pick(&["allowed_by", "confinement"]),
         kind::TOOL_END => pick(&[
             "name",
             "kind",
@@ -397,11 +611,80 @@ fn standard_extra(event: &CoreEvent) -> Value {
             "duration_ms",
             "terminal_id",
             "signal",
+            "refused",
         ]),
-        kind::TOOL_UPDATE => pick(&["name", "terminal_id"]),
-        kind::AVAILABLE_COMMANDS => Value::Null,
+        kind::TOOL_UPDATE => pick(&["status", "name", "terminal_id", "output"]),
+        kind::MODE_CHANGED => pick(&["reason"]),
+        kind::AVAILABLE_COMMANDS => pick(&["commands"]),
+        kind::PLAN_PRESENTED
+        | kind::SESSION_INFO_CHANGED
+        | kind::USAGE
+        | kind::COMPACTION_STARTED
+        | kind::COMPACTION
+        | kind::WARNING
+        | kind::SANDBOX_STATE => whole(event),
         _ => Value::Null,
     }
+}
+
+fn extension(event: &CoreEvent) -> Outbound {
+    Outbound::Extension(json!({"sessionId": event.session_id, "event": event.to_json()}))
+}
+
+/// `usage_update`, when both numbers are known.
+fn usage_update(payload: &Value) -> Option<Value> {
+    let mut update = json!({
+        "sessionUpdate": "usage_update",
+        "used": payload["context_used"].as_u64()?,
+        "size": payload["context_window"].as_u64()?,
+    });
+    if let Some(amount) = payload["session_cost_usd"].as_f64() {
+        update["cost"] = json!({"amount": amount, "currency": "USD"});
+    }
+    Some(update)
+}
+
+fn compaction_update(event: &CoreEvent) -> Value {
+    let payload = &event.payload;
+    let status = if event.kind == kind::COMPACTION_STARTED {
+        "in_progress"
+    } else {
+        event.payload_str("status").unwrap_or("completed")
+    };
+    let mut update = json!({
+        "sessionUpdate": "compaction_update",
+        "compactionId": event.payload_str("compaction_id").unwrap_or(&event.event_id),
+        "status": status,
+    });
+    if let Some(summary) = payload["summary"].as_str().filter(|text| !text.is_empty()) {
+        update["summary"] = json!([text_block(summary)]);
+    }
+    let error = payload["error"]["message"]
+        .as_str()
+        .or(payload["error"].as_str());
+    if let Some(error) = error {
+        update["error"] = json!(error);
+    }
+    update
+}
+
+fn notice(title: &str) -> Value {
+    json!({"sessionUpdate": "notice", "severity": "warning", "title": title})
+}
+
+/// What a user must know of a sandbox state in which something asked for is not enforced.
+fn sandbox_warning(state: &Value) -> Option<String> {
+    let open = |member: &str| state[member] == "not_enforced";
+    let what = match (open("files"), open("network")) {
+        (true, true) => "Commands are not confined: they can write outside the workspace folders and use the network",
+        (true, false) => "Commands can write outside the workspace folders",
+        (false, true) => "Commands can use the network",
+        (false, false) => return None,
+    };
+    let reason = state["reason"].as_str().map_or_else(String::new, |reason| {
+        format!(" ({})", reason.replace('_', " "))
+    });
+    Some(format!("{what}{reason}."))
 }
 
 /// `extra` plus the paths of a tool call as the event has them, where the message carries them
@@ -586,21 +869,7 @@ fn tool_call_update(event: &CoreEvent, cwd: Option<&std::path::Path>, terminal: 
     {
         content.push(json!({"type": "terminal", "terminalId": terminal}));
     }
-    let diff = p.get("diff").filter(|d| d.is_object()).and_then(|diff| {
-        let path = absolute_path(diff.get("path")?.as_str()?, cwd)?;
-        Some((diff, path))
-    });
-    if let Some((diff, path)) = diff {
-        let mut item = json!({
-            "type": "diff",
-            "path": path,
-            "newText": diff.get("new_text").cloned().unwrap_or(json!("")),
-        });
-        if let Some(old) = diff.get("old_text").filter(|o| !o.is_null()) {
-            item["oldText"] = old.clone();
-        }
-        content.push(item);
-    }
+    content.extend(p.get("diff").and_then(|diff| diff_item(diff, cwd)));
     if let Some(result) = p.get("result") {
         let text = match result {
             Value::String(text) => text.clone(),
@@ -612,8 +881,11 @@ fn tool_call_update(event: &CoreEvent, cwd: Option<&std::path::Path>, terminal: 
         "sessionUpdate": "tool_call_update",
         "toolCallId": p.get("id").and_then(Value::as_str).unwrap_or(""),
         "status": acp_status(status),
-        "locations": locations_json(p, cwd),
     });
+    // left out, it stays as the call's start gave it
+    if p.get("locations").is_some() {
+        update["locations"] = locations_json(p, cwd);
+    }
     // an update with nothing to show leaves the call's content as it is (a `content` member,
     // also an empty one, replaces it)
     if !content.is_empty() {
@@ -636,11 +908,37 @@ fn plan_update(event: &CoreEvent) -> Value {
 }
 
 fn commands_update(event: &CoreEvent) -> Value {
-    json!({
-        "sessionUpdate": "available_commands_update",
-        "availableCommands": event.payload.get("commands").cloned().unwrap_or_else(|| json!([])),
-    })
+    let commands: Vec<Value> = event.payload["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|command| {
+            let mut shown = json!({
+                "name": command["name"],
+                "description": command["description"].as_str().unwrap_or(""),
+            });
+            if let Some(hint) = command["input_hint"].as_str() {
+                shown["input"] = json!({"hint": hint});
+            }
+            shown
+        })
+        .collect();
+    json!({"sessionUpdate": "available_commands_update", "availableCommands": commands})
 }
+
+/// What a permission request carries beside ACP's own members.
+const PERMISSION_EXTRA: &[&str] = &[
+    "request_id",
+    "title",
+    "kind",
+    "locations",
+    "options",
+    "diff",
+    "diff_omitted",
+    "masked",
+    "unconfined",
+    "expires_at",
+];
 
 fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value {
     let p = &event.payload;
@@ -658,7 +956,8 @@ fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value 
             })
         })
         .collect();
-    json!({
+    let extra = pick(p, PERMISSION_EXTRA);
+    let mut params = json!({
         "sessionId": event.session_id,
         "toolCall": {
             "toolCallId": p.get("tool_call_id").and_then(Value::as_str).unwrap_or(""),
@@ -670,8 +969,25 @@ fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value 
             "locations": locations_json(p, cwd),
         },
         "options": options,
-        "_meta": {"ish": {"event": event_meta(event, json!({"request_id": p.get("request_id")}))}},
-    })
+        "_meta": {"ish": {"event": event_meta(event, extra)}},
+    });
+    if let Some(diff) = p.get("diff").and_then(|diff| diff_item(diff, cwd)) {
+        params["toolCall"]["content"] = json!([diff]);
+    }
+    params
+}
+
+/// A `{path, old_text, new_text}` as ACP's diff content; `None` when its path has no absolute form.
+fn diff_item(diff: &Value, cwd: Option<&std::path::Path>) -> Option<Value> {
+    let mut item = json!({
+        "type": "diff",
+        "path": absolute_path(diff.get("path")?.as_str()?, cwd)?,
+        "newText": diff.get("new_text").cloned().unwrap_or(json!("")),
+    });
+    if let Some(old) = diff.get("old_text").filter(|old| !old.is_null()) {
+        item["oldText"] = old.clone();
+    }
+    Some(item)
 }
 
 /// The `session/prompt` response for a turn that ended with `turn_end` (`None` when the stop
@@ -724,11 +1040,12 @@ pub fn prompt_response(turn_end: &CoreEvent, ext: Vec<Value>) -> Result<Value, U
 /// params value) stands for, from its standard members plus `_meta.ish.event`. Returns `None` for an
 /// update ish did not produce (no `_meta.ish.event`).
 pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
-    let (update, session_id) = if let Some(update) = params.get("update") {
-        (update, params.get("sessionId")?.as_str()?)
-    } else {
-        (params.get("toolCall")?, params.get("sessionId")?.as_str()?)
-    };
+    let session_id = params.get("sessionId")?.as_str()?;
+    // a request holds the call it is about, or (a question) nothing but itself
+    let update = params
+        .get("update")
+        .or_else(|| params.get("toolCall"))
+        .unwrap_or(params);
     let ish = update
         .get("_meta")
         .or_else(|| params.get("_meta"))?
@@ -737,8 +1054,15 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
     let extra = meta.get("extra").cloned().unwrap_or(Value::Null);
     let extra_get = |key: &str| extra.get(key).cloned();
     let kind = meta.get("kind")?.as_str()?.to_string();
+    let session_id = meta
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or(session_id);
     let mut payload = Map::new();
     match kind.as_str() {
+        _ if extra.get("payload").is_some_and(Value::is_object) => {
+            payload = extra["payload"].as_object().cloned()?;
+        }
         kind::TOKEN | kind::THOUGHT => {
             payload.insert(
                 "text".into(),
@@ -774,6 +1098,11 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
                     .or_else(|| update.get("locations").cloned())
                     .unwrap_or(json!([])),
             );
+            for key in ["allowed_by", "confinement"] {
+                if let Some(value) = extra_get(key) {
+                    payload.insert(key.into(), value);
+                }
+            }
         }
         kind::TOOL_UPDATE | kind::TOOL_END => {
             payload.insert("id".into(), update.get("toolCallId")?.clone());
@@ -785,14 +1114,14 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
             if let Some(kind) = update.get("kind") {
                 payload.insert("kind".into(), kind.clone());
             }
-            if let Some(status) = ish.get("outcome").or_else(|| update.get("status")) {
+            let status = || update.get("status").filter(|_| kind == kind::TOOL_END);
+            if let Some(status) = ish.get("outcome").or_else(status) {
                 payload.insert("status".into(), status.clone());
             }
-            if !payload.contains_key("locations") {
-                payload.insert(
-                    "locations".into(),
-                    update.get("locations").cloned().unwrap_or(json!([])),
-                );
+            if let (false, Some(locations)) =
+                (payload.contains_key("locations"), update.get("locations"))
+            {
+                payload.insert("locations".into(), locations.clone());
             }
             if let Some(raw) = update.get("rawOutput") {
                 payload.insert("result".into(), raw.clone());
@@ -823,21 +1152,18 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
         kind::AVAILABLE_COMMANDS => {
             payload.insert(
                 "commands".into(),
-                update
-                    .get("availableCommands")
-                    .cloned()
-                    .unwrap_or(json!([])),
+                extra_get("commands").unwrap_or(json!([])),
             );
         }
         kind::MODE_CHANGED => {
             payload.insert("mode".into(), update.get("currentModeId")?.clone());
+            if let Some(reason) = extra_get("reason") {
+                payload.insert("reason".into(), reason);
+            }
         }
         kind::PERMISSION_REQUESTED => {
             let tool_call = update;
-            payload.insert(
-                "request_id".into(),
-                extra_get("request_id").unwrap_or(Value::Null),
-            );
+            payload = extra.as_object().cloned().unwrap_or_default();
             payload.insert("tool_call_id".into(), tool_call.get("toolCallId")?.clone());
             payload.insert(
                 "tool".into(),
@@ -847,14 +1173,6 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
                 "arguments".into(),
                 tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
             );
-            let options: Vec<Value> = params
-                .get("options")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|o| json!({"option_id": o.get("optionId"), "name": o.get("name"), "kind": o.get("kind")}))
-                .collect();
-            payload.insert("options".into(), Value::Array(options));
         }
         _ => return None,
     }
@@ -1098,6 +1416,7 @@ pub fn modes_state(current: Mode) -> Value {
             {"id": "auto", "name": "Auto", "description": "Every tool runs."},
             {"id": "ask", "name": "Ask", "description": "Ask before tools that change files or run commands."},
             {"id": "readonly", "name": "Read-only", "description": "Only tools that do not change anything are available."},
+            {"id": "plan", "name": "Plan", "description": "The agent looks but changes nothing, and writes a plan."},
         ],
     })
 }
@@ -1105,8 +1424,9 @@ pub fn modes_state(current: Mode) -> Value {
 /// The ACP `configOptions` for ish options. ACP has selects and booleans: `enum` options become
 /// selects and `bool` options booleans. A free-text `string` option (an SDK agent's `model`) is a
 /// select of its suggested values and always its current one, marked `_meta.ish.freeText`:
-/// `session/set_config_option` takes any other text for it too.
-pub fn config_options_acp(options: &[ConfigOption]) -> Value {
+/// `session/set_config_option` takes any other text for it too. Without `booleans` (the client does
+/// not know them) a `bool` option is a select of `on` and `off`: see [`option_value`].
+pub fn config_options_acp(options: &[ConfigOption], booleans: bool) -> Value {
     let mut out = Vec::new();
     for option in options {
         let mut entry = json!({
@@ -1116,7 +1436,16 @@ pub fn config_options_acp(options: &[ConfigOption]) -> Value {
             "currentValue": option.value,
         });
         match option.value_type.as_str() {
-            "bool" => entry["type"] = json!("boolean"),
+            "bool" if booleans => entry["type"] = json!("boolean"),
+            "bool" => {
+                let word = |on: bool| if on { "on" } else { "off" };
+                entry["type"] = json!("select");
+                entry["currentValue"] = json!(word(option.value == true));
+                entry["options"] = json!([
+                    {"value": "on", "name": "On"},
+                    {"value": "off", "name": "Off"},
+                ]);
+            }
             kind @ ("enum" | "string") => {
                 let mut values: Vec<&Value> = option.allowed_values.iter().collect();
                 if kind == "string" {
@@ -1148,6 +1477,18 @@ pub fn config_options_acp(options: &[ConfigOption]) -> Value {
     Value::Array(out)
 }
 
+/// The value of option `key` a client sent: `on` and `off` stand for a `bool` option's values.
+pub fn option_value(options: &[ConfigOption], key: &str, value: Value) -> Value {
+    let is_bool = options
+        .iter()
+        .any(|option| option.key == key && option.value_type == "bool");
+    match value.as_str() {
+        Some("on") if is_bool => json!(true),
+        Some("off") if is_bool => json!(false),
+        _ => value,
+    }
+}
+
 /// A `terminal` auth method: the client runs the agent's own command line with `args` appended,
 /// in a terminal the person types into.
 #[derive(Clone, Debug)]
@@ -1161,13 +1502,16 @@ pub struct TerminalAuth {
 /// `initialize` result. `auth_env_names` lists one method per credential variable (id
 /// `env_var:NAME`, the protocol's `agent` kind: `authenticate` checks that the variable is set),
 /// after `terminal` (given only for a client that runs terminal sign-ins). `account` advertises
-/// `auth/status` and `logout`.
+/// `auth/status` and `logout`. `_meta.ish` lists ish's own `requests` and notifications;
+/// `title` says that a session's title can be set.
 pub fn initialize_result(
     agent_name: &str,
     agent_version: &str,
     auth_env_names: &[String],
     terminal: Option<&TerminalAuth>,
     account: bool,
+    requests: &[&str],
+    title: bool,
 ) -> Value {
     let mut auth_methods: Vec<Value> = terminal
         .map(|auth| {
@@ -1197,11 +1541,24 @@ pub fn initialize_result(
             "loadSession": true,
             "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true},
             "mcpCapabilities": {"http": true, "sse": false},
-            "sessionCapabilities": {"close": {}, "delete": {}, "list": {}},
+            "sessionCapabilities": {
+                "additionalDirectories": {},
+                "close": {},
+                "delete": {},
+                "list": {},
+                "resume": {},
+            },
         },
         "authMethods": auth_methods,
         "agentInfo": {"name": agent_name, "title": agent_name, "version": agent_version},
+        "_meta": {"ish": {
+            "methods": requests,
+            "notifications": [super::method::ISH_SESSION_EVENT],
+        }},
     });
+    if title {
+        result["agentCapabilities"]["sessionCapabilities"]["title"] = json!({});
+    }
     if account {
         result["agentCapabilities"]["auth"] = json!({"status": {}, "logout": {}});
     }
@@ -1211,6 +1568,7 @@ pub fn initialize_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::PermissionOption;
     use std::collections::HashMap;
 
     fn event(kind: &str, sequence: u64, payload: Value) -> CoreEvent {
@@ -1237,12 +1595,15 @@ mod tests {
             allowed_values: allowed,
             category: Some("thought_level".into()),
         };
-        let shown = config_options_acp(&[
-            option("model", json!("b"), vec![json!("a"), json!("b")]),
-            option("effort", json!("mine"), vec![json!("a")]),
-            option("unset", json!(""), vec![json!("a")]),
-            option("null", Value::Null, vec![]),
-        ]);
+        let shown = config_options_acp(
+            &[
+                option("model", json!("b"), vec![json!("a"), json!("b")]),
+                option("effort", json!("mine"), vec![json!("a")]),
+                option("unset", json!(""), vec![json!("a")]),
+                option("null", Value::Null, vec![]),
+            ],
+            true,
+        );
         let shown = shown.as_array().unwrap();
         assert_eq!(shown.len(), 2, "{shown:?}");
         let values = |entry: &Value| -> Vec<Value> {
@@ -1588,11 +1949,13 @@ mod tests {
 
     #[test]
     fn permission_request_is_an_agent_request_and_replay_is_a_tool_update() {
+        let options = json!(PermissionOption::once_options());
         let requested = event(
             kind::PERMISSION_REQUESTED,
             4,
             json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash",
-                   "arguments": {"command": "ls"}, "options": crate::events::permission_options()}),
+                   "arguments": {"command": "ls"}, "title": "bash ls", "kind": "execute",
+                   "locations": [], "masked": true, "options": options}),
         );
         let mut live = Mapper::live();
         let Outbound::Permission { request_id, params } = &live.map(&requested)[0] else {
@@ -1601,7 +1964,7 @@ mod tests {
         assert_eq!(request_id, "r1");
         assert_eq!(params["options"][0]["optionId"], "allow_once");
         let rebuilt = update_to_core(params).unwrap();
-        assert_eq!(rebuilt.payload["request_id"], "r1");
+        assert_eq!(rebuilt.payload, requested.payload);
 
         let resolved = event(
             kind::PERMISSION_RESOLVED,
@@ -1660,7 +2023,7 @@ mod tests {
             ),
             (
                 kind::TOOL_UPDATE,
-                json!({"id": "c", "status": "in_progress", "result": "partial"}),
+                json!({"id": "c", "output": {"offset": 0, "text": "partial", "truncated": false}}),
             ),
             (
                 kind::TOOL_END,
@@ -1670,15 +2033,18 @@ mod tests {
                 kind::PLAN,
                 json!({"entries": [{"content": "a", "priority": "medium", "status": "in_progress"}]}),
             ),
-            (kind::USAGE, json!({"total_tokens": 3})),
-            (kind::MODE_CHANGED, json!({"mode": "readonly"})),
+            (
+                kind::USAGE,
+                json!({"total_tokens": 3, "context_used": 3, "context_window": 9, "session_cost_usd": 0.1}),
+            ),
+            (kind::MODE_CHANGED, json!({"mode": "plan", "reason": "set"})),
             (
                 kind::CONFIG_CHANGED,
                 json!({"key": "k", "value": "v", "options": []}),
             ),
             (
                 kind::AVAILABLE_COMMANDS,
-                json!({"commands": [{"name": "x", "description": "does x"}]}),
+                json!({"commands": [{"name": "x", "description": "does x", "input_hint": "what", "kind": "builtin"}]}),
             ),
             (
                 kind::BACKGROUND_JOB_STARTED,
@@ -1690,9 +2056,9 @@ mod tests {
             ),
             (
                 kind::COMPACTION,
-                json!({"kind": "summary", "messages_before": 9, "messages_after": 3, "removed_messages": 7,
-                       "kept_messages": 1, "summary_calls": 1, "context_used_before": 10, "context_used": 2,
-                       "archive_id": "a", "summary": "s"}),
+                json!({"compaction_id": "k", "status": "completed", "kind": "summary", "summary": "s",
+                       "archive_id": "a", "messages_before": 9, "messages_after": 3, "removed_messages": 7,
+                       "kept_messages": 1, "summary_calls": 1, "context_used_before": 90, "context_used": 20}),
             ),
             (kind::STREAM_RETRY, json!({"attempt": 2})),
             (
@@ -1705,7 +2071,8 @@ mod tests {
             ),
             (
                 kind::PERMISSION_REQUESTED,
-                json!({"request_id": "r", "tool_call_id": "c", "tool": "bash", "arguments": {}, "options": crate::events::permission_options()}),
+                json!({"request_id": "r", "tool_call_id": "c", "tool": "bash", "arguments": {}, "options": PermissionOption::once_options(),
+                       "diff": {"path": "/a", "old_text": "a", "new_text": "b"}}),
             ),
             (
                 kind::PERMISSION_RESOLVED,
@@ -1716,39 +2083,138 @@ mod tests {
                 json!({"stop_reason": "end_turn", "result": {}}),
             ),
             (kind::SESSION_CLOSED, json!({"reason": "closed"})),
+            (
+                kind::QUEUE_CHANGED,
+                json!({"change": "held", "held": true, "reason": "cancelled"}),
+            ),
+            (
+                kind::QUESTION_REQUESTED,
+                json!({"request_id": "q", "tool_call_id": "c", "question": "Which?", "multiple": true, "allow_text": true,
+                       "options": [{"id": "o1", "label": "A", "description": "first"}, {"id": "o2", "label": "B"}]}),
+            ),
+            (
+                kind::QUESTION_RESOLVED,
+                json!({"request_id": "q", "outcome": "answered", "selected": ["o1"]}),
+            ),
+            (
+                kind::PLAN_PRESENTED,
+                json!({"request_id": "p", "tool_call_id": "c", "revision": 1, "text": "# Plan",
+                       "options": crate::acp::client::plan_options()}),
+            ),
+            (
+                kind::PLAN_RESOLVED,
+                json!({"request_id": "p", "outcome": "approved", "mode": "ask"}),
+            ),
+            (
+                kind::RULES_CHANGED,
+                json!({"change": "removed", "rule": {"rule_id": "r1"}}),
+            ),
+            (
+                kind::TRUST_CHANGED,
+                json!({"path": "/w", "state": "untrusted", "content_hash": "h", "asks": {}}),
+            ),
+            (
+                kind::FOLDERS_CHANGED,
+                json!({"cwd": "/w", "folders": [], "excluded": []}),
+            ),
+            (
+                kind::HOOK_RUN,
+                json!({"run_id": "h", "hook_id": "0", "source": "user", "event": "turn_end", "state": "started"}),
+            ),
+            (
+                kind::SANDBOX_STATE,
+                json!({"mode": "workspace", "files": "not_enforced", "network": "not_enforced", "backend": "none",
+                       "write_roots": [], "limits": [], "reason": "no_backend"}),
+            ),
+            (
+                kind::COMPACTION_STARTED,
+                json!({"compaction_id": "k", "trigger": "requested"}),
+            ),
+            (
+                kind::CHECKPOINT_CREATED,
+                json!({"checkpoint_id": "k1", "number": 1, "source": "turn", "files": "available", "not_recorded": []}),
+            ),
+            (
+                kind::CHECKPOINT_RESTORED,
+                json!({"checkpoint_id": "k1", "restore": "files", "undo_checkpoint_id": "k2", "head_moved": false}),
+            ),
+            (
+                kind::CHECKPOINTS_CHANGED,
+                json!({"cleared_through": "k1", "freed_bytes": 1}),
+            ),
+            (
+                kind::FILES_CHANGED,
+                json!({"turn_id": "t", "files": [], "truncated": false}),
+            ),
+            (
+                kind::SESSION_INFO_CHANGED,
+                json!({"title": "T", "title_source": "user"}),
+            ),
+            (kind::SESSION_FORKED, json!({"from_session_id": "s0"})),
         ];
         assert_eq!(samples.len(), kind::ALL.len(), "a sample for every kind");
         let mut validator = Validator::new();
-        let mut live = Mapper::live();
         let mut next_id = 1;
-        for (index, (name, payload)) in samples.into_iter().enumerate() {
-            let event = event(name, index as u64 + 1, payload);
-            for out in live.map(&event) {
-                match out {
-                    Outbound::Update(params) => validator
+        let (nothing, everything) = (ClientCaps::default(), every_capability());
+        let mut live = Mapper::live();
+        for (caps, parent) in [
+            (everything, None),
+            (everything, Some("task:1")),
+            (nothing, Some("task:1")),
+            (nothing, None),
+        ] {
+            live = Mapper::live().for_client(caps);
+            for (index, (name, payload)) in samples.iter().enumerate() {
+                let event = CoreEvent {
+                    parent_tool_call_id: parent.map(str::to_string),
+                    ..event(name, index as u64 + 1, payload.clone())
+                };
+                for out in live.map(&event) {
+                    let (method, params, answer) = match out {
+                        Outbound::Update(params) => {
+                            validator
+                                .validate(
+                                    Direction::AgentToClient,
+                                    &crate::acp::jsonrpc::notification("session/update", params),
+                                )
+                                .unwrap_or_else(|e| panic!("{name}: {e}"));
+                            continue;
+                        }
+                        Outbound::Permission { params, .. } => (
+                            "session/request_permission",
+                            params,
+                            json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}}),
+                        ),
+                        Outbound::Plan { params, .. } => (
+                            "session/request_permission",
+                            params,
+                            json!({"outcome": {"outcome": "selected", "optionId": "approve_ask"}}),
+                        ),
+                        Outbound::Question { params, .. } => {
+                            assert!(caps.elicitation_form, "asked a client that has no forms");
+                            (
+                                "elicitation/create",
+                                params,
+                                json!({"action": "accept", "content": {"choice": ["o1"], "text": "x"}}),
+                            )
+                        }
+                        Outbound::Extension(_) => unreachable!("live mode queues extensions"),
+                    };
+                    assert_eq!(update_to_core(&params), Some(event.clone()));
+                    let id = json!(next_id);
+                    next_id += 1;
+                    validator
                         .validate(
                             Direction::AgentToClient,
-                            &crate::acp::jsonrpc::notification("session/update", params),
+                            &crate::acp::jsonrpc::request(&id, method, params),
                         )
-                        .unwrap_or_else(|e| panic!("{name}: {e}")),
-                    Outbound::Permission { params, .. } => {
-                        let id = json!(next_id);
-                        next_id += 1;
-                        validator
-                            .validate(
-                                Direction::AgentToClient,
-                                &crate::acp::jsonrpc::request(
-                                    &id,
-                                    "session/request_permission",
-                                    params,
-                                ),
-                            )
-                            .unwrap_or_else(|e| panic!("{name}: {e}"));
-                        validator
-                            .validate(Direction::ClientToAgent, &crate::acp::jsonrpc::result(&id, json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}})))
-                            .unwrap();
-                    }
-                    Outbound::Extension(_) => unreachable!("live mode queues extensions"),
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    validator
+                        .validate(
+                            Direction::ClientToAgent,
+                            &crate::acp::jsonrpc::result(&id, answer),
+                        )
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
                 }
             }
         }
@@ -1785,10 +2251,171 @@ mod tests {
             assert!(!out.is_empty(), "{name} has a replay form");
             assert!(
                 out.iter()
-                    .all(|o| !matches!(o, Outbound::Permission { .. })),
-                "replay never requests permission"
+                    .all(|o| matches!(o, Outbound::Update(_) | Outbound::Extension(_))),
+                "a replay never asks"
             );
         }
+    }
+
+    fn every_capability() -> ClientCaps {
+        ClientCaps {
+            fs: true,
+            terminal: true,
+            elicitation_form: true,
+            boolean_options: true,
+            compaction: true,
+            notices: true,
+            subagents: true,
+            plan: true,
+        }
+    }
+
+    /// What a client without the capability gets as an extension event, one with it gets as the
+    /// standard message, from which the exact event can be rebuilt.
+    #[test]
+    fn a_capability_turns_an_extension_event_into_a_standard_message() {
+        for (kind, update, payload) in [
+            (
+                kind::COMPACTION_STARTED,
+                "compaction_update",
+                json!({"compaction_id": "k", "trigger": "automatic"}),
+            ),
+            (
+                kind::COMPACTION,
+                "compaction_update",
+                json!({"compaction_id": "k", "status": "failed", "error": {"message": "no model"}}),
+            ),
+            (
+                kind::WARNING,
+                "notice",
+                json!({"code": "disk_full", "message": ""}),
+            ),
+            (
+                kind::SANDBOX_STATE,
+                "notice",
+                json!({"files": "enforced", "network": "not_enforced", "reason": "no_backend"}),
+            ),
+        ] {
+            let event = event(kind, 1, payload);
+            let mut plain = Mapper::live();
+            assert!(plain.map(&event).is_empty(), "{kind}");
+            assert_eq!(plain.take_pending(), vec![event.to_json()]);
+            let sent = update_of(&mut Mapper::live().for_client(every_capability()), &event);
+            assert_eq!(sent["sessionUpdate"], update);
+        }
+    }
+
+    #[test]
+    fn usage_is_a_standard_update_once_both_numbers_are_known() {
+        let usage = |payload: Value| event(kind::USAGE, 1, payload);
+        let known = usage(
+            json!({"context_used": 5, "context_window": 100, "session_cost_usd": 0.5, "input_tokens": 3}),
+        );
+        let sent = update_of(&mut Mapper::live(), &known);
+        assert_eq!((&sent["used"], &sent["size"]), (&json!(5), &json!(100)));
+        assert_eq!(sent["cost"], json!({"amount": 0.5, "currency": "USD"}));
+        let unpriced =
+            usage(json!({"context_used": 5, "context_window": 100, "session_cost_usd": null}));
+        assert_eq!(update_of(&mut Mapper::live(), &unpriced).get("cost"), None);
+        let unknown = usage(json!({"context_used": 5, "context_window": null}));
+        assert!(Mapper::live().map(&unknown).is_empty());
+    }
+
+    /// The call shows what the command wrote so far, the end of it, with a mark where a part is
+    /// missing.
+    #[test]
+    fn live_output_adds_up_in_the_calls_content() {
+        let mut mapper = Mapper::live();
+        let mut part = |offset: u64, text: &str| {
+            let event = event(
+                kind::TOOL_UPDATE,
+                1,
+                json!({"id": "c", "output": {"offset": offset, "text": text, "truncated": false}}),
+            );
+            let update = update_of(&mut mapper, &event);
+            assert_eq!(update.get("locations"), None, "the start's stay");
+            shown(&update).remove(0)
+        };
+        assert_eq!(part(0, "one\n"), "one\n");
+        assert_eq!(part(4, "two\n"), "one\ntwo\n");
+        assert_eq!(part(20, "ten\n"), "one\ntwo\n\n…\nten\n");
+        let long = "é".repeat(OUTPUT_SHOWN);
+        assert!(part(24, &long).len() <= OUTPUT_SHOWN);
+    }
+
+    /// A client that shows subagents gets each as a session: announced once, its updates under
+    /// its own id, its permission requests under the parent's, and its end.
+    #[test]
+    fn a_subagent_is_a_session_of_its_own_for_a_client_that_shows_them() {
+        let mut mapper = Mapper::live().for_client(every_capability());
+        let start = json!({"id": "call.1", "name": "task", "title": "look around", "kind": "other",
+                           "arguments": {}, "locations": []});
+        mapper.map(&event(kind::TOOL_START, 1, start));
+        let said = child(kind::TOKEN, 2, "call.1", "hi");
+        let out = mapper.map(&said);
+        let params: Vec<&Value> = out
+            .iter()
+            .map(|out| match out {
+                Outbound::Update(params) => params,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(params[0]["sessionId"], "s1");
+        assert_eq!(params[0]["update"]["sessionId"], "s1_call_1");
+        assert_eq!(params[0]["update"]["title"], "look around");
+        assert_eq!(params[0]["update"]["state"]["state"], "running");
+        assert_eq!(params[1]["sessionId"], "s1_call_1");
+        assert_eq!(params[1]["update"]["sessionUpdate"], "agent_message_chunk");
+        assert_eq!(update_to_core(params[1]).as_ref(), Some(&said));
+        assert_eq!(mapper.map(&child(kind::TOKEN, 3, "call.1", "!")).len(), 1);
+
+        let asked = CoreEvent {
+            parent_tool_call_id: Some("call.1".into()),
+            ..event(
+                kind::PERMISSION_REQUESTED,
+                4,
+                json!({"request_id": "r", "tool_call_id": "c", "tool": "bash", "options": []}),
+            )
+        };
+        let out = mapper.map(&asked);
+        let (Outbound::Update(state), Outbound::Permission { params, .. }) = (&out[0], &out[1])
+        else {
+            panic!("{out:?}")
+        };
+        assert_eq!(state["update"]["state"]["state"], "requires_action");
+        assert_eq!(params["sessionId"], "s1");
+
+        let end = json!({"id": "call.1", "name": "task", "status": "completed", "result": "done"});
+        let out = mapper.map(&event(kind::TOOL_END, 5, end));
+        let Outbound::Update(ended) = &out[1] else {
+            panic!("{out:?}")
+        };
+        assert_eq!(ended["update"]["state"]["stopReason"], "end_turn");
+    }
+
+    #[test]
+    fn a_bool_option_is_a_select_for_a_client_without_booleans() {
+        let options = [ConfigOption {
+            key: "planner".into(),
+            name: "Planner".into(),
+            description: String::new(),
+            value_type: "bool".into(),
+            value: json!(true),
+            allowed_values: Vec::new(),
+            category: None,
+        }];
+        assert_eq!(config_options_acp(&options, true)[0]["currentValue"], true);
+        let shown = config_options_acp(&options, false);
+        assert_eq!(
+            (&shown[0]["type"], &shown[0]["currentValue"]),
+            (&json!("select"), &json!("on"))
+        );
+        assert_eq!(
+            option_value(&options, "planner", json!("off")),
+            json!(false)
+        );
+        assert_eq!(option_value(&options, "planner", json!(true)), json!(true));
+        assert_eq!(option_value(&options, "other", json!("off")), json!("off"));
     }
 
     #[test]

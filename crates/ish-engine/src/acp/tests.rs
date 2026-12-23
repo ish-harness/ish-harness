@@ -5,7 +5,7 @@ use super::pump::answer_from_client;
 use super::test_support::*;
 use super::{serve_acp, AcpServerConfig};
 use crate::session::tests::{call, host_with, response, text, FixedTool, WaitTool};
-use crate::session::{ProcessJobs, SessionHost, SessionHostConfig, SessionStore};
+use crate::session::{LoadOptions, ProcessJobs, SessionHost, SessionHostConfig, SessionStore};
 use crate::types::ModelResponse;
 use ish_data_plane::acp::mapping::{self, Mapper, Outbound};
 use ish_data_plane::events::{
@@ -262,7 +262,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
         .iter()
         .map(|m| m["id"].as_str().unwrap())
         .collect();
-    assert_eq!(modes, ["auto", "ask", "readonly"]);
+    assert_eq!(modes, ["auto", "ask", "readonly", "plan"]);
     let options = result["configOptions"].as_array().unwrap();
     let effort = options.iter().find(|o| o["id"] == "effort").unwrap();
     assert_eq!(
@@ -271,8 +271,8 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
     );
     let verbose = options.iter().find(|o| o["id"] == "verbose").unwrap();
     assert_eq!(
-        (verbose["type"].as_str(), verbose["currentValue"].as_bool()),
-        (Some("boolean"), Some(false))
+        (verbose["type"].as_str(), verbose["currentValue"].as_str()),
+        (Some("select"), Some("off"))
     );
     s.client
         .wait_until("available_commands_update", |_| {
@@ -803,12 +803,7 @@ async fn permission_allow_once_runs_the_call_and_asks_again_next_time() {
         .collect();
     assert_eq!(
         options,
-        [
-            ("allow_once", "allow_once"),
-            ("allow_always", "allow_always"),
-            ("reject_once", "reject_once"),
-            ("reject_always", "reject_always")
-        ]
+        [("allow_once", "allow_once"), ("reject_once", "reject_once"),]
     );
     s.client.finish().await;
 }
@@ -823,46 +818,11 @@ async fn permission_reject_once_blocks_the_call_and_asks_again() {
 }
 
 #[tokio::test]
-async fn permission_allow_always_asks_once_per_session() {
-    let (s, bash, id, reply) = ask_mode_turn("allow_always", 2).await;
+async fn permission_allow_once_runs_the_call_and_asks_again() {
+    let (s, bash, _, reply) = ask_mode_turn("allow_once", 2).await;
     assert_eq!(reply["stopReason"], "end_turn");
     assert_eq!(bash_calls(&bash), 2);
-    assert_eq!(permission_requests(&s.client).len(), 1);
-    // the decision is the session's: a second session still asks
-    assert_eq!(
-        s.host
-            .session(&id)
-            .unwrap()
-            .always_decisions()
-            .get("bash")
-            .map(String::as_str),
-        Some("allow")
-    );
-    let other = s.client.new_session(json!([])).await;
-    assert!(s
-        .host
-        .session(&other)
-        .unwrap()
-        .always_decisions()
-        .is_empty());
-    s.client.finish().await;
-}
-
-#[tokio::test]
-async fn permission_reject_always_never_asks_again() {
-    let (s, bash, id, reply) = ask_mode_turn("reject_always", 2).await;
-    assert_eq!(reply["stopReason"], "end_turn");
-    assert_eq!(bash_calls(&bash), 0);
-    assert_eq!(permission_requests(&s.client).len(), 1);
-    assert_eq!(
-        s.host
-            .session(&id)
-            .unwrap()
-            .always_decisions()
-            .get("bash")
-            .map(String::as_str),
-        Some("reject")
-    );
+    assert_eq!(permission_requests(&s.client).len(), 2);
     s.client.finish().await;
 }
 
@@ -910,6 +870,7 @@ async fn an_unknown_permission_option_rejects_the_call() {
     let session = host
         .start_session(ish_data_plane::events::SessionOptions {
             mode: Some("ask".into()),
+            settings: crate::session::tests::asking(),
             ..Default::default()
         })
         .await
@@ -1000,7 +961,8 @@ async fn set_config_option_with_a_select_and_a_boolean() {
         .find(|o| o["id"] == "verbose")
         .unwrap()
         .clone();
-    assert_eq!(verbose["currentValue"], true);
+    // a client that shows no switch gets a choice of two
+    assert_eq!(verbose["currentValue"], "on");
     // the change is a core event too: between turns it arrives as `_ish/session_event`
     s.client
         .wait_until("config_changed", |_| {
@@ -1082,7 +1044,7 @@ fn replay_expectation(history: &[ish_data_plane::events::CoreEvent]) -> (Vec<Val
             match out {
                 Outbound::Update(params) => updates.push(params),
                 Outbound::Extension(params) => extensions.push(params),
-                Outbound::Permission { .. } => panic!("a replay never asks"),
+                _ => panic!("nothing was asked"),
             }
         }
     }
@@ -1349,9 +1311,11 @@ async fn prompt_ended_with(reason: &str) -> Result<Value, Value> {
     tokio::time::timeout(WAIT, entered)
         .await
         .expect("the tool started");
+    let log = s.host.stored_events(&id, 0).unwrap();
+    let start = log.iter().find(|event| event.kind == "turn_start").unwrap();
     session.emit(
         "turn_end",
-        json!({"turn_id": "t", "stop_reason": reason, "message": format!("ended: {reason}")}),
+        json!({"turn_id": start.payload["turn_id"], "stop_reason": reason, "message": format!("ended: {reason}")}),
     );
     let answer = turn.wait().await;
     // clean up the real turn: its own end arrives between prompts, as `_ish/session_event`
@@ -1594,7 +1558,7 @@ async fn an_empty_prompt_and_an_unsupported_block_are_invalid_params_and_a_secon
         .await
         .expect("the tool started");
     let second = s.client.prompt(&id, "again").await.unwrap_err();
-    assert_eq!(error_code(&second), (-32600, "invalid_request".to_string()));
+    assert_eq!(error_code(&second), (-32600, "turn_running".to_string()));
     // controls still work and the first turn is unharmed
     s.client
         .request(
@@ -1942,6 +1906,135 @@ async fn a_disconnect_cancels_the_running_turn_and_keeps_the_session_and_its_log
         .rfind(|e| e.kind == "turn_end")
         .expect("the turn ended");
     assert_eq!(end.payload["stop_reason"], "cancelled");
+}
+
+/// A server that closes its sessions closes those of this connection only: also one that is still being made, not one
+/// that was live before, nor one an SDK handle holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disconnect_closes_the_sessions_the_connection_opened() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.close_sessions = Some(WAIT);
+    let client = MockClient::start(config);
+    client.initialize(no_caps()).await;
+    let before = s.host.start_session(Default::default()).await.unwrap();
+    let load = |id: String| {
+        client.request(
+            "session/load",
+            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+        )
+    };
+    load(before.id().to_string()).await.unwrap();
+    let own = client.new_session(json!([])).await;
+    let loaded = client.new_session(json!([])).await;
+    s.host.close_session(&loaded).await.unwrap();
+    load(loaded.clone()).await.unwrap();
+    let held = client.new_session(json!([])).await;
+    let _hold = s.host.session(&held).unwrap().hold();
+    let making = client.start_request(
+        "session/new",
+        json!({"cwd": "/", "mcpServers": [
+            {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
+    );
+    while stub.seen("POST initialize") == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let releasing = tokio::spawn(async move {
+        loop {
+            stub.release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    client.finish().await;
+    releasing.abort();
+    drop(making);
+    let live: Vec<String> = s
+        .host
+        .list_sessions()
+        .unwrap()
+        .into_iter()
+        .map(|session| session.session_id)
+        .filter(|id| s.host.session(id).is_ok())
+        .collect();
+    assert_eq!(s.host.list_sessions().unwrap().len(), 5);
+    assert_eq!(live.len(), 2, "{live:?}");
+    assert!(live.contains(&held) && live.contains(&before.id().to_string()));
+    assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
+}
+
+/// `initialize` lists an extension request when it works, and only then.
+#[tokio::test]
+async fn initialize_lists_the_extension_requests_that_work() {
+    let s = setup(vec![], vec![], defaults());
+    let init = s.client.initialize(no_caps()).await;
+    let listed = init["_meta"]["ish"]["methods"].as_array().unwrap().clone();
+    assert!(listed.contains(&json!("_ish/session/info")), "{listed:?}");
+    let parts = json!([{"type": "text", "text": "a"}]);
+    for name in ish_data_plane::acp::method::ISH_REQUESTS {
+        let id = s.client.new_session(json!([])).await;
+        // enough for each request that has no body yet to be read
+        let mut params = match *name {
+            "_ish/session/queue/add" => json!({"parts": parts}),
+            "_ish/session/queue/update" => json!({"message_id": "m", "parts": parts}),
+            "_ish/session/queue/remove" => json!({"message_id": "m"}),
+            "_ish/session/rules/remove" => json!({"rule_id": "r"}),
+            "_ish/session/trust/set" => {
+                json!({"path": "/", "decision": "trusted", "content_hash": "h"})
+            }
+            "_ish/session/folders/add" | "_ish/session/folders/remove" => json!({"path": "/"}),
+            "_ish/session/plan/answer" => json!({"request_id": "p", "decision": "approved"}),
+            "_ish/session/checkpoints/preview" | "_ish/session/checkpoints/restore" => {
+                json!({"checkpoint_id": "c", "restore": "files"})
+            }
+            "_ish/session/jobs/end" | "_ish/session/jobs/output" => json!({"job_id": "j"}),
+            "_ish/session/search" => json!({"query": "a"}),
+            _ => json!({}),
+        };
+        if *name != "_ish/session/search" {
+            params["sessionId"] = json!(id);
+        }
+        let answer = s.client.request(name, params).await;
+        let not_built =
+            matches!(&answer, Err(error) if error["data"]["details"]["reason"] == "not_built");
+        assert_eq!(
+            listed.contains(&json!(name)),
+            !not_built,
+            "{name}: {answer:?}"
+        );
+    }
+}
+
+/// Deletes sent as the last thing before the client leaves run to their end, whatever the server does
+/// with its sessions then.
+#[tokio::test]
+async fn deletes_sent_right_before_the_client_leaves_are_carried_out() {
+    for close_sessions in [None, Some(WAIT)] {
+        let s = setup(vec![], vec![], defaults());
+        let mut config = AcpServerConfig::new(s.host.clone());
+        config.close_sessions = close_sessions;
+        let client = MockClient::start(config);
+        client.initialize(no_caps()).await;
+        let mut ids = Vec::new();
+        for _ in 0..30 {
+            ids.push(client.new_session(json!([])).await);
+        }
+        let sent = ids.iter();
+        let sent: Vec<_> = sent
+            .map(|id| client.start_request("session/delete", json!({"sessionId": id})))
+            .collect();
+        client.finish().await;
+        drop(sent);
+        let gone = async {
+            while !s.host.list_sessions().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(WAIT, gone)
+            .await
+            .expect("every session is deleted");
+    }
 }
 
 // ----- end to end -----
@@ -2402,7 +2495,7 @@ async fn a_cancelled_or_closed_delegated_command_is_killed_and_its_terminal_rele
         assert!(content.iter().all(|c| c["type"] != "terminal"), "{end}");
         assert_eq!(
             content[0]["content"]["text"],
-            "the call was cancelled before it finished"
+            crate::history_shape::UNFINISHED_CALL_RESULT
         );
         s.client.finish().await;
     }
@@ -2972,7 +3065,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
             kind: ToolKind::Execute,
             locations: vec![],
             gated: false,
-            rejected: false,
+            refused: None,
             terminal_id: None,
             signal: None,
             unfinished: false,
@@ -2984,13 +3077,13 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
         tokio::spawn(crate::subagents::CURRENT_CALL.scope(
             crate::subagents::CallScope::new("c2"),
             async move {
-                session
-                    .gate_call(
-                        "bash",
-                        &json!({}),
-                        crate::session::gate::GateRule::plain(false),
-                    )
-                    .await
+                let call = crate::session::gate::GatedCall {
+                    id: "c2",
+                    tool: "bash",
+                    arguments: &json!({}),
+                    rule: crate::session::gate::GateRule::plain(false),
+                };
+                session.before_call(&call).await.map(drop)
             },
         ))
     };
@@ -3015,7 +3108,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
         .in_flight
         .lock()
         .iter()
-        .filter(|call| call.rejected)
+        .filter(|call| call.refused.is_some())
         .map(|call| call.id.clone())
         .collect();
     assert_eq!(rejected, ["c2"]);
@@ -3026,9 +3119,14 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
 async fn session_close_and_delete_are_advertised_and_answered() {
     let s = setup(vec![], vec![], defaults());
     let init = s.client.initialize(no_caps()).await;
+    let mut capabilities =
+        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}});
+    if crate::session::built("session.set_title") {
+        capabilities["title"] = json!({});
+    }
     assert_eq!(
         init["agentCapabilities"]["sessionCapabilities"],
-        json!({"close": {}, "delete": {}, "list": {}})
+        capabilities
     );
     let closed = s.client.new_session(json!([])).await;
     s.client.prompt(&closed, "hi").await.unwrap();
@@ -4316,7 +4414,11 @@ async fn a_load_that_loses_its_session_names_it_in_the_error() {
         super::Link::new(out, 1_000_000),
         json!(7),
         json!({"sessionId": id}),
-        s.host.session(&id).unwrap(),
+        super::LoadedHere {
+            session: s.host.session(&id).unwrap(),
+            caps: Default::default(),
+            resumed: false,
+        },
     );
     answer(Err(ish_data_plane::events::UiError::session_not_found(&id)));
     let line: Value = serde_json::from_slice(&lines.try_recv().unwrap()).unwrap();
@@ -4466,10 +4568,12 @@ async fn a_load_into_another_folder_starts_the_live_sessions_mcp_servers_again()
     let pid = || std::fs::read_to_string(&pid_file).unwrap();
     let before = pid();
     let loaded = host
-        .load_session_in(
+        .load_session_with(
             session.id(),
-            Some(second.to_string_lossy().into_owned()),
-            None,
+            LoadOptions {
+                cwd: Some(second.to_string_lossy().into_owned()),
+                ..LoadOptions::default()
+            },
         )
         .await
         .unwrap();

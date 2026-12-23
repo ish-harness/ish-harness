@@ -727,8 +727,7 @@ class ClassesMixin:
                 sig, given = self.d["runtime"]["functions"]["kinds"][m["host"]["signature"]], names[m["name"]]
                 call = f"{given}!(Codec.Decode<{self.cs(sig['params'][0]['type'])}>(arguments_))"
                 run = f"Codec.ToElement({call})" if sig["returns"] else f"{{ {call}; return Codec.ToElement(null); }}"
-                put = f"table[{lit(m['host']['route'])}] = ToolHandler.Blocking((name_, arguments_, cancel_) => {run});\n"
-                table += f"        {put}" if m["positional"] else f"        if ({given} != null)\n        {{\n            {put}        }}\n"
+                table += f"        Core.Serve(table, {lit(m['host']['route'])}, {given}, ToolHandler.Blocking((name_, arguments_, cancel_) => {run}));\n"
         wrap = "n" if names_ty["k"] == "string" else f"new {self.qn(names_ty['name'])}(n)"
         return (f"    internal HandleCell Cell() => _cell;\n\n"
                 f"    private HandleCell Create()\n    {{\n        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, req)}"

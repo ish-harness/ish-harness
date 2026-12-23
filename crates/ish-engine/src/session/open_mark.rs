@@ -108,7 +108,7 @@ mod tests {
         TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::{SessionOptions, UiError};
+    use ish_data_plane::events::{SessionOptions, UiError, UiErrorCode};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
@@ -148,6 +148,59 @@ mod tests {
             jobs: Arc::new(NoJobs),
         });
         (host, factory)
+    }
+
+    /// What a restore hid is not in the history, whether the session is open or only stored.
+    #[tokio::test]
+    async fn the_history_leaves_out_what_a_restore_hides() {
+        let (one, _) = host(None, "one");
+        let session = one.start_session(Default::default()).await.unwrap();
+        for mode in ["ask", "plan", "auto"] {
+            session.set_mode(mode).unwrap();
+        }
+        let modes = || {
+            let history = one.stored_history(session.id()).unwrap();
+            let modes = history.iter().filter_map(|e| e.payload_str("mode"));
+            modes.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(modes(), ["ask", "plan", "auto"]);
+        let events = one.stored_events(session.id(), 0).unwrap();
+        let plan = events
+            .iter()
+            .find(|e| e.payload_str("mode") == Some("plan"));
+        let hidden = plan.unwrap().sequence;
+        session.state.lock().undone = vec![(hidden, hidden)];
+        assert_eq!(modes(), ["ask", "auto"]);
+        session.save_state();
+        session.close().await;
+        assert_eq!(modes(), ["ask", "auto"]);
+    }
+
+    /// Two agents over one store: neither can use the other's sessions by their ids. One that a
+    /// version stored which did not write down the agent is anyone's.
+    #[tokio::test]
+    async fn an_id_of_another_agents_session_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("sessions.db");
+        let (one, _) = host(Some(&db), "one");
+        let (two, _) = host(Some(&db), "two");
+        let session = one.start_session(Default::default()).await.unwrap();
+        let id = session.id().to_string();
+        session.close().await;
+        let unknown = |answer: Result<(), UiError>| {
+            assert_eq!(answer.unwrap_err().code, UiErrorCode::SessionNotFound);
+        };
+        unknown(two.info(&id).map(drop));
+        unknown(two.stored_events(&id, 0).map(drop));
+        unknown(two.stored_history(&id).map(drop));
+        unknown(two.fork_session(&id).map(drop));
+        unknown(two.load_session(&id, None).await.map(drop));
+        one.info(&id).unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let unnamed = "UPDATE ui_sessions SET state_json = json_remove(state_json, '$.agent_name')";
+        assert_eq!(conn.execute(unnamed, []).unwrap(), 1);
+        two.info(&id).unwrap();
+        one.info(&id).unwrap();
     }
 
     async fn started(host: &SessionHost) -> String {
@@ -220,6 +273,7 @@ mod tests {
         let (there, _) = host(Some(&db), "agent-a");
         let open = started(&there).await;
         let error = here.delete_session(&open).await.expect_err("refused");
+        assert_eq!(error.code, UiErrorCode::Conflict);
         assert!(error.message.contains("is open in"), "{}", error.message);
         assert!(!there.session(&open).unwrap().is_closed());
         assert!(mark_path(&db, &open).exists());
@@ -290,6 +344,7 @@ mod tests {
             "UPDATE ui_session_owners SET pid = 999999999, start_token = '0', host = 'gone'",
         );
         let error = here.load_session(&id, None).await.err().expect("refused");
+        assert_eq!(error.code, UiErrorCode::Conflict);
         assert!(error.message.contains("is open in"), "{}", error.message);
         // closed there, it loads here
         there.close_session(&id).await.unwrap();
@@ -325,6 +380,7 @@ mod tests {
             admit: Arc::new(admit),
             mcp_guard: None,
             keep: None,
+            allow_unconfined: true,
         }
     }
 
@@ -370,7 +426,6 @@ mod tests {
             .load_session_for_client(
                 &id,
                 None,
-                None,
                 origin(move |_| {
                     admitted.store(true, std::sync::atomic::Ordering::SeqCst);
                     Box::pin(async { Ok(()) })
@@ -415,7 +470,7 @@ mod tests {
         });
         let loading = tokio::spawn({
             let (here, id) = (here.clone(), id.clone());
-            async move { here.load_session_for_client(&id, None, None, origin).await }
+            async move { here.load_session_for_client(&id, None, origin).await }
         });
         is_waiting.await.unwrap();
         let other = there.load_session(&id, None).await;
@@ -441,7 +496,7 @@ mod tests {
         let refusing =
             origin(|_| Box::pin(async { Err(UiError::invalid_request("not for this client")) }));
         let error = here
-            .load_session_for_client(&id, None, None, refusing)
+            .load_session_for_client(&id, None, refusing)
             .await
             .err()
             .expect("refused");

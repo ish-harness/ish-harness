@@ -1,0 +1,439 @@
+use super::*;
+#[cfg(unix)]
+use crate::jobs::fallback::BgLog;
+use std::cell::Cell;
+
+thread_local! {
+    /// How many places are overwritten before the process "dies".
+    static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+pub(super) fn cut_short() -> io::Result<()> {
+    LEFT.with(|left| match left.get() {
+        Some(0) => Err(io::Error::other("cut short")),
+        Some(n) => {
+            left.set(Some(n - 1));
+            Ok(())
+        }
+        None => Ok(()),
+    })
+}
+
+const KNOWN: &str = "correct-horse-battery";
+
+fn masker() -> SecretMasker {
+    SecretMasker::new(vec![KNOWN.to_string()])
+}
+
+struct Call {
+    dir: tempfile::TempDir,
+}
+
+impl Call {
+    fn new(out: &str, old: &str, log: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("jobs")).unwrap();
+        let call = Self { dir };
+        for (part, text) in [(OUT, out), (OLD, old), (LOG, log)] {
+            if !text.is_empty() {
+                fs::write(call.path(part), text).unwrap();
+            }
+        }
+        call
+    }
+
+    fn output(&self) -> CallOutput {
+        CallOutput::of_out(&self.dir.path().join("bash-1.out")).unwrap()
+    }
+
+    fn path(&self, part: usize) -> PathBuf {
+        self.output().path(part).unwrap()
+    }
+
+    fn text(&self, part: usize) -> String {
+        fs::read_to_string(self.path(part)).unwrap_or_default()
+    }
+
+    fn texts(&self) -> [String; 3] {
+        [OUT, OLD, LOG].map(|part| self.text(part))
+    }
+
+    fn mask(&self) -> Masked {
+        self.output().mask(&masker(), Reach::Session).unwrap()
+    }
+}
+
+fn stars(n: usize) -> String {
+    "*".repeat(n)
+}
+
+#[test]
+fn the_files_of_a_call_are_one_text_and_keep_their_lengths() {
+    // A known secret over the edge of the output and the log; a quoted value over a rotation.
+    let call = Call::new(
+        "start correct-ho",
+        "rse-battery\npassword = 'hun",
+        "ter2hunter2' and hunter2hunter2 again\n",
+    );
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(
+        call.texts(),
+        [
+            format!("start {}", stars(10)),
+            format!("{}\npassword = '***", stars(11)),
+            format!("{}' and {} again\n", stars(11), stars(14)),
+        ]
+    );
+    assert!(!call.output().note().exists());
+}
+
+#[test]
+fn what_is_masked_is_masked_as_a_tool_result_is() {
+    let text = format!(
+        "{KNOWN} é sk-{} ghp_{} Bearer {} api_key: \"longvalue1\" plain\n",
+        "a".repeat(24),
+        "b".repeat(36),
+        "c".repeat(30)
+    );
+    let call = Call::new(&text, "", "");
+    call.mask();
+    assert_eq!(call.text(OUT), masker().mask_in_place(&text));
+}
+
+#[test]
+fn bytes_that_are_no_text_stay() {
+    let call = Call::new("x", "", "");
+    let mut bytes = b"\xff\xfe\x00 ".to_vec();
+    bytes.extend(KNOWN.as_bytes());
+    bytes.extend(b" \xe2\x82");
+    fs::write(call.path(OUT), &bytes).unwrap();
+    call.mask();
+    let mut masked = b"\xff\xfe\x00 ".to_vec();
+    masked.extend([b'*'; KNOWN.len()]);
+    masked.extend(b" \xe2\x82");
+    assert_eq!(fs::read(call.path(OUT)).unwrap(), masked);
+}
+
+/// A process that dies at any moment while it overwrites leaves what the next pass finishes, with
+/// the result of a pass that was never cut short.
+#[test]
+fn a_masking_cut_short_anywhere_is_finished_by_the_next() {
+    let make = || {
+        Call::new(
+            &format!("{KNOWN} one correct-ho"),
+            "rse-battery token='abcdefgh",
+            "ijkl' two abcdefghijkl\n",
+        )
+    };
+    let whole = make();
+    whole.mask();
+    let mut cuts = 0;
+    for after in 0.. {
+        let call = make();
+        LEFT.with(|left| left.set(Some(after)));
+        let first = call.output().mask(&masker(), Reach::Session);
+        LEFT.with(|left| left.set(None));
+        if first.is_ok() {
+            break;
+        }
+        cuts += 1;
+        assert!(call.output().note().exists());
+        // Another masker, which does not even know the secret, finishes it.
+        let other = call.output().mask(&SecretMasker::default(), Reach::Forms);
+        assert_eq!(other.unwrap(), Masked::Done);
+        assert_eq!(call.texts(), whole.texts(), "cut after {after} places");
+        assert!(!call.output().note().exists());
+    }
+    assert!(cuts >= 5, "{cuts}");
+}
+
+#[test]
+fn the_note_of_places_holds_no_text() {
+    let call = Call::new(&format!("{KNOWN} token='abcdefgh'"), "", "");
+    LEFT.with(|left| left.set(Some(0)));
+    let _ = call.output().mask(&masker(), Reach::Session);
+    LEFT.with(|left| left.set(None));
+    let note = fs::read_to_string(call.output().note()).unwrap();
+    assert_eq!(note, "out 0 21\nout 29 37\nend\n");
+}
+
+#[test]
+fn a_masked_file_is_marked_and_read_again_only_with_more_secrets_or_more_text() {
+    let call = Call::new(KNOWN, "", "");
+    let forms = || call.output().mask(&SecretMasker::default(), Reach::Forms);
+    forms().unwrap();
+    assert_eq!(call.text(OUT), KNOWN, "no form gives it away");
+    call.mask();
+    assert_eq!(call.text(OUT), stars(KNOWN.len()));
+    // Put back behind the mark's back: a marked file is not looked at.
+    fs::write(call.path(OUT), KNOWN).unwrap();
+    call.mask();
+    forms().unwrap();
+    assert_eq!(call.text(OUT), KNOWN);
+    fs::write(call.path(OUT), format!("{KNOWN}.")).unwrap();
+    call.mask();
+    assert_eq!(call.text(OUT), format!("{}.", stars(KNOWN.len())));
+}
+
+#[test]
+fn a_file_that_is_written_is_left_alone_until_its_writer_ends() {
+    let call = Call::new(&format!("{KNOWN} out\n"), "", "");
+    let mut writer = crate::private::append_file(&call.path(LOG)).unwrap();
+    writer.write_all(KNOWN.as_bytes()).unwrap();
+    assert_eq!(call.mask(), Masked::Written);
+    assert!(call.text(OUT).contains(KNOWN) && call.text(LOG).contains(KNOWN));
+    // The output file has no writer any more.
+    mask_unwritten(&call.output(), &masker(), Reach::Session, &Marks::default());
+    assert_eq!(call.text(OUT), format!("{} out\n", stars(KNOWN.len())));
+    assert_eq!(call.text(LOG), KNOWN);
+    drop(writer);
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(call.text(LOG), stars(KNOWN.len()));
+}
+
+/// At no moment of a rotation does a log that is written look like one that is not.
+#[cfg(unix)]
+#[test]
+fn a_log_that_rotates_is_never_masked_while_it_is_written() {
+    let call = Call::new("", "", "");
+    let log = call.path(LOG);
+    let mut writer = BgLog::new(log.clone(), 32);
+    writer.write(b"begun ");
+    const LOOKS: usize = 300;
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let writing = {
+        let (ended, looked) = (ended.clone(), looked.clone());
+        std::thread::spawn(move || {
+            let mut written = 0;
+            while written < 100 || looked.load(std::sync::atomic::Ordering::SeqCst) < LOOKS {
+                writer.write(b"correct-horse-battery ");
+                written += 1;
+            }
+            ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    };
+    let mut looks = 0;
+    loop {
+        // Looked at before: a masking that ended after this did not end before the writer did.
+        let over = ended.load(std::sync::atomic::Ordering::SeqCst);
+        let masked = call.output().mask(&masker(), Reach::Session);
+        if matches!(masked, Ok(Masked::Done)) {
+            assert!(
+                over || ended.load(std::sync::atomic::Ordering::SeqCst),
+                "masked after {looks} looks while it was written"
+            );
+            break;
+        }
+        looks += 1;
+        looked.store(looks, std::sync::atomic::Ordering::SeqCst);
+    }
+    writing.join().unwrap();
+    assert!(looks >= LOOKS);
+    call.mask();
+    let [_, old, new] = call.texts();
+    assert!(!format!("{old}{new}").contains("horse"), "{old}|{new}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_end_of_a_secret_whose_beginning_was_rotated_away_is_masked() {
+    let call = Call::new("", "", "");
+    let mut writer = BgLog::new(call.path(LOG), 30);
+    writer.write(format!("{}{KNOWN}{}", "x".repeat(20), "y".repeat(30)).as_bytes());
+    drop(writer);
+    let [_, old, _] = call.texts();
+    assert!(old.starts_with("rse-battery"), "{old}");
+    call.mask();
+    let [_, old, _] = call.texts();
+    assert!(old.starts_with("***********yyy"), "{old}");
+}
+
+/// In parts, a text shows the same secrets as in one piece.
+#[test]
+fn a_long_text_is_masked_in_parts_as_in_one() {
+    let mut text = String::from("early longvalue99 ");
+    for n in 0..200 {
+        text.push_str(&format!("line {n} {KNOWN} token = 'longvalue{n}' \n"));
+    }
+    let call = Call::new(&text, "", "");
+    let length = text.len() as u64;
+    let mut parts = [Part {
+        part: OUT,
+        path: call.path(OUT),
+        file: File::open(call.path(OUT)).unwrap(),
+        length,
+    }];
+    let mut masked = text.clone().into_bytes();
+    for place in secrets_in(&mut parts, None, &masker(), 256, 64).unwrap() {
+        masked[place.from as usize..place.to as usize].fill(b'*');
+    }
+    let masked = String::from_utf8(masked).unwrap();
+    assert!(!masked.contains("horse") && !masked.contains("longvalue"));
+    assert!(masked.starts_with("early *********** line 0"), "{masked}");
+    assert_eq!(masked.matches("line").count(), 200);
+}
+
+#[test]
+fn everything_left_behind_is_masked_but_what_is_in_use() {
+    let secret = format!("ghp_{}", "k".repeat(36));
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("tool-output");
+    let mine = base.join("session-a");
+    let used = base.join("0".repeat(32));
+    let unused = base.join("1".repeat(32));
+    let flat = dir.path().join("code-jobs");
+    let own = dir.path().join("chosen");
+    for folder in [&mine, &used, &unused, &flat, &own] {
+        fs::create_dir_all(folder.join("jobs")).unwrap();
+        fs::write(folder.join("grep-1.out"), &secret).unwrap();
+        fs::write(folder.join("jobs/bash-1.log"), &secret).unwrap();
+        fs::write(folder.join("jobs/bash-1.log.1"), &secret).unwrap();
+        fs::write(folder.join("notes.txt"), &secret).unwrap();
+    }
+    fs::write(flat.join("call.log"), &secret).unwrap();
+    let results = dir.path().join("sessions.db.mcp");
+    fs::create_dir_all(results.join("a")).unwrap();
+    fs::write(results.join("a/mcp-1.out"), &secret).unwrap();
+    let lock = crate::output_lock::FolderLock::hold(&used).unwrap();
+    mask_left(
+        Some(&base),
+        std::slice::from_ref(&flat),
+        std::slice::from_ref(&results),
+        &[own.join("jobs/bash-1.log")],
+    );
+    let raw = |path: PathBuf| fs::read_to_string(path).unwrap() == secret;
+    for folder in [&mine, &unused] {
+        assert!(!raw(folder.join("grep-1.out")));
+        assert!(!raw(folder.join("jobs/bash-1.log")));
+        assert!(!raw(folder.join("jobs/bash-1.log.1")));
+    }
+    assert!(!raw(flat.join("call.log")));
+    assert!(!raw(results.join("a/mcp-1.out")));
+    assert!(raw(used.join("grep-1.out")), "a living process has it");
+    assert!(raw(mine.join("notes.txt")), "not an output file");
+    // Of a folder that is not ish's own, only the files of the job.
+    assert!(!raw(own.join("jobs/bash-1.log")));
+    assert!(raw(own.join("grep-1.out")));
+    drop(lock);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_not_followed_and_files_are_the_owners_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let secret = format!("ghp_{}", "k".repeat(36));
+    let call = Call::new(&secret, "", "");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let theirs = elsewhere.path().join("theirs");
+    fs::write(&theirs, &secret).unwrap();
+    std::os::unix::fs::symlink(&theirs, call.dir.path().join("grep-2.out")).unwrap();
+    for (path, open) in [
+        (call.dir.path().to_path_buf(), 0o755),
+        (call.dir.path().join("jobs"), 0o755),
+        (call.path(OUT), 0o644),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(open)).unwrap();
+    }
+    mask_folder(call.dir.path(), &masker(), Reach::Forms);
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), secret);
+    assert_eq!(call.text(OUT), stars(40));
+    assert_eq!(mode(call.dir.path()), 0o700);
+    assert_eq!(mode(&call.dir.path().join("jobs")), 0o700);
+    assert_eq!(mode(&call.path(OUT)), 0o600);
+    assert_eq!(mode(&call.dir.path().join(MARKS)), 0o600);
+}
+
+#[test]
+fn a_removed_log_leaves_no_mark_behind() {
+    let call = Call::new("out", "old", "log");
+    fs::write(call.dir.path().join("grep-2.out"), "other").unwrap();
+    mask_folder(call.dir.path(), &masker(), Reach::Session);
+    crate::jobs::output::remove_log(&call.path(LOG)).unwrap();
+    let marks = || fs::read_to_string(call.dir.path().join(MARKS));
+    assert_eq!(marks().unwrap(), "s 5 grep-2.out\n");
+    let other = CallOutput::of_out(&call.dir.path().join("grep-2.out")).unwrap();
+    other.forget().unwrap();
+    assert!(marks().is_err(), "the last mark takes the file with it");
+}
+
+/// Two maskings that meet at a file: the later one, which may know more, comes after the other.
+#[test]
+fn a_file_that_is_being_masked_is_masked_again_afterwards() {
+    let call = Call::new("out", "old", "log");
+    let Taken::File(other, _) = take(&call.path(LOG), Instant::now()).unwrap() else {
+        panic!("nobody has it");
+    };
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(other);
+    });
+    let output = CallOutput::of_log(&call.path(LOG)).unwrap();
+    assert_eq!(
+        output.mask(&masker(), Reach::Session).unwrap(),
+        Masked::Done
+    );
+    done.join().unwrap();
+}
+
+/// Another process masks the file and takes long: a call's result does not wait for it, and the file is
+/// masked afterwards.
+#[test]
+fn a_result_waits_for_its_file_only_so_long() {
+    let call = Call::new(KNOWN, "", "");
+    let Taken::File(other, _) = take(&call.path(OUT), Instant::now()).unwrap() else {
+        panic!("nobody has it");
+    };
+    let by = OutputMasker {
+        masker: Arc::new(masker()),
+        reach: Reach::Session,
+    };
+    let began = Instant::now();
+    MaskUnlessDone::new(&call.path(OUT), Some(&by)).done();
+    let waited = began.elapsed();
+    assert!(
+        waited >= RESULT_WAITS && waited < OTHER_MASKING / 2,
+        "{waited:?}"
+    );
+    drop(other);
+    let deadline = Instant::now() + OTHER_MASKING;
+    while call.text(OUT) != stars(KNOWN.len()) {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// `jobs` is a link to a folder of someone else's: what is there is not a log of ours.
+#[cfg(unix)]
+#[test]
+fn logs_behind_a_link_are_left_alone() {
+    let call = Call::new(KNOWN, "", "");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let theirs = elsewhere.path().join("bash-1.log");
+    fs::write(&theirs, KNOWN).unwrap();
+    fs::remove_dir(call.dir.path().join("jobs")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), call.dir.path().join("jobs")).unwrap();
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(call.text(OUT), stars(KNOWN.len()));
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), KNOWN);
+}
+
+/// The marks of a folder grow with its files, not with the maskings.
+#[test]
+fn the_marks_do_not_grow_with_the_maskings() {
+    let call = Call::new("out", "", "log");
+    for n in 0..100 {
+        let mut out = OpenOptions::new()
+            .append(true)
+            .open(call.path(OUT))
+            .unwrap();
+        out.write_all(format!("line {n}\n").as_bytes()).unwrap();
+        drop(out);
+        assert_eq!(call.mask(), Masked::Done);
+        let marks = fs::read_to_string(call.dir.path().join(MARKS)).unwrap();
+        assert!(marks.lines().count() <= 36, "{marks}");
+        let read = Marks::read(call.dir.path());
+        assert!(call.output().is_marked(Reach::Session, &read).unwrap());
+    }
+}

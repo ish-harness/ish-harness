@@ -1,7 +1,7 @@
 //! `session.*` operations against a loopback stub model: no provider, no network beyond 127.0.0.1.
 
 use super::ish_invoke_json;
-use super::sse_fixtures::chat_reply;
+use super::sse_fixtures::{chat_reply, chat_tool_call_reply};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -295,11 +295,7 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
         "session.answer_permission",
         json!({"handle": handle, "request_id": "perm_1", "option_id": "allow_once"}),
     );
-    assert!(
-        ["unknown_permission_option", "invalid_request"]
-            .contains(&unknown["code"].as_str().unwrap()),
-        "{unknown}"
-    );
+    assert_eq!(unknown["code"], "item_not_found", "{unknown}");
 
     assert_eq!(
         data("session.jobs", json!({"handle": handle}))["jobs"],
@@ -501,7 +497,11 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     let ask = move |method: &str, path: &str, body: &str| {
         authorized_request(port, "server-token", method, path, body).unwrap()
     };
-    let created = ask("POST", "/api/sessions", r#"{"options":{"mode":"ask"}}"#);
+    let created = ask(
+        "POST",
+        "/api/sessions",
+        r#"{"options":{"mode":"ask","interactive":true}}"#,
+    );
     let body = &created[created.find("\r\n\r\n").unwrap() + 4..];
     let id = serde_json::from_str::<Value>(body).unwrap()["session_id"]
         .as_str()
@@ -537,7 +537,7 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     assert_eq!(posted["session_id"], id);
     assert_eq!(posted["tool"], "bash");
     let command = posted["arguments"]["command"].as_str().unwrap();
-    assert!(command.starts_with("echo [SECRET:"), "{command}");
+    assert!(command.starts_with("echo [redacted]"), "{command}");
     let base = served["url"].as_str().unwrap();
     let answer = posted["resume_url"]
         .as_str()
@@ -766,7 +766,7 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
         "job_object"
     };
     assert_eq!(listed[0]["tracking"], expected, "{jobs}");
-    let id = listed[0]["id"].as_str().unwrap().to_string();
+    let id = listed[0]["job_id"].as_str().unwrap().to_string();
     data("session.end_job", json!({"handle": handle, "job_id": id}));
     assert_eq!(
         data("session.jobs", json!({"handle": handle}))["jobs"],
@@ -1675,7 +1675,7 @@ fn a_session_http_client_cannot_start_a_process_reach_a_private_mcp_server_or_pi
     for (body, option) in &refusals {
         let (status, answer) = plain_request(port, "POST", "/api/sessions", body);
         assert_eq!(status, 403, "{body}: {answer}");
-        assert_eq!(answer["code"], "invalid_request", "{answer}");
+        assert_eq!(answer["code"], "forbidden", "{answer}");
         assert_eq!(answer["details"]["option"], *option, "{answer}");
         assert!(
             answer["error"].as_str().unwrap().contains(option),
@@ -1767,7 +1767,7 @@ fn closing_a_session_while_its_turn_waits_on_a_permission_gives_the_stream_the_c
     agent["tools"] = json!(tools);
     let handle = data(
         "session.start",
-        json!({"agent": agent, "options": {"mode": "ask"}}),
+        json!({"agent": agent, "options": {"mode": "ask", "interactive": true}}),
     )["handle"]
         .as_str()
         .unwrap()
@@ -2695,7 +2695,7 @@ fn a_session_live_under_one_agent_is_refused_to_another_agent_over_the_same_stor
         "session.load",
         json!({"agent": second_agent, "session_id": id}),
     );
-    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["code"], "conflict", "{refused}");
     let message = refused["error"].as_str().unwrap();
     assert!(
         message.contains("is open in another session host of this process"),
@@ -2719,7 +2719,7 @@ fn a_session_live_under_one_agent_is_refused_to_another_agent_over_the_same_stor
         "session.load",
         json!({"agent": first_agent, "session_id": id}),
     );
-    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["code"], "conflict", "{refused}");
     data("handle.close", json!({"handle": second["handle"]}));
     data("handle.close", json!({"handle": persistence}));
 }
@@ -2856,6 +2856,303 @@ fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
         data("handle.close", json!({"handle": again}));
         assert!(token.is_cancelled());
     }
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// The answers of the operations that name an item the session does not have: one for each kind.
+/// An operation that is not built yet says so, and that is its answer here.
+pub(super) fn answers_for_missing_items() -> Vec<Value> {
+    let model = Model::new("never asked");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let started = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    );
+    let handle = &started["handle"];
+    let mut answers = Vec::new();
+    for (operation, kind, member, rest) in [
+        (
+            "session.answer_permission",
+            "permission",
+            "request_id",
+            json!({"option_id": "allow_once"}),
+        ),
+        (
+            "session.answer_question",
+            "question",
+            "request_id",
+            json!({"text": "a"}),
+        ),
+        (
+            "session.answer_plan",
+            "plan",
+            "request_id",
+            json!({"decision": "rejected"}),
+        ),
+        (
+            "session.update_queued",
+            "queued_message",
+            "message_id",
+            json!({"delivery": "queue"}),
+        ),
+        (
+            "session.remove_queued",
+            "queued_message",
+            "message_id",
+            json!({}),
+        ),
+        ("session.remove_rule", "rule", "rule_id", json!({})),
+        ("session.remove_folder", "folder", "path", json!({})),
+        (
+            "session.preview_checkpoint",
+            "checkpoint",
+            "checkpoint_id",
+            json!({"restore": "files"}),
+        ),
+        (
+            "session.restore_checkpoint",
+            "checkpoint",
+            "checkpoint_id",
+            json!({"restore": "files"}),
+        ),
+    ] {
+        // a path, so that it is a folder's id too
+        let id = "/no/such/item";
+        let mut payload = rest;
+        payload["handle"] = handle.clone();
+        payload[member] = json!(id);
+        let answer = failure(operation, payload);
+        if answer["details"]["reason"] == "not_built" {
+            assert_eq!(answer["code"], "unavailable", "{operation}: {answer}");
+            answers.push(answer);
+            continue;
+        }
+        assert_eq!(answer["code"], "item_not_found", "{operation}: {answer}");
+        assert_eq!(
+            answer["details"],
+            json!({"kind": kind, "id": id}),
+            "{operation}"
+        );
+        answers.push(answer);
+    }
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+    answers
+}
+
+/// The answer of an agent's HTTP server to a client that asks for what only the host may allow.
+pub(super) fn answer_to_a_client_that_may_not() -> Value {
+    let model = Model::new("never asked");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent(&model, &persistence), "options": {"port": 0}}),
+    );
+    let port = served["port"].as_u64().unwrap();
+    let body = json!({"options": {"sandbox": "off"}});
+    let (status, answer) = plain_request(port, "POST", "/api/sessions", &body);
+    assert_eq!(status, 403, "{answer}");
+    assert_eq!(answer["code"], "forbidden", "{answer}");
+    assert_eq!(answer["details"], json!({"option": "allow_unconfined"}));
+    data("handle.close", json!({"handle": served["handle"]}));
+    data("handle.close", json!({"handle": persistence}));
+    answer
+}
+
+/// An app may call its operation tool `fetch`, which is a name of a read-only kind, and one of
+/// ish's own names over another operation is its tool too.
+#[test]
+fn a_session_goes_by_what_an_operation_tool_declares_not_by_its_name() {
+    let tool = |name: &str, declared: Value| {
+        let mut tool = json!({
+            "name": name, "operation": "crypto.sha256", "description": "hashes",
+            "parameters": {"type": "object", "properties": {"text": {"type": "string"}}},
+        });
+        let members = tool.as_object_mut().unwrap();
+        members.extend(declared.as_object().unwrap().clone());
+        tool
+    };
+    for (name, declared, reads_only) in [
+        ("fetch", json!({"mutates": true}), false),
+        ("fetch", json!({}), false),
+        ("read", json!({}), false),
+        ("fetch", json!({"read_only": true}), true),
+        ("fetch", json!({"mutates": false}), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let persistence = store(&dir);
+        for mode in ["ask", "readonly"] {
+            let model = Model::scripted(vec![
+                chat_tool_call_reply(name, &json!({"text": "a"})),
+                chat_reply("done", 3, 2),
+            ]);
+            let mut agent = agent(&model, &persistence);
+            agent["tools"] = json!([tool(name, declared.clone())]);
+            let options = json!({"mode": mode, "interactive": true});
+            let started = data("session.start", json!({"agent": agent, "options": options}));
+            let handle = started["handle"].clone();
+            let turn = data("session.prompt", json!({"handle": handle, "text": "go"}))["stream"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut asked = false;
+            loop {
+                let event = data(
+                    "agent.stream.advance",
+                    crate::ffi::stream::behind(turn.clone()),
+                )["event"]
+                    .clone();
+                if event.is_null() || event["event_type"] == "turn_end" {
+                    break;
+                }
+                if event["event_type"] == "permission_requested" {
+                    asked = true;
+                    data("session.cancel", json!({"handle": handle}));
+                }
+            }
+            let what = format!("{name} {declared} in {mode}");
+            assert_eq!(asked, mode == "ask" && !reads_only, "{what}");
+            let request = model.requests.lock().unwrap()[0].clone();
+            let body = request
+                .split_once("\r\n\r\n")
+                .map_or(&*request, |(_, body)| body);
+            let request: Value = serde_json::from_str(body).unwrap();
+            let offered = request["tools"].as_array().is_some_and(|tools| {
+                let mut names = tools.iter().map(|tool| &tool["function"]["name"]);
+                names.any(|offered| offered == name)
+            });
+            assert_eq!(offered, mode == "ask" || reads_only, "{what}: {request}");
+            data("handle.close", json!({"handle": handle}));
+        }
+        data("handle.close", json!({"handle": persistence}));
+    }
+}
+
+/// A close that returned leaves the session free: another host opens it at once. Two agents over one store have two
+/// hosts, and every session goes from one to the other.
+#[test]
+fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
+    const ROUNDS: usize = 200;
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agents: Vec<Value> = ["one", "two"]
+        .iter()
+        .map(|name| {
+            let mut agent = agent(&model, &persistence);
+            agent["name"] = json!(name);
+            agent
+        })
+        .collect();
+    // each keeps its host for the whole test: what a close leaves behind is not freed with the host
+    let kept: Vec<Value> = agents
+        .iter()
+        .map(|agent| data("session.start", json!({ "agent": agent }))["handle"].clone())
+        .collect();
+    // more work than there are processors: a task that is only nearly done is seen
+    let stop = Arc::new(AtomicBool::new(false));
+    let busy: Vec<_> = (0..2 * std::thread::available_parallelism().map_or(4, usize::from))
+        .map(|_| {
+            let stop = stop.clone();
+            std::thread::spawn(move || while !stop.load(Ordering::Relaxed) {})
+        })
+        .collect();
+    let elsewhere = |round: usize, id: &str, closed: &str| {
+        let loaded = call(
+            "session.load",
+            json!({"agent": agents[(round + 1) % 2], "session_id": id}),
+        );
+        assert_eq!(loaded["ok"], true, "round {round}, {closed}: {loaded}");
+        data("handle.close", json!({"handle": loaded["data"]["handle"]}));
+    };
+    for round in 0..ROUNDS {
+        let agent = &agents[round % 2];
+        let opened = data("session.start", json!({"agent": agent}));
+        data("handle.close", json!({"handle": opened["handle"]}));
+        elsewhere(round, opened["session_id"].as_str().unwrap(), "a session");
+
+        let served = data(
+            "session.serve_http",
+            json!({"agent": agent, "options": {"port": 0}}),
+        );
+        let port = served["port"].as_u64().unwrap();
+        let (status, made) = plain_request(port, "POST", "/api/sessions", &json!({}));
+        assert_eq!(status, 200, "{made}");
+        data("handle.close", json!({"handle": served["handle"]}));
+        elsewhere(
+            round,
+            made["session_id"].as_str().unwrap(),
+            "an HTTP server",
+        );
+
+        let id = serve_acp_once(agent);
+        elsewhere(round, &id, "an ACP server");
+    }
+    stop.store(true, Ordering::Relaxed);
+    busy.into_iter().for_each(|thread| thread.join().unwrap());
+    for handle in kept {
+        data("handle.close", json!({ "handle": handle }));
+    }
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// `session.serve_acp` for a client that makes one session and leaves; the session's id.
+fn serve_acp_once(agent: &Value) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let host = super::sessions::host_of(agent, None).unwrap();
+    super::run_on_shared_ffi_runtime_no_enter(async move {
+        let (client, server) = tokio::io::duplex(1 << 16);
+        let (server_read, server_write) = tokio::io::split(server);
+        let (read, mut write) = tokio::io::split(client);
+        let client = tokio::spawn(async move {
+            let asked = [
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/", "mcpServers": []}}),
+            ];
+            for message in asked {
+                let line = format!("{message}\n");
+                write.write_all(line.as_bytes()).await.unwrap();
+            }
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            let mut made = None;
+            while let Some(line) = lines.next_line().await.unwrap() {
+                let message: Value = serde_json::from_str(&line).unwrap();
+                if message["id"] == 2 {
+                    made = message["result"]["sessionId"].as_str().map(str::to_string);
+                    write.shutdown().await.unwrap();
+                }
+            }
+            made.expect("no session was made")
+        });
+        super::sessions::serve_acp_on(host, None, Vec::new(), server_read, server_write)
+            .await
+            .unwrap();
+        client.await.unwrap()
+    })
+    .unwrap()
+}
+
+/// The agent's model key is not stored or shown, also when the model writes it.
+#[test]
+fn the_key_of_the_agents_model_is_hidden_in_a_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = "agent-model-key-0001";
+    let model = Model::new(&format!("the key is {key}."));
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["model_config"]["api_key"] = json!(key);
+    let started = data("session.start", json!({"agent": agent}));
+    let handle = started["handle"].as_str().unwrap();
+    let turn = data(
+        "session.prompt",
+        json!({"handle": handle, "text": format!("I gave you {key}")}),
+    );
+    let events = json!(drain(turn["stream"].as_str().unwrap())).to_string();
+    assert!(events.contains("the key is [redacted]"), "{events}");
+    assert!(!events.contains(key), "{events}");
+    data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
 }
 

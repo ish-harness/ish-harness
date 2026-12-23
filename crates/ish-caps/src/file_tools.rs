@@ -106,6 +106,12 @@ fn refuse_device_names(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a component of `path` is a Windows device name.
+pub(crate) fn names_device(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|component| windows_device_name(component).is_some())
+}
+
 /// One replacement of an `edit` call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditSpec {
@@ -716,6 +722,28 @@ impl LocalSandbox {
         Ok(edit_summary(path, edits.len(), &shown))
     }
 
+    /// Where a `write` or `edit` of `path` would land, and what the file holds now (at most `max` bytes are read).
+    /// Nothing is created or changed. An error is one the tool itself would give.
+    pub(crate) fn before_change(&self, path: &str, max: u64) -> Result<(PathBuf, Current), String> {
+        let resolved = self.tool_path(path)?;
+        let current = match self.open_regular(&resolved, Access::Read) {
+            Ok(file) => match file.metadata().map(|metadata| metadata.len()) {
+                Ok(size) if size > max => Current::Large(size),
+                _ => match read_bounded(&file, max, &self.interrupt) {
+                    Ok(Ok(bytes)) => Current::Bytes(bytes),
+                    Ok(Err(size)) => Current::Large(size),
+                    Err(error) => Current::Unreadable(error.to_string()),
+                },
+            },
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Current::Missing,
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Current::Unreadable(e.to_string())
+            }
+            Err(failure) => return Err(failure.message(path, "write")),
+        };
+        Ok((resolved, current))
+    }
+
     /// The paths a tool call touches, for per-path ordering (A.6): the engine runs calls on one
     /// path one after another. `None` for tools that touch no single file.
     pub fn touched_path(&self, tool: &str, arguments: &serde_json::Value) -> Option<PathBuf> {
@@ -800,7 +828,12 @@ impl LocalSandbox {
             background_log_path,
         };
         let started = Instant::now();
+        // Whoever watches the call reads the same file beside the capture; without one, nothing runs.
+        let live = crate::live_output::watch(&output_path);
         let outcome = self.launcher().run(request).await?;
+        if let Some(live) = live {
+            live.finish().await;
+        }
         let took = started.elapsed().as_secs_f64();
         *self.last_output_path.lock() = Some(output_path.clone());
 
@@ -945,53 +978,6 @@ impl LocalSandbox {
     }
 }
 
-pub(crate) fn short_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
-}
-
-pub(crate) fn format_seconds(value: f64) -> String {
-    if value.fract() == 0.0 {
-        format!("{}", value as u64)
-    } else {
-        format!("{value}")
-    }
-}
-
-/// The media type of the image formats `read` shows, from a file's first bytes.
-pub(crate) fn image_type(head: &[u8]) -> Option<&'static str> {
-    match image::guess_format(head) {
-        Ok(image::ImageFormat::Png) => Some("image/png"),
-        Ok(image::ImageFormat::Jpeg) => Some("image/jpeg"),
-        Ok(image::ImageFormat::Gif) => Some("image/gif"),
-        Ok(image::ImageFormat::WebP) => Some("image/webp"),
-        _ => None,
-    }
-}
-
-/// The text part, media type and base64 data of the image `bytes` read from `path`.
-pub(crate) fn image_parts(
-    path: &str,
-    mime: &str,
-    bytes: &[u8],
-) -> Result<(String, String, String), String> {
-    use base64::Engine as _;
-    // Decoded in full so a corrupt image is a tool error, not a request the provider refuses;
-    // the size cap above bounds the work.
-    let decoded =
-        image::load_from_memory(bytes).map_err(|e| format!("image could not be decoded: {e}"))?;
-    let text = format!(
-        "{path}: {mime} image, {}x{} px, {} bytes",
-        decoded.width(),
-        decoded.height(),
-        bytes.len()
-    );
-    Ok((
-        text,
-        mime.to_string(),
-        base64::engine::general_purpose::STANDARD.encode(bytes),
-    ))
-}
-
 /// The text of a file after `edits`, and for each edit the changed lines with their first number; or the message that
 /// says which edits do not apply. `edit` writes what this returns and a preview shows it, so both are the same.
 #[allow(clippy::type_complexity)]
@@ -1061,6 +1047,64 @@ pub(crate) fn apply_edits(
         ));
     }
     Ok((text, shown))
+}
+
+/// What a file holds before a change, for a preview of it.
+#[derive(Debug)]
+pub(crate) enum Current {
+    Missing,
+    Bytes(Vec<u8>),
+    /// Larger than what was asked for: its size.
+    Large(u64),
+    /// It is there and cannot be read.
+    Unreadable(String),
+}
+
+pub(crate) fn short_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+}
+
+pub(crate) fn format_seconds(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value as u64)
+    } else {
+        format!("{value}")
+    }
+}
+
+/// The media type of the image formats `read` shows, from a file's first bytes.
+pub(crate) fn image_type(head: &[u8]) -> Option<&'static str> {
+    match image::guess_format(head) {
+        Ok(image::ImageFormat::Png) => Some("image/png"),
+        Ok(image::ImageFormat::Jpeg) => Some("image/jpeg"),
+        Ok(image::ImageFormat::Gif) => Some("image/gif"),
+        Ok(image::ImageFormat::WebP) => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// The text part, media type and base64 data of the image `bytes` read from `path`.
+pub(crate) fn image_parts(
+    path: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(String, String, String), String> {
+    use base64::Engine as _;
+    // Decoded in full so a corrupt image is a tool error, not a request the provider refuses;
+    // the size cap above bounds the work.
+    let decoded =
+        image::load_from_memory(bytes).map_err(|e| format!("image could not be decoded: {e}"))?;
+    let text = format!(
+        "{path}: {mime} image, {}x{} px, {} bytes",
+        decoded.width(),
+        decoded.height(),
+        bytes.len()
+    );
+    Ok((
+        text,
+        mime.to_string(),
+        base64::engine::general_purpose::STANDARD.encode(bytes),
+    ))
 }
 
 enum Located {
@@ -1533,6 +1577,69 @@ fn refused(e: &std::io::Error) -> bool {
     let refusals: &[i32] = &[];
     e.raw_os_error()
         .is_some_and(|code| refusals.contains(&code))
+}
+
+/// What a file carries besides its bytes (owner, permissions, access lists, attributes), so that a
+/// new file can take its place without anyone gaining or losing access to it. As for a replace by
+/// `write` and `edit`, a file whose place a new one cannot take is told instead.
+pub struct Carried {
+    #[cfg(unix)]
+    metadata: std::fs::Metadata,
+    #[cfg(unix)]
+    attributes: Vec<unix_replace::Attribute>,
+    #[cfg(windows)]
+    security: windows_replace::Security,
+}
+
+impl Carried {
+    /// What `file` carries, or why a new file cannot take its place.
+    pub fn of(file: &std::fs::File) -> Result<Self, String> {
+        if link_count(file).map_err(|e| format!("it cannot be looked at: {e}"))? > 1 {
+            return Err("it has other names (hard links)".into());
+        }
+        const OWN: &str =
+            "it has an owner, access list or attribute that a new file cannot be given";
+        #[cfg(unix)]
+        {
+            let metadata = file
+                .metadata()
+                .map_err(|e| format!("it cannot be looked at: {e}"))?;
+            let attributes = unix_replace::target_attributes(file, &metadata).ok_or(OWN)?;
+            Ok(Self {
+                metadata,
+                attributes,
+            })
+        }
+        #[cfg(windows)]
+        {
+            let security = windows_replace::target_security(file).ok_or(OWN)?;
+            Ok(Self { security })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = OWN;
+            Ok(Self {})
+        }
+    }
+
+    /// Gives the written new file at `path` all of it; false when it could not be given. On
+    /// Windows `new` must be open for `WRITE_DAC` too.
+    pub fn give(&self, new: &std::fs::File, path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            unix_replace::reproduce(new, path, &self.metadata, &self.attributes)
+        }
+        #[cfg(windows)]
+        {
+            let _ = path;
+            windows_replace::same_security(new, &self.security)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (new, path);
+            true
+        }
+    }
 }
 
 /// How many names (hard links) the file has.

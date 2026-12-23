@@ -184,8 +184,10 @@ impl AsyncDelegationFleet {
         // them and ends them at its close.
         let owner = ish_caps::jobs::current_job_owner();
         let run = ish_caps::jobs::current_job_run();
+        // And what the turn may use binds the job's tools too, also once the turn has ended.
+        let access = crate::access::current();
         let mut task_map = self.tasks.lock();
-        let task = tokio::spawn(async move {
+        let task = tokio::spawn(crate::access::within(access, async move {
             let _ends_spend = ends_spend;
             match ish_caps::jobs::with_job_owner(
                 owner,
@@ -215,7 +217,7 @@ impl AsyncDelegationFleet {
             // The durable result is recorded before dropping the completed
             // task handle, so long-lived fleets do not retain one per job.
             tasks.lock().remove(&task_id_for_cleanup);
-        });
+        }));
         task_map.insert(job_id.clone(), task);
         drop(task_map);
         format!("Subagent '{subagent_name}' launched in background with job_id: '{job_id}'.")
@@ -1154,6 +1156,50 @@ mod usage_tests {
         .unwrap();
         assert_eq!(result.content, "parent done");
         assert_eq!(*seen.lock(), Some(Some("session-1".to_string())));
+        fleet.close().await;
+    }
+
+    /// Refuses every tool that is not read-only.
+    struct ReadOnly;
+
+    impl crate::access::ToolAccess for ReadOnly {
+        fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
+            (!crate::access::reads_only(tool)).then(|| "refused".to_string())
+        }
+    }
+
+    /// A background subagent runs on its own task: what the launching turn may use binds it too.
+    #[tokio::test]
+    async fn a_background_job_keeps_the_access_policy_of_the_task_that_launched_it() {
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let seen = Arc::new(parking_lot::Mutex::new(None));
+        let job_script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("o1", "owner", json!({}))],
+                1,
+                1,
+                0,
+            )),
+            Ok(response(Some("job done"), Vec::new(), 1, 1, 0)),
+        ]));
+        let worker = Agent::builder(job_script)
+            .config(dollar_rates())
+            .name("worker")
+            .tool(Arc::new(Owner(Arc::clone(&seen))))
+            .build()
+            .unwrap();
+        fleet.register_subagent(Arc::new(worker)).unwrap();
+        crate::access::within(Some(Arc::new(ReadOnly)), async {
+            fleet.launch("worker", "go")
+        })
+        .await;
+        WaitForEnd(Arc::clone(&fleet))
+            .call(json!({}))
+            .await
+            .unwrap();
+        assert_eq!(fleet.jobs.list().unwrap()[0]["status"], "completed");
+        assert_eq!(*seen.lock(), None, "the job's tool ran");
         fleet.close().await;
     }
 }

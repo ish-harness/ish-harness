@@ -11,7 +11,7 @@ mod http;
 mod model_output;
 mod param_headers;
 pub use http::{with_address_guard, AddressGuard};
-mod process;
+pub(crate) mod process;
 pub mod transports;
 
 pub use model_output::{

@@ -12,7 +12,7 @@
       "minor": 0,
       "encoded": 393216
     },
-    "operation_count": 504
+    "operation_count": 531
   },
   "agent_request_contract": {
     "type": "agent_request",
@@ -38,12 +38,14 @@
       "catalog_cursor_repeated",
       "catalog_page_limit",
       "checkpoint_error",
+      "conflict",
       "context_key_not_found",
       "context_overflow",
       "cost_configuration",
       "data_plane_policy_violation",
       "feature_disabled",
       "file_not_found",
+      "forbidden",
       "guardrail_configuration",
       "guardrail_violation",
       "handle_closed",
@@ -57,6 +59,7 @@
       "invalid_option_value",
       "invalid_request",
       "invalid_type",
+      "item_not_found",
       "job_not_ended",
       "job_not_found",
       "lifecycle_hook_failed",
@@ -90,6 +93,8 @@
       "tool_dispatch_error",
       "tool_execution",
       "trace_error",
+      "turn_running",
+      "unavailable",
       "unclassified_error",
       "unknown_option",
       "unknown_permission_option"

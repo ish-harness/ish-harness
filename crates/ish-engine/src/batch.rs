@@ -1,5 +1,6 @@
 use super::*;
 use crate::types::MessagePart;
+use ish_data_plane::events::RefusedBy;
 use tokio_util::sync::CancellationToken;
 
 /// One call of a reply, checked before anything runs.
@@ -13,7 +14,11 @@ pub(crate) enum PreparedCall {
     },
     /// An unknown tool or bad arguments: the model gets this text as the
     /// call's result and nothing runs.
-    Reject { call: ToolCall, message: String },
+    Reject {
+        call: ToolCall,
+        by: RefusedBy,
+        message: String,
+    },
 }
 
 pub(crate) struct PreparedBatch {
@@ -168,6 +173,10 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     if cancelled() {
         return ToolPartsCompletion::Cancelled { started: false };
     }
+    // Asked again here: the calls of a reply may wait for each other, and the answer can change.
+    if let Some(refusal) = crate::access::refusal(&*tool) {
+        return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(refusal)));
+    }
     if tool.uses_staged_invocation() {
         let invocation = match tool.prepare_invocation(arguments).await {
             Ok(invocation) => invocation,
@@ -288,6 +297,57 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     }
 }
 
+/// The `tool_start` of a call, as the model wrote it when it does not run.
+pub(crate) fn emit_start(
+    callback: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+    call: &ToolCall,
+    arguments: &serde_json::Value,
+) {
+    callback(crate::types::StreamEvent {
+        event_type: "tool_start".to_string(),
+        data: serde_json::json!({
+            "name": call.name,
+            "arguments": arguments,
+            "id": call.id,
+        }),
+        ..Default::default()
+    });
+}
+
+/// The `tool_end` of a call that did not run.
+pub(crate) fn emit_refused_end(
+    callback: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+    call: &ToolCall,
+    by: RefusedBy,
+    message: &str,
+) {
+    callback(crate::types::StreamEvent {
+        event_type: "tool_end".to_string(),
+        data: serde_json::json!({
+            "name": call.name,
+            "result": message,
+            "id": call.id,
+            "failed": true,
+            "refused": by,
+        }),
+        ..Default::default()
+    });
+}
+
+/// The application's policy handler refused `call`, or failed, which refuses it too. That ends the
+/// run with `error`; before it the call gets its two events.
+pub(crate) fn refused_by_policy<'a>(
+    on_event: &mut Option<&'a mut (dyn FnMut(crate::types::StreamEvent) + Send + 'a)>,
+    call: &ToolCall,
+    error: String,
+) -> CoreRunnerError {
+    if let Some(callback) = on_event.as_deref_mut() {
+        emit_start(callback, call, &call.arguments);
+        emit_refused_end(callback, call, RefusedBy::Policy, &error);
+    }
+    CoreRunnerError::DataPlane(error)
+}
+
 /// Result of checking one model-written call against the tools mounted.
 pub(crate) enum Precheck {
     Ready {
@@ -295,7 +355,8 @@ pub(crate) enum Precheck {
         tool: Arc<dyn ToolBackend>,
         arguments: serde_json::Value,
     },
-    Reject(String),
+    /// The call does not run. `message` is what the model reads as its result.
+    Reject { by: RefusedBy, message: String },
     /// Not one of the model-visible tools (the context archive reader):
     /// leave it to the ordered path.
     Defer,
@@ -307,7 +368,7 @@ impl CoreRunner {
         let mut names: Vec<String> = self
             .tools
             .values()
-            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
             .map(|tool| tool.name().to_string())
             .collect();
         names.sort();
@@ -328,21 +389,32 @@ impl CoreRunner {
         let tool = self
             .tools
             .get(&call.name)
-            .filter(|tool| tool.available_to_model())
+            .filter(|tool| crate::access::offered(&***tool))
             .cloned()
             .or_else(|| {
                 self.tools
                     .iter()
                     .find(|(name, tool)| {
-                        name.eq_ignore_ascii_case(&call.name) && tool.available_to_model()
+                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(&***tool)
                     })
                     .map(|(_, tool)| tool.clone())
             });
         let Some(tool) = tool else {
-            return Precheck::Reject(crate::tool_args::unknown_tool_message(
-                &call.name,
-                &self.model_tool_names(),
-            ));
+            let mut there = self.tools.iter();
+            let there = there.find(|(name, _)| name.eq_ignore_ascii_case(&call.name));
+            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(&**tool)) {
+                return Precheck::Reject {
+                    by: RefusedBy::Mode,
+                    message,
+                };
+            }
+            return Precheck::Reject {
+                by: RefusedBy::UnknownTool,
+                message: crate::tool_args::unknown_tool_message(
+                    &call.name,
+                    &self.model_tool_names(),
+                ),
+            };
         };
         let schema = tool.schema_json();
         if !call.arguments.is_object() {
@@ -350,16 +422,19 @@ impl CoreRunner {
                 serde_json::Value::String(raw) => raw.clone(),
                 other => other.to_string(),
             };
-            return Precheck::Reject(crate::tool_args::malformed_json_message(
-                &call.name,
-                &raw,
-                schema.as_ref(),
-            ));
+            return Precheck::Reject {
+                by: RefusedBy::InvalidArguments,
+                message: crate::tool_args::malformed_json_message(
+                    &call.name,
+                    &raw,
+                    schema.as_ref(),
+                ),
+            };
         }
         let mut arguments = call.arguments.clone();
         if let Some(schema) = schema.as_ref() {
             use ish_data_plane::tool_arguments::{COMMON_SPELLINGS, OWN_SPELLINGS};
-            let spellings = if tool.own_tool() {
+            let spellings = if tool.takes_every_spelling() {
                 OWN_SPELLINGS
             } else {
                 COMMON_SPELLINGS
@@ -374,7 +449,10 @@ impl CoreRunner {
                 if let Err(message) =
                     crate::tool_args::validate_arguments(&call.name, schema, variant)
                 {
-                    return Precheck::Reject(message);
+                    return Precheck::Reject {
+                        by: RefusedBy::InvalidArguments,
+                        message,
+                    };
                 }
             }
         }
@@ -400,10 +478,11 @@ impl CoreRunner {
         for call in calls {
             match self.precheck_call(call) {
                 Precheck::Defer => return Ok(None),
-                Precheck::Reject(message) => {
+                Precheck::Reject { by, message } => {
                     classes.push(CallClass::Free);
                     prepared.push(PreparedCall::Reject {
                         call: call.clone(),
+                        by,
                         message,
                     });
                 }
@@ -643,30 +722,24 @@ impl CoreRunner {
         let image_policy =
             ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
         for item in &calls {
-            if let PreparedCall::Run {
-                call, arguments, ..
-            } = item
-            {
-                if let Some(callback) = ctx.on_event.as_deref_mut() {
-                    callback(crate::types::StreamEvent {
-                        event_type: "tool_start".to_string(),
-                        data: serde_json::json!({
-                            "name": call.name,
-                            "arguments": arguments,
-                            "id": call.id,
-                        }),
-                        ..Default::default()
-                    });
-                }
+            let (call, arguments) = match item {
+                PreparedCall::Run {
+                    call, arguments, ..
+                } => (call, arguments),
+                PreparedCall::Reject { call, .. } => (call, &call.arguments),
+            };
+            if let Some(callback) = ctx.on_event.as_deref_mut() {
+                emit_start(callback, call, arguments);
             }
         }
 
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
-                PreparedCall::Run { call, .. } => {
-                    Some(crate::subagents::CallScope::new(call.id.clone()))
-                }
+                PreparedCall::Run { call, .. } => Some(crate::subagents::CallScope::among(
+                    call.id.clone(),
+                    calls.len(),
+                )),
                 PreparedCall::Reject { .. } => None,
             })
             .collect();
@@ -731,6 +804,7 @@ impl CoreRunner {
                         name: String::new(),
                         arguments: serde_json::Value::Null,
                     },
+                    by: RefusedBy::UnknownTool,
                     message: String::new(),
                 };
                 (
@@ -739,7 +813,14 @@ impl CoreRunner {
                 )
             };
             let (call, canonical_name, tool, arguments) = match item {
-                PreparedCall::Reject { call, mut message } => {
+                PreparedCall::Reject {
+                    call,
+                    by,
+                    mut message,
+                } => {
+                    if let Some(callback) = ctx.on_event.as_deref_mut() {
+                        emit_refused_end(callback, &call, by, &message);
+                    }
                     if let Some(guard) = ctx.stuck.as_deref_mut() {
                         guard.answer(&call.name, &call.arguments, &mut message);
                     }
