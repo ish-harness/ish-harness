@@ -76,8 +76,8 @@ Who is asked depends on whether an ACP client has followed the session since it 
   goes on, and the model is offered no question tool, not even when an application that holds the session through an
   SDK could answer. A client that shows forms and loads the session brings the tool back.
 
-The same holds for the approval of a plan. A session nobody answers for is not offered `ask_user`, and a subagent never
-is.
+A session nobody answers for is not offered `ask_user`, and a subagent never is. The approval of a plan does not depend
+on the ACP clients: see Plan mode.
 
 ```python
 session.answer_question(request_id, selected=["o2"], text="and soon")
