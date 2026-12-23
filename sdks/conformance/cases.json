@@ -34346,6 +34346,32 @@
             "code",
             "details.reason"
           ]
+        },
+        {
+          "key": "gone",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-3",
+            "restore": "files"
+          },
+          "fields": [
+            "undo_checkpoint_id",
+            "files.left",
+            "files.failed",
+            "conversation"
+          ]
+        },
+        {
+          "key": "empty",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "diff": false
+          },
+          "fields": [
+            "files"
+          ]
         }
       ],
       "mock_script": [
@@ -34519,6 +34545,14 @@
             "code": "unavailable",
             "error_type": "Unavailable",
             "details.reason": "cleared"
+          },
+          "gone": {
+            "undo_checkpoint_id": "cp-4",
+            "files.left": [],
+            "files.failed": []
+          },
+          "empty": {
+            "files": []
           }
         }
       }
