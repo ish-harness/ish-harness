@@ -1,5 +1,12 @@
 use super::*;
 
+/// A `PATH` as the system writes it. On Windows `/usr/bin:/bin` is one entry, and none that names a folder.
+const SYSTEM_PATH: &str = if cfg!(windows) {
+    r"C:\Windows\System32;C:\Windows"
+} else {
+    "/usr/bin:/bin"
+};
+
 struct Place {
     _dir: tempfile::TempDir,
     folders: FolderSet,
@@ -24,7 +31,7 @@ impl Place {
             cwd: self.folders.cwd().path(),
             shell: Path::new("/bin/bash"),
             programs: &[],
-            path: "/usr/bin:/bin",
+            path: SYSTEM_PATH,
         }
     }
 
@@ -372,7 +379,9 @@ fn a_rule_with_a_relative_path_holds_in_its_folder_only() {
             .is_some()
     };
     assert!(bound(&["mytool", "scripts/x.py"]) && bound(&["mytool", "--file=a/b"]));
-    assert!(!bound(&["mytool", "https://example.com/x"]) && !bound(&["/usr/bin/mytool"]));
+    assert!(!bound(&["mytool", "https://example.com/x"]));
+    // On Windows a path without a drive depends on the folder: it is on that folder's drive.
+    assert_eq!(bound(&["/usr/bin/mytool"]), cfg!(windows));
 }
 
 #[test]
@@ -662,7 +671,11 @@ fn a_folder_that_holds_what_runs_later_is_not_moved_or_replaced() {
 #[test]
 fn an_option_that_skips_a_check_is_seen_under_the_programs_full_path() {
     let place = place();
-    let rules = rules(&["/usr/bin/git commit", "/usr/bin/git push"]);
+    // Held to the folder: on Windows such a path is one on the folder's drive, and allows nothing without it.
+    let rules = rules(&["/usr/bin/git commit", "/usr/bin/git push"])
+        .into_iter()
+        .map(|rule| rule.held_to(place.folders.cwd().path()))
+        .collect::<Vec<_>>();
     for text in ["/usr/bin/git commit -m x", "/usr/bin/git push -n origin"] {
         assert!(place.covered(&rules, text), "{text}");
     }
