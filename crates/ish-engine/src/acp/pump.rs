@@ -16,7 +16,8 @@
 //! A `session/load` is served by the pump too ([`Replay`]): it replays the log up to the last
 //! event it delivered, the load is answered, and it goes on with the event after that one. Every
 //! event therefore reaches the client once and in log order, also when a turn runs during the load.
-//! A `session/resume` is the same without the replay. Both ask again what is still open.
+//! A `session/resume` sends the state as it is now in place of the replay, and reads no more of the log
+//! than that and the running turn. Both ask again what is still open.
 
 use super::link::Link;
 use crate::session::{EventCursor, Session, SessionHost};
@@ -252,10 +253,9 @@ async fn run(
     }
 }
 
-/// Serve one load: replay the history view of the events up to `delivered` (not for a resume),
-/// answer, and leave `mapper` ready for the event after `delivered`. A request in the replay is
-/// shown as its tool call's update; one that is still open, and that this connection was not sent
-/// yet, is asked after the answer.
+/// Serve one load or resume: send what the client needs of the events up to `delivered`, answer, and
+/// leave `mapper` ready for the event after `delivered`. A request that is still open, and that
+/// this connection was not sent yet, is asked after the answer.
 async fn serve_replay(
     ctx: &Arc<SessionCtx>,
     link: &Link,
@@ -264,68 +264,123 @@ async fn serve_replay(
     mapper: &mut Mapper,
     in_turn: &mut bool,
 ) {
-    let stored = match replay.host.stored_events(ctx.session.id(), 0) {
-        Ok(stored) => stored,
+    let served = if replay.shown {
+        history_shown(ctx, link, &replay.host, delivered).await
+    } else {
+        state_resumed(ctx, &replay.host, delivered)
+    };
+    let served = match served {
+        Ok(served) => served,
         Err(error) => {
             (replay.answer)(Err(error));
             return;
         }
     };
+    (replay.answer)(Ok(delivered));
+    let is_new = |event: &&CoreEvent| {
+        let request = event.payload_str("request_id").unwrap_or("");
+        !ctx.asked.lock().contains_key(request)
+    };
+    let ask: Vec<&CoreEvent> = served.open.iter().filter(is_new).collect();
+    let mut now = Mapper::live()
+        .with_cwd(ctx.session.cwd().as_deref())
+        .for_client(ctx.caps);
+    // (a plan that is asked is shown with its request)
+    let mut state = served.state;
+    state.retain(|event| ask.iter().all(|asked| asked.sequence != event.sequence));
+    for outbound in now.current_state(&state) {
+        deliver(ctx, link, outbound);
+    }
+    for event in ask {
+        for outbound in now.map(event) {
+            deliver(ctx, link, outbound);
+        }
+    }
+    *in_turn = served.in_turn;
+    *mapper = served.mapper;
+}
+
+/// What serving a load or a resume found out.
+struct Served {
+    /// The state to send, for a client that was not sent the history.
+    state: Vec<CoreEvent>,
+    open: Vec<CoreEvent>,
+    in_turn: bool,
+    /// Knows the calls that still run.
+    mapper: Mapper,
+}
+
+/// Send the history view of the events up to `delivered`. A request in it is shown as its tool
+/// call's update.
+async fn history_shown(
+    ctx: &Arc<SessionCtx>,
+    link: &Link,
+    host: &SessionHost,
+    delivered: u64,
+) -> Result<Served, UiError> {
+    let stored = host.stored_events(ctx.session.id(), 0)?;
     let seen: Vec<_> = stored
         .into_iter()
         .filter(|event| event.sequence <= delivered)
         .collect();
-    let events = history_view_visible(&seen, &ctx.session.undone());
+    let mut events = history_view_visible(&seen, &ctx.session.undone());
     // relative paths of earlier turns are resolved against the folder the session works in now,
     // which a load may have changed
     // extension events the live mapper still held are part of the replay
     let mut replayed = Mapper::replay(&events)
         .with_cwd(ctx.session.cwd().as_deref())
         .for_client(ctx.caps);
-    *in_turn = false;
+    let mut in_turn = false;
     for event in &events {
         match event.kind.as_str() {
-            kind::TURN_START => *in_turn = true,
-            kind::TURN_END => *in_turn = false,
+            kind::TURN_START => in_turn = true,
+            kind::TURN_END => in_turn = false,
             _ => {}
         }
-        if replay.shown {
-            room(ctx, link).await;
-        }
+        room(ctx, link).await;
         for outbound in replayed.map(event) {
             match outbound {
-                Outbound::Update(_) | Outbound::Extension(_) if !replay.shown => {}
                 Outbound::Update(params) => link.notify(method::SESSION_UPDATE, params),
                 Outbound::Extension(params) => link.notify(method::ISH_SESSION_EVENT, params),
-                // a request is shown as its call's update; an open one is asked below
+                // a request is shown as its call's update; an open one is asked after the answer
                 Outbound::Permission { .. } | Outbound::Question { .. } | Outbound::Plan { .. } => {
                 }
             }
         }
     }
-    (replay.answer)(Ok(delivered));
-    let mut now = Mapper::live()
-        .with_cwd(ctx.session.cwd().as_deref())
-        .for_client(ctx.caps);
-    if !replay.shown {
-        for outbound in now.current_state(&events) {
-            deliver(ctx, link, outbound);
-        }
-    }
     let open = ctx.session.open_requests();
-    for event in &events {
-        let request = event.payload_str("request_id").unwrap_or("").to_string();
+    events.retain(|event| {
         let asks = matches!(
             event.kind.as_str(),
             kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
         );
-        if asks && open.contains(&request) && !ctx.asked.lock().contains_key(&request) {
-            for outbound in now.map(event) {
-                deliver(ctx, link, outbound);
-            }
-        }
+        let request = event.payload_str("request_id").unwrap_or("");
+        asks && open.iter().any(|open| open == request)
+    });
+    Ok(Served {
+        state: Vec::new(),
+        open: events,
+        in_turn,
+        mapper: replayed.follow(),
+    })
+}
+
+/// The same for a client that has the history: only the state as it is now is read, and of the log
+/// the turn that runs, whose calls the next events go on with.
+fn state_resumed(ctx: &SessionCtx, host: &SessionHost, delivered: u64) -> Result<Served, UiError> {
+    let resumed = host.resumed(&ctx.session, delivered)?;
+    let mut replayed = Mapper::replay(&resumed.turn)
+        .with_cwd(ctx.session.cwd().as_deref())
+        .for_client(ctx.caps);
+    for event in &resumed.turn {
+        replayed.map(event);
     }
-    *mapper = replayed.follow();
+    Ok(Served {
+        state: resumed.state,
+        open: resumed.open,
+        in_turn: !resumed.turn.is_empty(),
+        mapper: replayed.follow(),
+    })
 }
 
 fn send_extension(link: &Link, session_id: &str, event: Value) {

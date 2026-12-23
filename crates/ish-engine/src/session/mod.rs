@@ -43,6 +43,7 @@ mod permissions;
 pub(crate) mod process_jobs;
 mod queue;
 mod queue_ops;
+mod resumed;
 pub mod rules;
 mod sandbox;
 pub mod search;

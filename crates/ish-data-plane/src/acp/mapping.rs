@@ -62,6 +62,16 @@ pub struct Mapper {
     outputs: std::collections::HashMap<String, LiveOutput>,
 }
 
+/// The events whose last one says how the session is now: its commands, title, usage, task list and
+/// presented plan.
+pub const STATE_KINDS: [&str; 5] = [
+    kind::AVAILABLE_COMMANDS,
+    kind::SESSION_INFO_CHANGED,
+    kind::USAGE,
+    kind::PLAN,
+    kind::PLAN_PRESENTED,
+];
+
 /// The most bytes of a running command's output its call shows: the end of it.
 pub const OUTPUT_SHOWN: usize = 32 * 1024;
 
@@ -513,20 +523,12 @@ impl Mapper {
         update
     }
 
-    /// What a client that has the history needs to show the session as it is: the last commands,
-    /// title, usage and task list in `events` (its history view).
+    /// What a client that has the history needs to show the session as it is: `events` holds the
+    /// last one of each of [`STATE_KINDS`]. A presented plan is shown and not asked again.
     pub fn current_state(&mut self, events: &[CoreEvent]) -> Vec<Outbound> {
-        let kinds = [
-            kind::AVAILABLE_COMMANDS,
-            kind::SESSION_INFO_CHANGED,
-            kind::USAGE,
-            kind::PLAN,
-        ];
-        let last = kinds.iter().filter_map(|kind| {
-            let mut own = events.iter().rev();
-            own.find(|event| event.kind == *kind && event.parent_tool_call_id.is_none())
-        });
-        last.flat_map(|event| self.map(event)).collect()
+        let mut shown: Vec<Outbound> = events.iter().flat_map(|event| self.map(event)).collect();
+        shown.retain(|outbound| !matches!(outbound, Outbound::Plan { .. }));
+        shown
     }
 
     /// Extension events still waiting (flush them as `_ish/session_event` between turns, or put
