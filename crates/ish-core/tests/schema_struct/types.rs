@@ -1373,8 +1373,8 @@ fn session_checks(c: &mut Checks) {
         "ish-data-plane::NetworkConfinement",
         &["session.info response sandbox network"],
     );
-    c.variants::<events::SandboxBackend>(
-        "ish-data-plane::SandboxBackend",
+    c.variants::<events::ConfinementBackend>(
+        "ish-data-plane::ConfinementBackend",
         &["session.info response sandbox backend"],
     );
     c.variants::<events::SandboxReason>(

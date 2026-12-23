@@ -3719,6 +3719,13 @@ ConfigValueType: public static final ConfigValueType BOOL
 ConfigValueType: public static final ConfigValueType ENUM
 ConfigValueType: public static final ConfigValueType STRING
 ConfigValueType: record-component ConfigValueType: String value
+ConfinementBackend: public ConfinementBackend(String value)
+ConfinementBackend: public record ConfinementBackend
+ConfinementBackend: public static ConfinementBackend of(String text)
+ConfinementBackend: public static final ConfinementBackend LANDLOCK
+ConfinementBackend: public static final ConfinementBackend NONE
+ConfinementBackend: public static final ConfinementBackend SEATBELT
+ConfinementBackend: record-component ConfinementBackend: String value
 ConflictDetails: public ConflictDetails withOwnerPid(Long value)
 ConflictDetails: public ConflictDetails withOwnerPid(long value)
 ConflictDetails: public ConflictDetails withSessionId(String value)
@@ -8750,6 +8757,7 @@ InterruptedDetails: public int hashCode()
 InterruptedError: public InterruptedDetails getDetails()
 InterruptedError: public InterruptedError(String message, InterruptedDetails details)
 InterruptedError: public final class InterruptedError extends IshError
+InvalidArgumentDetails: public InvalidArgumentDetails withAllowed(Map<String, JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withEvent(Map<String, JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withExt(List<JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withIndex(Long value)
@@ -8759,15 +8767,18 @@ InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(Long val
 InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(long value)
 InvalidArgumentDetails: public InvalidArgumentDetails withMessage(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withReason(String value)
+InvalidArgumentDetails: public InvalidArgumentDetails withRequestId(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withStopReason(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails()
 InvalidArgumentDetails: public List<JsonNode> getExt()
 InvalidArgumentDetails: public Long getIndex()
 InvalidArgumentDetails: public Long getMaxCharacters()
+InvalidArgumentDetails: public Map<String, JsonNode> getAllowed()
 InvalidArgumentDetails: public Map<String, JsonNode> getEvent()
 InvalidArgumentDetails: public String getKind()
 InvalidArgumentDetails: public String getMessage()
 InvalidArgumentDetails: public String getReason()
+InvalidArgumentDetails: public String getRequestId()
 InvalidArgumentDetails: public String getStopReason()
 InvalidArgumentDetails: public String toString()
 InvalidArgumentDetails: public boolean equals(Object other)
@@ -14297,13 +14308,6 @@ SandboxAssessResponse: public String toString()
 SandboxAssessResponse: public boolean equals(Object other)
 SandboxAssessResponse: public final class SandboxAssessResponse
 SandboxAssessResponse: public int hashCode()
-SandboxBackend: public SandboxBackend(String value)
-SandboxBackend: public record SandboxBackend
-SandboxBackend: public static SandboxBackend of(String text)
-SandboxBackend: public static final SandboxBackend LANDLOCK
-SandboxBackend: public static final SandboxBackend NONE
-SandboxBackend: public static final SandboxBackend SEATBELT
-SandboxBackend: record-component SandboxBackend: String value
 SandboxBashRequest: public Double getTimeout()
 SandboxBashRequest: public SandboxBashRequest withCommand(String value)
 SandboxBashRequest: public SandboxBashRequest withCwd(String value)
@@ -14772,14 +14776,14 @@ SandboxResolveResponse: public String toString()
 SandboxResolveResponse: public boolean equals(Object other)
 SandboxResolveResponse: public final class SandboxResolveResponse
 SandboxResolveResponse: public int hashCode()
+SandboxState: public ConfinementBackend getBackend()
 SandboxState: public FilesConfinement getFiles()
 SandboxState: public List<SandboxLimit> getLimits()
 SandboxState: public List<String> getWriteRoots()
 SandboxState: public NetworkConfinement getNetwork()
-SandboxState: public SandboxBackend getBackend()
 SandboxState: public SandboxMode getMode()
 SandboxState: public SandboxReason getReason()
-SandboxState: public SandboxState withBackend(SandboxBackend value)
+SandboxState: public SandboxState withBackend(ConfinementBackend value)
 SandboxState: public SandboxState withBackend(String value)
 SandboxState: public SandboxState withFiles(FilesConfinement value)
 SandboxState: public SandboxState withFiles(String value)

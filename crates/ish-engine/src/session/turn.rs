@@ -1999,6 +1999,13 @@ impl Session {
         }
     }
 
+    /// What the calls of the running turn that finished or were refused answered: a turn that ends
+    /// before its loop took these up stores them, and not that the call was cancelled.
+    pub(super) fn settled_results(&self) -> std::collections::BTreeMap<String, String> {
+        let results = self.host.store.results_of_last_turn(&self.id, true);
+        results.unwrap_or_default()
+    }
+
     /// Record how a turn ended. In one write: its conversation, what it cost, what the end does to
     /// the queue, and `turn_end`.
     fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
@@ -2062,6 +2069,10 @@ impl Session {
             points.mask_new(&mut history);
             (history, points)
         });
+        let settled = match reason {
+            StopReason::EndTurn => Default::default(),
+            _ => self.settled_results(),
+        };
         // The turn stops being the running one as its end is recorded (both under the turn lock):
         // a prompt sent as soon as the end arrives finds the session free, and a close sees either
         // the running turn or its end already in the log. When a message waits, the slot passes to
@@ -2073,7 +2084,8 @@ impl Session {
                 if let Some((history, points)) = &conversation {
                     points.keep(history, state);
                 }
-                state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
+                state
+                    .answer_open_calls_from(&settled, crate::history_shape::UNFINISHED_CALL_RESULT);
                 state.queue.turn_ended(reason);
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())
