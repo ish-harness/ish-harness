@@ -123,7 +123,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **A long MCP tool result is cut for the model and kept whole for it to read.** When the text of a result is over 12,000 characters, the model
   gets its first 4,000 and last 8,000 characters with a note between them that says how much was left out and where the whole text is; the whole
   text is stored in a private folder of that MCP client until the client stops (a session keeps one for all its servers: it stays readable after the
-  session is closed and loaded again, until the session is deleted or the system cleans its temporary folder). A client without a session keeps at most 256 MiB, the oldest results removed first; a session's results all stay.
+  session is closed and loaded again, until the session is deleted; a session kept in a file has it beside that file, in `<store file>.mcp/<session id>/`). A client without a session keeps at most 256 MiB, the oldest results removed first; a session's results all stay.
   With less than 1 GiB free on the disk a result is cut without a stored copy, and its text says so. A folder left by a process that died is removed the next time a result is stored. A session or an agent with MCP tools offers one more tool,
   `read_mcp_output` (`path`, `offset`, `limit`, `byte_offset`; named `read_mcp_output_2`, ... when the name is taken), which reads stored results
   and nothing else. The text is counted, cut and stored as the server sent it (a carriage return is a character like any other). Images of a
@@ -297,9 +297,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **ACP config options:** a free-text option of an agent, such as `model`, is a `select` of its suggested values and the current one with `_meta.ish.freeText`; `session/set_config_option`
   takes any other text for it too.
 - **Session options `model` and `effort`:** they have the same names and values in `ish code`, SDK sessions and `ish-server`. Each `ConfigOption` has a `category` (`model`, `thought_level`) by which a
-  client places it.
+  client places it. A choice stored under the earlier name `reasoning_effort` is dropped when its session is loaded: choose `effort` again.
+- **A stored choice that no longer holds:** when a session is loaded and an option no longer takes the value the client chose, such as a model that is no longer configured, the option has its
+  default again and a `config_changed` event says so; over ACP the answer of `session/load` also has the value now in force.
 - **Trusted roots of the `ish` binary:** it trusts the system's root certificates beside its built-in ones, or those `SSL_CERT_FILE` / `SSL_CERT_DIR` name, so calls work behind a proxy with
-  a private root.
+  a private root. A model call with root certificates that cannot be used fails with a configuration error that names the variable (before, a panic). In Rust, `http_client_for`,
+  `shared_http_client` and `TransportOptions::client` return a `Result`.
 - **ish deletes no stored session on its own:** a session stays until it is deleted, over ACP with `session/delete` or over HTTP with `DELETE /api/sessions/{id}`, and the storage grows until then.
   A session closed for being idle can be loaded again.
 
