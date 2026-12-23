@@ -1006,6 +1006,33 @@ mod replace_fallbacks {
         }
     }
 
+    /// The folder a new file is put in is judged as it is opened: it may have become a link to one of ish's own since
+    /// the path was checked.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_not_put_in_an_own_folder_that_took_the_place_of_its_own() {
+        let work = tempdir();
+        let (own, folder) = (work.path().join("own"), work.path().join("folder"));
+        std::fs::create_dir(&own).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let sb =
+            LocalSandbox::new(work.path().to_str().unwrap()).with_own_folders(vec![own.clone()]);
+        let swapped = folder.clone();
+        let written = with_hook(
+            move |at, file| {
+                if at == ReplaceStep::Folder && named(file, "own-swapped.txt") {
+                    std::fs::rename(&swapped, swapped.with_file_name("moved"))?;
+                    std::os::unix::fs::symlink("own", &swapped)?;
+                }
+                Ok(())
+            },
+            || sb.tool_write("folder/own-swapped.txt", "x"),
+        );
+        let error = written.unwrap_err();
+        assert!(error.contains("ish's own folders"), "{error}");
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 0);
+    }
+
     #[test]
     fn a_folder_that_cannot_be_opened_still_has_its_files_written() {
         let work = tempdir();

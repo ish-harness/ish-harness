@@ -407,6 +407,11 @@ impl LocalSandbox {
             Ok(dir) => dir,
             Err(e) => return fall_back(e),
         };
+        // A link put in the place of a folder after the path was checked.
+        let opened = dir.try_clone().map_err(fail)?.into_std_file();
+        if let Some(real) = opened_path(&opened) {
+            self.refuse_own_folder(&real, shown)?;
+        }
         let temp = temp_name(name, &short_id());
         let temp_path = parent.join(&temp);
         #[cfg(unix)]
