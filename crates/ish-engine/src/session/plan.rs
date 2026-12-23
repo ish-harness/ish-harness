@@ -73,11 +73,20 @@ struct SessionAccess {
     turn: Option<TurnMark>,
 }
 
+impl SessionAccess {
+    /// The session, unless it is gone. For work beside a turn a closed one is gone too, whoever still
+    /// holds it: nobody would end what that work starts, nor see what it changes.
+    fn session(&self) -> Option<Arc<Session>> {
+        let session = self.session.upgrade()?;
+        (self.turn.is_none() || !session.is_closed()).then_some(session)
+    }
+}
+
 #[async_trait]
 impl ToolAccess for SessionAccess {
     fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
         // A job that outlived its session keeps to the strictest rule.
-        let session = self.session.upgrade();
+        let session = self.session();
         let limits = session.map_or(Limits::ReadOnly, |session| Limits::of(session.mode()));
         limits.refusal(tool)
     }
@@ -87,12 +96,22 @@ impl ToolAccess for SessionAccess {
         tool: &Arc<dyn ToolBackend>,
         arguments: &Value,
     ) -> Result<Option<Box<dyn Admitted>>, String> {
-        let Some(session) = self.session.upgrade() else {
-            return Ok(None);
+        let without_session = || {
+            Limits::ReadOnly
+                .refusal(tool.as_ref())
+                .map_or(Ok(None), Err)
+        };
+        let Some(session) = self.session() else {
+            return without_session();
         };
         let turn = self.turn.as_ref();
         let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
-        admit_subagent(session, can_ask, turn.is_some(), tool, arguments).await
+        let admitted = admit_subagent(session, can_ask, turn.is_some(), tool, arguments).await?;
+        // hooks can take their time: the session may have closed meanwhile
+        match self.session() {
+            Some(_) => Ok(admitted),
+            None => without_session(),
+        }
     }
 
     fn detached(&self) -> Option<Arc<dyn ToolAccess>> {
