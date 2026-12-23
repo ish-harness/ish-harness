@@ -637,7 +637,7 @@ class Model:
                 owner.members[("field", False, "extra")] = Member("extra", "field", "extra", sigs=[Sig((), "map<string,json>", False, False, d.raw)], optional=field_optional(sdk, d), raw=[d.raw])
                 continue
             # protocol and intrinsic members
-            if sdk == "go" and d.kind == "method" and not d.static and not d.params and d.ret.strip().startswith("iter.Seq["):
+            if sdk == "go" and d.kind == "method" and not d.static and not d.params and d.ret.strip().startswith(("iter.Seq[", "iter.Seq2[")):
                 name = "__iter__"  # Go's range-over-func iterator (`for event := range stream.Events()`) is its language iteration protocol
                 mk = ("method", False, key(name))
                 m = owner.members.setdefault(mk, Member(key(name), "method", name))

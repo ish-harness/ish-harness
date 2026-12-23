@@ -74,7 +74,7 @@ def register_names(request: dict[str, Any], shape: dict[str, Any], routes: list[
 
 
 def send_stored(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
-    data = native_call(operation, encode(request))
+    data = native_call(operation, encode(request_of(operation, request)))
     owner._functions[data[shape["stored_under"]]] = host["function"]  # the handler name is the member of Rust's answer the description names
     return data
 

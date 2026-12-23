@@ -70,13 +70,14 @@ impl AgentBuilder {
         self
     }
 
-    /// Attach the standard Rust-local filesystem and process sandbox tools.
+    /// Attach the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`)
+    /// bound to `sandbox`.
     pub fn sandbox(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
         self.tools.extend(sandbox.agent_tools());
         self
     }
 
-    /// Attach filesystem and process sandbox tools plus restricted `eval_code`.
+    /// Attach the built-in tools of [`sandbox`](Self::sandbox) plus restricted `eval_code`.
     pub fn sandbox_with_eval(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
         self.tools.extend(sandbox.agent_tools_with_eval());
         self
@@ -399,7 +400,7 @@ mod tests {
                 None,
                 vec![ToolCall {
                     id: "read-1".into(),
-                    name: "read_file".into(),
+                    name: "read".into(),
                     arguments: json!({"path":"notes.txt"}),
                 }],
             ),

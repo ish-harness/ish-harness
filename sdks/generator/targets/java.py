@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 import build  # noqa: E402
 import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
+import close_tests  # noqa: E402
+import codec_tests  # noqa: E402
+import redaction_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import java as emitter  # noqa: E402
 import java_tests  # noqa: E402
@@ -176,7 +179,10 @@ def render(spec):
     files[test + "GeneratedUnionTest.java"] = java_tests.unions(description, facade_tests.union_cases(description))
     files[test + "GeneratedNativeExtractionTest.java"] = java_tests.extraction()
     files[test + "GeneratedLibraryLookupTest.java"] = java_tests.lookup(description)
-    files[test + "GeneratedEnvelopeTest.java"] = java_tests.envelope(envelope_tests._rows(description, lambda r: r), envelope_tests.SUCCESS_WITHOUT_DATA)
+    files[test + "GeneratedEnvelopeTest.java"] = java_tests.envelope(envelope_tests._rows(description, lambda r: r), envelope_tests.SUCCESS_WITHOUT_DATA, envelope_tests.LONG_STRING)
+    files[test + "GeneratedCodecTest.java"] = codec_tests.java()
+    files.update({test + "GeneratedWarningsTest.java": text for text in [close_tests.java(description)] if text})
+    files[test + "GeneratedRedactionTest.java"] = redaction_tests.java()
     files[test + "GeneratedNullTest.java"] = java_tests.nulls(description)
     files[test + "GeneratedTypingTest.java"] = java_tests.typing(description, plan)
     return files

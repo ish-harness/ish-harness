@@ -1930,12 +1930,6 @@ def run_case():
             },
         ), "handle"))
         def_dp_h = c2_str(c2_get(invoke("data_policy.create", {}), "handle"))
-        dec = invoke(
-            "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read", "path": "/safe/config"},
-        )
-        # Note: check permissions.check vs check_file_tool!
-        _ = dec
         perm_def_allow = c2_get(invoke(
             "permissions.check",
             {"handle": def_p, "operation": "read", "path": "/unmatched"},
@@ -2260,15 +2254,15 @@ def run_case():
 
         p_read = (invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
+            {"handle": perm_h, "tool_name": "read", "path": "secret/api-key"},
         ).get("decision") or {}).get("allowed")
         p_exp = invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
+            {"handle": perm_h, "tool_name": "read", "path": "secret/api-key"},
         ).get("decision")
         p_write = (invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "write_file", "path": "secret/config"},
+            {"handle": perm_h, "tool_name": "write", "path": "secret/config"},
         ).get("decision") or {}).get("allowed")
         p_unk = (invoke(
             "permissions.check_file_tool",
@@ -2541,6 +2535,10 @@ def run_case():
                 evidence["workflow_approval_replay"] = approval_evidence
             portable_helper_results = evidence
             invoke("handle.close", {"handle": persistence_handle})
+            try:
+                graph_store.close()
+            except Exception:
+                pass  # the handle is already closed
         invoke("handle.close", {"handle": bm_h})
         invoke("handle.close", {"handle": perm_h})
         temp_guards.append(TempDirGuard(off_dir))
@@ -3025,6 +3023,10 @@ def run_case():
         )
         replay = invoke("workflow.callback_step.prepare", _c3_request)
         invoke("handle.close", {"handle": _c3_handle})
+        try:
+            adapter_store.close()
+        except Exception:
+            pass  # the handle is already closed
         workflow_results = {"first": finished.get("output"), "replay": replay.get("output"), "callback_count": 1}
     if kind == "workflow_callback_step_lifecycle":
         _c3_handle = _c3_str(invoke("persistence.create", {"mode": "memory"}).get("handle"))
@@ -3960,6 +3962,12 @@ def run_case():
             invoke("handle.close", {"handle": h})
         except InvokeError:
             pass
+    # The stores a host connector backs leave scope here (the other SDKs close them as their facade objects die).
+    for store in connector_stores:
+        try:
+            store.close()
+        except Exception:
+            pass  # the handle is already closed
 
     return {
         "content": final_content,

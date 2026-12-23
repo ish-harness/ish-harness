@@ -21,12 +21,17 @@ Choose a permission mode when starting `ish code` or `ish code run`:
 ish code --workspace ./repo --mode ask
 ```
 
-- **`ask`**: Prompts before mutating files or running shell commands.
+- **`ask`**: Shows each `bash`, `write` and `edit` call before it runs (the command and the folder it runs in, or
+  the file's change, read from the call exactly as the tool reads it) and runs it only after you confirm. Control
+  characters in what is shown are written as escapes (`\r`, `\u{1b}`), so a call cannot redraw the prompt. A call whose preview cannot be built,
+  such as a `write` without a path, is refused. The whole call is printed, however long, and its first line (the folder, or the
+  file) and its line and character counts are repeated directly above the question; a run of more than 20 blanks is printed as its length (`[6000 spaces]`), a line break that only one side of a replacement ends with is written `\n`, and lines of the current file that a `write` leaves
+  unchanged are counted, not listed.
 - **`readonly`**: Permits reading and inspecting files only.
 - **`auto`**: Executes workspace-scoped operations without interactive prompts.
 
-In a headless `ask` run, mutations are declined because no terminal reviewer
-can approve them.
+`ask` needs the interactive terminal: `ish code run --mode ask` exits with status 2 (a configuration error) before any
+model request, because a headless run never prompts. Use `auto` or `readonly` for headless runs.
 
 ## Workspace file tools
 
@@ -126,13 +131,15 @@ try {
 
 ```rust
 use ish_harness::types::{PermissionRule, PermissionsCheckRequest, SecurityMaskerRegisterRequest};
-use ish_harness::{errors::Error, Permissions, SecretMasker};
+use ish_harness::{errors::Error, Permissions, PermissionsOptions, SecretMasker, SecretMaskerOptions};
 
 fn main() -> Result<(), Error> {
-    let permissions = Permissions::new()
-        .rules([PermissionRule::new().paths([".env*", "secrets/**"]).operations(["read", "write"]).mode("deny")])
-        .default_mode("allow");
-    let masker = SecretMasker::new();
+    let permissions = Permissions::new(
+        PermissionsOptions::new()
+            .rules([PermissionRule::new().paths([".env*", "secrets/**"]).operations(["read", "write"]).mode("deny")])
+            .default_mode("allow"),
+    )?;
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register_with("ghp_example_token", SecurityMaskerRegisterRequest::new().provenance("env"))?;
 
     let decision = permissions.check_with(".env", PermissionsCheckRequest::new().operation("read"))?;
@@ -165,17 +172,17 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	permissions := &ish.Permissions{
+	permissions := must(ish.NewPermissions(ish.PermissionsOptions{
 		Rules: []types.PermissionRule{{
 			Paths:      &[]string{".env*", "secrets/**"},
 			Operations: &[]string{"read", "write"},
 			Mode:       new("deny"),
 		}},
 		DefaultMode: new("allow"),
-	}
+	}))
 	defer permissions.Close()
 
-	masker := &ish.SecretMasker{}
+	masker := must(ish.NewSecretMasker(ish.SecretMaskerOptions{}))
 	defer masker.Close()
 	must(masker.RegisterWith("ghp_example_token", types.SecurityMaskerRegisterRequest{Provenance: new("env")}))
 
@@ -210,7 +217,9 @@ Console.WriteLine($"Masked: {masker.Mask("Authorization: Bearer ghp_example_toke
 
 ```java
 import io.github.ishharness.Permissions;
+import io.github.ishharness.PermissionsOptions;
 import io.github.ishharness.SecretMasker;
+import io.github.ishharness.SecretMaskerOptions;
 import io.github.ishharness.types.PermissionRule;
 import io.github.ishharness.types.PermissionsCheckRequest;
 import io.github.ishharness.types.SecurityMaskerRegisterRequest;
@@ -219,15 +228,16 @@ import java.util.List;
 public class SafetyControls {
   public static void main(String[] args) {
     try (var permissions =
-            new Permissions()
-                .withRules(
-                    List.of(
-                        new PermissionRule()
-                            .withPaths(List.of(".env*", "secrets/**"))
-                            .withOperations(List.of("read", "write"))
-                            .withMode("deny")))
-                .withDefaultMode("allow");
-        var masker = new SecretMasker()) {
+            new Permissions(
+                new PermissionsOptions()
+                    .withRules(
+                        List.of(
+                            new PermissionRule()
+                                .withPaths(List.of(".env*", "secrets/**"))
+                                .withOperations(List.of("read", "write"))
+                                .withMode("deny")))
+                    .withDefaultMode("allow"));
+        var masker = new SecretMasker(new SecretMaskerOptions())) {
       masker.register("ghp_example_token", new SecurityMaskerRegisterRequest().withProvenance("env"));
 
       var decision = permissions.check(".env", new PermissionsCheckRequest().withOperation("read"));

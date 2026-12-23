@@ -142,12 +142,18 @@ class DefaultTests(Case):
         self.fires("DEFAULT", "java", 'String variant = node.path("variant").asText("");')
         self.fires("DEFAULT", "java", "long limit = node.path(\"limit\").asLong(5);")
 
+    def test_a_default_is_a_finding_whatever_the_member_is_called(self):
+        # no word on the line sets it aside: a member called `extra`, or a line that mentions one, is judged like any other
+        self.fires("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
+        self.fires("DEFAULT", "python", "limit = options.get('limit', 10)  # beside extra\nextra = given or [1]")
+        self.fires("DEFAULT", "typescript", "const extra = options.extra ?? 5;")
+        self.fires("DEFAULT", "rust", "let extra = given.extra.unwrap_or(5);")
+
     def test_quiet_for_absent_values_and_optional_members(self):
         self.quiet("DEFAULT", "python", "value = options.get('timeout')\nother = given or None")
         self.quiet("DEFAULT", "typescript", "const limit = options.limit ?? null;")
         self.quiet("DEFAULT", "rust", "let v = x.unwrap_or(Json::Null);")
         self.quiet("DEFAULT", "rust", '#[serde(rename = "tools", default, skip_serializing_if = "Option::is_none")]\npub tools: Option<Vec<Tool>>,')
-        self.quiet("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
         self.quiet("DEFAULT", "typescript", "export class Session {\n  private raised: string[] = [];\n}\n")
         self.quiet("DEFAULT", "typescript", "function f() {\n  const out: string[] = [];\n  this.items = [];\n}\n")
         self.quiet("DEFAULT", "java", "class Cancellation {\n  private final List<Runnable> listeners = new ArrayList<>();\n}\n")
@@ -594,8 +600,12 @@ class CancellationWaitTests(Case):
         self.fires("POLICY", "python", "def normalize_delay(ms):\n    return min(ms, 60000)\ndef wait(self, timeout=None):\n    return self._event.wait(normalize_delay(timeout))\n")
 
     def test_the_same_arithmetic_outside_a_wait_callable_is_not_a_wait_clamp(self):
-        self.quiet("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
-        self.quiet("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
+        self.quiet("POLICY", "typescript", "function pad(value, width) {\n  return Math.min(value, width);\n}\n")
+        self.quiet("POLICY", "go", "func pad(value float64, width float64) float64 {\n\treturn math.Min(value, width)\n}\n")
+
+    def test_a_clamp_against_a_number_is_a_limit_the_sdk_chooses_wherever_it_stands(self):
+        self.fires("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
+        self.fires("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
 
 
 class BranchTests(Case):
@@ -1270,7 +1280,7 @@ class NonVacuityTests(Case):
     def test_no_pattern_names_a_class_that_no_sdk_defines(self):
         # a pattern naming an error class by name must name one the SDK defines (the Java IshException rename disabled four rules silently)
         sources = {lang: "\n".join(p.read_text(errors="replace") for p in (gate.ROOT / gate.SDK_ROOTS[lang]).rglob("*")
-                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not (set(p.parts) & gate.SKIPPED_DIRS)) for lang in ("java", "csharp")}
+                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not gate.build_output(lang, p.relative_to(gate.ROOT / gate.SDK_ROOTS[lang]))) for lang in ("java", "csharp")}
         for name in PATTERN_FIXTURES:
             for lang in ("java", "csharp"):
                 for cls in set(re.findall(r"\b([A-Z]\w*(?:Exception|Error)s?)\b", str(getattr(gate, name)[lang]))):

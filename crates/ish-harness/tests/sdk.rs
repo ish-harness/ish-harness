@@ -24,6 +24,16 @@ fn a_handle_is_made_when_it_is_constructed_and_closing_twice_is_fine() {
     assert_eq!(error.code(), Some("handle_closed"));
 }
 
+/// 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer.
+#[test]
+fn an_integer_above_2_to_the_53_round_trips_exactly() {
+    let context = Context::new(ContextOptions::new()).unwrap();
+    context.set("n", 9007199254740993_i64).unwrap();
+    let value = context.get("n").unwrap().unwrap().value;
+    assert_eq!(value.to_string(), "9007199254740993");
+    context.close().unwrap();
+}
+
 #[test]
 fn rust_refuses_a_non_finite_number() {
     let request = AgentRunRequest::new().timeout(f64::NAN);

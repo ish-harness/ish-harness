@@ -383,7 +383,12 @@ class ClassBuilder:
         member_names = {m["name"] for m in members}
         entry["shadowed_properties"] = [dict(p) for p in properties if p["name"] in member_names]
         properties = [p for p in properties if p["name"] not in member_names]
-        entry["properties"] = properties
+        answered = self.answer_warnings(creator, {m["name"] for m in members} | {p["name"] for p in properties})
+        entry["properties"] = properties + answered
+        if c.get("close_properties"):
+            closing = self.close_properties(c["close_properties"])
+            if closing:
+                entry["close_properties"] = closing
         entry["internal_properties"] = internal_properties
         entry["prefixes"] = list(c.get("prefixes", []))
         entry["methods"] = [self.derive_method(name, c, m, okind, carried_keys, False) for m in c["methods"] if m["name"] not in ()]
@@ -391,6 +396,20 @@ class ClassBuilder:
         entry["excluded"] = dict(c.get("excluded", {}))
         entry["value"] = c.get("value")
         return entry
+
+    def answer_warnings(self, creator: dict, taken: set[str]) -> list[dict]:
+        """Every class whose creator answers `warnings` has a read-only property of that name; no class lists it itself."""
+        f = self.field(creator.get("response"), "warnings") if creator["kind"] in ("operation", "entry") else None
+        if f is None or "warnings" in taken:
+            return []
+        return [{"name": "warnings", "field": "warnings", "type": f["type"], "optional": True}]
+
+    def close_properties(self, named: dict) -> list[dict]:
+        """The read-only members a class fills from the answer of `handle.close` (facades.json `close_properties`: member name to
+        response field). A field the close answer does not have yet gives no member."""
+        response = self.op_types["handle.close"]["response"]
+        found = [(name, self.field(response, field)) for name, field in named.items()]
+        return [{"name": name, "field": f["key"], "type": f["type"], "response": response} for name, f in found if f is not None]
 
     def creator_members(self, request: str | None, handle_key: str, op: str | None = None) -> list[dict]:
         order = self.required_order(request, {"op": op})

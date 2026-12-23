@@ -178,6 +178,12 @@ public final class UErrors {
             shown.set("arguments", action.getArguments());
             return shown;
           }).orElse(Host.F.nullNode()));
+          out.set("spent", Optional.ofNullable(details.getSpent()).<JsonNode>map(spent -> {
+            ObjectNode shown = obj();
+            shown.put("turns", spent.getTurns());
+            shown.put("tool_calls", spent.getToolCalls());
+            return shown;
+          }).orElse(Host.F.nullNode()));
           return out;
         }).orElse(Host.F.nullNode());
   }
@@ -438,7 +444,58 @@ public final class UErrors {
       result.put("error_type", errorType(envelopeCode(envelope)));
       results.set(scenario[0], result);
     }
+    // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+    ObjectNode auth = obj();
+    auth.putArray("variables").add("OPENAI_API_KEY").add("AZURE_AI_KEY");
+    Map<String, ObjectNode> typed = new LinkedHashMap<>();
+    typed.put("auth_required", auth);
+    typed.put("interrupted", obj().put("stop_reason", "interrupted"));
+    typed.put("job_not_ended", obj().put("job_id", "job-7"));
+    for (Map.Entry<String, ObjectNode> entry : typed.entrySet()) {
+      Map<String, JsonNode> details = new LinkedHashMap<>();
+      entry.getValue().fields().forEachRemaining(member -> details.put(member.getKey(), member.getValue()));
+      IshError[] raised = {null};
+      Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
+        throw new IshError("host refused", Optional.of(entry.getKey()), details, null);
+      });
+      ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
+      AgentHandlers handlers = probeHandlers(probe, request, "model", () -> new IshError("host refused", Optional.of(entry.getKey()), details, null));
+      ObjectNode envelope = Host.envelope(() -> {
+        try {
+          return Host.runAgent(request, handlers, null);
+        } catch (IshError error) {
+          raised[0] = error;
+          throw error;
+        }
+      });
+      ObjectNode result = obj();
+      result.set("code", at(envelope, "code"));
+      result.put("error_type", errorType(envelopeCode(envelope)));
+      result.set("typed_details", typedFailureDetails(raised[0]));
+      results.set(entry.getKey(), result);
+    }
     return results;
+  }
+
+  /** The documented member of an auth_required, interrupted or job_not_ended error, read from the typed details of its own class;
+   * null for any other error. */
+  private static JsonNode typedFailureDetails(IshError error) {
+    ObjectNode out = obj();
+    if (error instanceof AuthRequiredError) {
+      ArrayNode variables = out.putArray("variables");
+      List<JsonNode> names = ((AuthRequiredError) error).getDetails().getVariables();
+      if (names != null) {
+        variables.addAll(names);
+      }
+      return out;
+    }
+    if (error instanceof InterruptedError) {
+      return out.put("stop_reason", ((InterruptedError) error).getDetails().getStopReason());
+    }
+    if (error instanceof JobNotEndedError) {
+      return out.put("job_id", ((JobNotEndedError) error).getDetails().getJobId());
+    }
+    return NullNode.getInstance();
   }
 
   /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
@@ -507,7 +564,7 @@ public final class UErrors {
   }
 
   /**
-   * `cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
+   * `cancellation_wait`: `Cancellation.await(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
    * timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that many seconds in, so a
    * wait that would last days ends at once.
    */
@@ -528,7 +585,7 @@ public final class UErrors {
       }
       ObjectNode outcome = obj();
       try {
-        boolean cancelled = cancellation.wait(timeout);
+        boolean cancelled = cancellation.await(timeout);
         outcome.put("cancelled", cancelled);
         outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
         outcome.putNull("code");

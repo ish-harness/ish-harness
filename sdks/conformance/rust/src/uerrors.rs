@@ -110,6 +110,7 @@ fn approval_details(error: Option<&Error>) -> Value {
         "reason": details.reason,
         "snapshot_id_present": !details.snapshot_id.is_empty(),
         "action": details.action.as_ref().map_or(Value::Null, |action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
+        "spent": details.spent.as_ref().map_or(Value::Null, |spent| json!({"turns": spent.turns, "tool_calls": spent.tool_calls})),
     })
 }
 
@@ -227,6 +228,43 @@ pub fn host_failure_codes() -> Value {
         results.insert(
             name.into(),
             json!({"code": code, "error_type": error_type(code.as_deref())}),
+        );
+    }
+    // the host's model reports a code with details: the run's error is the SDK's variant of that code, with typed details
+    for (code, details) in [
+        (
+            "auth_required",
+            json!({"variables": ["OPENAI_API_KEY", "AZURE_AI_KEY"]}),
+        ),
+        ("interrupted", json!({"stop_reason": "interrupted"})),
+        ("job_not_ended", json!({"job_id": "job-7"})),
+    ] {
+        let members = details.as_object().cloned().unwrap_or_default();
+        let failure = move || Error::new("host refused", Some(code), members.clone(), None);
+        let mut request = tool_request("lookup");
+        let mut handlers = AgentHandlers::default();
+        let tool = ToolHandler::blocking(|_name, _arguments, _cancel| Ok(Value::Null));
+        let raised = host::host_primitives(&mut request, &mut handlers, &tool, &tool)
+            .and_then(|()| {
+                handlers.model = Some(host::model_handler(move |_request| Err(failure())));
+                host::run_agent(request, handlers, None)
+            })
+            .err();
+        let reported = raised
+            .as_ref()
+            .and_then(|error| error.code().map(str::to_string));
+        results.insert(
+            code.into(),
+            json!({
+                "code": reported,
+                "error_type": error_type(reported.as_deref()),
+                "typed_details": match &raised {
+                    Some(Error::AuthRequired(error)) => json!({"variables": error.details.variables}),
+                    Some(Error::Interrupted(error)) => json!({"stop_reason": error.details.stop_reason}),
+                    Some(Error::JobNotEnded(error)) => json!({"job_id": error.details.job_id}),
+                    _ => Value::Null,
+                },
+            }),
         );
     }
     Value::Object(results)
@@ -454,14 +492,15 @@ pub fn event_bus_wait() -> Value {
         std::thread::sleep(Duration::from_millis(100));
         trigger.cancel();
     });
-    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default())
-        .poll_with(
-            subscription.unwrap_or_default(),
-            ish_harness::types::EventsPollRequest::new()
-                .wait_ms(10_000)
-                .cancellation(cancel.clone()),
-        );
+    let events = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default());
+    let polled = events.poll_with(
+        subscription.unwrap_or_default(),
+        ish_harness::types::EventsPollRequest::new()
+            .wait_ms(10_000)
+            .cancellation(cancel.clone()),
+    );
     let _ = canceller.join();
+    let _ = events.close();
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
 }

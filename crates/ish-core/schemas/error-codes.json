@@ -21,7 +21,7 @@
   "codes": {
     "approval_required": {
       "type": "ApprovalRequired",
-      "description": "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.",
+      "description": "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers) and spent (what it had used of its budgets); for a workflow run also step_name and state.",
       "details": {
         "kind": {
           "type": "string"
@@ -49,6 +49,11 @@
         },
         "inherited_source_data": {
           "type": "object"
+        },
+        "spent": {
+          "type": "object",
+          "x-ish-type": "RunSpent",
+          "description": "What the run had used of its budgets when it paused, and its caps. Give it back unchanged as the resumed run's spent."
         },
         "step_name": {
           "type": "string"
@@ -149,6 +154,21 @@
     "structured_output_configuration": {
       "type": "StructuredOutputConfiguration",
       "description": "agent.run: invalid structured output configuration. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "structured_output_invalid": {
+      "type": "StructuredOutputInvalid",
+      "description": "agent.run: the final answer did not match structured_output_schema after every repair attempt. details: kind='structured_output', message.",
       "details": {
         "kind": {
           "type": "string"
@@ -383,7 +403,7 @@
     "data_plane_policy_violation": {
       "type": "DataPlanePolicyViolation",
       "python_builtin": "PermissionError",
-      "description": "agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did.",
+      "description": "agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). A data-plane access control or sanitizer that itself failed refuses the call with it too (error_class 'DataPlanePolicyError', or none). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did.",
       "details": {
         "kind": {
           "type": "string"
@@ -641,7 +661,7 @@
     "invalid_argument": {
       "type": "InvalidArgument",
       "python_builtin": "ValueError",
-      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'.",
+      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason).",
       "details": {}
     },
     "invalid_type": {
@@ -707,8 +727,15 @@
     },
     "unclassified_error": {
       "type": "Unclassified",
-      "description": "A failure Rust has no more specific code for. Rust sends it so that every failure envelope carries a non-empty `code`; hosts never default it. The error text is Rust's.",
-      "details": {}
+      "description": "A failure Rust has no more specific code for. Rust sends it so that every failure envelope carries a non-empty `code`; hosts never default it. The error text is Rust's. model.decide adds details input_tokens and output_tokens when the failed reply was billed.",
+      "details": {
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        }
+      }
     },
     "context_overflow": {
       "type": "ContextOverflow",
@@ -734,6 +761,18 @@
         }
       },
       "required": []
+    },
+    "job_not_ended": {
+      "type": "JobNotEnded",
+      "description": "end_job named a background job the session knows but could not end (ending its processes was not permitted, or they were still running after the last signal). The job stays listed.",
+      "details": {
+        "job_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id"
+      ]
     },
     "session_not_found": {
       "type": "SessionNotFound",
@@ -809,11 +848,11 @@
     "library_not_found": {
       "type": "NativeLibrary",
       "message": "the ISH native library path {path} is not a file",
-      "description": "The loader was given a native library path that is not an existing regular file: the explicit path given to the client, or ISH_NATIVE_LIBRARY. Raised by an SDK before the native library is loaded.",
+      "description": "The loader found no native library file: ISH_NATIVE_LIBRARY names a path that is not an existing regular file, or it is not given and the package bundles no copy for this platform. Raised by an SDK before the native library is loaded.",
       "details": {
         "path": {
           "type": "string",
-          "description": "The explicit path or the value of ISH_NATIVE_LIBRARY that is not a regular file"
+          "description": "The value of ISH_NATIVE_LIBRARY that is not a regular file, or the platform file name when neither ISH_NATIVE_LIBRARY nor a bundled copy names a file"
         }
       },
       "required": [
@@ -946,6 +985,25 @@
       "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK.",
       "details": {},
       "required": []
+    },
+    "chunk_refused": {
+      "type": "ChunkRefused",
+      "message": "the model stream chunk was refused: {reason} (ish_ffi_callback_chunk status {status})",
+      "description": "ish_ffi_callback_chunk refused a chunk a host model handler streamed, so the chunk was discarded. Raised by an SDK from its chunk-send path with ish_ffi_host_error(\"chunk_refused\", {\"status\": <the non-zero status>}); Rust adds `reason` from the status: 1 unknown_request (the request id was never issued), 2 request_finished (the request already completed, failed, was cancelled, timed out or was abandoned), 3 invalid_text (the chunk was NULL or not UTF-8), any other status unknown_status.",
+      "details": {
+        "status": {
+          "type": "integer",
+          "description": "The non-zero status ish_ffi_callback_chunk returned"
+        },
+        "reason": {
+          "type": "string",
+          "description": "unknown_request, request_finished, invalid_text or unknown_status, named by Rust from the status"
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ]
     }
   }
 }

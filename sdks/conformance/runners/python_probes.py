@@ -20,6 +20,7 @@ import re
 import socket
 import tempfile
 import threading
+import urllib.request
 import time
 from collections import deque
 from pathlib import Path
@@ -142,6 +143,7 @@ def _approval_details(error: IshError | None) -> dict | None:
         "reason": details.reason,
         "snapshot_id_present": bool(details.snapshot_id),
         "action": None if action is None else {"name": action.get("name"), "id": action.get("id"), "arguments": action.get("arguments")},
+        "spent": None if details.spent is None else {"turns": details.spent.get("turns"), "tool_calls": details.spent.get("tool_calls")},
     }
 
 
@@ -353,6 +355,30 @@ def host_failure_codes() -> dict:
             handlers.stream = StreamHandler.blocking(fail)
         envelope = host.envelope(lambda: host.run_agent(request, handlers))
         results[name] = {"code": envelope.get("code"), "error_type": error_type(_envelope_code(envelope))}
+
+    # (code the host's model reports, its details, the SDK's class of it, the member read from its typed details)
+    typed = [
+        ("auth_required", {"variables": ["OPENAI_API_KEY", "AZURE_AI_KEY"]}, errors.AuthRequiredError, "variables"),
+        ("interrupted", {"stop_reason": "interrupted"}, errors.InterruptedError, "stop_reason"),
+        ("job_not_ended", {"job_id": "job-7"}, errors.JobNotEndedError, "job_id"),
+    ]
+    for code, details, error_class, member in typed:
+        def refuse(*_args: Any) -> Any:
+            raise IshError("host refused", code, details)
+
+        request = _tool_request("lookup")
+        handlers = _Probe(_tool_call_script("lookup"), refuse).handlers(request)
+        handlers.model = host.model_handler(refuse)
+        raised = None
+        try:
+            host.run_agent(request, handlers)
+        except IshError as error:
+            raised = error
+        results[code] = {
+            "code": raised.code if raised else None,
+            "error_type": error_type(raised.code if raised else None),
+            "typed_details": {member: getattr(raised.details, member)} if isinstance(raised, error_class) else None,
+        }
     return results
 
 
@@ -1148,6 +1174,27 @@ def socket_exchange(port: int, raw: bytes) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+def held_connections(port: int, count: Any) -> list:
+    """`held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then
+    closed; 200 ms after they open, so the server has accepted them."""
+    held = [socket.create_connection(("127.0.0.1", port)) for _ in range(count if isinstance(count, int) else 0)]
+    if held:
+        time.sleep(0.2)
+    return held
+
+
+def refused_server(spec: dict) -> Any:
+    """`refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message."""
+    options = spec.get("refused_options")
+    if options is None:
+        return None
+    try:
+        open_socket_server(spec.get("handlers") or ["run", "stream", "stream_next", "stream_close"], options).close()
+    except host.InvokeError as error:
+        return {"code": error.code, "error": error.message}
+    return {"code": None, "error": None}
+
+
 def http_server_socket_results(case: dict) -> dict:
     try:
         return _http_server_socket_results(case)
@@ -1164,9 +1211,12 @@ def _http_server_socket_results(case: dict) -> dict:
     before = invoke("http_server.address", {"handle": handle})
     started = invoke("http_server.start", {"handle": handle})
     port = started.get("port") if isinstance(started.get("port"), int) else 0
+    held = held_connections(port, spec.get("held_connections"))
     exchanges = {}
     for name, raw in (spec.get("requests") or {}).items():
         exchanges[name] = socket_exchange(port, latin1(raw if isinstance(raw, str) else ""))
+    for conn in held:
+        conn.close()
     # A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
     with socket_host().lock:
         before_cancel = len(socket_host().cancelled)
@@ -1187,7 +1237,7 @@ def _http_server_socket_results(case: dict) -> dict:
     stopped = invoke("http_server.stop", {"handle": handle})
     stopped_again = invoke("http_server.stop", {"handle": handle})
     server.close()
-    return {
+    results = {
         "default_host": defaults.get("host"),
         "default_port": defaults.get("port"),
         "default_max_body_bytes": defaults.get("max_body_bytes"),
@@ -1199,6 +1249,10 @@ def _http_server_socket_results(case: dict) -> dict:
         "stopped": stopped.get("stopped"),
         "stopped_again": stopped_again.get("stopped"),
     }
+    refused = refused_server(spec)
+    if refused is not None:
+        results["refused"] = refused
+    return results
 
 
 # ==== the case kind -> probe tables of main.rs ==========================================================================
@@ -1370,7 +1424,11 @@ def _simple_base_run(test_case: dict, model_config: Any) -> Any:
     over a host model function (the mock answers a streamed request with other content)."""
     _simple_write_skills(test_case)
     calls, held = _simple_Invocations(), []
-    response = _simple_agent_of(test_case, model_config, calls, held).run(_simple_prompt_of(test_case))
+    try:
+        response = _simple_agent_of(test_case, model_config, calls, held).run(_simple_prompt_of(test_case))
+    finally:
+        for owned in held:
+            owned.close()
     _simple_STREAMED["base_response"] = response
     return host.wire(response)
 
@@ -1486,6 +1544,7 @@ def _simple_agent_borrows_context(test_case: dict) -> dict:
         usable, value = True, None if entry is None else host.wire(entry).get("value")
     except IshError:
         usable, value = False, None
+    context.close()
     return {
         "host_value_visible_to_run": "plan" in (system or ""),
         "context_tool_names_offered": bool(offered),
@@ -1509,6 +1568,7 @@ def _simple_agent_skill_paths(test_case: dict) -> dict:
         released = False
     except IshError:
         released = True
+    skills.close()
     offered = {"activate_skill", "read_skill", "search_skills"}
     return {
         "second_run_builds_fresh_catalog": bool(second.tools) and offered <= set(second.tools[0]),
@@ -1526,8 +1586,9 @@ def _simple_facade_required_positional(test_case: dict) -> dict:
     masker.register("sk-live-123")
     mailbox = Mailbox()
     sent = mailbox.send("jobs", {"id": 1})
-    allowed = DataPolicy().check("fetch_page", "send_email")
-    return {
+    policy = DataPolicy()
+    allowed = policy.check("fetch_page", "send_email")
+    result = {
         "write_file_ok": isinstance(written, str),
         "read_file": read,
         "stored_text_round_trips": table.text(reference) == "large tool output",
@@ -1535,6 +1596,9 @@ def _simple_facade_required_positional(test_case: dict) -> dict:
         "mailbox_send_ok": isinstance(sent, int),
         "data_policy_check": {key: value for key, value in json.loads(_kernel.encode(allowed)).items() if value is not None},
     }
+    for owned in (sandbox, table, masker, mailbox, policy):
+        owned.close()
+    return result
 
 
 def _simple_type_name(value: Any) -> str:
@@ -1554,13 +1618,17 @@ def _simple_type_name(value: Any) -> str:
 def _simple_facade_bare_result(test_case: dict) -> dict:
     sandbox = Sandbox(root_dir=_simple_storage(test_case) or None)
     sandbox.write_file("notes.txt", "hello")
-    stored = host.wire(BlobTable().store("report body"))
-    return {
+    masker, mailbox, blobs = SecretMasker(), Mailbox(), BlobTable()
+    stored = host.wire(blobs.store("report body"))
+    result = {
         "read_file": _simple_type_name(sandbox.read_file("notes.txt")),
-        "mask": _simple_type_name(SecretMasker().mask("abc")),
-        "mailbox_pop_empty": _simple_type_name(Mailbox().pop()),
+        "mask": _simple_type_name(masker.mask("abc")),
+        "mailbox_pop_empty": _simple_type_name(mailbox.pop()),
         "blob_store_members": sorted(key for key in stored if key != "extra"),
     }
+    for owned in (sandbox, masker, mailbox, blobs):
+        owned.close()
+    return result
 
 
 def _simple_trace_rows() -> list[tuple[str, str]]:
@@ -1604,6 +1672,7 @@ def _simple_mailbox_path(test_case: dict) -> dict:
     memory.close()
     memory_again = Mailbox()
     survived = memory_again.pop() is not None
+    memory_again.close()
     durable = Mailbox(path=path)
     with_path = _simple_mailbox_family(lambda: durable.send("jobs", {"id": 2}))
     durable.send("jobs", {"id": 3})
@@ -1621,6 +1690,25 @@ def _simple_mailbox_path(test_case: dict) -> dict:
     }
 
 
+def _simple_store_warnings(test_case: dict) -> dict:
+    """`store_warnings`: the codes `warnings()` answers on each class that opens a store file, for a file ish made private and
+    for one it could not (a link, whose target ish leaves as it is)."""
+    folder = Path(_simple_storage(test_case))
+
+    def codes(owner: Any) -> list[str]:
+        found = [warning.code for warning in owner.warnings() or []]
+        owner.close()
+        return found
+
+    return {
+        "persistence_private": codes(Persistence(path=str(folder / "private.db"))),
+        "persistence": codes(Persistence(path=str(folder / "persistence.db"))),
+        "mailbox": codes(Mailbox(path=str(folder / "mailbox.db"))),
+        "control_plane": codes(ish.ControlPlaneServer(port=0, workspace=str(folder), database_path="control.sqlite3",
+                                                      admin_api_key="conformance-admin-key-0123456789abcdef")),
+    }
+
+
 def _simple_side_effect_idempotency(_test_case: dict) -> dict:
     persistence = Persistence(mode="memory")
     effect = SideEffect(persistence)
@@ -1635,6 +1723,7 @@ def _simple_side_effect_idempotency(_test_case: dict) -> dict:
     next_step = effect.execute("intent-1", "step-2", "send_email", "stable_idempotency", counting_send)
     stored = host.invoke("persistence.intent.get", {"handle": persistence._handle(), "intent_id": "intent-1"})
     intent = stored.get("intent") if isinstance(stored, dict) and "intent" in stored else stored
+    persistence.close()
     return {
         "first": first,
         "again": again,
@@ -1660,7 +1749,8 @@ def _simple_workflow_run_graph(_test_case: dict) -> dict:
     graph.add_edge("plan", "book")
     graph.add_edge("book", "END")
     valid = graph.validate().valid
-    response = host.wire(Workflow("trip-1").run_graph(graph, {"city": "Oslo"}))
+    workflow = Workflow("trip-1")
+    response = host.wire(workflow.run_graph(graph, {"city": "Oslo"}))
     broken = Graph(entry="plan")
     broken.add_node("plan", step("plan"))
     broken.add_edge("plan", "missing")
@@ -1668,8 +1758,11 @@ def _simple_workflow_run_graph(_test_case: dict) -> dict:
         unknown_valid = broken.validate().valid
     except IshError:
         unknown_valid = False
-    refused = _simple_error(lambda: Workflow("trip-2").run_graph(broken, {"city": "Oslo"}))
+    second_workflow = Workflow("trip-2")
+    refused = _simple_error(lambda: second_workflow.run_graph(broken, {"city": "Oslo"}))
     unknown_code, unknown_message = refused.code, refused.message
+    for owned in (graph, broken, workflow, second_workflow):
+        owned.close()
     parameters = list(inspect.signature(Workflow.run_graph).parameters.values())
     return {
         "valid": valid,
@@ -1720,7 +1813,9 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     cancelled.cancel()
     with_cancelled = agent.run(_simple_prompt_of(test_case), cancellation=cancelled)
     invoked = []
-    DataPolicy().check("fetch_page", "send_email", engine=lambda request, _cancellation: invoked.append(request) or {"allowed": True})
+    policy = DataPolicy()
+    policy.check("fetch_page", "send_email", engine=lambda request, _cancellation: invoked.append(request) or {"allowed": True})
+    policy.close()
     sent = set()
     for operation, payload in _simple_trace_rows()[before:]:
         if operation in ("agent.run", "agent.request.compose", "data_policy.engine.check"):
@@ -1825,6 +1920,7 @@ def _simple_agent_run_options(test_case: dict) -> dict:
     prompt = _simple_prompt_of(test_case)
     directory = tempfile.mkdtemp(prefix="ish-run-options-")
     tool_calls: list[str] = []
+    stores: list[Persistence] = []
 
     def make(name: str, seen: list[Any]) -> Agent:
         def model(request: Any, _chunks: Any) -> Any:
@@ -1836,8 +1932,10 @@ def _simple_agent_run_options(test_case: dict) -> dict:
             tool_calls.append(str(args["value"]))
             return str(args["value"])
 
+        store = Persistence(path=os.path.join(directory, f"{name}.db"))
+        stores.append(store)
         return Agent(name="assistant", model_handler=model, tools=[Tool("echo", "Execute an approved action.", "value: string", echo, requires_approval=True)],
-                     persistence=Persistence(path=os.path.join(directory, f"{name}.db")))
+                     persistence=store)
 
     seen: list[Any] = []
     first = make("first", seen).run(prompt, **run_options)
@@ -1846,6 +1944,8 @@ def _simple_agent_run_options(test_case: dict) -> dict:
         make("second", []).run(prompt, **run_options, resume_checkpoint=True)
     except IshError as error:
         resumed_message = error.message
+    for store in stores:
+        store.close()
     roles = [f"{message.get('role')}:{host.content_text(message.get('content'))}" for message in seen[0] if message.get("role") != "system"]
     return {"content": first.content, "tool_calls": len(tool_calls), "tool_arguments": tool_calls, "provider_messages": roles,
             "trace_id": first.trace_id, "resume_without_checkpoint_rejected": "has no checkpoint to resume" in resumed_message}
@@ -1966,6 +2066,196 @@ def _simple_fleet_registered_order(test_case: dict) -> dict:
         fleet.close()
 
 
+# ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
+
+
+def _usage_reply(content: Any, prompt_tokens: int, tool_call: Any = None) -> dict:
+    """A host model answer that reports its own prompt tokens (no completion tokens, so total equals prompt)."""
+    reply: dict = {"prompt_tokens": prompt_tokens, "completion_tokens": 0}
+    if tool_call is not None:
+        reply["tool_calls"] = [tool_call]
+    else:
+        reply["content"] = content
+    return reply
+
+
+def _usage_error(error: IshError) -> dict:
+    details = host.wire(error.details) if error.details is not None else {}
+    return {"ok": False, "code": error.code, "total_tokens": details.get("total_tokens") if isinstance(details, dict) else None}
+
+
+def _usage_parent_run(**budget: Any) -> dict:
+    """The parent delegates once to the host subagent `reviewer` (10 prompt tokens), then answers (10); the subagent's function
+    runs the child as its own Agent with the forwarded `delegation` (7). What the child and the parent report."""
+    child: dict = {}
+
+    def child_model(_request: Any, _chunks: Any) -> Any:
+        return _usage_reply("child done", 7)
+
+    def reviewer(args: Any, _cancellation: Any) -> str:
+        agent = Agent(name="reviewer", model_handler=child_model, delegation=host.wire(args["delegation"]))
+        try:
+            result = agent.run(args["prepared_prompt"])
+        except IshError as error:
+            child.update(_usage_error(error))
+            raise
+        child.update({"ok": True, "prompt_tokens": result.prompt_tokens})
+        return result.content
+
+    calls: list[int] = []
+
+    def parent_model(_request: Any, _chunks: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            return _usage_reply(None, 10, {"id": "call_1", "name": "task", "arguments": {"subagent_name": "reviewer", "prompt": "Review"}})
+        return _usage_reply("parent done", 10)
+
+    parent = Agent(model_handler=parent_model, subagents=[Subagent("reviewer", "Reviews", reviewer)], **budget)
+    try:
+        result = parent.run("Review the API")
+    except IshError as error:
+        return {"error_code": error.code, "child": child}
+    return {"content": result.content, "prompt_tokens": result.prompt_tokens, "total_tokens": result.total_tokens, "child": child}
+
+
+def _simple_host_subagent_usage(_test_case: dict) -> dict:
+    """A host subagent's run counts in the delegating run's totals, and the delegating run's budget bounds it."""
+    return {"unbounded": _usage_parent_run(), "bounded": _usage_parent_run(max_total_tokens=15, on_budget_exceeded="raise")}
+
+
+def _usage_counts(counts: Any) -> Any:
+    counts = host.wire(counts)
+    return None if counts is None else {key: counts.get(key) for key in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens")}
+
+
+def _usage_job(job: Any) -> dict:
+    usage = host.wire(job.usage) if job is not None and job.usage is not None else None
+    return {"status": None if job is None else job.status, "result": None if job is None else job.result,
+            "total": None if usage is None else _usage_counts(usage.get("total")),
+            "in_launching_run": None if usage is None else _usage_counts(usage.get("in_launching_run"))}
+
+
+def _simple_fleet_job_usage(test_case: dict) -> dict:
+    """A fleet job whose function runs two nested runs with the job's `delegation` (7, then 5 prompt tokens). Launched by the
+    host outside any run, all of it is the job's own. Launched by a run (its `launch_subagent` tool, from
+    async_fleet.tool_definitions; the run's model is the mock, whose second answer waits `delay_seconds`), the job's first nested
+    run finishes while that run lasts and counts in its totals; the second runs after it returned."""
+    first_done = threading.Event()
+    parent_returned = threading.Event()
+    gate: dict = {"wait": False}
+    carried: dict = {}
+
+    def worker_model(tokens: int) -> Callable:
+        return lambda _request, _chunks: _usage_reply(f"part of {tokens}", tokens)
+
+    def worker(args: Any, _cancellation: Any) -> str:
+        delegation = host.wire(args["delegation"])
+        carried.update({key: delegation.get(key) for key in ("depth", "max_depth", "chain")})
+        Agent(name="worker", model_handler=worker_model(7), delegation=delegation).run(args["prompt"])
+        first_done.set()
+        if gate["wait"]:
+            # the mock holds the launching run's last answer until this signal (case: wait_for_signal)
+            urllib.request.urlopen(f"{os.environ['ISH_CONFORMANCE_MOCK_URL']}/__signal/first_run_done", timeout=10).read()
+        if gate["wait"]:
+            parent_returned.wait(30)
+        Agent(name="worker", model_handler=worker_model(5), delegation=delegation).run(args["prompt"])
+        return "job done"
+
+    outside = Fleet([Subagent("worker", "Works", worker)])
+    try:
+        launched = outside.launch("worker", "work")
+        outside.drain(timeout_seconds=30)
+        listed = outside.list()
+        got = outside.get(launched.job.job_id)
+        outside_form = {**_usage_job(got), "listed_equals_get": host.wire(listed[0]) == host.wire(got)}
+    finally:
+        outside.close()
+
+    first_done.clear()
+    gate["wait"] = True
+    inside = Fleet([Subagent("worker", "Works", worker)])
+    try:
+        tools = host.call("async_fleet.tool_definitions", {"handle": inside._handle()})["tools"]
+        launch = next(tool for tool in tools if tool["name"] == "launch_subagent")
+        model_config = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+        run = host.call("agent.run", {"name": "lead", "max_depth": 2, "user_prompt": _simple_prompt_of(test_case), "model_config": model_config, "tools": [launch]})
+        first_finished_in_run = first_done.is_set()
+        parent_returned.set()
+        inside.drain(timeout_seconds=30)
+        job = inside.list()[0]
+        inside_form = {**_usage_job(job), "parent_prompt_tokens": run.get("prompt_tokens"), "parent_content": run.get("content"),
+                       "first_run_finished_while_parent_ran": first_finished_in_run, "delegation": dict(carried)}
+    finally:
+        parent_returned.set()
+        inside.close()
+    return {"launched_outside_a_run": outside_form, "launched_by_a_run": inside_form}
+
+
+def _simple_stream_attempts(test_case: dict) -> dict:
+    """Agent.stream over the mock (the case's provider), whose first streamed answer fails with a retryable error after one
+    chunk and whose retry answers: the token, reasoning and stream_retry events with their attempt."""
+    model_config = {"provider": test_case.get("provider", "anthropic"), "name": test_case.get("root_model", "claude-3-5-sonnet"),
+                    "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+    events: list[Any] = []
+    content = None
+    stream = Agent(model_config=model_config).stream(_simple_prompt_of(test_case))
+    try:
+        for event in stream:
+            kind = event.event_type
+            data = host.wire(event.data)
+            if kind in ("token", "reasoning"):
+                events.append({"event_type": kind, "data": data, "attempt": event.attempt})
+            elif kind == "stream_retry":
+                events.append({"event_type": kind, "data": {key: data.get(key) for key in ("attempt", "reason", "status")}, "attempt": event.attempt})
+            elif kind == "done":
+                content = data.get("content") if isinstance(data, dict) else None
+    finally:
+        stream.close()
+    return {"events": events, "content": content}
+
+
+def _simple_chunk_refused(_test_case: dict) -> dict:
+    """A host model function keeps its chunk sender and answers; a chunk sent after the run ended is refused with
+    chunk_refused, details {status, reason}."""
+    kept: list[Any] = []
+
+    def model(_request: Any, chunks: Any) -> Any:
+        kept.append(chunks)
+        chunks.send("on time")
+        return {"content": "done"}
+
+    result = Agent(model_handler=model).run("go")
+    try:
+        kept[0].send("too late")
+    except IshError as error:
+        details = host.wire(error.details)
+        return {"content": result.content, "code": error.code,
+                "details": {key: details.get(key) for key in ("status", "reason")} if isinstance(details, dict) else None}
+    return {"content": result.content, "code": None, "details": None}
+
+
+def _simple_pinned_close(_test_case: dict) -> dict:
+    """An explicit close() of a handle a live core object names (a Context the session's agent names) closes it at once,
+    while the session is still open: a raw operation on it fails right after. (A release would wait for the session.)"""
+    directory = tempfile.mkdtemp(prefix="ish-pinned-close-")
+    model_config = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+    store = Persistence(path=os.path.join(directory, "sessions.db"))
+    context = Context()
+    session = Agent(name="conformance-session", model_config=model_config, persistence=store, context=context).start_session()
+    try:
+        handle = context._handle()
+        context.close()
+        try:
+            host.call("context.list", {"handle": handle})
+            after = {"code": None, "error": None}
+        except IshError as error:
+            after = {"code": error.code, "error": error.message}
+    finally:
+        session.close()
+        store.close()
+    return {"context_after_close": after}
+
+
 _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "agent_run_host_overrides": _simple_agent_run_host_overrides,
     "fleet_registered_order": _simple_fleet_registered_order,
@@ -1981,11 +2271,17 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "facade_required_positional": _simple_facade_required_positional,
     "facade_bare_result": _simple_facade_bare_result,
     "mailbox_path": _simple_mailbox_path,
+    "store_warnings": _simple_store_warnings,
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
+    "host_subagent_usage": _simple_host_subagent_usage,
+    "fleet_job_usage": _simple_fleet_job_usage,
+    "stream_attempts": _simple_stream_attempts,
+    "chunk_refused": _simple_chunk_refused,
+    "pinned_close": _simple_pinned_close,
 }
 
 

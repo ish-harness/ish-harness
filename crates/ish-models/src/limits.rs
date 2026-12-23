@@ -45,8 +45,91 @@ pub struct ModelLimits {
     pub vision: bool,
     /// `None` when not vision or the provider documents no usable per-image limits.
     pub images: Option<ImageLimits>,
+    /// How an Anthropic model takes reasoning and tool choice; `None` for other providers.
+    pub anthropic: Option<AnthropicSurface>,
     /// https URLs of the provider documents each figure comes from.
     pub sources: &'static [&'static str],
+}
+
+/// The request shape an Anthropic model takes for a reasoning effort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnthropicThinking {
+    /// `thinking: {"type": "adaptive"}` with `output_config: {"effort": ...}`. `xhigh` says
+    /// whether the model takes the `xhigh` level (Claude 4.7 and later); every adaptive model
+    /// takes `low`, `medium`, `high` and `max`.
+    Adaptive { xhigh: bool },
+    /// `thinking: {"type": "enabled", "budget_tokens": N}` (models without adaptive thinking).
+    Budget,
+}
+
+/// How effort `none` / `off` is sent to an Anthropic model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnthropicThinkingOff {
+    /// Send no `thinking` field: the model thinks only when asked to.
+    Omit,
+    /// `thinking: {"type": "disabled"}`: the model thinks unless told not to.
+    Disabled,
+    /// `thinking: {"type": "between_tools"}`: Claude Sonnet 5.5, which refuses `disabled`.
+    BetweenTools,
+    /// The model always thinks and refuses `disabled`: adaptive thinking at effort `low`, the
+    /// least it can be asked for.
+    LowEffort,
+}
+
+/// What an Anthropic model accepts beyond its limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnthropicSurface {
+    pub thinking: AnthropicThinking,
+    /// Whether `tool_choice` `{"type": "tool"}` / `{"type": "any"}` is accepted. Some models
+    /// return a 400 for it on every request.
+    pub forced_tool_choice: bool,
+    /// How effort `none` / `off` is sent.
+    pub thinking_off: AnthropicThinkingOff,
+    /// Whether a `temperature` other than 1 is accepted while thinking is off (models before
+    /// Claude 4.7). No model accepts one with thinking on, and the models from Claude 4.7 on
+    /// accept none at all.
+    pub temperature_without_thinking: bool,
+}
+
+/// The rule for an Anthropic model name the table does not know: adaptive thinking with every
+/// effort level, no forced tool choice, and no `thinking` field for effort `none` / `off`. Every
+/// model released since adaptive thinking appeared takes it, the ones from Claude 4.7 on reject
+/// `budget_tokens` and take `xhigh`, and the newest reject a forced tool choice and
+/// `"disabled"`, while `auto` and a request without `thinking` work on every model. A model older
+/// than the table (all of them retired on the Claude API) is the only kind this rule gets wrong.
+pub const UNKNOWN_ANTHROPIC: AnthropicSurface = AnthropicSurface {
+    thinking: AnthropicThinking::Adaptive { xhigh: true },
+    forced_tool_choice: false,
+    thinking_off: AnthropicThinkingOff::Omit,
+    temperature_without_thinking: false,
+};
+
+/// The Anthropic surface of `model`: its table entry, else for a Claude 3 name that of the
+/// models without adaptive thinking, else [`UNKNOWN_ANTHROPIC`].
+pub fn anthropic_surface(model: &str) -> AnthropicSurface {
+    lookup(model)
+        .and_then(|entry| entry.anthropic)
+        .unwrap_or_else(|| {
+            if normalize(model).starts_with("claude-3") {
+                BUDGET
+            } else {
+                UNKNOWN_ANTHROPIC
+            }
+        })
+}
+
+/// Whether an Anthropic model accepts `temperature` in a request without thinking. The models
+/// from Claude Opus 4.7 on, and Claude Mythos Preview, accept only 1, with or without thinking;
+/// Claude 4.6 and 4.5 accept 0 to 1 without thinking. A Claude name the table does not have is
+/// read as a current model (only 1) unless it is a Claude 3 name; a name that is not a Claude model's (another vendor's model
+/// behind the Messages protocol) takes the temperature as set.
+pub fn anthropic_takes_temperature(model: &str, temperature: f64) -> bool {
+    if temperature == 1.0 {
+        return true;
+    }
+    let listed = lookup(model).and_then(|entry| entry.anthropic).is_some();
+    let claude = model.to_ascii_lowercase().contains("claude");
+    (!listed && !claude) || anthropic_surface(model).temperature_without_thinking
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +152,9 @@ pub struct ModelLimits {
 const CLAUDE_SRC: &[&str] = &[
     "https://platform.claude.com/docs/en/models/overview",
     "https://platform.claude.com/docs/en/build-with-claude/vision",
+    "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration",
+    "https://platform.claude.com/docs/en/build-with-claude/effort",
+    "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
 ];
 
 const IMAGE_FORMATS_4: &[&str] = &["png", "jpeg", "gif", "webp"];
@@ -98,8 +184,62 @@ const CLAUDE_STD_200K: ImageLimits = ImageLimits {
     max_images_per_request: Some(100),
 };
 
+// Thinking, tool choice and sampling: the thinking configuration page ("Thinking types by model":
+// which models take `"adaptive"`, which `"enabled"` with `budget_tokens`, which think when the
+// field is left out and which accept `"disabled"`), the effort page (`xhigh` on Claude 4.7 and
+// later only), the tool definition page ("Forcing tool use": the models that return a 400 for
+// `tool_choice` `tool` / `any`) and the Messages reference (`temperature` with thinking).
+const fn surface(
+    thinking: AnthropicThinking,
+    forced_tool_choice: bool,
+    thinking_off: AnthropicThinkingOff,
+    temperature_without_thinking: bool,
+) -> AnthropicSurface {
+    AnthropicSurface {
+        thinking,
+        forced_tool_choice,
+        thinking_off,
+        temperature_without_thinking,
+    }
+}
+const ADAPTIVE: AnthropicThinking = AnthropicThinking::Adaptive { xhigh: true };
+const ADAPTIVE_NO_XHIGH: AnthropicThinking = AnthropicThinking::Adaptive { xhigh: false };
+/// Always thinks, refuses `disabled` and a forced tool choice.
+const ALWAYS_THINKS: AnthropicSurface =
+    surface(ADAPTIVE, false, AnthropicThinkingOff::LowEffort, false);
+/// Always thinks and refuses `disabled`; a forced tool choice is accepted.
+const ALWAYS_THINKS_FORCED: AnthropicSurface =
+    surface(ADAPTIVE, true, AnthropicThinkingOff::LowEffort, false);
+/// Claude Mythos Preview: always thinks and refuses `disabled`, no `xhigh`; a forced tool choice
+/// is accepted.
+const ALWAYS_THINKS_NO_XHIGH: AnthropicSurface = surface(
+    ADAPTIVE_NO_XHIGH,
+    true,
+    AnthropicThinkingOff::LowEffort,
+    false,
+);
+/// Claude Sonnet 5.5: thinks unless sent `between_tools`.
+const THINKS_BETWEEN_TOOLS: AnthropicSurface =
+    surface(ADAPTIVE, false, AnthropicThinkingOff::BetweenTools, false);
+/// Thinks unless sent `disabled`.
+const THINKS_BY_DEFAULT: AnthropicSurface =
+    surface(ADAPTIVE, true, AnthropicThinkingOff::Disabled, false);
+/// Claude Opus 4.8 and 4.7: adaptive thinking when asked.
+const THINKS_ON_REQUEST: AnthropicSurface =
+    surface(ADAPTIVE, true, AnthropicThinkingOff::Omit, false);
+/// Claude 4.6: adaptive thinking when asked, no `xhigh`, a free temperature without thinking.
+const CLAUDE_4_6: AnthropicSurface =
+    surface(ADAPTIVE_NO_XHIGH, true, AnthropicThinkingOff::Omit, true);
+/// Models without adaptive thinking: `budget_tokens` when asked.
+const BUDGET: AnthropicSurface = surface(
+    AnthropicThinking::Budget,
+    true,
+    AnthropicThinkingOff::Omit,
+    true,
+);
+
 macro_rules! claude {
-    ($id:expr, $ctx:expr, $out:expr, $img:expr) => {
+    ($id:expr, $ctx:expr, $out:expr, $img:expr, $surface:expr) => {
         ModelLimits {
             provider: "anthropic",
             model: $id,
@@ -108,6 +248,7 @@ macro_rules! claude {
             framing_tokens_per_message: None,
             vision: true,
             images: Some($img),
+            anthropic: Some($surface),
             sources: CLAUDE_SRC,
         }
     };
@@ -144,6 +285,7 @@ macro_rules! openai {
             framing_tokens_per_message: $framing,
             vision: true,
             images: None,
+            anthropic: None,
             sources: $src,
         }
     };
@@ -169,6 +311,7 @@ macro_rules! gemini {
             framing_tokens_per_message: None,
             vision: true,
             images: None,
+            anthropic: None,
             sources: $src,
         }
     };
@@ -176,22 +319,199 @@ macro_rules! gemini {
 
 pub static TABLE: &[ModelLimits] = &[
     // ---- Anthropic: 1M context, 128K output, high-resolution images ----
-    claude!("claude-fable-5-2", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-fable-5-1", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-fable-5", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-opus-5-5", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-opus-5", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-opus-4-8", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-opus-4-7", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-sonnet-5-5", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-sonnet-5", 1_000_000, 128_000, CLAUDE_HIRES),
-    claude!("claude-haiku-5-5", 1_000_000, 128_000, CLAUDE_HIRES),
+    claude!(
+        "claude-fable-5-2",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-mythos-5-2",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-fable-5-1",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-mythos-5-1",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-fable-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS_FORCED
+    ),
+    claude!(
+        "claude-mythos-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS_FORCED
+    ),
+    claude!(
+        "claude-opus-5-6",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-opus-5-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-opus-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_BY_DEFAULT
+    ),
+    claude!(
+        "claude-opus-4-8",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_ON_REQUEST
+    ),
+    claude!(
+        "claude-opus-4-7",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_ON_REQUEST
+    ),
+    claude!(
+        "claude-sonnet-5-6",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        ALWAYS_THINKS
+    ),
+    claude!(
+        "claude-sonnet-5-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_BETWEEN_TOOLS
+    ),
+    claude!(
+        "claude-sonnet-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_BY_DEFAULT
+    ),
+    claude!(
+        "claude-haiku-5-5",
+        1_000_000,
+        128_000,
+        CLAUDE_HIRES,
+        THINKS_BY_DEFAULT
+    ),
     // ---- Anthropic: 1M context, 128K output, standard-resolution images ----
-    claude!("claude-opus-4-6", 1_000_000, 128_000, CLAUDE_STD_1M),
-    claude!("claude-sonnet-4-6", 1_000_000, 128_000, CLAUDE_STD_1M),
+    claude!(
+        "claude-opus-4-6",
+        1_000_000,
+        128_000,
+        CLAUDE_STD_1M,
+        CLAUDE_4_6
+    ),
+    claude!(
+        "claude-sonnet-4-6",
+        1_000_000,
+        128_000,
+        CLAUDE_STD_1M,
+        CLAUDE_4_6
+    ),
     // ---- Anthropic: 200K context, 64K output (dated snapshots covered by prefix) ----
-    claude!("claude-opus-4-5*", 200_000, 64_000, CLAUDE_STD_200K),
-    claude!("claude-haiku-4-5*", 200_000, 64_000, CLAUDE_STD_200K),
+    claude!("claude-opus-4-5*", 200_000, 64_000, CLAUDE_STD_200K, BUDGET),
+    claude!(
+        "claude-haiku-4-5*",
+        200_000,
+        64_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    // ---- Anthropic: Claude Mythos Preview (deprecated). The models overview has no row for it:
+    // the output limit and the thinking surface are from the thinking configuration page, the
+    // effort levels (`max`, no `xhigh`) from the effort page. Its context window and image
+    // limits are not documented, so they stay unknown as for a name the table does not have.
+    ModelLimits {
+        provider: "anthropic",
+        model: "claude-mythos-preview",
+        context_window: None,
+        reply_limit: Some(128_000),
+        framing_tokens_per_message: None,
+        vision: false,
+        images: None,
+        anthropic: Some(ALWAYS_THINKS_NO_XHIGH),
+        sources: &[
+            "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration",
+            "https://platform.claude.com/docs/en/build-with-claude/effort",
+            "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+        ],
+    },
+    // ---- Anthropic: retired on the Claude API, still served by some cloud platforms ----
+    claude!(
+        "claude-sonnet-4-5",
+        200_000,
+        64_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    claude!(
+        "claude-sonnet-4-5-20*",
+        200_000,
+        64_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    claude!("claude-opus-4-1", 200_000, 32_000, CLAUDE_STD_200K, BUDGET),
+    claude!(
+        "claude-opus-4-1-20*",
+        200_000,
+        32_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    claude!("claude-opus-4-0", 200_000, 32_000, CLAUDE_STD_200K, BUDGET),
+    claude!(
+        "claude-opus-4-20*",
+        200_000,
+        32_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    claude!(
+        "claude-sonnet-4-0",
+        200_000,
+        64_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
+    claude!(
+        "claude-sonnet-4-20*",
+        200_000,
+        64_000,
+        CLAUDE_STD_200K,
+        BUDGET
+    ),
     // ---- OpenAI: GPT-6 family (1,050,000 / 128,000, text+image input) ----
     openai!(
         "gpt-6.3-astra",
@@ -394,15 +714,42 @@ pub static TABLE: &[ModelLimits] = &[
     ),
 ];
 
-/// Normalised model name: lowercase, with any `provider/` or `models/` path prefix removed.
-fn normalize(model: &str) -> String {
+/// Normalised model name: lowercase, with any `provider/` or `models/` path prefix removed, and a
+/// cloud platform's spelling of an Anthropic model brought back to the model's own id: Amazon
+/// Bedrock's `[region.]anthropic.<id>-v<N>[:<M>]` and Google Cloud's `<id>@<date>` /
+/// `<id>@default`.
+pub(crate) fn normalize(model: &str) -> String {
     let m = model.trim();
-    let base = m.rsplit('/').next().unwrap_or(m);
-    base.to_ascii_lowercase()
+    let base = m.rsplit('/').next().unwrap_or(m).to_ascii_lowercase();
+    let bedrock = base.strip_prefix("anthropic.").or_else(|| {
+        let (region, rest) = base.split_once(".anthropic.")?;
+        (!region.is_empty() && region.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+            .then_some(rest)
+    });
+    if let Some(id) = bedrock {
+        // `-v1:0`, `-v2`
+        let version = id.rfind("-v").filter(|at| {
+            let digits = id[at + 2..].split(':').collect::<Vec<_>>();
+            digits.len() <= 2
+                && digits
+                    .iter()
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        });
+        return id[..version.unwrap_or(id.len())].to_string();
+    }
+    if let Some((id, version)) = base.split_once('@') {
+        return if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) {
+            format!("{id}-{version}")
+        } else {
+            id.to_string()
+        };
+    }
+    base
 }
 
 /// Longest matching entry wins: an exact match beats any prefix, a longer prefix
-/// beats a shorter one.
+/// beats a shorter one. A name with no entry that ends in a release date (`-YYYYMMDD`) or in
+/// `-latest` takes the entry of the name before it: a dated form of a model is that model.
 pub fn lookup(model: &str) -> Option<&'static ModelLimits> {
     lookup_in(TABLE, model)
 }
@@ -412,6 +759,16 @@ fn lookup_in(table: &'static [ModelLimits], model: &str) -> Option<&'static Mode
     if name.is_empty() {
         return None;
     }
+    find(table, &name).or_else(|| {
+        let undated = name.strip_suffix("-latest").or_else(|| {
+            let (base, date) = name.rsplit_once('-')?;
+            (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit())).then_some(base)
+        })?;
+        find(table, undated)
+    })
+}
+
+fn find(table: &'static [ModelLimits], name: &str) -> Option<&'static ModelLimits> {
     let mut best: Option<(&'static ModelLimits, usize)> = None;
     for entry in table {
         match entry.model.strip_suffix('*') {
@@ -451,6 +808,130 @@ mod tests {
         assert_eq!(e.model, "claude-haiku-4-5*");
         assert_eq!(e.reply_limit, Some(64_000));
         assert_eq!(lookup("gpt-4o-2024-08-06").unwrap().model, "gpt-4o-20*");
+    }
+
+    #[test]
+    fn every_model_the_provider_still_serves_has_a_row() {
+        // the ids of the models overview and the deprecations page that are not retired, and
+        // those retired on the Claude API that a cloud platform still serves
+        for id in [
+            "claude-fable-5-2",
+            "claude-mythos-5-2",
+            "claude-fable-5-1",
+            "claude-mythos-5-1",
+            "claude-fable-5",
+            "claude-mythos-5",
+            "claude-mythos-preview",
+            "claude-opus-5-6",
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-opus-4-5-20251101",
+            "claude-opus-4-5",
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5",
+            "claude-sonnet-4-6",
+            "claude-haiku-5-5",
+            "claude-haiku-4-5-20251001",
+            "claude-haiku-4-5",
+            "claude-opus-4-1-20250805",
+            "claude-opus-4-20250514",
+            "claude-sonnet-4-5-20250929",
+            "claude-sonnet-4-5",
+            "claude-sonnet-4-20250514",
+        ] {
+            let entry = lookup(id).unwrap_or_else(|| panic!("{id} has no row"));
+            assert!(entry.anthropic.is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_cloud_platform_spelling_of_a_model_finds_its_row() {
+        for (name, row) in [
+            // Amazon Bedrock model ids and inference profiles
+            (
+                "anthropic.claude-haiku-4-5-20251001-v1:0",
+                "claude-haiku-4-5*",
+            ),
+            (
+                "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+                "claude-haiku-4-5*",
+            ),
+            (
+                "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                "claude-sonnet-4-5-20*",
+            ),
+            (
+                "eu.anthropic.claude-opus-4-1-20250805-v1:0",
+                "claude-opus-4-1-20*",
+            ),
+            ("us.anthropic.claude-opus-5-5-v1", "claude-opus-5-5"),
+            (
+                "bedrock/us.anthropic.claude-opus-4-8-v1:0",
+                "claude-opus-4-8",
+            ),
+            // Google Cloud writes the date after `@`
+            ("claude-sonnet-4-5@20250929", "claude-sonnet-4-5-20*"),
+            ("claude-opus-4-1@20250805", "claude-opus-4-1-20*"),
+            ("claude-sonnet-4@20250514", "claude-sonnet-4-20*"),
+            ("claude-opus-5-5@default", "claude-opus-5-5"),
+            // a gateway's provider prefix
+            ("anthropic/claude-opus-5-5", "claude-opus-5-5"),
+            ("models/gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
+        ] {
+            assert_eq!(
+                lookup(name)
+                    .unwrap_or_else(|| panic!("{name}: no row"))
+                    .model,
+                row,
+                "{name}"
+            );
+        }
+        // a budget-only model keeps its thinking shape under its cloud name
+        assert_eq!(
+            anthropic_surface("us.anthropic.claude-haiku-4-5-20251001-v1:0").thinking,
+            AnthropicThinking::Budget
+        );
+        // nothing else is cut from a name
+        assert!(lookup("claude-v1").is_none());
+        assert!(lookup("my-model-v2").is_none());
+    }
+
+    #[test]
+    fn a_dated_or_latest_form_of_a_model_takes_the_models_row() {
+        for (name, row) in [
+            ("claude-opus-4-6-20260205", "claude-opus-4-6"),
+            ("claude-sonnet-5-5-20260801", "claude-sonnet-5-5"),
+            ("claude-opus-4-8-latest", "claude-opus-4-8"),
+            (
+                "us.anthropic.claude-opus-4-6-20260205-v1:0",
+                "claude-opus-4-6",
+            ),
+            ("claude-sonnet-4-6@20260115", "claude-sonnet-4-6"),
+            // a row of its own still wins
+            ("claude-opus-4-20250514", "claude-opus-4-20*"),
+            ("claude-opus-4-5-20251101", "claude-opus-4-5*"),
+        ] {
+            assert_eq!(
+                lookup(name)
+                    .unwrap_or_else(|| panic!("{name}: no row"))
+                    .model,
+                row,
+                "{name}"
+            );
+        }
+        // the row decides the request shape: no `xhigh` on Claude Opus 4.6 under a dated name
+        assert_eq!(
+            anthropic_surface("claude-opus-4-6-20260205").thinking,
+            AnthropicThinking::Adaptive { xhigh: false }
+        );
+        // a model without a row has none under a dated name either
+        assert!(lookup("claude-opus-9-20270101").is_none());
+        assert!(lookup("claude-opus-4-6-2026").is_none());
+        assert!(lookup("claude-opus-4-6-preview").is_none());
     }
 
     #[test]

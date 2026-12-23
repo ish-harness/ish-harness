@@ -333,16 +333,27 @@ export const operations = new Operations();
             if t["kind"] == "struct":
                 members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]}
                 route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]}
+                sent = [f["key"] for f in t["fields"] if f.get("null_sent")]
+                unset = [f["key"] for f in t["fields"] if f.get("empty_unset")]
+                secret = [f["key"] for f in t["fields"] if f.get("secret")]
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))} }},\n")
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}' if secret else ''} }},\n")
             elif t["kind"] == "union":
                 fields: dict = {}
+                sent = []
+                plain: dict = {}
                 for variant in t["variants"]:
                     for f in self.T[variant]["fields"]:
                         shape = self.shape_ref(f["type"])
                         if fields.setdefault(f["key"], shape) != shape:
                             raise SystemExit(f"union {name}: the member {f['key']} has two shapes in its variants")
-                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))} }},\n")
+                        if f.get("null_sent") and f["key"] not in sent:
+                            sent.append(f["key"])
+                        if plain.setdefault(f["key"], bool(f.get("empty_unset"))) != bool(f.get("empty_unset")):
+                            raise SystemExit(f"union {name}: the member {f['key']} is plain text in one variant and not in another")
+                unset = [key for key, is_plain in plain.items() if is_plain]
+                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))}"
+                                  + f"{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''} }},\n")
                 unions.append(f"  {json.dumps(name)}: {json.dumps(t['variants'], separators=(',', ':'))},\n")
         ops = []
         for op, o in sorted(self.d["operations"].items()):
@@ -352,7 +363,9 @@ export const operations = new Operations();
                 ops.append(f"  {json.dumps(op)}: [{json.dumps(req)}, {json.dumps(resp)}],\n")
         return (BANNER + "// What each typed member holds, so a null member is read as unset: the SDK never sends one and never reads one.\n\n"
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
-                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref } }\n\n"
+                "// `sent`: the required any-JSON members, always sent (null as JSON null); every other typed member that is null is left out.\n"
+                "// `unset`: the plain text members, not set while they hold the empty string, which is never sent.\n"
+                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[]; secret?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"
@@ -447,7 +460,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "typescript" / "runtime.ts").read_text(encoding="utf-8")
     close_op = description["handle_kinds"]["persistence"]["close"]
-    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"]))
+    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"]))
     return {
         "src/native.ts": native_ts(description, header_text),
         "src/runtime.ts": BANNER + runtime,

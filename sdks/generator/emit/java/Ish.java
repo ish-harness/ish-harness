@@ -34,15 +34,22 @@ final class Ish {
     return CompletableFuture.supplyAsync(work, WORKERS);
   }
 
-  /** An asynchronous call under a cancellation (one made here when the caller gave none): cancelling the returned future cancels it, exactly as `Cancellation.cancel()` does. */
+  /**
+   * An asynchronous call under a Cancellation of its own, cancelled by `cancel` (when given) and by cancelling the returned future: cancelling
+   * the future cancels this call only, never `cancel`, which other calls may share.
+   */
   static <R> CompletableFuture<R> async(Cancellation cancel, Function<Cancellation, R> work) {
-    Cancellation token = cancel == null ? new Cancellation() : cancel;
+    Cancellation token = new Cancellation();
+    Runnable unlink = cancel == null ? () -> {} : cancel.onCancel(token::cancel);
     BridgedFuture<R> bridged = new BridgedFuture<>(token);
-    CompletableFuture.supplyAsync(() -> work.apply(token), WORKERS).whenComplete(bridged::finish);
+    CompletableFuture.supplyAsync(() -> work.apply(token), WORKERS).whenComplete((value, error) -> {
+      unlink.run();
+      bridged.finish(value, error);
+    });
     return bridged;
   }
 
-  /** The future of an asynchronous call: cancelling it cancels the call's Cancellation. */
+  /** The future of an asynchronous call: cancelling it cancels the call's own Cancellation. */
   private static final class BridgedFuture<R> extends CompletableFuture<R> {
     private final Cancellation cancellation;
 
@@ -54,10 +61,12 @@ final class Ish {
       Optional.ofNullable(error).ifPresentOrElse(this::completeExceptionally, () -> complete(value));
     }
 
+    /** Cancels the call only when this cancels the future: a future that already completed leaves its Cancellation alone. */
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-      cancellation.cancel();
-      return super.cancel(mayInterruptIfRunning);
+      boolean cancelled = super.cancel(mayInterruptIfRunning);
+      Optional.of(cancelled).filter(first -> first).ifPresent(first -> cancellation.cancel());
+      return cancelled;
     }
   }
 
@@ -77,10 +86,17 @@ final class Ish {
   }
 
   /** Releases a handle (`handle.close`). */
-  static void closeHandle(String id) {
+  static JsonNode closeHandle(String id) {
     ObjectNode payload = Wire.object();
     payload.put("handle", id);
-    Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+    return Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+  }
+
+  /** Tells Rust the SDK no longer refers to a handle (the finalizer's `%%HANDLE_RELEASE_OPERATION%%`): Rust closes it unless the core still uses it. */
+  static void releaseHandle(String id) {
+    ObjectNode payload = Wire.object();
+    payload.put("handle", id);
+    Wire.readEnvelope(library().call("%%HANDLE_RELEASE_OPERATION%%", Wire.text(payload)));
   }
 
   /** One operation: the request as JSON in, the data of Rust's answer out. */

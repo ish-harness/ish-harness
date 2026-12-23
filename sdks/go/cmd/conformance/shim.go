@@ -265,7 +265,10 @@ func streamAgent(agent ish.Agent, request types.AgentRunRequest, onEvent func(ma
 	if err != nil {
 		return nil, err
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 		onEvent(asMap(plain(event)))
 	}
 	result, resultErr := stream.Result()

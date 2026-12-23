@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 5.0 and accepts 498 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 6.0 and accepts 499 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -101,11 +101,11 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 Include `include/ish.h`. The header is generated from the Rust entry points and their doc comments by `sdks/generator/targets/c_abi.py`; do not edit it by hand.
 
-- `ish_ffi_abi_version()` returns `0x00050000` for ABI 5.0.
+- `ish_ffi_abi_version()` returns `0x00060000` for ABI 6.0.
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
 - `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
 - Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
-- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `agent.request.plan`, which `agent.request.compose` folds in (it now takes the host facts of its `host` member), added `agent.request.layer`, completes a tool callback with the JSON of the tool's value, has Rust mint the staged-tool invocation token, returns run warnings on the run result, and makes the `tool.schema_from_signature` parameter kinds `positional`, `named` and `variadic`; it also removed `permissions.remove`, `events.durable_mailbox.close` and `mcp.transport.close` (`handle.close` closes every kind), made an error envelope's `details` always an object, and added `host.state.require` and `agent.stream.demand`; and, from the features work, changed `mcp.server.register`, `mcp.server.handle` and `mcp.server.serve_stdio` to take the `mcp.server.create` handle instead of descriptor lists, replaced the `connector_query` and `connector_scan` options of `ish_ffi_persistence_open_connector` with `connector_methods`, and added `runner.registers.*, `mcp.server.create`, `mcp.server.configure`, `workflow.graph.*` builder operations, `workflow.condition.build` and `storage.callback.plan`); 5.0 (package 0.2.0) removed `ish_ffi_client_open`, `ish_ffi_client_close`, `ish_ffi_client_is_closed` and `ish_ffi_client_require_open` and the `client_closed` error code (every operation works without a client), the `events.durable_mailbox.open|send|pop|stats` operations (a mailbox created with a `path` is durable), the hash-only `cycle_detector.record` (`cycle_detector.record_event` is now `cycle_detector.record`), `data.blob.purge` (`data.blob.clear` deletes the files), and `permissions.explain_file_tool` (`permissions.check_file_tool` returns the decision), made the members the audit lists required on every call (a missing one is `invalid_argument`), made `ish_ffi_workflow_graph_run` and `workflow.graph.validate` take the graph handle (`graph_handle` / `handle`), derived the side-effect `idempotency_key` in Rust, and renamed `from`/`to` to `source`/`target` (graph edges), `input` to `text` (`model.decide`, `eval.case_id`) and the binary members to `data`, `module`, `stdin`, `stdout` and `stderr`.
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `agent.request.plan`, which `agent.request.compose` folds in (it now takes the host facts of its `host` member), added `agent.request.layer`, completes a tool callback with the JSON of the tool's value, has Rust mint the staged-tool invocation token, returns run warnings on the run result, and makes the `tool.schema_from_signature` parameter kinds `positional`, `named` and `variadic`; it also removed `permissions.remove`, `events.durable_mailbox.close` and `mcp.transport.close` (`handle.close` closes every kind), made an error envelope's `details` always an object, and added `host.state.require` and `agent.stream.demand`; and, from the features work, changed `mcp.server.register`, `mcp.server.handle` and `mcp.server.serve_stdio` to take the `mcp.server.create` handle instead of descriptor lists, replaced the `connector_query` and `connector_scan` options of `ish_ffi_persistence_open_connector` with `connector_methods`, and added `runner.registers.*, `mcp.server.create`, `mcp.server.configure`, `workflow.graph.*` builder operations, `workflow.condition.build` and `storage.callback.plan`); 5.0 (package 0.2.0) removed `ish_ffi_client_open`, `ish_ffi_client_close`, `ish_ffi_client_is_closed` and `ish_ffi_client_require_open` and the `client_closed` error code (every operation works without a client), the `events.durable_mailbox.open|send|pop|stats` operations (a mailbox created with a `path` is durable), the hash-only `cycle_detector.record` (`cycle_detector.record_event` is now `cycle_detector.record`), `data.blob.purge` (`data.blob.clear` deletes the files), and `permissions.explain_file_tool` (`permissions.check_file_tool` returns the decision), made the members the audit lists required on every call (a missing one is `invalid_argument`), made `ish_ffi_workflow_graph_run` and `workflow.graph.validate` take the graph handle (`graph_handle` / `handle`), derived the side-effect `idempotency_key` in Rust, and renamed `from`/`to` to `source`/`target` (graph edges), `input` to `text` (`model.decide`, `eval.case_id`) and the binary members to `data`, `module`, `stdin`, `stdout` and `stderr`; 6.0 (package 0.2.1) removed the entry points `ish_ffi_agent_run_completion` and `ish_ffi_agent_stream_completion` (`ish_ffi_agent_run_completion_v2` and `ish_ffi_agent_stream_completion_v2` are the completion-mode run entries) and the operations `acp.create`, `acp.handle_rpc`, `acp.serve_rpc`, `acp.complete_turn`, `acp.session_status` and `model.supports_temperature`).
 
 ### Calling an operation
 
@@ -151,7 +151,7 @@ The full list is `codes` in [`error-codes.json`](https://github.com/ish-harness/
 
 These rules apply to every function-pointer callback:
 
-- A callback and its `user_data` must remain valid until the call returns.
+- A callback and its `user_data` must remain valid until the call returns. Rust uses neither after that: a cancelled agent run stops waiting for a callback that has not returned (its outcome is recorded), but the call itself returns only once every callback it started has returned and its result was released.
 - Callbacks must not unwind or throw across the native boundary.
 - Callbacks must not re-enter the ISH library.
 - Borrowed strings passed to a callback must be copied before it returns.
@@ -256,7 +256,7 @@ Lifecycle callback requests carry `{event, context, chunk}`. The return status d
 
 Hosts with asynchronous handlers (Node.js, Python asyncio) use the completion-based callback mode instead of blocking function pointers.
 
-1. Start the call with `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion` or `ish_ffi_agent_stream_completion`.
+1. Start the call with `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion_v2` or `ish_ffi_agent_stream_completion_v2`.
 2. Rust hands the host pending requests `{id, name, args}`.
 3. The host answers each one with `ish_ffi_callback_complete`, `ish_ffi_callback_fail` or `ish_ffi_callback_cancel`.
 4. A streaming model request also takes text chunks through `ish_ffi_callback_chunk`.
@@ -270,7 +270,7 @@ See [CALLBACKS.md](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/C
 ### Schemas and validation
 
 - The machine-readable operation inventory (`sdks/c/abi/operations.json`, generated by `python3 sdks/generator/generate.py`) records the current ABI version and accepted operation names.
-- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 498 operations with a request and a response schema each.
+- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 499 operations with a request and a response schema each.
 - A new operation cannot land without its schemas: the checker fails when any manifest operation is missing from the catalog.
 - `abi.validate` asks the Rust validator to check a payload against a published request schema. Ordinary calls keep their existing defaulting behavior.
 - CI checks schema field reads and ensures the catalog uses only validator-supported keywords. Coverage is complete.
@@ -287,11 +287,11 @@ These operations run the `ish-server` control plane (HTTP/SSE API, SQLite contro
 
 | Operation | Request | Response |
 | --- | --- | --- |
-| `control_plane.start` | `{host?, port?, workspace?, database_path?, ui_dir?, admin_api_key?, cors_origin?, rate_limit_enabled?, default_rate_limit?, decisions_rate_limit?, max_body_bytes?, blob_dir?, provider_api_keys?}` | `{handle, host, port, address, url, database_path, workspace, admin_api_key?}` |
+| `control_plane.start` | `{host?, port?, workspace?, database_path?, ui_dir?, admin_api_key?, cors_origin?, rate_limit_enabled?, default_rate_limit?, decisions_rate_limit?, max_body_bytes?, blob_dir?, provider_api_keys?}` | `{handle, host, port, address, url, database_path, workspace, warnings, admin_api_key?}` |
 | `control_plane.status` | `{handle}` | `{handle, host, port, address, url, running, uptime_seconds}` |
 | `control_plane.stop` | `{handle, timeout_ms?}` | `{stopped, drained}` |
 
-- `control_plane.start`: port 0 binds a free port. The admin key (at least 32 characters) defaults to `ISH_ADMIN_API_KEY`; with neither, Rust generates a random 64-character key and returns it as `admin_api_key` (absent when the caller supplied the key).
+- `control_plane.start`: port 0 binds a free port. The admin key (at least 32 characters) defaults to `ISH_ADMIN_API_KEY`; with neither, Rust generates a random 64-character key and returns it as `admin_api_key` (absent when the caller supplied the key). `warnings` lists what could not be done to keep the database and session store files readable by their owner only (`{code, message}` entries with code `store_not_private`); it is empty when nothing went wrong.
 - `control_plane.status`: an unknown or stopped handle fails with code `invalid_argument`.
 - `control_plane.stop`: stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). An unknown or already stopped handle returns `stopped: false`.
 - A library built without the `server` cargo feature (`cargo build -p ish-core --no-default-features --features wasm,native-tls`: the default build minus `server`, which keeps its TLS stack) keeps these operations and fails them with code `feature_disabled`. `--no-default-features` alone also builds, with no TLS stack, for tests that make no HTTPS calls.
@@ -667,7 +667,7 @@ The complete operation name reference is the last section of this page so that t
 
 ## Complete operation name reference
 
-This list contains all 498 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
+This list contains all 499 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
 
 ### a2a
 
@@ -955,6 +955,7 @@ This list contains all 498 operation names currently accepted by the Rust C ABI 
 ### handle
 
 - `handle.close`
+- `handle.release`
 
 ### host
 

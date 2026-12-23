@@ -136,7 +136,11 @@ func approvalDetails(err error) any {
 	if details.Action != nil {
 		action = map[string]any{"name": details.Action.Name, "id": details.Action.ID, "arguments": plain(details.Action.Arguments)}
 	}
-	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotID != nil && *details.SnapshotID != "", "action": action}
+	var spent any
+	if details.Spent != nil {
+		spent = map[string]any{"turns": details.Spent.Turns, "tool_calls": details.Spent.ToolCalls}
+	}
+	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotID != nil && *details.SnapshotID != "", "action": action, "spent": spent}
 }
 
 // hostToolApproval: a host tool raises the SDK's ApprovalRequired error with details {reason: "needs sign-off"}; the typed
@@ -337,7 +341,43 @@ func hostFailureCodes() any {
 		envelope := a_envelope(a_runAgent(context.Background(), request, handlers, false))
 		results[name] = map[string]any{"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"])}
 	}
+	// the host's model reports a code with details: the run's error is the SDK's type of that code, with typed details
+	for code, details := range map[string]map[string]any{
+		"auth_required": {"variables": []any{"OPENAI_API_KEY", "AZURE_AI_KEY"}},
+		"interrupted":   {"stop_reason": "interrupted"},
+		"job_not_ended": {"job_id": "job-7"},
+	} {
+		failure := func() error { return iserrors.NewError("host refused", codeOf(code), details, nil) }
+		probe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "", failure() })
+		request, handlers, err := probe.handlers(toolRequest("lookup"))
+		if err != nil {
+			return map[string]any{"error": err.Error()}
+		}
+		handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, failure() })
+		data, raised := a_runAgent(context.Background(), request, handlers, false)
+		envelope := a_envelope(data, raised)
+		results[code] = map[string]any{
+			"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"]), "typed_details": typedFailureDetails(raised),
+		}
+	}
 	return results
+}
+
+// typedFailureDetails reads the documented member of an auth_required, interrupted or job_not_ended error from the typed
+// details of its own Go type; nil for any other error.
+func typedFailureDetails(err error) any {
+	var auth *iserrors.AuthRequiredError
+	var interrupted *iserrors.InterruptedError
+	var job *iserrors.JobNotEndedError
+	switch {
+	case errors.As(err, &auth) && auth.Details != nil:
+		return map[string]any{"variables": auth.Details.Variables}
+	case errors.As(err, &interrupted) && interrupted.Details != nil && interrupted.Details.StopReason != nil:
+		return map[string]any{"stop_reason": *interrupted.Details.StopReason}
+	case errors.As(err, &job) && job.Details != nil:
+		return map[string]any{"job_id": job.Details.JobID}
+	}
+	return nil
 }
 
 // workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval. Rust runs both

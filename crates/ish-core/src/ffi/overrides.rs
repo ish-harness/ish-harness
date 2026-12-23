@@ -188,6 +188,53 @@ mod operation_tests {
         }
     }
 
+    /// Opening a store answers what could not be done to keep its files private: here the database is a
+    /// link, whose target ish leaves as it is.
+    #[test]
+    fn a_store_that_is_not_private_says_so_in_its_open_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        for (operation, member) in [
+            ("persistence.create", "path"),
+            ("persistence.resolve", "path"),
+            ("events.mailbox.create", "path"),
+            ("async_jobs.create", "db_path"),
+        ] {
+            let private = invoke(operation, json!({member: path("private.db")}));
+            assert_eq!(private["data"]["warnings"], json!([]), "{private}");
+            close(&private["data"]["handle"]);
+            let in_memory = invoke(operation, json!({}));
+            assert_eq!(in_memory["data"]["warnings"], json!([]), "{in_memory}");
+            close(&in_memory["data"]["handle"]);
+            #[cfg(unix)]
+            {
+                let target = dir.path().join(format!("{operation}.target"));
+                std::fs::write(&target, b"").unwrap();
+                let link = path(&format!("{operation}.link"));
+                std::os::unix::fs::symlink(&target, &link).unwrap();
+                let linked = invoke(operation, json!({member: link}));
+                let warnings = linked["data"]["warnings"].as_array().unwrap();
+                assert_eq!(warnings.len(), 1, "{linked}");
+                assert_eq!(warnings[0]["code"], "store_not_private");
+                assert!(
+                    warnings[0]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("not a regular file"),
+                    "{linked}"
+                );
+                if operation == "persistence.create" {
+                    let reused = invoke(
+                        "persistence.resolve",
+                        json!({"handle": linked["data"]["handle"]}),
+                    );
+                    assert_eq!(reused["data"]["warnings"], linked["data"]["warnings"]);
+                }
+                close(&linked["data"]["handle"]);
+            }
+        }
+    }
+
     #[test]
     fn sqlite_settings_reach_the_persistence_job_and_mailbox_stores() {
         let dir = tempfile::tempdir().unwrap();

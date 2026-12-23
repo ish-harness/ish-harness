@@ -221,9 +221,13 @@ func simpleBaseRun(testCase map[string]any, model any) (map[string]any, error) {
 	if err := simpleWriteSkills(testCase); err != nil {
 		return nil, err
 	}
-	agent, _, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
+	agent, held, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
 	if err != nil {
 		return nil, err
+	}
+	if held != nil {
+		// The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+		defer held.Close()
 	}
 	response, err := agent.Run(simplePrompt(testCase))
 	if err != nil {
@@ -279,11 +283,17 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"facade_required_positional": simpleFacadeRequiredPositional,
 	"facade_bare_result":         simpleFacadeBareResult,
 	"mailbox_path":               simpleMailboxPath,
+	"store_warnings":             simpleStoreWarnings,
 	"side_effect_idempotency":    simpleSideEffectIdempotency,
 	"workflow_run_graph":         simpleWorkflowRunGraph,
 	"optional_function_option":   simpleOptionalFunctionOption,
 	"first_use_error":            simpleFirstUseError,
 	"filled_members":             simpleFilledMembers,
+	"host_subagent_usage":        simpleHostSubagentUsage,
+	"fleet_job_usage":            simpleFleetJobUsage,
+	"stream_attempts":            simpleStreamAttempts,
+	"chunk_refused":              simpleChunkRefused,
+	"pinned_close":               simplePinnedClose,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------
@@ -447,7 +457,10 @@ func simpleAgentStreamDefinition(_ *IshClient, testCase map[string]any) (map[str
 		return nil, err
 	}
 	events := []any{}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 		events = append(events, event.EventType)
 	}
 	response, err := stream.Result()
@@ -503,6 +516,8 @@ func simpleAgentBorrowsContext(_ *IshClient, testCase map[string]any) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	// The case's own reference to the context ends with the call; the run only borrowed it.
+	defer held.Close()
 	if _, err := agent.Run(simplePrompt(testCase)); err != nil {
 		return nil, err
 	}
@@ -765,6 +780,49 @@ func simplePayloadOf(message *types.MailboxMessage) any {
 	return value
 }
 
+// simpleStoreWarnings is the store_warnings probe: the codes Warnings() answers on each class that opens a store file, for
+// a file ish made private and for one it could not (a link, whose target ish leaves as it is).
+func simpleStoreWarnings(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	folder := simpleStorage(testCase)
+	codes := func(warnings []types.Warning, err error) ([]any, error) {
+		found := []any{}
+		for _, warning := range warnings {
+			found = append(found, warning.Code)
+		}
+		return found, err
+	}
+	results := map[string]any{}
+	for key, name := range map[string]string{"persistence_private": "private.db", "persistence": "persistence.db"} {
+		store, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, name)})
+		if err != nil {
+			return nil, err
+		}
+		defer store.Close()
+		if results[key], err = codes(store.Warnings()); err != nil {
+			return nil, err
+		}
+	}
+	mailbox, err := ish.NewMailbox(ish.MailboxOptions{Path: new(filepath.Join(folder, "mailbox.db"))})
+	if err != nil {
+		return nil, err
+	}
+	defer mailbox.Close()
+	if results["mailbox"], err = codes(mailbox.Warnings()); err != nil {
+		return nil, err
+	}
+	server, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{
+		Port: 0, Workspace: folder, DatabasePath: new("control.sqlite3"), AdminApiKey: "conformance-admin-key-0123456789abcdef",
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer server.Close()
+	if results["control_plane"], err = codes(server.Warnings()); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
 func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	directory := simpleStorage(testCase)
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -992,8 +1050,10 @@ func simpleStreamResultEarly(_ *IshClient, testCase map[string]any) (map[string]
 		return nil, err
 	}
 	_, afterFirstErr := stream.Result()
-	for range stream.Events() {
-		// drain to the end
+	for _, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 	}
 	done, err := stream.Result()
 	if err != nil {

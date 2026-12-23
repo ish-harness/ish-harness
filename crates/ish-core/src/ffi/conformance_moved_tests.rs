@@ -363,3 +363,52 @@ fn typed_forms_of_the_reshaped_case_steps_keep_their_errors() {
         "Key 'gone' not found in context store"
     );
 }
+
+#[test]
+fn a_failed_decision_carries_its_billed_usage_in_the_error_details() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = runtime.block_on(ish_testkit::stub_server::StubServer::start(vec![
+        ish_testkit::stub_server::Reply::json(
+            200,
+            &json!({"content":[],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}),
+        ),
+    ]));
+    let envelope = call(
+        "model.decide",
+        json!({"provider": "anthropic", "model": "claude-haiku-4-5",
+               "base_url": format!("{}/v1", server.url()), "api_key": "conformance-test-key",
+               "text": "Ticket 418 is open.",
+               "questions": [{"type": "predicate", "name": "is_open", "instructions": "Open?"}]}),
+    );
+    assert_eq!(envelope["ok"], false, "{envelope}");
+    assert_eq!(envelope["code"], "unclassified_error", "{envelope}");
+    assert_eq!(
+        envelope["details"],
+        json!({"input_tokens": 10, "output_tokens": 5}),
+        "{envelope}"
+    );
+}
+
+/// Core and the standalone server give the same envelope for a refused decision.
+#[cfg(feature = "server")]
+#[test]
+fn a_refused_decision_has_the_same_envelope_in_both_hosts() {
+    use ish_server::CoreHost;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let refused = || ish_testkit::stub_server::Reply::text(401, "no");
+    let server = runtime.block_on(ish_testkit::stub_server::StubServer::start(vec![
+        refused(),
+        refused(),
+    ]));
+    let request = json!({"provider": "anthropic", "model": "claude-haiku-4-5",
+        "base_url": format!("{}/v1", server.url()), "api_key": "conformance-test-key",
+        "text": "t", "questions": [{"type": "predicate", "name": "q", "instructions": "?"}]});
+    let core = call("model.decide", request.clone());
+    let standalone: Value = serde_json::from_slice(
+        &ish_server::StandaloneCoreHost
+            .invoke("model.decide", request.to_string().as_bytes())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(core, standalone);
+}

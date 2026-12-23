@@ -22,8 +22,21 @@ const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJ
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 
-function encodeReplacer(_key: string, value: unknown): unknown {
-  return typeof value === "bigint" ? rawJSON(value.toString()) : typeof value === "number" && !Number.isFinite(value) ? NON_FINITE[String(value)] : value;
+/** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
+ * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
+function encodeRaw(raw: unknown, value: unknown): unknown {
+  if (raw instanceof Uint8Array) return encodeBytes(raw);
+  if (raw instanceof Date) throw hostError("encode_failed", {});
+  return value;
+}
+
+/** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its mark (`bareTokens`). */
+function encodeNumber(written: unknown): unknown {
+  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
+}
+
+function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
+  return encodeNumber(encodeRaw(this[key], value));
 }
 
 function bareTokens(text: string): string {
@@ -39,32 +52,35 @@ export function encode(value: unknown): string {
   }
 }
 
-// Rust decides what every JSON number literal is (`ish_ffi_union_variant("JsonNumber", literal)`):
-// - Integer53: exact in IEEE-754 double -> native number
+// Rust decides what every JSON number literal is (`ish_ffi_union_variant("JsonNumbers", [literals])`), in one answer for all the numbers
+// of a text:
+// - Integer53: exact in IEEE-754 double -> the native number the parser read
 // - Integer64: fits in signed 64-bit integer (beyond 2^53 - 1) -> bigint (TS has no native i64; observable value is exact)
 // - WideInteger: integer beyond signed 64-bit -> bigint
-// - Float: fraction or exponent -> native number
-const EXACT_NUMBER_KINDS: Record<string, (value: unknown, source: string) => unknown> = {
-  Integer53: (value) => value,
-  Integer64: (_value, source) => BigInt(source),
-  WideInteger: (_value, source) => BigInt(source),
-  Float: (value) => value,
-};
+// - Float: fraction or exponent -> the native number the parser read
+// The table holds the kinds whose value is not the number the parser read.
+const EXACT_NUMBER_KINDS: Record<string, (source: string) => unknown> = { Integer64: BigInt, WideInteger: BigInt };
 
-function decodeExact(_key: string, value: unknown, context: { source: string }): unknown {
-  const answer = openEnvelope(loadNative().ish_ffi_union_variant("JsonNumber", context.source) as string | null) as { variant: string };
-  const map = EXACT_NUMBER_KINDS[answer.variant];
-  return map ? map(value, context.source) : value;
+type NumberReviver = (value: number, source: string) => unknown;
+
+/** Parses JSON text, every number literal through `number` (a string, a boolean and a null are what the parser read). */
+function parseNumbers(text: string, number: NumberReviver): unknown {
+  return JSON.parse(text, ((_key: string, value: unknown, context: { source: string }) => (typeof value === "number" ? number(value, context.source) : value)) as never);
 }
 
-// The reviver asks Rust about the numbers only: a string, a boolean and a null are what the parser read.
-function decodeNumbers(key: string, value: unknown, context: { source: string }): unknown {
-  return value !== null && typeof value === "number" ? decodeExact(key, value, context) : value;
+/** The kind Rust names for each number literal, in the order given: one native call for all of them. */
+function numberKinds(sources: string[]): string[] {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("JsonNumbers", `[${sources.join(",")}]`) as string | null) as { kinds: string[] }).kinds;
 }
 
-/** Parses JSON text; an integer beyond 2^53 is an exact bigint. */
+/** Parses JSON text; an integer beyond 2^53 is an exact bigint. Rust is asked once, about all the numbers of the text (not at all for a
+ * text without a number); the text is read again only when one of them is not the number the parser read. */
 function parseJson(text: string): unknown {
-  return JSON.parse(text, decodeNumbers as never);
+  const sources: string[] = [];
+  const read = parseNumbers(text, (value, source) => (sources.push(source), value));
+  const exact = (sources.length > 0 ? numberKinds(sources) : []).map((kind) => EXACT_NUMBER_KINDS[kind]);
+  let index = 0;
+  return exact.some(Boolean) ? parseNumbers(text, (value, source) => exact[index++]?.(source) ?? value) : read;
 }
 
 /** Parses JSON; an integer beyond 2^53 is an exact bigint. */
@@ -97,18 +113,60 @@ function encodeBytes(value: unknown): unknown {
 }
 
 /** The encoder of each scalar kind of the shape table; a kind with no entry is written as it is. */
-const ENCODE_SCALARS: { [kind: string]: (value: unknown) => unknown } = { y: encodeBytes };
+const ENCODE_SCALARS: { [kind: string]: (value: unknown, floats: TypedFloat[]) => unknown } = { y: encodeBytes, n: encodeFloat };
+
+/** A typed float member on its way out: `written` is what JSON.stringify writes for it, the number itself until Rust has named the kind of its
+ * literal (`writeFloats`). */
+type TypedFloat = { value: number; written: unknown; toJSON: () => unknown };
+
+/** A typed float member: a number is noted in `floats`, to be written as Rust says (`writeFloats`); any other value goes as it is. */
+function encodeFloat(value: unknown, floats: TypedFloat[]): unknown {
+  return typeof value === "number" ? notedFloat(value, floats) : value;
+}
+
+function notedFloat(value: number, floats: TypedFloat[]): TypedFloat {
+  const float: TypedFloat = { value, written: value, toJSON: () => float.written };
+  floats.push(float);
+  return float;
+}
 
 function asItIs(value: unknown): unknown {
   return value;
 }
 
-export function encodeShape(value: unknown, ref: Ref): unknown {
-  return typeof ref === "object" ? encodeWalk(value, ref) : (ENCODE_SCALARS[ref] ?? asItIs)(value);
+/** A typed float whose literal is an integer keeps its fraction part (150.0), as every SDK writes a float, so Rust reads a float. */
+function wholeFloat(value: number): unknown {
+  return rawJSON(`${value}.0`);
 }
 
-function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>): unknown {
-  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never) : value;
+/** How a typed float is written, by the kind Rust names for its literal (`ish_ffi_union_variant("JsonNumbers", ..)`). */
+const FLOAT_WRITERS: Record<string, (value: number) => unknown> = { Integer53: wholeFloat, Integer64: wholeFloat, WideInteger: wholeFloat, Float: asItIs };
+
+/** Rust names the kind of every typed float of a value in one answer (it is not asked for a value without one) and refuses a non-finite one
+ * itself; each float is then written by its kind. */
+function writeFloats(floats: TypedFloat[]): void {
+  if (floats.length === 0) return;
+  numberKinds(floats.map((float) => String(float.value))).forEach((kind, index) => {
+    floats[index]!.written = FLOAT_WRITERS[kind]!(floats[index]!.value);
+  });
+}
+
+/** `value` as a value of the generated type `ref` is sent (shapes.ts). */
+export function encodeShape(value: unknown, ref: Ref): unknown {
+  const floats: TypedFloat[] = [];
+  const out = encodeTyped(value, ref, floats);
+  writeFloats(floats);
+  return out;
+}
+
+function encodeTyped(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
+  return typeof ref === "object" ? encodeWalk(value, ref, floats) : (ENCODE_SCALARS[ref] ?? asItIs)(value, floats);
+}
+
+type EncodeWalk = (value: never, of: never, floats: TypedFloat[]) => unknown;
+
+function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>, floats: TypedFloat[]): unknown {
+  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as EncodeWalk)(value as never, ref[1] as never, floats) : value;
 }
 
 /** The members a `keep` type did not know when it was decoded, written back as they were. A `send` type's `extra` is a member like the
@@ -124,19 +182,31 @@ function nullsOf(value: JsonObject): Set<string> | undefined {
   return (value as { [NULLS]?: Set<string> })[NULLS];
 }
 
-function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref): void {
-  if (item !== null && item !== undefined) out[key] = encodeShape(item, ref);
+function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref, floats: TypedFloat[]): void {
+  if (item !== null && item !== undefined) out[key] = encodeTyped(item, ref, floats);
 }
 
-function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  if (key in shape.fields) encodeKnownField(out, key, item, shape.fields[key]!);
+/** A plain text member (`unset`) is not set while it holds the empty string. */
+function setText(item: unknown, key: string, shape: StructShape): unknown {
+  return item === "" && shape.unset?.includes(key) ? undefined : item;
+}
+
+/** A declared member: null or undefined is left out, except for a required any-JSON member (`sent`), which goes as JSON null; a plain
+ * text member given as the empty string is left out too (`setText`). */
+function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
+  if (item == null && shape.sent?.includes(key)) out[key] = null;
+  else encodeKnownField(out, key, setText(item, key, shape), shape.fields[key]!, floats);
+}
+
+function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
+  if (key in shape.fields) encodeDeclaredField(out, key, item, shape, floats);
   else out[key] = item;
 }
 
-function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
+function encodeStructFields(value: JsonObject, shape: StructShape, floats: TypedFloat[]): JsonObject {
   const out = encodeExtra(value, shape);
-  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
-  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!);
+  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape, floats);
+  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!, floats);
   return encodeNulls(out, value, shape);
 }
 
@@ -146,23 +216,30 @@ function encodeNulls(out: JsonObject, value: JsonObject, shape: StructShape): Js
   return out;
 }
 
-function encodeStruct(value: JsonObject, name: string): JsonObject {
-  return encodeStructFields(value, SHAPES[name]!);
+function encodeStruct(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
+  return encodeStructFields(value, SHAPES[name]!, floats);
 }
 
-function encodeUnion(value: JsonObject, name: string): JsonObject {
-  return encodeStructFields(value, UNION_SHAPES[name]!);
+function encodeUnion(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
+  return encodeStructFields(value, UNION_SHAPES[name]!, floats);
 }
 
-function encodeList(value: unknown[], of: Ref): unknown[] {
-  return Array.isArray(value) ? value.map((item) => encodeShape(item, of)) : value;
+function encodeList(value: unknown[], of: Ref, floats: TypedFloat[]): unknown[] {
+  return Array.isArray(value) ? value.map((item) => encodeTyped(item, of, floats)) : value;
 }
 
-function encodeMap(value: JsonObject, of: Ref): JsonObject {
-  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeShape(item, of)])) : value;
+function encodeMap(value: JsonObject, of: Ref, floats: TypedFloat[]): JsonObject {
+  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeTyped(item, of, floats)])) : value;
 }
 
 const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encodeMap };
+
+/** The bytes of a base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text is
+ * refused with decode_failed, as every SDK refuses it. */
+function decodeBytes(text: string): Uint8Array {
+  const bytes = Buffer.from(text, "base64");
+  return bytes.toString("base64") === text ? new Uint8Array(bytes) : decodeError();
+}
 
 function decodeScalar(value: unknown, kind: string): unknown {
   const table: Record<string, (v: unknown) => unknown> = {
@@ -171,7 +248,7 @@ function decodeScalar(value: unknown, kind: string): unknown {
     b: (v) => (typeof v === "boolean" ? v : decodeError()),
     i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
     n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
-    y: (v) => (typeof v === "string" ? new Uint8Array(Buffer.from(v, "base64")) : decodeError()),
+    y: (v) => (typeof v === "string" ? decodeBytes(v) : decodeError()),
   };
   return table[kind]!(value);
 }
@@ -251,13 +328,50 @@ function decodeAttachExtra(out: JsonObject, extra: JsonObject, shape: StructShap
   return out;
 }
 
+/** The hook `util.inspect` (and so `console.log`) asks for a value's text. */
+export const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom") as never;
+
+/** A secret member as debug text shows it (runtime.json debug_text): names, never values. */
+function redacted(value: unknown): unknown {
+  return value === undefined || value === null || value === "" ? value : redactedSet(value);
+}
+
+function redactedSet(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactedItem);
+  return codecIsRecord(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, "<redacted>"])) : "<redacted>";
+}
+
+/** The only objects in a secret list are name-value pairs: the name is shown. */
+function redactedItem(item: unknown): unknown {
+  return codecIsRecord(item) ? { name: item["name"], value: "<redacted>" } : redacted(item);
+}
+
+/** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
+export function shown(value: object, secret: readonly string[]): object {
+  const members = Object.entries(value).map(([key, item]) => [key, shownMember(key, item, secret)]);
+  const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
+  Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
+  return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
+}
+
+function shownMember(key: string, item: unknown, secret: readonly string[]): unknown {
+  if (key === "m") return shown(item as object, secret);
+  return secret.includes(key) ? redacted(item) : item;
+}
+
+/** Gives a decoded value its redacted `util.inspect` text; the hook is not enumerable, so it is never serialised or compared. */
+function attachShown(out: JsonObject, secret: string[] | undefined): JsonObject {
+  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret), enumerable: false, configurable: true });
+  return out;
+}
+
 function decodeStruct(value: unknown, name: string): JsonObject {
   if (!codecIsRecord(value)) decodeError();
   const shape = SHAPES[name]!;
   const out: JsonObject = {};
   const extra: JsonObject = {};
   for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
-  return decodeAttachExtra(out, extra, shape);
+  return attachShown(decodeAttachExtra(out, extra, shape), shape.secret);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -295,11 +409,24 @@ export function openEnvelope(text: string | null, session?: Session): unknown {
   return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseJson, session === undefined ? undefined : (details) => session.causeOf(details));
 }
 
-/** A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives everything else. */
+/** The name of a failure's type: Rust's error class, the host's error name, or what JavaScript calls the thrown value. */
+function typeName(error: unknown): string {
+  if (error instanceof IshError) return error.type;
+  return error instanceof Error ? error.name : typeof error;
+}
+
+/**
+ * A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives
+ * everything else. An error whose own text cannot be read (its message or its conversion to text throws) is reported by its type: the
+ * request is always answered.
+ */
 export function report(error: unknown): string {
-  const known = error instanceof IshError ? error : undefined;
-  const type = known !== undefined ? known.type : error instanceof Error ? error.name : typeof error;
-  return encode({ type, message: messageOf(error), code: known?.code, details: known?.details });
+  try {
+    const known = error instanceof IshError ? error : undefined;
+    return encode({ type: typeName(error), message: messageOf(error), code: known?.code, details: known?.details });
+  } catch {
+    return encode({ type: "HostError", message: typeof error });
+  }
 }
 
 /** Rust's answer for the JSON `value` under `unionName` (`ish_ffi_union_variant`): the variant it belongs to and what the union adds. */
@@ -442,7 +569,7 @@ export class Session {
   readonly id: number;
   readonly pending = new Map<string, Cancellation>();
   /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
-  private raised: string[] = [];
+  private raised = new Set<string>();
   done: ((text: string) => void) | undefined;
   onClosed: (() => void) | undefined;
   /** The Rust token the call runs under (0: none); the Cancellation of each of its requests reads it too. */
@@ -450,6 +577,11 @@ export class Session {
 
   constructor(readonly core: Core, readonly routes: Map<string, Route>, readonly fallback: Route | undefined, readonly closed: string[]) {
     this.id = core.host.nextId();
+  }
+
+  /** Whether Rust can send this session a request. */
+  serves(): boolean {
+    return this.routes.size > 0 || this.fallback !== undefined;
   }
 
   /** Starts one request: its cancellation primitive and the route's answer. */
@@ -462,12 +594,20 @@ export class Session {
 
   /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
   causeOf(details: JsonObject): unknown {
-    return this.core.host.failures.get(String(details.callback_id));
+    const cause = this.core.host.failures.get(String(details.callback_id));
+    this.drop(details.callback_id as Id);
+    return cause;
   }
 
   keep(id: Id, error: unknown): void {
     this.core.host.failures.set(String(id), error);
-    this.raised.push(String(id));
+    this.raised.add(String(id));
+  }
+
+  /** Forgets the failure of one request: the one error that names it took it, or Rust said that none will. */
+  drop(id: Id): void {
+    this.core.host.failures.delete(String(id));
+    this.raised.delete(String(id));
   }
 
   /** Ends a request: forgets its Cancellation and releases that Cancellation's Rust token. */
@@ -480,7 +620,7 @@ export class Session {
   /** Forgets the failures this session raised (its call ended, or it was released). */
   forget(): void {
     this.raised.forEach((key) => this.core.host.failures.delete(key));
-    this.raised = [];
+    this.raised.clear();
   }
 }
 
@@ -490,6 +630,9 @@ export class Host {
   /** The host errors of failed callbacks by callback id, until the call that served them ends. */
   readonly failures = new Map<string, unknown>();
   readonly trampoline: unknown;
+  /** The sessions routed to the shared pump now. */
+  private readonly routed = new Set<Session>();
+  private shared: unknown;
   private counter = 1;
   private waiting = 0;
   private port: MessagePort | undefined;
@@ -498,8 +641,45 @@ export class Host {
     this.trampoline = registerCallback("ish_completion_callback", (id: Id, name: string, args: string, user: number) => this.notify(id, name, args, user));
   }
 
+  /** Whether a session is routed: a blocking call then runs on a Rust thread and serves it. */
+  routing(): boolean {
+    return this.routed.size > 0;
+  }
+
   nextId(): number {
     return this.counter++;
+  }
+
+  /**
+   * The pump of the routed sessions. Node serves callbacks on one thread only while it is free, so a session's notifications queue
+   * here: a blocked thread takes them with those of its own pump, and Rust tells a free one through the trampoline.
+   */
+  pump(): unknown {
+    if (this.shared === undefined) {
+      this.shared = this.native.ish_ffi_pump_create();
+      this.native.ish_ffi_pump_watch(this.shared, this.trampoline, 0);
+      // The environment that ends (a worker thread) releases its pump, and Rust the thread that watches it.
+      process.once("exit", () => this.native.ish_ffi_pump_release(this.shared));
+    }
+    return this.shared;
+  }
+
+  route(session: Session): void {
+    this.native.ish_ffi_pump_route(this.pump(), this.trampoline, session.id);
+    this.routed.add(session);
+  }
+
+  unroute(session: Session): void {
+    this.routed.delete(session) && this.native.ish_ffi_pump_route(0, this.trampoline, session.id);
+  }
+
+  /** Takes what the routed sessions sent while this thread was free. */
+  private drain(): void {
+    const next = (): string | null => this.native.ish_ffi_pump_next(0, this.shared) as string | null;
+    for (let text = next(); text !== null; text = next()) {
+      const item = decode(text) as Item;
+      this.notify(item.id as Id, item.name as string, item.args as string, item.session as number);
+    }
   }
 
   /** Keeps the event loop alive while a started call is pending. */
@@ -509,16 +689,25 @@ export class Host {
     this.waiting > 0 ? this.port.ref() : this.port.unref();
   }
 
-  /** The notifier Rust calls from its own threads: it never blocks and never throws. */
+  /**
+   * The notifier Rust calls from its own threads: it never blocks and never throws. A notice runs on a later turn of the event loop,
+   * so the user code it triggers (on-cancel callbacks, a closed hook) never holds up Rust's notifying thread.
+   */
   notify(id: Id, name: string, args: string, user: number): void {
     try {
+      if (name === "__ish_pump") return void setImmediate(() => this.drain());
       const session = this.sessions.get(user);
       if (session === undefined) return;
-      if (String(id) === "0") this.notice(session, name, args);
-      else void serve(this, session, id, name, args);
+      this.deliver(session, id, name, args);
     } catch {
       // Never unwind into native koffi trampoline
     }
+  }
+
+  /** One notification of a session: a notice (id 0) runs on a later turn of the event loop, a request is served. */
+  private deliver(session: Session, id: Id, name: string, args: string): void {
+    if (String(id) === "0") setImmediate(() => this.notice(session, name, args));
+    else void serve(this, session, id, name, args);
   }
 
   /** The reserved notices (id 0): none of them runs a handler. */
@@ -532,6 +721,7 @@ export class Host {
 
   /** Ends a retained session: it is released and its closed hook runs. */
   release(session: Session): void {
+    this.unroute(session);
     this.sessions.delete(session.id);
     session.forget();
     session.onClosed?.();
@@ -541,9 +731,14 @@ export class Host {
     this.native.ish_ffi_callback_complete(id, encode(value ?? null));
   }
 
+  /**
+   * Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while
+   * Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already
+   * ended) drops it.
+   */
   fail(session: Session, id: Id, error: unknown): void {
     session.keep(id, error);
-    this.native.ish_ffi_callback_fail(id, report(error));
+    if ((this.native.ish_ffi_callback_fail(id, report(error)) as number) !== 0) session.drop(id);
   }
 }
 
@@ -603,34 +798,31 @@ function serveInline(host: Host, session: Session, id: Id, name: string, argsTex
 export class Core {
   readonly host: Host;
   readonly native: Native;
-  /** The retained sessions (storage connector, fleet, HTTP server) by the handle they serve. */
-  readonly retained = new Map<string, Session>();
 
   constructor() {
     this.host = hostFor();
     this.native = this.host.native;
   }
 
-  /** A blocking operation: a plain native call, or a pump when the request names a handle a retained session serves. */
+  /**
+   * A blocking operation: a plain native call when no session of the process can ask this thread for anything while it blocks;
+   * otherwise a pump, which serves the call's callbacks and those of every routed session on this thread. Node runs the host on one
+   * thread, and an operation may reach a routed session (a storage connector, a fleet, an HTTP server, a run on the event loop) through
+   * any object, not only through a handle its request names.
+   */
   call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
     const payload = encode(request);
-    const routed = this.retainedFor(request);
-    return routed === undefined && cancellation === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, routed), cancellation, causeSession);
+    const plain = !this.host.routing() && cancellation === undefined;
+    return plain ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload), cancellation, causeSession);
   }
 
   /** An asynchronous operation: the call runs on a Rust thread and the event loop stays free. */
   callAsync(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): Promise<unknown> {
-    return this.runAsync(this.operationCall(operation, encode(request), undefined), cancellation, causeSession);
+    return this.runAsync(this.operationCall(operation, encode(request)), cancellation, causeSession);
   }
 
-  private operationCall(operation: string, payload: string, routed: Session | undefined): Call {
-    return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false, routed };
-  }
-
-  /** The retained session that serves a handle the request names, if any. */
-  retainedFor(request: unknown): Session | undefined {
-    const held = Object.values(Object(request) as JsonObject).find((value) => this.retained.has(value as string));
-    return this.retained.get(held as string);
+  private operationCall(operation: string, payload: string): Call {
+    return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false };
   }
 
   /** Runs a call to its end on this thread, serving its callbacks as they come. */
@@ -665,12 +857,15 @@ export class Core {
     return this.runAsync(handlersCall(this, operation, request, handlers), cancellation);
   }
 
-  /** Opens a retained session: the entry point answers at once and the session lives until its closed notice. */
+  /** Opens a retained session: the entry point answers at once and the session lives, routed, until its closed notice. */
   openRetained(open: string, payload: string, session: Session): unknown {
     this.host.sessions.set(session.id, session);
     try {
+      // Routed first: a request made while the open still runs queues for the thread that serves the session.
+      this.host.route(session);
       return openEnvelope(this.native[open]!(payload, this.host.trampoline, session.id, 0), session);
     } catch (error) {
+      this.host.unroute(session);
       this.host.sessions.delete(session.id);
       throw error;
     }
@@ -720,37 +915,47 @@ export async function callEntryAsync(entry: string, payload: object, handlers: H
 
 export function retain(open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
   const data = core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
-  core().retained.set(data.handle, session);
-  session.onClosed = () => core().retained.delete(data.handle);
   return data;
 }
 
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
-export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean; routed: Session | undefined }
+export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
 
 function spawnFailed(core: Core, session: Session, status: number): never {
+  core.host.unroute(session);
   core.host.sessions.delete(session.id);
   throw hostError("spawn_failed", { status });
 }
 
+/** Starts a call on a Rust thread: a call Rust refuses to start throws here; the promise is its response envelope. */
 export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
-  return new Promise((resolve) => {
-    core.host.sessions.set(call.session.id, call.session);
-    call.session.done = (text) => {
-      core.host.sessions.delete(call.session.id);
-      core.host.hold(-1);
-      resolve(text);
-    };
-    const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
-    status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
-  });
+  let answer: (text: string) => void = () => undefined;
+  const done = new Promise<string>((resolve) => (answer = resolve));
+  core.host.sessions.set(call.session.id, call.session);
+  // A run that serves handlers is routed before it starts: a blocking operation made while it runs takes its requests.
+  call.session.serves() && core.host.route(call.session);
+  call.session.done = (text) => {
+    core.host.unroute(call.session);
+    core.host.sessions.delete(call.session.id);
+    core.host.hold(-1);
+    answer(text);
+  };
+  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
+  status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
+  return done;
 }
 
-interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean }
+interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; needed?: boolean; session?: number; call?: number }
 
-function nextPumpItem(native: Native, id: unknown): Item {
-  const text = native.ish_ffi_pump_next(id) as string | null;
+/** The next item of pump `id` or of the process's routed sessions, blocking until there is one. */
+function nextPumpItem(core: Core, id: unknown): Item {
+  const text = core.native.ish_ffi_pump_next(id, core.host.pump()) as string | null;
   return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
+}
+
+/** Whether the item is the final notice of call `call` of a pump (its response envelope is `args`). */
+function ended(item: Item, call: number): boolean {
+  return item.name === "__ish_done" && !item.routed && item.call === call;
 }
 
 /** The items of a pump: the events of a stream (when the call has events) and, at its end, the response envelope. */
@@ -760,9 +965,9 @@ export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, st
   try {
     spawnPump(core, call, id, tokenId);
     for (;;) {
-      const item = nextPumpItem(native, id);
+      const item = nextPumpItem(core, id);
       if (item.event !== undefined) yield item.event;
-      else if (item.name === "__ish_done") return item.args as string;
+      else if (ended(item, 1)) return item.args as string;
       else serveItem(core, call, item);
     }
   } finally {
@@ -772,16 +977,34 @@ export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, st
 
 function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
   const native = core.native;
-  if (call.routed) native.ish_ffi_pump_route(id, core.host.trampoline, call.routed.id);
   const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
   if (status !== 0) spawnFailed(core, call.session, status);
 }
 
+/** Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped). */
 function serveItem(core: Core, call: Call, item: Item): void {
-  const session = (item.routed ? call.routed : call.session) as Session;
-  const id = item.id as Id;
-  String(id) === "0" ? core.host.notice(session, item.name as string, item.args as string) : serveInline(core.host, session, id, item.name as string, item.args as string);
+  const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
+  session !== undefined && answerItem(core.host, session, item);
 }
+
+/** A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop. */
+function answerItem(host: Host, session: Session, item: Item): void {
+  const id = item.id as Id;
+  const name = item.name as string;
+  const args = item.args as string;
+  if (String(id) === "0") host.notice(session, name, args);
+  // `needed` (Rust's mark on a routed item) says the blocked call cannot end before this request is answered.
+  else (item.routed && !item.needed ? serve : serveInline)(host, session, id, name, args);
+}
+
+/** Releases the pump of a blocking stream that is collected without having been released. */
+const pumpFinalizer = new FinalizationRegistry<{ native: Native; id: unknown }>(({ native, id }) => {
+  try {
+    native.ish_ffi_pump_release(id);
+  } catch {
+    // a finalizer never raises
+  }
+});
 
 /**
  * The pump of one agent run consumed by blocking pulls. Node runs the host on one thread, so while a pull blocks the host
@@ -792,50 +1015,48 @@ function serveItem(core: Core, call: Call, item: Item): void {
 export class StreamPump {
   private readonly id: unknown;
   private done: string | undefined;
+  /** The calls spawned on the pump: Rust numbers each call's notifications (`call`), the run is call 1. */
+  private calls = 0;
 
   constructor(private readonly core: Core, private readonly call: Call, tokenId: Id) {
     const native = core.native;
     this.id = native.ish_ffi_pump_create();
     try {
-      if (call.routed) native.ish_ffi_pump_route(this.id, core.host.trampoline, call.routed.id);
       const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
       if (status !== 0) spawnFailed(core, call.session, status);
+      this.calls = 1;
     } catch (error) {
       native.ish_ffi_pump_release(this.id);
       throw error;
     }
+    pumpFinalizer.register(this, { native, id: this.id }, this);
   }
 
   private next(): Item {
-    return nextPumpItem(this.core.native, this.id);
+    return nextPumpItem(this.core, this.id);
   }
 
   private serve(item: Item): void {
-    if (item.name === "__ish_done" && !item.routed) this.done = item.args;
+    if (ended(item, 1)) this.done = item.args;
     else serveItem(this.core, this.call, item);
   }
 
-  private spawnCall(operation: string, request: object): void {
+  /** Spawns one operation on the pump and returns its call number. */
+  private spawnCall(operation: string, request: object): number {
     const payload = `{"operation":${JSON.stringify(operation)},"payload":${encode(request)}}`;
     const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, 0n, 0, 0) as number;
     if (status !== 0) spawnFailed(this.core, this.call.session, status);
+    return ++this.calls;
   }
 
-  /** The response envelope of the item when it is the answer of the operation (it has the member `answer`), else undefined. */
-  private answerOf(item: Item, answer: string): string | undefined {
-    const mine = item.name === "__ish_done" && !item.routed && answers(item.args as string, answer);
-    return mine ? item.args : undefined;
-  }
-
-  /** One operation of the stream, answered when its own response (the one that has the member `answer`) arrives. */
-  take(operation: string, request: object, answer: string): unknown {
-    this.spawnCall(operation, request);
+  /** One operation of the stream, answered by its own final notice (matched by its call number). */
+  take(operation: string, request: object): unknown {
+    const call = this.spawnCall(operation, request);
     for (;;) {
       const item = this.next();
-      const text = this.answerOf(item, answer);
-      if (text !== undefined) {
+      if (ended(item, call)) {
         const [, answered] = typesOf(operation);
-        return decodeShape(openEnvelope(text, this.call.session), answered);
+        return decodeShape(openEnvelope(item.args as string, this.call.session), answered);
       }
       this.serve(item);
     }
@@ -849,14 +1070,9 @@ export class StreamPump {
 
   /** Ends the pump: what it still holds for a retained session goes back to that session. */
   release(): void {
+    pumpFinalizer.unregister(this);
     this.core.native.ish_ffi_pump_release(this.id);
   }
-}
-
-function answers(envelope: string, member: string): boolean {
-  const answer = decode(envelope) as { ok?: unknown; data?: unknown } | null;
-  // The run's own response (it carries the trace_id) is not the answer: an answer without the member (the end of a stream is `{}`) is.
-  return answer?.ok === false || member in Object(answer?.data) || !("trace_id" in Object(answer?.data));
 }
 
 /** Runs a generator to its return value. */
@@ -869,11 +1085,16 @@ export function drain<T>(items: Generator<unknown, T>): T {
 // ---- classes' handles ------------------------------------------------------------------------------------------------
 
 interface Owned { id: string; open: boolean }
-const finalizer = new FinalizationRegistry<Owned>((owned) => closeOwned(owned));
+const finalizer = new FinalizationRegistry<Owned>((owned) => releaseOwned(owned));
+/** Where an object keeps what it borrows (the objects it was made from or was given), for as long as it lives. */
+/** Reads `owners`: an asynchronous method that ends in a `finally` block calling it keeps its receiver and arguments reachable until the call settles. */
+export function keepAlive(...owners: unknown[]): void {
+  void owners.length;
+}
 
-function closeOwned(owned: Owned): void {
+function releaseOwned(owned: Owned): void {
   try {
-    owned.open && core().call("@@CLOSE_OP@@", { handle: owned.id });
+    owned.open && core().call("@@RELEASE_OP@@", { handle: owned.id });
   } catch {
     // a finalizer never raises
   } finally {
@@ -896,7 +1117,7 @@ export const HANDLE_ASYNC = Symbol("ish.handle.async");
  * the handle it was given. `close()` releases it, and, best effort, so does garbage collection.
  */
 export class HandleCell {
-  private state: "unset" | "open" | "closed" = "unset";
+  private phase: "unset" | "open" | "closed" = "unset";
   private owned: Owned | undefined;
 
   constructor(
@@ -914,13 +1135,13 @@ export class HandleCell {
   /** Takes the handle `id` as this cell's own. */
   adopt(id: string): string {
     this.owned = { id, open: true };
-    this.state = "open";
+    this.phase = "open";
     finalizer.register(this, this.owned, this.owned);
     return id;
   }
 
   private assertOpen(): void {
-    if (this.state === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
+    if (this.phase === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
   }
 
   /** The handle id; Rust's `handle_closed` error once the class is closed. */
@@ -936,29 +1157,32 @@ export class HandleCell {
 
   /** Whether close() was called. */
   closed(): boolean {
-    return this.state === "closed";
+    return this.phase === "closed";
   }
+
+  /** What Rust answered to the close; undefined before it. */
+  closeAnswer?: unknown;
 
   /** Releases the handle if one was created (Rust's answer is authoritative); idempotent. */
   close(): void {
     const owned = this.owned;
-    this.state = "closed";
+    this.phase = "closed";
     if (owned === undefined) return;
     const was = owned.open;
     owned.open = false;
     finalizer.unregister(owned);
-    was && core().call("@@CLOSE_OP@@", { handle: owned.id });
+    if (was) this.closeAnswer = core().call("@@CLOSE_OP@@", { handle: owned.id });
   }
 
   /** The asynchronous counterpart of close(). */
   async closeAsync(): Promise<void> {
     const owned = this.owned;
-    this.state = "closed";
+    this.phase = "closed";
     if (owned === undefined) return;
     const was = owned.open;
     owned.open = false;
     finalizer.unregister(owned);
-    was && (await core().callAsync("@@CLOSE_OP@@", { handle: owned.id }));
+    if (was) this.closeAnswer = await core().callAsync("@@CLOSE_OP@@", { handle: owned.id });
   }
 }
 
@@ -989,9 +1213,10 @@ export function construct<T>(cls: Function, ...args: unknown[]): T {
 export class ModelChunks {
   private constructor(private readonly core: Core, private readonly id: Id) {}
 
-  /** Sends one partial text of the answer; the handler's result is the final value. */
+  /** Sends one partial text of the answer; the handler's result is the final value. A chunk Rust refuses raises `chunk_refused`. */
   send(text: string): void {
-    this.core.native.ish_ffi_callback_chunk(this.id, text);
+    const status = this.core.native.ish_ffi_callback_chunk(this.id, text) as number;
+    if (status !== 0) throw hostError("chunk_refused", { status });
   }
 }
 
@@ -1072,15 +1297,13 @@ export function selectedRoute(handlers: Handlers, field: string, subject: string
 /** A call of an entry point with the handlers it serves. */
 export function makeCall(core: Core, entry: string, payload: unknown, handlers: Handlers, fallback: Routable | undefined, mask: number, events: boolean): Call {
   const session = new Session(core, routesOf(handlers), fallback ? routeOf(fallback) : undefined, []);
-  return { entry, payload: encode(payload), session, mask, events, routed: core.retainedFor(payload) };
+  return { entry, payload: encode(payload), session, mask, events };
 }
 
 /** A blocking call of an operation that serves the named handlers (`registered_handlers`). */
 export function handlersCall(core: Core, operation: string, request: object, handlers: Handlers): Call {
   const payload = { operation, payload: withMember(request, "registered_handlers", namesOf(handlers)) };
-  const call = makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
-  call.routed = core.retainedFor(request);
-  return call;
+  return makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
 }
 
 /** Runs the call that ends a retained session's class: the closing handler, its answer ignored. */
@@ -1093,33 +1316,50 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
   }
 }
 
+/** A tool a server registered, under the handler name Rust answered: the server keeps the handler of the registration Rust says was added. */
+export function registeredHandler<T>(served: Map<string, T>, entry: { handler: string; added: boolean }, handler: () => T): [string, T] {
+  if (entry.added) served.set(entry.handler, handler());
+  return [entry.handler, served.get(entry.handler) as T];
+}
+
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */
 /** The items of a list that may be absent: an absent list has no items (nothing is supplied in its place). */
-export function itemsOf<T>(list: Iterable<T> | undefined): T[] {
-  return list === undefined ? Array.from<T>({ length: 0 }) : Array.from(list);
+export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
+  return list == null ? Array.from<T>({ length: 0 }) : Array.from(list);
 }
 
 /** A call's options: an option the method does not declare is refused (Rust's `state_unexpected` words it), never dropped. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  if (options === undefined) return;
+  if (options == null) return;
   for (const key of Object.keys(options)) {
     if (!allowed.includes(key)) throw hostError("state_unexpected", { subject: `option ${key}`, state: "unknown" });
   }
 }
 
-/** The members of `from` that are given (not undefined), set in `request` under their wire key, inside `parent` when the row names one. */
-export function setGiven(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, parent?: string])[]): void {
+type MemberRows = readonly (readonly [name: string, key: string, parent?: string])[];
+
+function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): void {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (value !== undefined) holderOf(request, parent)[key] = value;
+    if (given(value)) holderOf(request, parent)[key] = value;
   }
+}
+
+/** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
+export function setGiven(request: JsonObject, from: object | undefined, members: MemberRows): void {
+  setWhere(request, from, members, (value) => value != null);
+}
+
+/** The plain text members of `from` that are given (`empty_unset` in api.json: the empty string is not set, like undefined and null), set like `setGiven`. */
+export function setGivenText(request: JsonObject, from: object | undefined, members: MemberRows): void {
+  setWhere(request, from, members, (value) => value != null && value !== "");
 }
 
 /** The handle members of `from` that are given, set in `request` as the ids of their objects (a list as a list of ids). */
 export function setHandles(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): void {
   for (const [name, key, list] of members) {
     const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE](): string } | { [HANDLE](): string }[]) | undefined;
-    if (value !== undefined) request[key] = list ? (value as { [HANDLE](): string }[]).map((item) => item[HANDLE]()) : (value as { [HANDLE](): string })[HANDLE]();
+    if (value != null) request[key] = list ? (value as { [HANDLE](): string }[]).map((item) => item[HANDLE]()) : (value as { [HANDLE](): string })[HANDLE]();
   }
 }
 
@@ -1127,7 +1367,7 @@ export function setHandles(request: JsonObject, from: object | undefined, member
 export async function setHandlesAsync(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): Promise<void> {
   for (const [name, key, list] of members) {
     const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE_ASYNC](): Promise<string> } | { [HANDLE_ASYNC](): Promise<string> }[]) | undefined;
-    if (value !== undefined) request[key] = list ? await Promise.all((value as { [HANDLE_ASYNC](): Promise<string> }[]).map((item) => item[HANDLE_ASYNC]())) : await (value as { [HANDLE_ASYNC](): Promise<string> })[HANDLE_ASYNC]();
+    if (value != null) request[key] = list ? await Promise.all((value as { [HANDLE_ASYNC](): Promise<string> }[]).map((item) => item[HANDLE_ASYNC]())) : await (value as { [HANDLE_ASYNC](): Promise<string> })[HANDLE_ASYNC]();
   }
 }
 

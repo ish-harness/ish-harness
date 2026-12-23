@@ -246,10 +246,18 @@ pub(super) fn apply_op(
             created_at,
         } => {
             let key = format!("{seq:020}");
-            connector.put("session_messages", &key, json!({
-                "session_id":session_id,"role":role,"content":content,"tool_calls_json":tool_calls_json,
-                "tool_call_id":tool_call_id,"name":name,"created_at":created_at,"_sequence":seq
-            }))
+            let message = RunnerSessionMessage {
+                role: role.clone(),
+                content: content.clone(),
+                tool_calls_json: tool_calls_json.clone(),
+                tool_call_id: tool_call_id.clone(),
+                name: name.clone(),
+            };
+            connector.put(
+                "session_messages",
+                &key,
+                message_row(session_id, &message, *created_at, seq),
+            )
         }
         LogOperation::LogSpan {
             span_id,
@@ -362,6 +370,53 @@ fn parse_intent_status(value: &str) -> SideEffectStatus {
     }
 }
 
+/// What `tool_calls_json` of a session-message row holds since 0.2.1. 0.2.0 knows neither `parts` nor
+/// `tool_calls` and would load the message without its text; it does parse this member, so it stops with
+/// an error instead.
+const UNREADABLE_BY_0_2_0: &str = "this message needs ish 0.2.1 or later";
+
+/// The stored row of a session message.
+pub(super) fn message_row(
+    session_id: &str,
+    message: &RunnerSessionMessage,
+    created_at: f64,
+    sequence: u64,
+) -> Value {
+    json!({
+        "session_id": session_id, "role": message.role, "parts": message.content,
+        "tool_calls": message.tool_calls_json, "tool_calls_json": UNREADABLE_BY_0_2_0,
+        "tool_call_id": message.tool_call_id, "name": message.name, "created_at": created_at,
+        "_sequence": sequence
+    })
+}
+
+/// The session message a stored row holds. A row written by 0.2.0 has its text in `content`, which loads
+/// as one text part (none when it had no text), and its tool calls in `tool_calls_json`.
+pub(super) fn stored_message(row: &Value) -> Result<SessionMessageRow, String> {
+    let text = |member: &str| row.get(member).and_then(Value::as_str).map(str::to_owned);
+    let (parts, tool_calls) = match row.get("parts") {
+        Some(parts) => (
+            serde_json::from_value(parts.clone())
+                .map_err(|error| format!("stored session message parts are invalid: {error}"))?,
+            text("tool_calls"),
+        ),
+        None => (
+            text("content")
+                .map(ish_data_plane::types::MessagePart::text)
+                .into_iter()
+                .collect(),
+            text("tool_calls_json"),
+        ),
+    };
+    Ok((
+        text("role").unwrap_or_default(),
+        parts,
+        tool_calls,
+        text("tool_call_id"),
+        text("name"),
+    ))
+}
+
 pub(super) fn session_messages(
     connector: &dyn StorageConnector,
     session_id: &str,
@@ -405,27 +460,7 @@ pub(super) fn session_messages(
                     .cmp(&b.get("_sequence").and_then(Value::as_u64))
             })
     });
-    records
-        .into_iter()
-        .map(|row| {
-            Ok((
-                row.get("role")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
-                row.get("content")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                row.get("tool_calls_json")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                row.get("tool_call_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                row.get("name").and_then(Value::as_str).map(str::to_owned),
-            ))
-        })
-        .collect()
+    records.iter().map(stored_message).collect()
 }
 
 pub(super) fn list_traces(

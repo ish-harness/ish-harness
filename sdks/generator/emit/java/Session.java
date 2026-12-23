@@ -131,8 +131,9 @@ final class Session implements Native.Sink {
     }
   }
 
+  /** The request's Cancellation is found here, on Rust's thread; its callbacks (the user's) run on a thread of their own, so the notice returns at once. */
   private void cancelRequest(String arguments) {
-    Optional.ofNullable(pending.get(Wire.parse(arguments).path("id").asLong())).ifPresent(cancel -> cancel.cancel());
+    Optional.ofNullable(pending.get(Wire.parse(arguments).path("id").asLong())).ifPresent(cancel -> Thread.ofPlatform().daemon().start(cancel::cancel));
   }
 
   private void finish(String envelope) {
@@ -140,9 +141,10 @@ final class Session implements Native.Sink {
     done.complete(envelope);
   }
 
+  /** The session ends here, on Rust's thread; the close function (the user's) runs on a thread of its own, so the notice returns at once. */
   private void closedNotice(String arguments) {
     release();
-    onClosed.run();
+    Thread.ofPlatform().daemon().start(onClosed);
   }
 
   private Route route(String name) {
@@ -171,10 +173,17 @@ final class Session implements Native.Sink {
     Ish.library().callbackComplete(id, Wire.text(result == null ? NullNode.getInstance() : result));
   }
 
+  /**
+   * Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while
+   * Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already
+   * ended) drops it.
+   */
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    Ish.library().callbackFail(id, Wire.text(Errors.report(error)));
+    if (Ish.library().callbackFail(id, Wire.text(Errors.report(error))) != 0) {
+      failures.remove(id);
+    }
   }
 
   private static Throwable unwrap(Throwable error) {

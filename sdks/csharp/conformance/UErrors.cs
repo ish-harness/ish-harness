@@ -121,7 +121,8 @@ internal static class UErrors
         return Js.Obj(
             ("reason", details.Reason),
             ("snapshot_id_present", !string.IsNullOrEmpty(details.SnapshotId)),
-            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))));
+            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))),
+            ("spent", details.Spent is null ? null : Js.Obj(("turns", details.Spent.Turns), ("tool_calls", details.Spent.ToolCalls))));
     }
 
     /// <summary>`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
@@ -399,6 +400,37 @@ internal static class UErrors
             };
             var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));
             results[name] = Js.Obj(("code", Js.At(envelope, "code")), ("error_type", ErrorType(EnvelopeCode(envelope))));
+        }
+        // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+        (string Code, object Details)[] typed =
+        [
+            ("auth_required", new { variables = new[] { "OPENAI_API_KEY", "AZURE_AI_KEY" } }),
+            ("interrupted", new { stop_reason = "interrupted" }),
+            ("job_not_ended", new { job_id = "job-7" }),
+        ];
+        foreach (var (code, members) in typed)
+        {
+            var details = JsonSerializer.SerializeToElement(members).EnumerateObject().ToDictionary(member => member.Name, member => member.Value);
+            var request = Js.Clone(ToolRequest("lookup"));
+            var handlers = ProbeHandlers(new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException("host refused", code, details, null)), request);
+            handlers = handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException("host refused", code, details, null)) };
+            IshException? raised = null;
+            try
+            {
+                Host.RunAgent(request, handlers, null);
+            }
+            catch (IshException error)
+            {
+                raised = error;
+            }
+            JsonNode? read = raised switch
+            {
+                AuthRequiredError error => Js.Obj(("variables", Js.FromEl(JsonSerializer.SerializeToElement(error.Details?.Variables)))),
+                InterruptedError error => Js.Obj(("stop_reason", error.Details?.StopReason)),
+                JobNotEndedError error => Js.Obj(("job_id", error.Details?.JobId)),
+                _ => null,
+            };
+            results[code] = Js.Obj(("code", raised?.Code), ("error_type", ErrorType(raised?.Code)), ("typed_details", read));
         }
         return results;
     }

@@ -694,16 +694,47 @@ def run_operation_sequence(test_case: Any) -> Any:
             if step.get("record") is not False:
                 recorded[key] = shown
             continue
+        if step.get("mock_signal") is not None:
+            # `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+            import urllib.request
+
+            urllib.request.urlopen(f"{os.environ['ISH_CONFORMANCE_MOCK_URL']}/__signal/{step['mock_signal']}", timeout=10).read()
+            results[key] = {}
+            continue
+        if step.get("socket_exchange") is not None:
+            # `socket_exchange`: {port, request, held}: `held` idle connections are opened first (see held_connections), then
+            # the raw request is sent on a new one and the answer read until the server closes it.
+            from python_probes import held_connections, latin1, socket_exchange
+
+            spec = sequence_ref(step["socket_exchange"], results, test_case)
+            held = held_connections(int(spec.get("port") or 0), spec.get("held"))
+            try:
+                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(_str(spec.get("request"))))}
+            finally:
+                for conn in held:
+                    conn.close()
+            results[key] = answer
+            if step.get("record") is not False:
+                recorded[key] = answer
+            continue
         operation = _str(_get(step, "operation"))
         payload = sequence_ref(step.get("payload", {}), results, test_case)
         expect = step.get("expect_error")
         if expect is None or expect is False:
             expect = None
-        try:
-            value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
-            failed = None
-        except InvokeError as error:
-            failed = error
+        # `poll_seconds`: an outcome that does not match the step's expectation yet (a success where an error is expected, or
+        # the other way round) is tried again every 20 ms until that many seconds have passed (work Rust finishes on a thread
+        # of its own, such as closing a released handle).
+        deadline = time.monotonic() + float(step.get("poll_seconds") or 0)
+        while True:
+            try:
+                value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
+                failed = None
+            except InvokeError as error:
+                failed = error
+            if (failed is None) == (expect is None) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
         if failed is None and expect is not None:
             raise InvokeError(f"{key}: {operation} succeeded but an error was expected")
         if failed is not None and expect is None:
@@ -715,6 +746,11 @@ def run_operation_sequence(test_case: Any) -> Any:
                 shown = {"error": failed.message}
             shown["code"] = failed.code
             shown["error_type"] = error_type(failed.code)
+            # `fields` of a failed step names members of the error's details, as `details.<path>`.
+            for name in step.get("fields") or []:
+                found = sequence_field({"details": failed.details}, name)
+                if found is not None:
+                    shown[name] = found
             value = shown
         if step.get("record") is not False:
             fields = step.get("fields")

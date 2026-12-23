@@ -60,13 +60,107 @@ fn encode_rgb_png(image: &DynamicImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The outcome of preparing one image: the image as it came, converted data, or an error.
+#[derive(Clone)]
+enum Prepared {
+    AsIs(&'static str),
+    Converted(&'static str, std::sync::Arc<str>),
+    Failed(String),
+}
+
+/// How many prepared images are remembered. Every model call sends the whole history again, so
+/// without it each image would be decoded (and converted) again on every call of the run.
+const PREPARED_CACHE_ENTRIES: usize = 64;
+
+struct PreparedCache {
+    hasher: std::collections::hash_map::RandomState,
+    entries: std::collections::HashMap<u64, Prepared>,
+    order: std::collections::VecDeque<u64>,
+}
+
+fn prepared_cache() -> &'static std::sync::Mutex<PreparedCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<PreparedCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::sync::Mutex::new(PreparedCache {
+            hasher: Default::default(),
+            entries: Default::default(),
+            order: Default::default(),
+        })
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Images decoded on this thread (tests run on their own threads).
+    static DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Validate one image (base64 data) and return the media type and base64 data to send.
-/// An image that cannot be decoded is an error: "image could not be decoded: …".
+/// An image that cannot be decoded is an error: "image could not be decoded: …". The result is
+/// remembered per data and policy (a keyed hash of both), so an image already in the history is
+/// not decoded again.
 pub fn prepare_image(
+    claimed_media_type: &str,
+    data_base64: &str,
+    policy: &ImagePolicy,
+) -> Result<(String, String), String> {
+    use std::hash::BuildHasher;
+    let data = data_base64.trim();
+    let key = {
+        let cache = prepared_cache().lock().unwrap_or_else(|e| e.into_inner());
+        let key = cache.hasher.hash_one((
+            data,
+            policy.enabled,
+            policy.max_edge_px,
+            policy.max_bytes,
+            policy.accepted_formats,
+        ));
+        if let Some(found) = cache.entries.get(&key) {
+            return unpack(found.clone(), data);
+        }
+        key
+    };
+    let prepared = match prepare_image_uncached(claimed_media_type, data, policy) {
+        Ok((mime, out)) if out == data => Prepared::AsIs(static_mime(&mime)),
+        Ok((mime, out)) => Prepared::Converted(static_mime(&mime), out.into()),
+        Err(error) => Prepared::Failed(error),
+    };
+    let mut cache = prepared_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if cache.entries.insert(key, prepared.clone()).is_none() {
+        cache.order.push_back(key);
+        while cache.order.len() > PREPARED_CACHE_ENTRIES {
+            if let Some(oldest) = cache.order.pop_front() {
+                cache.entries.remove(&oldest);
+            }
+        }
+    }
+    unpack(prepared, data)
+}
+
+fn static_mime(mime: &str) -> &'static str {
+    match mime {
+        "image/png" => "image/png",
+        "image/jpeg" => "image/jpeg",
+        "image/gif" => "image/gif",
+        _ => "image/webp",
+    }
+}
+
+fn unpack(prepared: Prepared, data: &str) -> Result<(String, String), String> {
+    match prepared {
+        Prepared::AsIs(mime) => Ok((mime.to_string(), data.to_string())),
+        Prepared::Converted(mime, out) => Ok((mime.to_string(), out.to_string())),
+        Prepared::Failed(error) => Err(error),
+    }
+}
+
+fn prepare_image_uncached(
     _claimed_media_type: &str,
     data_base64: &str,
     policy: &ImagePolicy,
 ) -> Result<(String, String), String> {
+    #[cfg(test)]
+    DECODES.with(|count| count.set(count.get() + 1));
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64.trim())
         .map_err(|error| format!("image could not be decoded: invalid base64: {error}"))?;
@@ -88,7 +182,20 @@ pub fn prepare_image(
     if accepted && !needs_rgb && within {
         return Ok((mime.to_string(), data_base64.trim().to_string()));
     }
-    // Convert and scale: RGB PNG, scaled down until it fits both limits.
+    // Convert and scale, scaled down until it fits both limits: a JPEG the provider accepts stays
+    // JPEG; anything else becomes RGB PNG, or RGB JPEG when the provider takes JPEG but not PNG.
+    let as_jpeg = if accepted && !needs_rgb && format == ImageFormat::Jpeg {
+        true
+    } else if policy.accepted_formats.contains(&"png") {
+        false
+    } else if policy.accepted_formats.contains(&"jpeg") {
+        true
+    } else {
+        return Err(format!(
+            "image could not be converted: the provider accepts {}, and ish can produce only png or jpeg",
+            policy.accepted_formats.join(", ")
+        ));
+    };
     let mut current = decoded;
     if longest > policy.max_edge_px {
         current = current.resize(
@@ -97,7 +204,7 @@ pub fn prepare_image(
             image::imageops::FilterType::Lanczos3,
         );
     }
-    let mut encoded = if accepted && !needs_rgb && format == ImageFormat::Jpeg {
+    let mut encoded = if as_jpeg {
         let mut out = Vec::new();
         DynamicImage::ImageRgb8(current.to_rgb8())
             .write_to(&mut Cursor::new(&mut out), ImageFormat::Jpeg)
@@ -261,8 +368,46 @@ mod tests {
             max_bytes: 5 << 20,
             accepted_formats: ONLY_JPEG,
         };
-        let (mime, _) = prepare_image("image/png", &png(8, 8), &policy).unwrap();
-        assert_eq!(mime, "image/png");
+        let (mime, out) = prepare_image("image/png", &png(8, 8), &policy).unwrap();
+        assert_eq!(mime, "image/jpeg");
+        assert_eq!(decode_size(&out).2, ImageFormat::Jpeg);
+        // nothing ish can produce: a clear error
+        const ONLY_WEBP: &[&str] = &["webp"];
+        let policy = ImagePolicy {
+            accepted_formats: ONLY_WEBP,
+            ..policy
+        };
+        let error = prepare_image("image/png", &png(8, 8), &policy).unwrap_err();
+        assert!(error.starts_with("image could not be converted"), "{error}");
+    }
+
+    #[test]
+    fn an_image_already_prepared_is_not_decoded_again() {
+        let policy = ImagePolicy::new(true, None);
+        // a size no other test uses, so the count is this test's own
+        let data = png(13, 7);
+        let decodes = || DECODES.with(std::cell::Cell::get);
+        let start = decodes();
+        for _ in 0..5 {
+            let (mime, out) = prepare_image("image/png", &data, &policy).unwrap();
+            assert_eq!((mime.as_str(), out.as_str()), ("image/png", data.as_str()));
+        }
+        assert_eq!(decodes(), start + 1);
+        // another policy is another entry; a converted image comes back converted each time
+        let converting = ImagePolicy {
+            accepted_formats: &["jpeg"],
+            ..policy
+        };
+        let first = prepare_image("image/png", &data, &converting).unwrap();
+        let second = prepare_image("image/png", &data, &converting).unwrap();
+        assert_eq!(first.0, "image/jpeg");
+        assert_eq!(first, second);
+        assert_eq!(decodes(), start + 2);
+        // an error is remembered too
+        let bad = base64::engine::general_purpose::STANDARD.encode(b"not an image, 13x7");
+        assert!(prepare_image("image/png", &bad, &policy).is_err());
+        assert!(prepare_image("image/png", &bad, &policy).is_err());
+        assert_eq!(decodes(), start + 3);
     }
 
     #[test]

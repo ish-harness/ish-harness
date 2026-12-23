@@ -4,8 +4,13 @@ property `Details`, and the registry that turns a code into its class. The runti
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 
 from go_util import BANNER, doc, pascal_words
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from targets import native_library  # noqa: E402
 
 IMPORT = "github.com/ish-harness/ish-harness/sdks/go"
 
@@ -144,7 +149,7 @@ func typedDetails[D any](e *Error) *D {{
 	var reply struct {{
 		Details *D `json:"details"`
 	}}
-	_ = wire.DecodeInto(data, &reply)
+	_ = wire.DecodeOn(library, data, &reply)
 	return reply.Details
 }}
 
@@ -203,10 +208,10 @@ func stringPointer(text string) *string {{
 
 def host_errors_go(d: dict) -> str:
     """`core/host_errors.go`: the typed error of a failure the SDK raises itself. Rust writes it (`ish_ffi_host_error`: the catalogue's message with the
-    details filled in); only the failures that happen before the library loads keep their message here (the loader's four codes: the three of the
-    library and `nul_byte`)."""
+    details filled in); only the codes of targets/native_library.py PRELOAD_CODES keep their message here: the lookup's, raised before the library
+    loads, and the two a library cannot word about itself (native_null, envelope_malformed)."""
     e = d["errors"]
-    loader = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")
+    loader = native_library.PRELOAD_CODES
     messages = "".join(f"\t{json.dumps(code)}: {json.dumps(e['host'][code]['message'])},\n" for code in loader)
     return BANNER + f'''
 package core
@@ -219,7 +224,8 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/internal/wire"
 )
 
-// loaderMessages are the messages of the failures that happen before the library loads (it cannot be asked).
+// loaderMessages are the messages of the failures the SDK words itself, never by asking a library: the lookup's, raised before the library
+// loads, and the two a library cannot be trusted to word about itself (its normalize answered NULL, or text that is not an envelope).
 var loaderMessages = map[string]string{{
 {messages}}}
 
@@ -229,12 +235,12 @@ func HostError(code string, details map[string]any, cause error) error {{
 	return HostErrorOn(native.Loaded(), code, details, cause)
 }}
 
-// HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be).
+// HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be); a code of loaderMessages asks none.
 func HostErrorOn(library *native.Lib, code string, details map[string]any, cause error) error {{
+	if template, own := loaderMessages[code]; own {{
+		return Raise(fillLoader(template, details), &code, details, cause)
+	}}
 	if library == nil {{
-		if template, early := loaderMessages[code]; early {{
-			return Raise(fillLoader(template, details), &code, details, cause)
-		}}
 		loaded, err := LoadedLibrary()
 		if err != nil {{
 			return err
@@ -259,7 +265,7 @@ func raiseFromRust(library *native.Lib, code string, details map[string]any, cau
 	text, answered := library.HostError(code, encoded)
 	normalised, _ := library.EnvelopeNormalize(text, answered)
 	var answer Envelope
-	_ = wire.DecodeInto([]byte(normalised), &answer)
+	_ = wire.DecodeOn(library, []byte(normalised), &answer)
 	return Raise(answer.Error, &answer.Code, answer.Details, cause)
 }}
 '''

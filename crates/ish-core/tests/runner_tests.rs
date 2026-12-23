@@ -404,7 +404,7 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         .save_session_message(
             "session-core",
             "user",
-            Some("persisted turn"),
+            &[ish_core::types::MessagePart::text("persisted turn")],
             None,
             None,
             None,
@@ -442,9 +442,10 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         .any(|message| { message.role == "user" && message.text() == "persisted turn" }));
     let saved = logger.get_session_messages("session-core").unwrap();
     assert_eq!(saved.len(), 4, "persisted + caller + current + assistant");
-    assert_eq!(saved[0].1.as_deref(), Some("persisted turn"));
-    assert_eq!(saved[1].1.as_deref(), Some("caller supplied turn"));
-    assert_eq!(saved[2].1.as_deref(), Some("current turn"));
+    let text = |parts: &[ish_core::types::MessagePart]| ish_core::types::parts_text(parts);
+    assert_eq!(text(&saved[0].1), "persisted turn");
+    assert_eq!(text(&saved[1].1), "caller supplied turn");
+    assert_eq!(text(&saved[2].1), "current turn");
     assert_eq!(saved[3].0, "assistant");
     let spans = logger.list_spans(&result.trace_id).unwrap();
     assert_eq!(

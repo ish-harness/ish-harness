@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fail when a non-Rust SDK owns portable decisions or state: the same rules, applied the same way, to all five SDKs.
+"""Fail when a non-Rust SDK owns portable decisions or state: the same rules, applied the same way, to all six SDKs.
 
-Every non-test source file of Python, TypeScript, Go, C# and Java (the kernel, the native layer and every generated file
-included: a "generated" banner exempts nothing) is parsed with tree-sitter and every callable in it, public or private,
-nested or anonymous, is checked by ONE implementation:
+Every non-test source file of Python, TypeScript, Go (its C bridge included), C#, Java and Rust (the crate `ish-harness`)
+(the kernel, the native layer and every generated file included: a "generated" banner exempts nothing) is parsed with
+tree-sitter and every callable in it, public or private, nested or anonymous, is checked by ONE implementation:
 
   branches     a callable may contain at most MAX_BRANCHES branch points of its own (nested callables are counted on
                their own). Counted: if/else-if, for/foreach/while/do, ternary, switch cases and match arms, catch/except,
@@ -46,6 +46,9 @@ except ImportError:  # pragma: no cover - environment bootstrap
                                           "python", str(Path(__file__).resolve()), *sys.argv[1:]]))
     raise RuntimeError("tree-sitter-language-pack is required; run with sdks/python extra 'dev'")
 
+sys.path.insert(0, str(ROOT / "sdks/generator"))
+import generate  # noqa: E402
+
 ALLOWLIST = HERE / "wrapper_allowlist.json"
 MAX_BRANCHES = 3
 # What an allowlisted callable may be: host plumbing. Anything else (a default, a decision, validation, a computation,
@@ -80,9 +83,11 @@ SOURCES = {
     # The C of the Go SDK (the cgo bridge: dlopen, dlsym, one wrapper per entry point) is SDK code like any other and obeys the same rules.
     "go-c": ("sdks/go/internal/native", (".c", ".h")),
 }
+# The generated test module of the Rust crate, by its path under the crate's `src` (a file of that name anywhere else is SDK source).
 GENERATED_RUST_TESTS = frozenset({"envelope_tests.rs"})
-IGNORED_PARTS = {"tests", "test", "node_modules", "target", "bin", "obj", "dist", ".venv", "build", "__pycache__",
-                 "cmd", "conformance", "examples", "example"}
+# What is not SDK source is decided once, for every gate: the exact test, runner and build roots of each SDK in generate.NOT_SDK_SOURCE.
+# No folder is skipped for its name alone.
+TARGET_OF = {"go-c": "go"}
 TREE_SITTER_NAME = {"python": "python", "typescript": "typescript", "go": "go", "csharp": "csharp", "java": "java", "rust": "rust", "go-c": "c"}
 
 CALLABLES = {
@@ -345,13 +350,14 @@ def walk(node):
 def source_files(sdk: str, root: Path = ROOT) -> list[Path]:
     base, suffix = SOURCES[sdk]
     suffixes = (suffix,) if isinstance(suffix, str) else suffix
+    target = generate.TARGETS[TARGET_OF.get(sdk, sdk)]
+    tree = root / target.SOURCE_ROOT.relative_to(generate.ROOT)
     out = []
     for sfx in suffixes:
         for p in sorted((root / base).rglob("*" + sfx)):
-            rel = p.relative_to(root / base).parts
-            if any(part in IGNORED_PARTS for part in rel[:-1]) or p.name.endswith(("_test.go", ".d.ts")) or ".Tests." in p.name:
+            if not generate.is_sdk_source(target.NAME, p.relative_to(tree)) or p.name.endswith(("_test.go", ".d.ts")):
                 continue
-            if sdk == "rust" and p.name in GENERATED_RUST_TESTS:
+            if sdk == "rust" and p.relative_to(root / base).as_posix() in GENERATED_RUST_TESTS:
                 continue
             if sdk == "go-c" and p.name == "ish.h":
                 continue
@@ -805,7 +811,7 @@ def wait_clamps(code: str, rows: list[dict]) -> list[tuple[int, str]]:
 
 
 def scan(root: Path = ROOT) -> dict:
-    """Every finding of every rule over the five SDKs."""
+    """Every finding of every rule over the six SDKs."""
     findings: dict[str, list[dict]] = collections.defaultdict(list)
     allcallables: list[dict] = []
     for sdk in SOURCES:
@@ -935,7 +941,7 @@ def main(argv: list[str]) -> int:
         if len(shown) < len(problems):
             print(f"- ... and {len(problems) - len(shown)} more (--list)", file=sys.stderr)
         return 1
-    print(f"Wrapper-only check passed: {summary['callables']} callables in five SDKs, none over {MAX_BRANCHES} branches, "
+    print(f"Wrapper-only check passed: {summary['callables']} callables in six SDKs, none over {MAX_BRANCHES} branches, "
           "no SDK-worded errors, no forbidden primitives, no module state.")
     return 0
 

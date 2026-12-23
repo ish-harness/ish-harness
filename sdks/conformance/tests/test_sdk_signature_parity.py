@@ -529,7 +529,7 @@ class HostFormTests(unittest.TestCase):
     def test_a_go_range_iterator_is_the_iteration_protocol(self):
         locks = {sdk: [] for sdk in LOCKS}
         stream = {"python": ["ish.streams: class ThingStream()", "ish.streams: def ThingStream.__iter__(self) -> ThingStream"],
-                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq[string]"]}
+                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq2[string, error]"]}
         self.assertEqual(locks, {sdk: [] for sdk in LOCKS})
         rows = findings_with(stream, "ThingStream")
         self.assertFalse(any("extra members" in r["detail"] and r["sdks"] == ["go"] for r in rows), rows)  # `Events` is `iter`, not an extra member
@@ -553,7 +553,12 @@ class EagerConstructionTests(unittest.TestCase):
     OPTION_FIELDS = ("format_hint", "full_read_chars", "max_output_chars", "max_read_lines")
     GOOD = {
         "python": ["ish.facades: class DocumentIndex(Object)",
-                   "ish.facades: def DocumentIndex.__init__(self, source: str, /, **options: Unpack[types._DocumentIndexCreateRequestOptions]) -> None"],
+                   "ish.facades: def DocumentIndex.__init__(self, source: str, /, **options: Unpack[types._DocumentIndexCreateRequestOptions]) -> None",
+                   "ish.types: class _DocumentIndexCreateRequestOptions(TypedDict, total=False)",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.format_hint: str",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.full_read_chars: int",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.max_output_chars: int",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.max_read_lines: int"],
         "typescript": ["index: export declare class DocumentIndex",
                        "index: DocumentIndex.constructor(source: string, options?: DocumentIndexOptions)",
                        "index.types: export interface DocumentIndexOptions",
@@ -624,6 +629,18 @@ class EagerConstructionTests(unittest.TestCase):
         self.assertTrue(any(r["sdks"] == ["csharp"] and "takes its members directly" in r["detail"] for r in rows), rows)
         rows = self.rows(csharp=lambda ls: [l.replace("long? maxReadLines = default, ", "") for l in ls])
         self.assertTrue(any(r["sdks"] == ["csharp"] and "optional parameters" in r["detail"] for r in rows), rows)
+
+    def test_a_member_the_constructor_takes_as_another_type_is_found(self):
+        # a required (positional) member
+        rows = self.rows(go=lambda ls: [l.replace("NewDocumentIndex(source string,", "NewDocumentIndex(source int,") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["go"] and "member source is taken as different types" in r["detail"] for r in rows), rows)
+        # an optional member: a C# parameter, a field of the Python `**options` TypedDict, a field of the options type
+        rows = self.rows(csharp=lambda ls: [l.replace("long? maxReadLines", "string? maxReadLines") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "member maxreadlines is taken as different types" in r["detail"] for r in rows), rows)
+        rows = self.rows(python=lambda ls: [l.replace("max_read_lines: int", "max_read_lines: str") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["python"] and "member maxreadlines is taken as different types" in r["detail"] for r in rows), rows)
+        rows = self.rows(rust=lambda ls: [l.replace("full_read_chars: Option<i64>", "full_read_chars: Option<bool>") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["rust"] and "member fullreadchars is taken as different types" in r["detail"] for r in rows), rows)
 
     def test_a_value_class_keeps_the_go_struct_literal_and_a_handle_does_not(self):
         self.assertTrue(gate.excused("go", "agent", ("ctor", False, "new")))  # a value class: a Go struct literal

@@ -25,6 +25,9 @@ pub mod method {
     pub const SESSION_CANCEL: &str = "session/cancel";
     pub const SESSION_SET_MODE: &str = "session/set_mode";
     pub const SESSION_SET_CONFIG_OPTION: &str = "session/set_config_option";
+    pub const SESSION_CLOSE: &str = "session/close";
+    pub const SESSION_DELETE: &str = "session/delete";
+    pub const SESSION_LIST: &str = "session/list";
     pub const SESSION_UPDATE: &str = "session/update";
     pub const SESSION_REQUEST_PERMISSION: &str = "session/request_permission";
     pub const FS_READ_TEXT_FILE: &str = "fs/read_text_file";

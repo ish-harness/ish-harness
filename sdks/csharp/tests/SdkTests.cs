@@ -38,6 +38,47 @@ public static class SdkTests
         Check.Equal(blocking, asynchronous, "async form");
     }
 
+    /// <summary>2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer.</summary>
+    [Test]
+    public static void AnIntegerAbove2To53RoundTripsExactly()
+    {
+        using var context = new Context();
+        context.Set("n", 9007199254740993L);
+        Check.Equal("9007199254740993", context.Get("n")!.Value.ToString(), "the integer read back");
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static string ClosedContext(List<WeakReference> watched)
+    {
+        var first = new Context();
+        var handle = first.Handle();
+        first.Close();
+        Check.Equal("handle_closed", Check.Throws<IshException>(() => first.Get("k"), "a closed context").Code, "the closed context's error");
+        watched.Add(new WeakReference(first));
+        return handle;
+    }
+
+    /// <summary>A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other
+    /// handle; the closed object stays closed.</summary>
+    [Test]
+    public static void ReleasingAHandleAfterItsCloseIsHarmless()
+    {
+        var watched = new List<WeakReference>();
+        var handle = ClosedContext(watched);
+        using var second = new Context();
+        second.Set("k", 1);
+        bool Release() => Core.Call<HandleReleaseResponse>("handle.release", new Dictionary<string, object?> { ["handle"] = handle }).Closed;
+        Check.That(!Release() && !Release(), "a release of the closed handle answered closed");
+        for (var i = 0; i < 5 && watched.Any(reference => reference.IsAlive); i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+        }
+        Check.That(watched.All(reference => !reference.IsAlive), "the closed context was not collected: the test would prove nothing");
+        Check.Equal("1", second.Get("k")!.Value.ToString(), "the other context's value");
+        Check.That(!Release(), "a release of the closed handle answered closed");
+    }
+
     [Test]
     public static void ACancellationReachesAHostToolAndTheRunReturnsCancelled()
     {

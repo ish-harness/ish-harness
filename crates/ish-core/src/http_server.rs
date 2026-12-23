@@ -241,6 +241,7 @@ pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
         "session_id",
         "sequence",
         "tool_call_id",
+        "attempt",
     ] {
         if let Some(value) = event.get(field).filter(|value| !value.is_null()) {
             payload.insert(field.into(), value.clone());
@@ -277,22 +278,21 @@ pub fn response_text(plan: &Value) -> String {
     )
 }
 
-/// The response head of a stream (`stream_plan`), with chunked transfer coding for NDJSON.
-pub(crate) fn stream_head(ndjson: bool) -> Result<String, String> {
-    let plan = stream_plan(if ndjson { "ndjson" } else { "sse" })?;
-    Ok(format!(
+/// The response head of a stream (its `stream_plan`), with chunked transfer coding when `chunked`.
+pub(crate) fn stream_head(plan: &Value, chunked: bool) -> String {
+    format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: {}\r\nConnection: {}\r\n{}\r\n",
         plan["status"],
         plan["reason_phrase"].as_str().unwrap_or(""),
         plan["content_type"].as_str().unwrap_or(""),
         plan["cache_control"].as_str().unwrap_or(""),
         plan["connection"].as_str().unwrap_or(""),
-        if ndjson {
+        if chunked {
             "Transfer-Encoding: chunked\r\n"
         } else {
             ""
         },
-    ))
+    )
 }
 
 /// One HTTP/1.1 chunk of transfer-coded data.

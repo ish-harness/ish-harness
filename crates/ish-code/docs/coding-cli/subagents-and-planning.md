@@ -14,15 +14,13 @@ and tracks multi-step progress in a structured plan.
 
 ## CLI child agents and planning
 
-In `ish code`, subagents and planning are on by default (`--subagents`,
-`--planner`). Use `/plan` in the REPL to see the plan:
+In `ish code`, subagents and planning are off by default. `--subagents` adds a `task` tool that hands a sub-task to a
+read-only child agent (`explorer` or `verifier`, each with `read`, `grep` and `glob`), and `--planner` adds the
+`update_plan` tool; `--no-subagents` and `--no-planner` turn them off again. Use `/plan` in the interactive session to see the plan:
 
 ```bash
 ish code --workspace . --subagents --planner
 ```
-
-For a simpler single-agent loop, turn either off with `--no-subagents` or
-`--no-planner`.
 
 ## Programmatic subagents and plans across SDKs
 
@@ -32,8 +30,8 @@ Every SDK pairs a structured plan with Rust-owned subagent delegation. Both are 
 | --- | --- | --- | --- |
 | Python | `Plan()` | `Agent(plan=plan)` | `Agent(subagents=[Subagent(name, description, function)])` |
 | TypeScript | `new Plan()` | `new Agent({ plan })` | `new Agent({ subagents: [new Subagent(name, description, fn)] })` |
-| Rust | `Plan::new()` | `Agent::new().plan(&plan)` | `Agent::new().subagents([Subagent::new(name, description, function)])` |
-| Go | `&ish.Plan{}` | `ish.Agent{Plan: plan}` | `ish.Agent{Subagents: []ish.Subagent{{Name: ..., Description: ..., Function: ...}}}` |
+| Rust | `Plan::new()?` | `Agent::new().plan(&plan)` | `Agent::new().subagents([Subagent::new(name, description, function)])` |
+| Go | `ish.NewPlan()` | `ish.Agent{Plan: plan}` | `ish.Agent{Subagents: []ish.Subagent{{Name: ..., Description: ..., Function: ...}}}` |
 | C# | `new Plan()` | `new Agent { Plan = plan }` | `new Agent { Subagents = [new Subagent(name, description, function)] }` |
 | Java | `new Plan()` | `new Agent().withPlan(plan)` | `new Agent().withSubagents(List.of(new Subagent(name, description, function)))` |
 
@@ -114,7 +112,7 @@ fn review(args: Args, _: Cancellation) -> Result<String, Error> {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
-    let plan = Plan::new();
+    let plan = Plan::new()?;
     plan.update_steps([
         PlanStepUpdate::new().id("1").title("Review auth diff").status("in_progress"),
         PlanStepUpdate::new().id("2").title("Run test suite").status("pending"),
@@ -162,7 +160,7 @@ func review(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	plan := &ish.Plan{}
+	plan := must(ish.NewPlan())
 	must(plan.UpdateSteps([]types.PlanStepUpdate{
 		{ID: "1", Title: "Review auth diff", Status: "in_progress"},
 		{ID: "2", Title: "Run test suite", Status: "pending"},

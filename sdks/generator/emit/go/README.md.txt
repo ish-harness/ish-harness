@@ -90,7 +90,7 @@ func main() {
 
 ## Streams
 
-`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event := range stream.Events()`), `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
+`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event, err := range stream.Events()`): each event comes with a nil error, and an error from a pull comes once and closes the stream. `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
 
 ```go
 package main
@@ -109,7 +109,10 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	result, err := stream.Result()
@@ -212,34 +215,11 @@ func main() {
 
 ## Native library and ABI
 
-### Library lookup
-
-The first step that yields a path decides, in this order, identically in every ISH SDK:
-
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
-2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
-
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
-
-The library is loaded once, on first use, and stays loaded for the process.
-
-| OS | Architecture | Bundled copy |
-| --- | --- | --- |
-| linux | x86_64 | `native/linux-x86_64/libish_core.so` |
-| linux | aarch64 | `native/linux-aarch64/libish_core.so` |
-| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |
-| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |
-| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
-| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
-
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
-
-The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
+@LIBRARY_LOOKUP@
 
 ### ABI version check
 
-The first call rejects a library whose ABI major differs from 5 or whose minor is below 5.0.
+The first call rejects a library whose ABI major differs from @ABI_MAJOR@ or whose minor is below @ABI_MINOR@.
 
 ## Building from source
 

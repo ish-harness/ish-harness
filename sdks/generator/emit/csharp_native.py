@@ -6,6 +6,7 @@ persistence connector. Their signatures are parsed from the header, not written 
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -125,6 +126,7 @@ def native_cs(description: dict, header_text: str) -> str:
     notify = pointer_type("ish_completion_callback", callbacks)
     arms = "".join(f"        [\"{e}\"] = {pascal(e.removeprefix('ish_ffi_'))},\n" for e in entries)
     abi = description["abi"]
+    trimmed = json.dumps(nl.TRIM)
     return BANNER + f'''#nullable enable
 {nl.comment("//")}
 using System.Runtime.InteropServices;
@@ -141,6 +143,8 @@ internal static unsafe class Library
 
     private static readonly object Gate = new();
     private static nint _library;
+    /// <summary>Set once the library is bound and its ABI checked: until then another thread's first call waits in `Load` (it must never call an unbound entry point).</summary>
+    private static int _ready;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -164,36 +168,48 @@ internal static unsafe class Library
     internal static string? BundledRelative(string system, string machine) =>
         Architectures.TryGetValue(machine.ToLowerInvariant(), out var architecture) && Bundled.TryGetValue($"{{system}}-{{architecture}}", out var relative) ? relative : null;
 
-    /// <summary>The trimmed text, or null when it is empty or blank; a NUL byte fails with `nul_byte`.</summary>
+    /// <summary>The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters
+    /// (`Trim()` alone would also remove a no-break space and others, which the other SDKs keep).</summary>
+    private static readonly char[] Trimmed = {trimmed}.ToCharArray();
+
+    /// <summary>The trimmed text, or null when nothing is left; a NUL byte fails with `nul_byte`.</summary>
     private static string? Present(string? text)
     {{
         if (text is not null && text.Contains('\\0')) HostErrors.Fail("nul_byte", null);
-        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        var trimmed = text?.Trim(Trimmed);
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }}
 
-    private static string MustBeFile(string path) =>
-        new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+    /// <summary>A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive.</summary>
+    private static bool IsQualified(string path, bool rooted) =>
+        OperatingSystem.IsWindows() ? Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_SHARE_STARTS))} }}, path.StartsWith) || Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_DRIVE_ROOTS))} }}, root => path.IndexOf(root, StringComparison.Ordinal) == 1) : rooted;
 
-    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent).</summary>
+    private static string MustBeFile(string path) =>
+        IsQualified(path, Path.Combine(".", path) == path) && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+
+    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
+    /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>
     private static string? BundledCopy()
     {{
-        var relative = BundledRelative(OsKey, RuntimeInformation.OSArchitecture.ToString());
+        var relative = BundledRelative(OsKey, RuntimeInformation.ProcessArchitecture.ToString());
         var path = relative is null ? null : Path.Combine(AppContext.BaseDirectory, relative);
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
 
-    /// <summary>The library to load: the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else the platform file name for the system loader.</summary>
+    /// <summary>The library to load, always by its absolute path (never a bare name the system loader would search for): the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else library_not_found.</summary>
     internal static string Locate(string? configured)
     {{
         var given = Present(configured);
-        return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
+        if (given is not null) return MustBeFile(given);
+        return BundledCopy() ?? HostErrors.Raise<string>("library_not_found", null, ("path", FileName));
     }}
 
-    private static nint Open(string path)
+    internal static nint Open(string path)
     {{
         try
         {{
-            return NativeLibrary.Load(path, typeof(Library).Assembly, null);
+            // Windows: the library's own dependencies are searched for in its folder and the system folders only, never the current folder or PATH.
+            return NativeLibrary.Load(path, typeof(Library).Assembly, DllImportSearchPath.SafeDirectories | DllImportSearchPath.UseDllDirectoryForDependencies);
         }}
         catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
         {{
@@ -218,6 +234,7 @@ internal static unsafe class Library
         {{
             Bind(handle);
             CheckAbi();
+            Volatile.Write(ref _ready, 1);
         }}
         catch
         {{
@@ -241,8 +258,8 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
-        if (Volatile.Read(ref _library) == 0) Load();
+        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
+        if (Volatile.Read(ref _ready) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.

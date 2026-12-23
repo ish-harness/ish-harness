@@ -226,7 +226,7 @@ def attached(cls: Any, handle: str, owned: bool = False) -> Any:
     """The class over a handle the runner holds (a handle named by a case): an object that never releases it, or (`owned`) that releases
     it with its `close`, as the last holder of an object does in Rust."""
     held: Any = object.__new__(cls)
-    held._cell = _kernel.HandleCell(handle, owned, cls.__name__)
+    held._cell = _kernel.HandleCell(handle, owned, cls.__name__, "handle")
     return held
 
 
@@ -560,7 +560,7 @@ class Over:
     """A Rust handle and its operations: `obj.method(request)` calls `<prefix>.<method>` with the handle; `close()` releases it once."""
 
     def __init__(self, handle: str, prefix: str, created: Any = None, session: Any = None) -> None:
-        self._cell = _kernel.HandleCell(handle, True, "")
+        self._cell = _kernel.HandleCell(handle, True, "", "handle")
         self._prefix, self._created, self._session = prefix, created, session
 
     def opened(self) -> Any:

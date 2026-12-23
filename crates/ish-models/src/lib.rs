@@ -64,9 +64,15 @@ pub use wire::{ReasoningPart, WireMessage, WirePart};
 
 /// Typed model-layer failure. Public `ModelBackend` methods continue exposing
 /// strings for compatibility; the cascade uses this form internally.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ModelError {
     Configuration(String),
+    /// The provider's own endpoint needs an API key: none was given and none of `variables`, the
+    /// environment variables read for it, is set. Nothing was sent.
+    MissingCredential {
+        message: String,
+        variables: Vec<String>,
+    },
     RequestTransport(String),
     ProviderResponse {
         status: Option<u16>,
@@ -86,9 +92,64 @@ pub enum ModelError {
     /// The stream broke, idled out or ended without its terminal event, on every attempt.
     BrokenStream(String),
     Other(String),
+    /// `error` ended the call after attempts the provider billed: their usage, in order (the
+    /// last attempt's own usage included when it reported any). Read the failure itself with
+    /// [`ModelError::cause`] and the usage with [`ModelError::failed_attempts`]; it is shown as
+    /// `error` alone.
+    AfterBilledAttempts {
+        error: Box<ModelError>,
+        failed_attempts: Vec<AttemptUsage>,
+    },
 }
 
 impl ModelError {
+    /// The failure that ended the call, without the billed attempts around it.
+    pub fn cause(&self) -> &ModelError {
+        match self {
+            Self::AfterBilledAttempts { error, .. } => error.cause(),
+            other => other,
+        }
+    }
+
+    /// The usage of every billed attempt of the failed call (empty when none reported usage).
+    pub fn failed_attempts(&self) -> &[AttemptUsage] {
+        match self {
+            Self::AfterBilledAttempts {
+                failed_attempts, ..
+            } => failed_attempts,
+            _ => &[],
+        }
+    }
+
+    /// The failure with `earlier` billed attempts placed before any it already carries.
+    pub fn after_billed_attempts(self, mut earlier: Vec<AttemptUsage>) -> Self {
+        if earlier.is_empty() {
+            return self;
+        }
+        let (error, later) = self.into_parts();
+        earlier.extend(later);
+        Self::AfterBilledAttempts {
+            error: Box::new(error),
+            failed_attempts: earlier,
+        }
+    }
+
+    /// The failure itself and the billed attempts' usage.
+    pub(crate) fn into_parts(self) -> (ModelError, Vec<AttemptUsage>) {
+        match self {
+            Self::AfterBilledAttempts {
+                error,
+                failed_attempts,
+            } => {
+                let (error, inner) = error.into_parts();
+                let mut all = inner;
+                all.extend(failed_attempts);
+                (error, all)
+            }
+            other => (other, Vec::new()),
+        }
+    }
+
     fn from_legacy(message: String) -> Self {
         if let Some(message) = message.strip_prefix("ProviderReportedCostError: ") {
             return Self::InvalidProviderAccounting(message.to_string());
@@ -107,18 +168,26 @@ impl ModelError {
     }
 
     fn is_terminal_for_cascade(&self) -> bool {
-        match self {
+        match self.cause() {
             Self::InvalidProviderAccounting(_) => true,
             Self::ProviderResponse {
                 status: Some(status),
                 ..
-            } => (400..500).contains(status) && !matches!(*status, 408 | 409 | 425 | 429),
+            // 401, 403 and 404 belong to the member (its key, its access, its model name), as a
+            // missing key does: the next member may succeed
+            } => {
+                (400..500).contains(status)
+                    && !matches!(*status, 401 | 403 | 404 | 408 | 409 | 425 | 429)
+            }
             Self::ContextOverflow(_) | Self::LengthError(_) | Self::RoomTooSmall { .. } => true,
             Self::Configuration(_)
+            | Self::MissingCredential { .. }
             | Self::RequestTransport(_)
             | Self::BrokenStream(_)
             | Self::ProviderResponse { .. }
             | Self::Other(_) => false,
+            // `cause()` never returns this variant
+            Self::AfterBilledAttempts { .. } => false,
         }
     }
 }
@@ -134,6 +203,9 @@ impl std::fmt::Display for ModelError {
                 } else {
                     write!(formatter, "ModelConfigurationError: {message}")
                 }
+            }
+            Self::MissingCredential { message, .. } => {
+                write!(formatter, "ModelConfigurationError: {message}")
             }
             Self::RequestTransport(message) => write!(formatter, "HTTP request error: {message}"),
             Self::ProviderResponse {
@@ -156,6 +228,7 @@ impl std::fmt::Display for ModelError {
             ),
             Self::BrokenStream(message) => write!(formatter, "Model stream error: {message}"),
             Self::Other(message) => formatter.write_str(message),
+            Self::AfterBilledAttempts { error, .. } => error.fmt(formatter),
         }
     }
 }

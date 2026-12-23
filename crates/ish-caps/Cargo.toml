@@ -16,6 +16,9 @@ default = ["wasm", "native-tls"]
 native-tls = ["reqwest/native-tls"]
 rustls-tls = ["reqwest/rustls-tls"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
+# Hooks tests use: to watch and fail the steps of a file replace, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
+# release build.
+test-hooks = []
 
 [dependencies]
 async-trait.workspace = true
@@ -23,6 +26,7 @@ base64.workspace = true
 cap-std = "4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
 libc.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
@@ -35,5 +39,12 @@ uuid.workspace = true
 wasmtime = { workspace = true, optional = true }
 wasmtime-wasi = { workspace = true, optional = true }
 
+# Uses the test hooks, which a package without its dev-dependencies (crates.io) does not enable.
+[[test]]
+name = "file_tool_safety"
+required-features = ["test-hooks"]
+
 [dev-dependencies]
+# The crate itself with its test hooks, for the integration tests.
+ish-caps = { path = ".", default-features = false, features = ["test-hooks"] }
 tempfile = "3.10"

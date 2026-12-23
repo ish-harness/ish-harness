@@ -1,8 +1,9 @@
 use super::ModelError;
+use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -24,6 +25,22 @@ pub const DEFAULT_RETRY_ATTEMPTS: u32 = 5;
 pub const RETRY_JITTER_FRACTION: f64 = 0.25;
 /// Longest server-sent-events line a streaming provider response may carry.
 pub const DEFAULT_SSE_MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+/// Most bytes of an error reply read from a provider (the rest is not read).
+pub(crate) const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+/// Most bytes of a provider's error reply repeated in an error message.
+pub(crate) const MAX_ERROR_TEXT_BYTES: usize = 4 * 1024;
+/// Most bytes of a successful `model.decide` reply.
+pub(crate) const MAX_DECISION_REPLY_BYTES: usize = 4 * 1024 * 1024;
+/// Shared HTTP clients kept at once (one per connect timeout); the oldest is dropped first.
+const MAX_SHARED_CLIENTS: usize = 16;
+/// Connect timeouts are rounded to this step and kept within these bounds before a client is
+/// chosen, so callers cannot create one client per arbitrary value.
+const CONNECT_TIMEOUT_STEP_SECONDS: f64 = 0.1;
+const CONNECT_TIMEOUT_MIN_SECONDS: f64 = 0.1;
+const CONNECT_TIMEOUT_MAX_SECONDS: f64 = 600.0;
+/// A configured number of seconds counts as a year at most: a larger one (any positive finite
+/// number is accepted) could not be a `Duration` or be added to a point in time.
+const MAX_CONFIGURED_SECONDS: f64 = 365.0 * 86_400.0;
 
 /// The clock retries read: wall time for `Retry-After` dates, sleeping and the jitter source.
 /// Tests inject one to assert delays without waiting.
@@ -56,22 +73,340 @@ fn system_clock() -> Arc<dyn RetryClock> {
     CLOCK.get_or_init(|| Arc::new(SystemClock)).clone()
 }
 
-/// One shared HTTP client per distinct connect timeout (a client holds the connection pool).
+/// The shared clients, keyed by connect timeout in tenths of a second, oldest first.
+#[derive(Default)]
+struct SharedClients {
+    clients: HashMap<u64, Client>,
+    order: VecDeque<u64>,
+}
+
+fn shared_clients() -> &'static Mutex<SharedClients> {
+    static CLIENTS: OnceLock<Mutex<SharedClients>> = OnceLock::new();
+    CLIENTS.get_or_init(|| Mutex::new(SharedClients::default()))
+}
+
+/// The connect timeout a client is built with: rounded to 0.1 s and kept within 0.1–600 s (a
+/// value that is not finite gets the default).
+fn quantized_connect_timeout(seconds: f64) -> f64 {
+    let seconds = if seconds.is_finite() {
+        seconds
+    } else {
+        DEFAULT_CONNECT_TIMEOUT_SECONDS
+    };
+    let steps = (seconds / CONNECT_TIMEOUT_STEP_SECONDS).round();
+    (steps * CONNECT_TIMEOUT_STEP_SECONDS)
+        .clamp(CONNECT_TIMEOUT_MIN_SECONDS, CONNECT_TIMEOUT_MAX_SECONDS)
+}
+
+/// One shared HTTP client per connect timeout (a client holds the connection pool), at most 16 at
+/// once: the timeout is rounded to 0.1 s within 0.1–600 s, and the oldest client is dropped when a
+/// new one would exceed the bound (requests holding it keep it until they end).
+/// It follows no redirect: every request it sends carries a provider credential (`Authorization`,
+/// `x-api-key`, `x-goog-api-key` or a gateway's own header), and a redirect would take it to
+/// another location. A redirect is answered with [`redirect_refusal`]'s error instead.
 pub fn http_client_for(connect_timeout_seconds: f64) -> Client {
-    static CLIENTS: OnceLock<Mutex<HashMap<u64, Client>>> = OnceLock::new();
-    let clients = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut clients = clients
+    let seconds = quantized_connect_timeout(connect_timeout_seconds);
+    let key = (seconds / CONNECT_TIMEOUT_STEP_SECONDS).round() as u64;
+    let mut shared = shared_clients()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    clients
-        .entry(connect_timeout_seconds.to_bits())
-        .or_insert_with(|| {
-            Client::builder()
-                .connect_timeout(Duration::from_secs_f64(connect_timeout_seconds))
-                .build()
-                .expect("valid shared HTTP client configuration")
+    if let Some(client) = shared.clients.get(&key) {
+        return client.clone();
+    }
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs_f64(seconds))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("valid shared HTTP client configuration");
+    while shared.order.len() >= MAX_SHARED_CLIENTS {
+        if let Some(oldest) = shared.order.pop_front() {
+            shared.clients.remove(&oldest);
+        }
+    }
+    shared.order.push_back(key);
+    shared.clients.insert(key, client.clone());
+    client
+}
+
+/// How many shared clients are kept now.
+#[cfg(test)]
+pub(crate) fn shared_client_count() -> usize {
+    shared_clients()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clients
+        .len()
+}
+
+/// Read a reply body with no more than `idle` between two chunks, keeping at most `max` bytes.
+/// Reading stops at the cap, at the idle limit or at a transport error; what arrived is kept.
+/// The flag says whether the whole body was read.
+pub(crate) async fn read_body_bounded(
+    response: Response,
+    max: usize,
+    idle: Duration,
+) -> (Vec<u8>, bool) {
+    use futures::StreamExt;
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    loop {
+        match tokio::time::timeout(idle, stream.next()).await {
+            Ok(Some(Ok(chunk))) => {
+                let room = max - body.len();
+                if chunk.len() > room {
+                    body.extend_from_slice(&chunk[..room]);
+                    return (body, false);
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(None) => return (body, true),
+            Ok(Some(Err(_))) | Err(_) => return (body, false),
+        }
+    }
+}
+
+/// The words of a header name that say its value is a credential.
+const CREDENTIAL_WORDS: [&str; 17] = [
+    "auth",
+    "authorization",
+    "key",
+    "apikey",
+    "token",
+    "secret",
+    "cookie",
+    "credential",
+    "credentials",
+    "password",
+    "passwd",
+    "pass",
+    "pwd",
+    "jwt",
+    "sig",
+    "signature",
+    "session",
+];
+
+/// A caller header value this long is treated as a credential whatever its name says.
+const OPAQUE_HEADER_VALUE: usize = 16;
+
+/// The credentials of a request as a reply could repeat them: the API key; the user name and password of the
+/// base URL, as the `Basic` credential they are sent as and alone (a user name only without a
+/// password); and the value of each caller
+/// header whose name has one of [`CREDENTIAL_WORDS`] as a word or that is long, whole and without
+/// a scheme word such as `Bearer`. A key or header value shorter than 8 characters is no secret
+/// (`none`, `EMPTY`), and replacing it would cut up ordinary words.
+pub(crate) fn request_secrets(
+    base_url: &str,
+    api_key: &str,
+    extra_headers: &HeaderMap,
+) -> Vec<String> {
+    let mut secrets: Vec<String> = Vec::new();
+    let mut add = |value: &str, shortest: usize| {
+        let value = value.trim();
+        if value.len() >= shortest && !secrets.iter().any(|known| known == value) {
+            secrets.push(value.to_string());
+        }
+    };
+    add(api_key, 8);
+    if let Ok(url) = reqwest::Url::parse(base_url) {
+        // a user name or a password travels as `Authorization: Basic`
+        if !url.username().is_empty() || url.password().is_some() {
+            let user = percent_decoded(url.username());
+            let password = url.password().map(percent_decoded);
+            let basic = format!("{user}:{}", password.as_deref().unwrap_or_default());
+            add(&base64::engine::general_purpose::STANDARD.encode(basic), 4);
+            match (url.password(), &password) {
+                (Some(raw), Some(decoded)) => {
+                    add(raw, 4);
+                    add(decoded, 4);
+                }
+                // with no password the user name is the credential
+                _ => {
+                    add(url.username(), 8);
+                    add(&user, 8);
+                }
+            }
+        }
+    }
+    for (name, value) in extra_headers {
+        let Ok(value) = value.to_str() else { continue };
+        let named = name
+            .as_str()
+            .split(['-', '_'])
+            .any(|word| CREDENTIAL_WORDS.contains(&word));
+        if named {
+            // one part of a cookie or of a `key=value` list can be echoed alone: its value,
+            // not its name, with or without quotes
+            for part in value.split([';', ',']) {
+                let part = part.trim();
+                let part = match part.split_once('=') {
+                    // `=` that only pads a base64 value names nothing
+                    Some((_, value)) if !value.trim_matches('=').is_empty() => value,
+                    _ => part,
+                };
+                let part = part.trim().trim_matches('"');
+                add(part, 8);
+                if let Some(last) = part.split_whitespace().last() {
+                    add(last.trim_matches('"'), 8);
+                }
+            }
+        }
+        if named || value.len() >= OPAQUE_HEADER_VALUE {
+            add(value, 8);
+            if let Some(last) = value.split_whitespace().last() {
+                add(last, 8);
+            }
+        }
+    }
+    // an echo can write a value as a JSON string writes it (some writers also escape `/` or
+    // `+`) or percent-encoded, with hex digits of either case
+    let escaped: Vec<String> = secrets
+        .iter()
+        .flat_map(|secret| {
+            let quoted = serde_json::Value::from(secret.as_str()).to_string();
+            let json = &quoted[1..quoted.len() - 1];
+            [
+                json.to_string(),
+                secret.replace('/', "\\/"),
+                json.replace('+', "\\u002B"),
+                json.replace('+', "\\u002b"),
+                percent_encoded(secret, |byte| format!("%{byte:02X}")),
+                percent_encoded(secret, |byte| format!("%{byte:02x}")),
+            ]
+            .into_iter()
+            .filter(move |form| form != secret)
         })
-        .clone()
+        .collect();
+    secrets.extend(escaped);
+    // the longest first: a secret that holds another is replaced whole
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    secrets
+}
+
+fn percent_encoded(text: &str, escape: impl Fn(u8) -> String) -> String {
+    text.bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                escape(byte)
+            }
+        })
+        .collect()
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            None => {
+                decoded.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// `text` with every one of `secrets` replaced by `[redacted]`. A server, or a proxy in front of
+/// it, can repeat the request's credential in its reply (an "invalid key" message, an echo of the
+/// request headers), and that reply's text goes into the error.
+pub(crate) fn without_secrets(mut text: String, secrets: &[String]) -> String {
+    for secret in secrets {
+        if text.contains(secret.as_str()) {
+            text = text.replace(secret.as_str(), "[redacted]");
+        }
+    }
+    text
+}
+
+/// `text`, which was cut at its end, without a beginning of a secret (4 characters or more) the
+/// cut may have left there.
+fn without_cut_secret(mut text: String, secrets: &[String]) -> String {
+    let longest = secrets
+        .iter()
+        .flat_map(|secret| {
+            (4..secret.len())
+                .rev()
+                .filter_map(|length| secret.get(..length))
+                .find(|start| text.ends_with(start))
+        })
+        .map(str::len)
+        .max();
+    if let Some(length) = longest {
+        text.truncate(text.len() - length);
+        text.push_str("[redacted]");
+    }
+    text
+}
+
+/// An error reply's whole text as ish holds it: lossy UTF-8 without the request's credentials.
+/// `complete` is false when the read was cut short.
+pub(crate) fn error_body(body: &[u8], complete: bool, secrets: &[String]) -> String {
+    let text = String::from_utf8_lossy(body)
+        .trim_end_matches('\u{fffd}')
+        .to_string();
+    let text = without_secrets(text, secrets);
+    if complete {
+        text
+    } else {
+        without_cut_secret(text, secrets)
+    }
+}
+
+/// An error reply's text as an error message repeats it: [`error_body`], at most 4 KiB, with a
+/// note when it was cut (here or when it was read). The credentials go before the cut does.
+pub(crate) fn error_text(body: &[u8], complete: bool, secrets: &[String]) -> String {
+    let mut text = error_body(body, complete, secrets);
+    let cut = text.len() > MAX_ERROR_TEXT_BYTES;
+    if cut {
+        let mut end = MAX_ERROR_TEXT_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text = without_cut_secret(text, secrets);
+    }
+    if cut || !complete {
+        text.push_str(" [truncated]");
+    }
+    text
+}
+
+/// Request headers a caller's `extra_headers` cannot set: the message framing and the connection,
+/// which the HTTP client owns.
+const FRAMING_HEADERS: [&str; 7] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "te",
+    "upgrade",
+];
+
+/// Request headers that carry the provider credential in one of the protocols. A caller's
+/// `extra_headers` cannot set them for any provider: the credential comes from the API key alone.
+const CREDENTIAL_HEADERS: [&str; 3] = ["authorization", "x-api-key", "x-goog-api-key"];
+
+/// The headers of a provider request: the caller's `extra_headers`, then ish's own (credential,
+/// API version, content type), which replace a caller header of the same name.
+pub(crate) fn request_headers(extra: &HeaderMap, own: HeaderMap) -> HeaderMap {
+    let mut headers = extra.clone();
+    for (name, value) in own.iter() {
+        headers.insert(name.clone(), value.clone());
+    }
+    headers
 }
 
 pub fn shared_http_client() -> Client {
@@ -89,7 +424,8 @@ pub struct TransportOptions {
     pub idle_timeout: Option<f64>,
     /// First retry delay, in seconds, doubled per attempt.
     pub retry_backoff_base: Option<f64>,
-    /// Longest retry delay (and `Retry-After`), in seconds.
+    /// Longest retry delay, in seconds. A `Retry-After` above it ends the call, unless the call
+    /// has a deadline (`timeout`) that leaves the time to wait for it.
     pub retry_backoff_max: Option<f64>,
     /// Longest server-sent-events line, in bytes.
     pub sse_max_line_bytes: Option<usize>,
@@ -179,22 +515,29 @@ impl TransportOptions {
     pub fn headers_timeout(&self) -> Duration {
         Duration::from_secs_f64(
             self.headers_timeout
-                .unwrap_or(DEFAULT_HEADERS_TIMEOUT_SECONDS),
+                .unwrap_or(DEFAULT_HEADERS_TIMEOUT_SECONDS)
+                .min(MAX_CONFIGURED_SECONDS),
         )
     }
 
     pub fn idle_timeout(&self) -> Duration {
-        Duration::from_secs_f64(self.idle_timeout.unwrap_or(DEFAULT_IDLE_TIMEOUT_SECONDS))
+        Duration::from_secs_f64(
+            self.idle_timeout
+                .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECONDS)
+                .min(MAX_CONFIGURED_SECONDS),
+        )
     }
 
     pub fn backoff_base(&self) -> f64 {
         self.retry_backoff_base
             .unwrap_or(DEFAULT_RETRY_BACKOFF_BASE_SECONDS)
+            .min(MAX_CONFIGURED_SECONDS)
     }
 
     pub fn backoff_max(&self) -> f64 {
         self.retry_backoff_max
             .unwrap_or(DEFAULT_RETRY_BACKOFF_MAX_SECONDS)
+            .min(MAX_CONFIGURED_SECONDS)
     }
 
     pub fn sse_max_line_bytes(&self) -> usize {
@@ -212,6 +555,9 @@ impl TransportOptions {
     }
 }
 
+/// A caller's `extra_headers`. Refused with a configuration error: `Host` and the other framing
+/// headers, every `Proxy-*` header, and the credential headers `Authorization`, `x-api-key` and
+/// `x-goog-api-key`, whatever the provider.
 pub fn parse_gateway_headers(value: Option<&Value>) -> Result<HeaderMap, String> {
     let Some(value) = value.filter(|value| !value.is_null()) else {
         return Ok(HeaderMap::new());
@@ -224,6 +570,17 @@ pub fn parse_gateway_headers(value: Option<&Value>) -> Result<HeaderMap, String>
         let header_name = HeaderName::from_bytes(name.as_bytes()).map_err(|error| {
             format!("ModelConfigurationError: invalid extra header name '{name}': {error}")
         })?;
+        let lower = header_name.as_str();
+        if FRAMING_HEADERS.contains(&lower) || lower.starts_with("proxy-") {
+            return Err(format!(
+                "ModelConfigurationError: extra header '{name}' is set by the HTTP client and cannot be overridden"
+            ));
+        }
+        if CREDENTIAL_HEADERS.contains(&lower) {
+            return Err(format!(
+                "ModelConfigurationError: extra header '{name}' carries the provider credential, which is set from the API key and cannot be set or overridden"
+            ));
+        }
         let header_value = value.as_str().ok_or_else(|| {
             format!("ModelConfigurationError: extra header '{name}' must have a string value")
         })?;
@@ -235,9 +592,10 @@ pub fn parse_gateway_headers(value: Option<&Value>) -> Result<HeaderMap, String>
     Ok(headers)
 }
 
-/// The statuses a model call retries: 429 and every 5xx (599 included).
+/// The statuses a model call retries: 429 and every 5xx (599 included) but 501 and 505, with which
+/// a server says it will not serve the request at all.
 pub fn is_retryable_status(status: u16) -> bool {
-    status == 429 || (500..=599).contains(&status)
+    status == 429 || ((500..=599).contains(&status) && !matches!(status, 501 | 505))
 }
 
 /// A `Retry-After` header value in seconds: delta-seconds, or an HTTP date relative to `now`.
@@ -251,24 +609,86 @@ pub fn parse_retry_after(value: &str, now: SystemTime) -> Option<f64> {
     (seconds > 0.0).then_some(seconds)
 }
 
-/// The delay before retry number `attempt` (0 for the first retry): a `Retry-After` capped at the
-/// maximum, else base × 2^attempt plus up to 25% jitter.
-pub(super) fn retry_delay_seconds(
+/// When the next attempt may start.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum RetryDelay {
+    /// After this many seconds.
+    After(f64),
+    /// Not within the backoff maximum: the provider's `Retry-After` asks for longer (`asked`), so
+    /// a retry before then would be refused again. A model call with a deadline waits `delay`
+    /// (what was asked plus jitter) when the deadline leaves the time; any other call ends.
+    TooLong { asked: f64, delay: f64 },
+}
+
+/// The delay before retry number `attempt` (0 for the first retry): a `Retry-After` plus up to 25%
+/// jitter (never earlier than asked, and never past the maximum; one above the maximum is
+/// [`RetryDelay::TooLong`], with its own jitter), else base × 2^attempt plus up to 25% jitter,
+/// capped at the maximum.
+pub(crate) fn retry_delay_seconds(
     retry_after: Option<&str>,
     attempt: u32,
     options: &TransportOptions,
-) -> f64 {
+) -> RetryDelay {
     let clock = options.clock();
     let max = options.backoff_max();
+    let jitter = 1.0 + RETRY_JITTER_FRACTION * clock.jitter().clamp(0.0, 1.0);
     if let Some(seconds) = retry_after.and_then(|value| parse_retry_after(value, clock.now())) {
-        return seconds.min(max);
+        if seconds > max {
+            return RetryDelay::TooLong {
+                asked: seconds,
+                delay: seconds * jitter,
+            };
+        }
+        return RetryDelay::After((seconds * jitter).min(max));
     }
     let backoff = options.backoff_base() * 2_f64.powi(attempt.min(30) as i32);
-    let jittered = backoff * (1.0 + RETRY_JITTER_FRACTION * clock.jitter().clamp(0.0, 1.0));
-    jittered.clamp(0.0, max)
+    RetryDelay::After((backoff * jitter).clamp(0.0, max))
 }
 
-/// Send a request, retrying 429, 5xx, connection failures and headers timeouts with backoff.
+impl RetryDelay {
+    /// The delay of a retry with no `Retry-After`, which is never too long.
+    fn seconds(self) -> f64 {
+        match self {
+            RetryDelay::After(seconds) | RetryDelay::TooLong { delay: seconds, .. } => seconds,
+        }
+    }
+}
+
+pub(crate) use ish_data_plane::http_wire::redact_url;
+
+/// The text of a reqwest error and its causes (refused connection, DNS, TLS) with its URL's
+/// query and userinfo removed (reqwest prints the full URL).
+pub(crate) fn transport_error_text(error: &reqwest::Error) -> String {
+    ish_data_plane::http_wire::redact_error_text(
+        &ish_data_plane::http_wire::error_chain_text(error),
+        error.url().map(reqwest::Url::as_str),
+    )
+}
+
+/// The error for a provider response that is a redirect (the shared clients follow none), naming
+/// its status and target host; `None` for any other response.
+pub(crate) fn redirect_refusal(response: &Response) -> Option<ModelError> {
+    let status = response.status();
+    if !status.is_redirection() {
+        return None;
+    }
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok());
+    Some(ModelError::ProviderResponse {
+        status: Some(status.as_u16()),
+        message: ish_data_plane::http_wire::redirect_refused(
+            status.as_u16(),
+            response.url().as_str(),
+            location,
+        ),
+    })
+}
+
+/// Send a request, retrying 429, 5xx and connection failures with backoff. A headers timeout is
+/// final: the server may still be working on the abandoned request and bill it.
+/// A redirect is not followed and not retried: it fails with [`redirect_refusal`]'s error.
 pub(super) async fn send_with_retries(
     request: RequestBuilder,
     max_retries: u32,
@@ -283,6 +703,9 @@ pub(super) async fn send_with_retries(
         let sent = tokio::time::timeout(options.headers_timeout(), retry.send()).await;
         match sent {
             Ok(Ok(response)) => {
+                if let Some(error) = redirect_refusal(&response) {
+                    return Err(error);
+                }
                 let status = response.status();
                 if !is_retryable_status(status.as_u16()) || attempt >= max_retries {
                     return Ok(response);
@@ -291,29 +714,75 @@ pub(super) async fn send_with_retries(
                     .headers()
                     .get(reqwest::header::RETRY_AFTER)
                     .and_then(|value| value.to_str().ok());
-                let delay = retry_delay_seconds(retry_after, attempt, options);
+                let RetryDelay::After(delay) = retry_delay_seconds(retry_after, attempt, options)
+                else {
+                    // the provider asks for a longer wait than retries allow: its reply is the answer
+                    return Ok(response);
+                };
                 attempt += 1;
                 clock.sleep(Duration::from_secs_f64(delay)).await;
             }
             Ok(Err(error)) => {
-                if attempt >= max_retries {
-                    return Err(ModelError::RequestTransport(error.to_string()));
+                // a request that ran out its own deadline (not a connect timeout) is not repeated
+                let deadline = error.is_timeout() && !error.is_connect();
+                if attempt >= max_retries || deadline {
+                    return Err(ModelError::RequestTransport(transport_error_text(&error)));
                 }
-                let delay = retry_delay_seconds(None, attempt, options);
+                let delay = retry_delay_seconds(None, attempt, options).seconds();
                 attempt += 1;
                 clock.sleep(Duration::from_secs_f64(delay)).await;
             }
             Err(_) => {
-                if attempt >= max_retries {
-                    return Err(ModelError::RequestTransport(format!(
-                        "no response headers within {:.0} s",
-                        options.headers_timeout().as_secs_f64()
-                    )));
-                }
-                let delay = retry_delay_seconds(None, attempt, options);
-                attempt += 1;
-                clock.sleep(Duration::from_secs_f64(delay)).await;
+                return Err(ModelError::RequestTransport(format!(
+                    "no response headers within {:.1} s",
+                    options.headers_timeout().as_secs_f64()
+                )))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huge_configured_seconds_are_durations_that_fit_a_deadline() {
+        let options = TransportOptions::from_config(&serde_json::json!({
+            "headers_timeout": 1e300,
+            "idle_timeout": f64::MAX,
+            "retry_backoff_base": 1e300,
+            "retry_backoff_max": 1e300,
+        }))
+        .unwrap();
+        let year = Duration::from_secs(365 * 86_400);
+        assert_eq!(options.headers_timeout(), year);
+        assert_eq!(options.idle_timeout(), year);
+        let delay = retry_delay_seconds(None, 30, &options).seconds();
+        let delay = Duration::from_secs_f64(delay);
+        assert!(delay <= year, "{delay:?}");
+        assert!(std::time::Instant::now().checked_add(delay).is_some());
+    }
+
+    #[test]
+    fn many_connect_timeouts_keep_a_bounded_number_of_clients() {
+        // values a caller could send, including ones a client cannot be built with
+        for index in 0..20 {
+            http_client_for(0.05 + index as f64 * 1.7);
+        }
+        for value in [f64::MAX, 1e300, -5.0, 0.0, f64::NAN, f64::INFINITY] {
+            http_client_for(value);
+        }
+        assert!(shared_client_count() <= MAX_SHARED_CLIENTS);
+        // nearby values share one client
+        assert_eq!(
+            quantized_connect_timeout(2.04),
+            quantized_connect_timeout(1.96)
+        );
+        assert_eq!(
+            quantized_connect_timeout(1e300),
+            CONNECT_TIMEOUT_MAX_SECONDS
+        );
+        assert_eq!(quantized_connect_timeout(-1.0), CONNECT_TIMEOUT_MIN_SECONDS);
     }
 }

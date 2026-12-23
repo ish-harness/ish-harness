@@ -2008,6 +2008,31 @@ public final class Probes {
         results.set(key, custom);
         continue;
       }
+      if (step.get("mock_signal") != null) {
+        // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+        Coverage021.signal(step.get("mock_signal").asText());
+        results.set(key, obj());
+        continue;
+      }
+      if (step.get("socket_exchange") != null) {
+        // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a
+        // new one and the answer read until the server closes it.
+        JsonNode exchange = sequenceRef(step.get("socket_exchange"), results, testCase);
+        long exchangePort = exchange.path("port").asLong(0);
+        java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
+        ObjectNode answer;
+        try {
+          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(exchange.path("request").asText(""))));
+        } finally {
+          Sockets.closeAll(held);
+        }
+        results.set(key, answer);
+        JsonNode exchangeRecord = step.get("record");
+        if (!(exchangeRecord != null && exchangeRecord.isBoolean() && !exchangeRecord.asBoolean())) {
+          recorded.set(key, answer.deepCopy());
+        }
+        continue;
+      }
       String operation = s(g(step, "operation"));
       JsonNode payload = sequenceRef(step.has("payload") ? step.get("payload") : obj(), results, testCase);
       JsonNode expect = step.get("expect_error");
@@ -2017,10 +2042,25 @@ public final class Probes {
       JsonNode value;
       InvokeError error = null;
       JsonNode answer = null;
-      try {
-        answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
-      } catch (InvokeError failed) {
-        error = failed;
+      // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
+      long deadline = System.nanoTime() + (long) (step.path("poll_seconds").asDouble(0) * 1e9);
+      while (true) {
+        error = null;
+        answer = null;
+        try {
+          answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
+        } catch (InvokeError failed) {
+          error = failed;
+        }
+        if ((error == null) == (expect == null) || System.nanoTime() >= deadline) {
+          break;
+        }
+        try {
+          Thread.sleep(20);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          break;
+        }
       }
       if (error == null) {
         if (expect != null) {
@@ -2036,6 +2076,13 @@ public final class Probes {
             : obj("error", error.message);
         shown.set("code", v(error.code));
         shown.put("error_type", UErrors.errorType(error.code));
+        // `fields` of a failed step names members of the error's details, as `details.<path>`.
+        for (JsonNode field : step.path("fields")) {
+          JsonNode found = sequenceField(obj("details", error.details), field.asText());
+          if (found != null && !found.isNull()) {
+            shown.set(field.asText(), found);
+          }
+        }
         value = shown;
       }
       JsonNode record = step.get("record");

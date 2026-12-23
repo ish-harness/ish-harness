@@ -73,36 +73,230 @@ fn release_eval_run_slot(reg: &UniversalHandleRegistry) {
     debug_assert!(previous > 0, "evaluation run slot underflow");
 }
 
+/// The shared state of a prepared run, cloned out of `eval_runs` so the map's shard guard is dropped
+/// before the caller locks the state. Lock order: a run's state may be held while `eval_runs` is
+/// changed (`remove`), so no `eval_runs` guard may ever be held while waiting for a run's state.
+fn eval_run_state(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Option<std::sync::Arc<parking_lot::Mutex<EvalRunState>>> {
+    reg.eval_runs.get(handle).map(|state| state.value().clone())
+}
+
+/// The store `handle` names (the store itself, never a guard of the store map: see
+/// [`super::handles::Stores`]).
+fn store_of(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Result<crate::persistence::SqliteWalLogger, String> {
+    reg.persistence
+        .get(handle)
+        .ok_or_else(|| "Invalid persistence handle".to_string())
+}
+
+/// Opens the run again if its release unwinds, so that a panic does not leave it finishing for
+/// ever. Declared after the run's state is unlocked.
+struct Reopen<'a>(&'a parking_lot::Mutex<EvalRunState>);
+
+impl Drop for Reopen<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.lock().finalizing = false;
+        }
+    }
+}
+
+/// The claim a run holds: its store handle, run id and owner token.
+type Claim = (Option<String>, Option<String>, Option<String>);
+
+/// Take a prepared run out of use so that its claim can be released with no lock held (the release
+/// may call the host): the run is finishing until [`end_release`]. The claim it holds, if any.
+fn begin_release(state: &mut EvalRunState) -> Claim {
+    state.finalizing = true;
+    (
+        state.persistence_handle.clone(),
+        state.run_id.clone(),
+        state.claim_owner.clone(),
+    )
+}
+
+/// The claims of runs that are over whose release has not reached the store (in flight, or
+/// failed): owner token to (store handle, run id). The next claim of such a run takes it over.
+fn ended_claims() -> &'static parking_lot::Mutex<std::collections::HashMap<String, (String, String)>>
+{
+    static ENDED: std::sync::OnceLock<
+        parking_lot::Mutex<std::collections::HashMap<String, (String, String)>>,
+    > = std::sync::OnceLock::new();
+    ENDED.get_or_init(Default::default)
+}
+
+/// Claim `run_id` in the store `store` names for `owner`, taking over the claim of a run of this
+/// process that is over. It never waits for that run's release: the claim is made on this call, so
+/// a host that serves only the calling thread serves it, and the release, landing later, releases
+/// its own claim only.
+fn claim_run(
+    store: &str,
+    logger: &crate::persistence::SqliteWalLogger,
+    run_id: &str,
+    claimed_at: f64,
+    owner: &str,
+) -> Result<(), String> {
+    // The owner taken over may be of this store opened before, under another handle.
+    let taken = std::cell::RefCell::new(None);
+    logger.claim_eval_run_as(run_id, claimed_at, owner, &|held| {
+        let ended = ended_claims().lock().contains_key(held);
+        if ended {
+            *taken.borrow_mut() = Some(held.to_string());
+        }
+        ended
+    })?;
+    let taken = taken.into_inner();
+    ended_claims().lock().retain(|held, claim| {
+        taken.as_deref() != Some(held.as_str()) && (claim.0 != store || claim.1 != run_id)
+    });
+    Ok(())
+}
+
+/// The claim of a run that is over stays in its store for now: the next claim of the run takes
+/// it over.
+fn leave_claim(store: String, run_id: String, owner: String) {
+    ended_claims().lock().insert(owner, (store, run_id));
+}
+
+/// For a test: whether a release of a claim of `run_id` in `store` has not reached the store.
+#[cfg(test)]
+pub(super) fn release_is_pending(store: &str, run_id: &str) -> bool {
+    ended_claims()
+        .lock()
+        .values()
+        .any(|claim| claim.0 == store && claim.1 == run_id)
+}
+
+/// Release the claim of a run that ends with no answer from its store (closed, released by its
+/// SDK object, or reaped). A store a host connector backs is called on a Rust thread of its own
+/// and not waited for: the thread that ends the run may be the host thread that has to answer (a
+/// JavaScript thread in a blocking call that does not serve the store), so waiting there would
+/// never end. A release that fails there, or that no thread could be started for, is left to the
+/// next claim of the run ([`claim_run`]). Any other store is called here, and its error is the
+/// caller's.
+fn release_claim(
+    store: &str,
+    run_id: &str,
+    owner: String,
+    logger: crate::persistence::SqliteWalLogger,
+) -> Result<(), String> {
+    if !logger.is_connector_backed() {
+        logger.release_eval_run_claim_of(run_id, &owner)?;
+        ended_claims().lock().remove(&owner);
+        return Ok(());
+    }
+    ended_claims()
+        .lock()
+        .insert(owner.clone(), (store.to_owned(), run_id.to_owned()));
+    let run_id = run_id.to_owned();
+    super::handles::try_off_thread(move || {
+        if logger.release_eval_run_claim_of(&run_id, &owner).is_ok() {
+            ended_claims().lock().remove(&owner);
+        }
+    });
+    Ok(())
+}
+
+/// The end of a release begun with [`begin_release`]: a released run leaves the registry with its
+/// slot (whether it was still there), a run whose claim could not be released is open again.
+fn end_release(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+    state: &parking_lot::Mutex<EvalRunState>,
+    released: bool,
+) -> bool {
+    if !released {
+        state.lock().finalizing = false;
+        return false;
+    }
+    state.lock().terminal = true;
+    let removed = reg.eval_runs.remove(handle).is_some();
+    if removed {
+        release_eval_run_slot(reg);
+    }
+    removed
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set by a test: the prepared run that the reaper, run on this thread, takes at any age.
+    static REAPED_NOW: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The age at which the abandoned prepared run `handle` is reaped.
+fn eval_run_retention(handle: &str) -> std::time::Duration {
+    #[cfg(test)]
+    if REAPED_NOW.with(|reaped| reaped.borrow().as_deref() == Some(handle)) {
+        return std::time::Duration::ZERO;
+    }
+    let _ = handle;
+    EVAL_RUN_RETENTION
+}
+
+/// For a test: run the reaper with the prepared run `handle` old enough to be taken.
+#[cfg(test)]
+pub(super) fn reap_for_test(reg: &UniversalHandleRegistry, handle: &str) {
+    REAPED_NOW.with(|reaped| *reaped.borrow_mut() = Some(handle.to_owned()));
+    reap_expired_eval_runs(reg);
+    REAPED_NOW.with(|reaped| *reaped.borrow_mut() = None);
+}
+
+/// For a test: whether the state of the prepared run `handle` stays locked while the caller waits.
+/// Another caller's reaper locks every run for an instant, which is not the caller holding it.
+#[cfg(test)]
+pub(super) fn run_is_locked(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    eval_run_state(reg, handle).is_some_and(|state| {
+        state
+            .try_lock_for(std::time::Duration::from_secs(5))
+            .is_none()
+    })
+}
+
+fn pause_at(point: &'static str, handle: &str) {
+    super::test_pause::at(point, handle);
+}
+
 fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
-    let expired: Vec<_> = reg
+    // Clone every run out first: the iterator holds a shard guard, and a closing path holds a run's
+    // state while it removes the run from the map.
+    let runs: Vec<_> = reg
         .eval_runs
         .iter()
-        .filter_map(|entry| {
-            let state = entry.value().clone();
-            let state_guard = state.lock();
-            (state_guard.created_at.elapsed() >= EVAL_RUN_RETENTION)
-                .then(|| (entry.key().clone(), state.clone()))
-        })
+        .map(|entry| (entry.key().clone(), entry.value().clone()))
         .collect();
-    for (handle, state_arc) in expired {
+    for (handle, state_arc) in runs {
+        pause_at("reap.before_state_lock", &handle);
         let mut state = state_arc.lock();
-        if state.created_at.elapsed() < EVAL_RUN_RETENTION || state.terminal || state.finalizing {
+        if state.created_at.elapsed() < eval_run_retention(&handle)
+            || state.terminal
+            || state.finalizing
+        {
             continue;
         }
-        if let (Some(persistence_handle), Some(run_id)) =
-            (state.persistence_handle.as_deref(), state.run_id.as_deref())
-        {
-            let Some(logger) = reg.persistence.get(persistence_handle) else {
-                continue;
-            };
-            if logger.release_eval_run_claim(run_id).is_err() {
-                continue;
+        let claim = begin_release(&mut state);
+        drop(state);
+        let _reopen = Reopen(&state_arc);
+        let released = match claim {
+            (Some(persistence_handle), Some(run_id), Some(owner)) => {
+                match store_of(reg, &persistence_handle) {
+                    Ok(logger) => {
+                        release_claim(&persistence_handle, &run_id, owner, logger).is_ok()
+                    }
+                    // A store closed since cannot be asked to release.
+                    Err(_) => {
+                        leave_claim(persistence_handle, run_id, owner);
+                        true
+                    }
+                }
             }
-        }
-        state.terminal = true;
-        if reg.eval_runs.remove(&handle).is_some() {
-            release_eval_run_slot(reg);
-        }
+            _ => true,
+        };
+        end_release(reg, &handle, &state_arc, released);
     }
 }
 
@@ -110,26 +304,64 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
 /// is still held, the claim) unless it is already finished or finishing. Answers whether a run was
 /// released.
 pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
-    let Some(state_arc) = reg.eval_runs.get(handle).map(|state| state.clone()) else {
+    let Some(state_arc) = eval_run_state(reg, handle) else {
         return Ok(false);
     };
     let mut state = state_arc.lock();
     if state.terminal || state.finalizing {
         return Ok(false);
     }
-    if let (Some(persistence_handle), Some(run_id)) =
-        (state.persistence_handle.as_deref(), state.run_id.as_deref())
-    {
-        if let Some(logger) = reg.persistence.get(persistence_handle) {
-            logger.release_eval_run_claim(run_id)?;
+    pause_at("close.state_held", handle);
+    let claim = begin_release(&mut state);
+    drop(state);
+    let _reopen = Reopen(&state_arc);
+    pause_at("release.begun", handle);
+    if let (Some(persistence_handle), Some(run_id), Some(owner)) = claim {
+        match store_of(reg, &persistence_handle) {
+            Ok(logger) => {
+                if let Err(error) = release_claim(&persistence_handle, &run_id, owner, logger) {
+                    end_release(reg, handle, &state_arc, false);
+                    return Err(error);
+                }
+            }
+            Err(_) => leave_claim(persistence_handle, run_id, owner),
         }
     }
-    state.terminal = true;
-    if reg.eval_runs.remove(handle).is_some() {
-        release_eval_run_slot(reg);
-        return Ok(true);
+    Ok(end_release(reg, handle, &state_arc, true))
+}
+
+/// `handle.release` of an eval run: takes the run out of the table and gives its concurrency slot
+/// back; the result releases the run's claim in its store. From now the claim can be taken over, so
+/// a claim made when the release returns does not find it in progress. `None` when the run is not
+/// open (finished, finishing or unknown).
+pub(super) fn detach_eval_run(
+    reg: &'static UniversalHandleRegistry,
+    handle: &str,
+) -> Option<Box<dyn FnOnce() + Send>> {
+    let state_arc = eval_run_state(reg, handle)?;
+    let claim = {
+        let mut state = state_arc.lock();
+        if state.terminal || state.finalizing {
+            return None;
+        }
+        begin_release(&mut state)
+    };
+    if let (Some(store), Some(run_id), Some(owner)) = &claim {
+        leave_claim(store.clone(), run_id.clone(), owner.clone());
     }
-    Ok(false)
+    end_release(reg, handle, &state_arc, true);
+    let held = handle.to_string();
+    Some(Box::new(move || {
+        pause_at("release.begun", &held);
+        if let (Some(store), Some(run_id), Some(owner)) = claim {
+            // A release that fails, or a store closed since, leaves the claim to the next one of the run.
+            if let Ok(logger) = store_of(reg, &store) {
+                let _ = release_claim(&store, &run_id, owner, logger);
+            }
+        }
+        // The state goes with the close, so its pin on the store lasts until the claim is released.
+        drop(state_arc);
+    }))
 }
 
 fn unix_time_seconds() -> f64 {
@@ -701,10 +933,7 @@ pub(super) fn dispatch(
                     args.get("run_id").and_then(Value::as_str),
                 ) {
                     (Some(handle), Some(run_id)) => {
-                        let logger = reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?;
+                        let logger = store_of(reg, handle)?;
                         let encoded = serde_json::to_string(&finalized).map_err(|error| {
                             format!("Could not serialize evaluation artifact: {error}")
                         })?;
@@ -737,10 +966,7 @@ pub(super) fn dispatch(
                 args.get("run_id").and_then(Value::as_str),
             ) {
                 (Some(handle), Some(run_id)) => {
-                    let logger = reg
-                        .persistence
-                        .get(handle)
-                        .ok_or("Invalid persistence handle")?;
+                    let logger = store_of(reg, handle)?;
                     let encoded = serde_json::to_string(&artifact).map_err(|error| {
                         format!("Could not serialize evaluation artifact: {error}")
                     })?;
@@ -810,10 +1036,7 @@ pub(super) fn dispatch(
         }
         "eval.run.save" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact_json = serde_json::to_string(
                 args.get("artifact")
@@ -835,10 +1058,7 @@ pub(super) fn dispatch(
         }
         "eval.run.claim" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let claimed_at = match args.get("claimed_at") {
                 None => std::time::SystemTime::now()
@@ -849,25 +1069,20 @@ pub(super) fn dispatch(
                     .as_f64()
                     .ok_or("eval.run.claim claimed_at must be a finite non-negative number")?,
             };
-            logger.claim_eval_run(run_id, claimed_at)?;
+            let owner = uuid::Uuid::new_v4().simple().to_string();
+            claim_run(handle, &logger, run_id, claimed_at, &owner)?;
             Ok(json!({"claimed": true, "run_id": run_id}))
         }
         "eval.run.release" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let released = logger.release_eval_run_claim(run_id)?;
             Ok(json!({"released": released, "run_id": run_id}))
         }
         "eval.run.save_claimed" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact_json = serde_json::to_string(
                 args.get("artifact")
@@ -909,13 +1124,7 @@ pub(super) fn dispatch(
                 );
             }
             let logger = match handle {
-                Some(handle) => Some(
-                    reg.persistence
-                        .get(handle)
-                        .ok_or("Invalid persistence handle")?
-                        .value()
-                        .clone(),
-                ),
+                Some(handle) => Some(store_of(reg, handle)?),
                 None => None,
             };
             let claimed_at = if handle.is_some() {
@@ -935,10 +1144,17 @@ pub(super) fn dispatch(
             // registry cannot strand a persisted run claim.
             reap_expired_eval_runs(reg);
             let run_handle = evaluation_run_handle(reg)?;
+            let claim_owner = handle.map(|_| uuid::Uuid::new_v4().simple().to_string());
             if let (Some(logger), Some(run_id), Some(claimed_at)) =
                 (logger.as_ref(), run_id, claimed_at)
             {
-                if let Err(error) = logger.claim_eval_run(run_id, claimed_at) {
+                if let Err(error) = claim_run(
+                    handle.unwrap_or(""),
+                    logger,
+                    run_id,
+                    claimed_at,
+                    claim_owner.as_deref().unwrap_or(""),
+                ) {
                     release_eval_run_slot(reg);
                     return Err(error);
                 }
@@ -962,9 +1178,11 @@ pub(super) fn dispatch(
                 capture_inputs,
                 persistence_handle: handle.map(str::to_owned),
                 run_id: run_id.map(str::to_owned),
+                claim_owner,
                 terminal: false,
                 finalizing: false,
                 created_at: std::time::Instant::now(),
+                _pins: super::handles::Pins::of(args),
             };
             let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
             for _ in 0..concurrency.min(cases.len()) {
@@ -1010,11 +1228,10 @@ pub(super) fn dispatch(
                 super::invalid_argument("eval.run.record_case requires agent_result")
             })?;
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
-                let state = reg
-                    .eval_runs
-                    .get(run_handle)
+                let state_arc = eval_run_state(reg, run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
-                let mut state = state.lock();
+                pause_at("record_case.before_state_lock", run_handle);
+                let mut state = state_arc.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
@@ -1110,31 +1327,28 @@ pub(super) fn dispatch(
                 );
             }
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
-                let state_arc = reg
-                    .eval_runs
-                    .get(run_handle)
-                    .map(|state| state.clone())
+                let state_arc = eval_run_state(reg, run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
                 let mut state = state_arc.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
+                pause_at("finish.state_held", run_handle);
                 let handle = state.persistence_handle.clone();
                 let run_id = state.run_id.clone();
                 if status != "completed" {
-                    let released = match (handle.as_deref(), run_id.as_deref()) {
-                        (Some(handle), Some(run_id)) => reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?
-                            .release_eval_run_claim(run_id)?,
-                        (None, None) => false,
-                        _ => return Err("Invalid evaluation persistence claim state".into()),
-                    };
-                    state.terminal = true;
-                    reg.eval_runs.remove(run_handle);
+                    // Its own claim only: another runner may hold one made since.
+                    let (_, _, owner) = begin_release(&mut state);
                     drop(state);
-                    release_eval_run_slot(reg);
+                    let _reopen = Reopen(&state_arc);
+                    let released = match (handle.as_deref(), run_id.as_deref(), owner.as_deref()) {
+                        (Some(handle), Some(run_id), Some(owner)) => store_of(reg, handle)
+                            .and_then(|logger| logger.release_eval_run_claim_of(run_id, owner)),
+                        (None, None, None) => Ok(false),
+                        _ => Err("Invalid evaluation persistence claim state".into()),
+                    };
+                    end_release(reg, run_handle, &state_arc, released.is_ok());
+                    let released = released?;
                     return Ok(
                         json!({"finished": false, "status": status, "released": released, "run_id": run_id}),
                     );
@@ -1163,41 +1377,34 @@ pub(super) fn dispatch(
                     "run_id": run_id,
                 });
                 drop(state);
+                let _reopen = Reopen(&state_arc);
                 let finalized = dispatch("eval.suite", &suite_args, reg)
                     .ok_or("eval.suite operation is unavailable")?;
                 return match finalized {
                     Ok(output) => {
-                        if let Some(state) = reg.eval_runs.get(run_handle) {
-                            state.lock().terminal = true;
-                        }
+                        state_arc.lock().terminal = true;
                         reg.eval_runs.remove(run_handle);
                         release_eval_run_slot(reg);
                         Ok(json!({"finished": true, "status": "completed", "result": output}))
                     }
                     Err(error) => {
-                        if let Some(state) = reg.eval_runs.get(run_handle) {
-                            state.lock().finalizing = false;
-                        }
+                        state_arc.lock().finalizing = false;
                         Err(error)
                     }
                 };
             }
             let handle = args.get("handle").and_then(Value::as_str);
             let run_id = args.get("run_id").and_then(Value::as_str);
+            // A finish without `run_handle` holds no claim token, so it releases nobody's claim: whoever
+            // claimed the run may still be working on it. `eval.run.release` is the explicit release.
             if status != "completed" {
-                let released = match (handle, run_id) {
-                    (Some(handle), Some(run_id)) => {
-                        let logger = reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?;
-                        logger.release_eval_run_claim(run_id)?
-                    }
-                    (None, None) => false,
+                match (handle, run_id) {
+                    (Some(handle), Some(_)) => drop(store_of(reg, handle)?),
+                    (None, None) => {}
                     _ => return Err("eval.run.finish requires both handle and run_id".into()),
-                };
+                }
                 return Ok(
-                    json!({"finished": false, "status": status, "released": released, "run_id": run_id}),
+                    json!({"finished": false, "status": status, "released": false, "run_id": run_id}),
                 );
             }
             let suite_args = json!({
@@ -1208,28 +1415,13 @@ pub(super) fn dispatch(
                 "handle": handle,
                 "run_id": run_id,
             });
-            let finalized = dispatch("eval.suite", &suite_args, reg)
-                .ok_or("eval.suite operation is unavailable")?;
-            match finalized {
-                Ok(output) => {
-                    Ok(json!({"finished": true, "status": "completed", "result": output}))
-                }
-                Err(error) => {
-                    if let (Some(handle), Some(run_id)) = (handle, run_id) {
-                        if let Some(logger) = reg.persistence.get(handle) {
-                            let _ = logger.release_eval_run_claim(run_id);
-                        }
-                    }
-                    Err(error)
-                }
-            }
+            let output = dispatch("eval.suite", &suite_args, reg)
+                .ok_or("eval.suite operation is unavailable")??;
+            Ok(json!({"finished": true, "status": "completed", "result": output}))
         }
         "eval.run.get" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact = match logger.get_eval_run(run_id)? {
                 Some(text) => serde_json::from_str::<Value>(&text)
@@ -1240,10 +1432,7 @@ pub(super) fn dispatch(
         }
         "eval.run.list" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let limit = match args.get("limit") {
                 None => 100,
                 Some(value) => value.as_u64().ok_or_else(|| {
@@ -1342,6 +1531,146 @@ mod tests {
     use super::{dispatch, unix_time_seconds, EVAL_RUN_RETENTION, MAX_ACTIVE_EVAL_RUNS};
     use crate::ffi::handles::UniversalHandleRegistry;
     use serde_json::{json, Value};
+
+    /// Two threads that meet at pause points: each waits (bounded) until the other arrived.
+    fn rendezvous() -> (impl Fn() + Send + Sync, impl Fn() + Send + Sync) {
+        let (a_tx, a_rx) = std::sync::mpsc::channel::<()>();
+        let (b_tx, b_rx) = std::sync::mpsc::channel::<()>();
+        let a_rx = std::sync::Mutex::new(a_rx);
+        let b_rx = std::sync::Mutex::new(b_rx);
+        let wait = std::time::Duration::from_secs(10);
+        let first = move || {
+            a_tx.send(()).unwrap();
+            b_rx.lock()
+                .unwrap()
+                .recv_timeout(wait)
+                .expect("the other path never arrived");
+        };
+        let second = move || {
+            b_tx.send(()).unwrap();
+            a_rx.lock()
+                .unwrap()
+                .recv_timeout(wait)
+                .expect("the other path never arrived");
+        };
+        (first, second)
+    }
+
+    fn prepared_run(registry: &UniversalHandleRegistry) -> String {
+        dispatch(
+            "eval.run.prepare",
+            &json!({"cases":[{"input":"x"}]}),
+            registry,
+        )
+        .unwrap()
+        .unwrap()["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// Runs `left` and `right` on two threads and fails when they do not both return in time.
+    fn run_both(
+        registry: &std::sync::Arc<UniversalHandleRegistry>,
+        left: impl FnOnce(&UniversalHandleRegistry) -> Result<Value, String> + Send + 'static,
+        right: impl FnOnce(&UniversalHandleRegistry) -> Result<Value, String> + Send + 'static,
+    ) -> (Result<Value, String>, Result<Value, String>) {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let threads = [
+            (
+                0,
+                Box::new(left) as Box<dyn FnOnce(&UniversalHandleRegistry) -> _ + Send>,
+            ),
+            (1, Box::new(right)),
+        ]
+        .map(|(side, body)| {
+            let registry = registry.clone();
+            let done_tx = done_tx.clone();
+            std::thread::spawn(move || {
+                let result = body(&registry);
+                let _ = done_tx.send((side, result));
+            })
+        });
+        let mut results = [None, None];
+        for _ in 0..2 {
+            let (side, result) = done_rx
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("the two evaluation-run paths deadlocked");
+            results[side] = Some(result);
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let [left, right] = results;
+        (left.unwrap(), right.unwrap())
+    }
+
+    #[test]
+    fn reaping_while_a_run_closes_does_not_deadlock() {
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let handle = prepared_run(&registry);
+        let (closer_arrived, reaper_arrived) = rendezvous();
+        // The close holds the run's state and waits for the reaper to be about to lock it; then it
+        // removes the run from the map.
+        crate::ffi::test_pause::set("close.state_held", &handle, closer_arrived);
+        crate::ffi::test_pause::set("reap.before_state_lock", &handle, reaper_arrived);
+        let close_handle = handle.clone();
+        let (closed, reaped) = run_both(
+            &registry,
+            move |reg| super::close_eval_run(reg, &close_handle).map(Value::Bool),
+            |reg| {
+                super::reap_expired_eval_runs(reg);
+                Ok(Value::Null)
+            },
+        );
+        crate::ffi::test_pause::clear(&handle);
+        assert_eq!(closed.unwrap(), Value::Bool(true));
+        reaped.unwrap();
+        assert!(!registry.eval_runs.contains_key(&handle));
+        assert_eq!(
+            registry
+                .eval_run_count
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
+    }
+
+    #[test]
+    fn recording_a_case_while_the_run_fails_does_not_deadlock() {
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let handle = prepared_run(&registry);
+        let (finisher_arrived, recorder_arrived) = rendezvous();
+        crate::ffi::test_pause::set("finish.state_held", &handle, finisher_arrived);
+        crate::ffi::test_pause::set("record_case.before_state_lock", &handle, recorder_arrived);
+        let finish_handle = handle.clone();
+        let record_handle = handle.clone();
+        let (finished, recorded) = run_both(
+            &registry,
+            move |reg| {
+                dispatch(
+                    "eval.run.finish",
+                    &json!({"run_handle": finish_handle, "status": "failed"}),
+                    reg,
+                )
+                .unwrap()
+            },
+            move |reg| {
+                dispatch(
+                    "eval.run.record_case",
+                    &json!({"run_handle": record_handle, "agent_result": {"text": "x"}}),
+                    reg,
+                )
+                .unwrap()
+            },
+        );
+        crate::ffi::test_pause::clear(&handle);
+        assert_eq!(finished.unwrap()["status"], "failed");
+        assert_eq!(
+            recorded.unwrap_err(),
+            "Evaluation run is already terminal or finalizing"
+        );
+        assert!(!registry.eval_runs.contains_key(&handle));
+    }
 
     #[test]
     fn replay_artifact_owns_required_input_check() {
@@ -1810,6 +2139,45 @@ mod tests {
         let logger = registry.persistence.get("wal_eval_run_test").unwrap();
         assert!(logger.get_eval_run("run-1").unwrap().is_some());
         assert!(!logger.release_eval_run_claim("run-1").unwrap());
+    }
+
+    /// A finish that names a run by `handle` and `run_id` holds no claim token: however it ends, the claim
+    /// another runner holds on the run stays.
+    #[test]
+    fn a_finish_without_a_run_handle_releases_no_claim() {
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert(
+            "wal_eval_claimed".into(),
+            crate::persistence::SqliteWalLogger::in_memory().unwrap(),
+        );
+        let claim = || {
+            dispatch(
+                "eval.run.claim",
+                &json!({"handle":"wal_eval_claimed","run_id":"r","claimed_at":1.0}),
+                &registry,
+            )
+            .unwrap()
+        };
+        claim().unwrap();
+        for status in ["failed", "cancelled"] {
+            let ended = dispatch(
+                "eval.run.finish",
+                &json!({"handle":"wal_eval_claimed","run_id":"r","status":status}),
+                &registry,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(ended["released"], false, "{ended}");
+            assert!(claim().is_err(), "a {status} finish released the claim");
+        }
+        assert!(dispatch(
+            "eval.run.finish",
+            &json!({"handle":"wal_eval_claimed","run_id":"r","cases":[{}],"captures":[]}),
+            &registry,
+        )
+        .unwrap()
+        .is_err());
+        assert!(claim().is_err(), "a finish that failed released the claim");
     }
 
     #[test]

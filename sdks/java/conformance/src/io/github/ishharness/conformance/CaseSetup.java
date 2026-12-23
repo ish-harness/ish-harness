@@ -522,7 +522,7 @@ public final class CaseSetup {
       configuredTools.add(obj(
           "name", "echo",
           "description", kind.equals("approved_action_tool") ? "Execute an approved action." : "Echo the supplied value",
-          "parameters", obj("type", "object", "properties", props, "required", kind.equals("tool_number_kinds") ? arr() : arr("value")),
+          "schema", obj("type", "object", "properties", props, "required", kind.equals("tool_number_kinds") ? arr() : arr("value")),
           "raw_handles", kind.equals("source_register_resolution"),
           "requires_approval", kind.equals("approved_action_tool")));
     }

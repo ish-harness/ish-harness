@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn ish_errors_carry_the_stable_code() {
         let err = RpcError::from_ui(&UiError::session_not_found("s1"));
-        assert_eq!(err.code, -32602);
+        assert_eq!(err.code, -32002);
         assert_eq!(err.ish_code(), Some(UiErrorCode::SessionNotFound));
     }
 }

@@ -33,6 +33,54 @@ def plain_key(key: str) -> bool:
     return key.isidentifier() and not keyword.iskeyword(key)
 
 
+# The debug text of a value with secret members (runtime.json debug_text): names, never values.
+REDACTED = '''import dataclasses as _dataclasses
+import functools as _functools
+
+
+@_functools.singledispatch
+def _redacted(value: object) -> object:
+    return "<redacted>"
+
+
+@_redacted.register(type(None))
+def _redacted_unset(value: None) -> None:
+    return value
+
+
+@_redacted.register
+def _redacted_text(value: str) -> str:
+    return value and "<redacted>"
+
+
+@_redacted.register
+def _redacted_names(value: dict) -> dict:
+    return {key: "<redacted>" for key in value}
+
+
+@_redacted.register(list)
+@_redacted.register(tuple)
+def _redacted_items(value: list) -> list:
+    return [_redacted_item(item) for item in value]
+
+
+def _redacted_item(item: object) -> object:
+    # the only objects in a secret list are name-value pairs: the name is shown
+    return {"name": item.get("name"), "value": "<redacted>"} if isinstance(item, dict) else _redacted(item)
+
+
+def _redacted_member(value: object, name: str, secret: tuple[str, ...]) -> str:
+    item = getattr(value, name)
+    return f"{name}={(_redacted(item) if name in secret else item)!r}"
+
+
+def _redacted_repr(value: object, secret: tuple[str, ...]) -> str:
+    members = ", ".join(_redacted_member(value, field.name, secret) for field in _dataclasses.fields(value))
+    return f"{type(value).__qualname__}({members})"
+
+
+'''
+
 OPEN = '''
 class _Open:
     """The answers that keep the members this SDK version does not know (hidden: they are written back as Rust sent them)."""'''
@@ -107,8 +155,8 @@ class TypesMixin:
         out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom enum import Enum\n"
                "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
-               + ("" if internal else OPEN + "\n\n\n")
-               + ("from .types import *  # noqa: F403\nfrom .types import _Open  # noqa: F401\n\n\n" if internal else "\n")]
+               + ("" if internal else REDACTED + OPEN + "\n\n\n")
+               + ("from .types import *  # noqa: F403\nfrom .types import _Open, _redacted_repr  # noqa: F401\n\n\n" if internal else "\n")]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
             if (self.T[name].get("public", True) is False) == internal:
@@ -271,6 +319,9 @@ class TypesMixin:
                 default = f' = field(default=None, metadata={{"key": {json.dumps(key)}}})' if name != key else " = None"
                 lines.append(comment(f["doc"], "    ", "#: ") + f"    {name}: {ty} | None{default}\n")
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
+        secret = tuple(ident(f["name"]) for f in ordered if f.get("secret"))
+        if secret:
+            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
         if t.get("extra") == "send":

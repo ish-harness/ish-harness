@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "5.0",
-    "operation_count": 498,
+    "abi_version": "6.0",
+    "operation_count": 499,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -235,6 +235,7 @@
       "guardrail.check_all",
       "guardrail.create",
       "handle.close",
+      "handle.release",
       "host.handlers.add",
       "host.options.validate",
       "host.state.require",
@@ -1719,14 +1720,20 @@
       "contract_ids": [
         "workflow.declarative-graph-validation"
       ],
-      "status": "portable",
+      "scope": "portable",
+      "differential_status": "covered",
       "observable": [
         "All six SDKs build and run the same graph through Rust-owned map fan-out, parallel branches, reducers, JSON-path conditional loop, visit bounds, and durable persistence.",
         "All six backends return the same final state and callback counts; replay invokes no completed step callback again.",
         "Approval-required graph nodes pause, approval resumes the graph, and replay does not duplicate completed side effects using both StorageConnector-backed and SQLite persistence."
       ],
       "source": "Rust declarative durable workflow validator in crates/ish-workflows/src/graph.rs and executor in crates/ish-workflows/src/lib.rs, reached by all six SDK wrappers (C ABI: crates/ish-core/src/ffi/c_api.rs).",
-      "source_files": []
+      "source_files": [
+        "crates/ish-workflows/src/graph.rs",
+        "crates/ish-workflows/src/lib.rs",
+        "crates/ish-core/src/ffi/workflow.rs",
+        "crates/ish-core/src/ffi/c_api.rs"
+      ]
     },
     {
       "id": "workflows-checkpoints-approval-resume",
@@ -3128,9 +3135,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 60694,
-    "public_type_count": 8683,
-    "public_member_count": 30709
+    "api_item_count": 61556,
+    "public_type_count": 8755,
+    "public_member_count": 31249
   },
   "rust_public_api_inventory": {
     "status": "complete",
@@ -3138,22 +3145,22 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 16044,
-    "mapped_item_count": 16044,
+    "public_item_count": 16682,
+    "mapped_item_count": 16682,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "970893304747aa008630b0b2052a211562b99081ac1a3f03a289cea835298a9f",
+    "surface_fingerprint": "0d2cd3af4a7b5a686b88cd83af3461ba4d5f0dbf573fc528d6703d8515e254ff",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 14947,
-    "rust_specific_item_count": 1097,
+    "portable_item_count": 15478,
+    "rust_specific_item_count": 1204,
     "classification_by_crate": {
       "ish_caps": {
-        "portable": 360,
-        "rust-specific": 49
+        "portable": 454,
+        "rust-specific": 70
       },
       "ish_code": {
-        "rust-specific": 143
+        "rust-specific": 156
       },
       "ish_context": {
         "rust-specific": 15,
@@ -3161,35 +3168,35 @@
       },
       "ish_core": {
         "rust-specific": 204,
-        "portable": 190
+        "portable": 192
       },
       "ish_data_plane": {
-        "rust-specific": 145,
-        "portable": 735
+        "rust-specific": 181,
+        "portable": 819
       },
       "ish_engine": {
-        "portable": 774,
-        "rust-specific": 141
+        "rust-specific": 166,
+        "portable": 905
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 11799,
-        "rust-specific": 149
+        "portable": 11967,
+        "rust-specific": 160
       },
       "ish_models": {
-        "portable": 314,
+        "portable": 350,
         "rust-specific": 117
       },
       "ish_server": {
-        "rust-specific": 6,
-        "portable": 96
+        "portable": 109,
+        "rust-specific": 6
       },
       "ish_storage": {
-        "rust-specific": 30,
-        "portable": 331
+        "rust-specific": 31,
+        "portable": 334
       },
       "ish_testkit": {
         "rust-specific": 46
@@ -3200,23 +3207,23 @@
       }
     },
     "portable_link_kind_counts": {
-      "class": 132,
-      "error": 671,
-      "member": 6987,
-      "namespace": 526,
+      "class": 135,
+      "error": 702,
+      "member": 7107,
+      "namespace": 530,
       "operation": 902,
-      "operation_group": 3036,
+      "operation_group": 3397,
       "runtime": 8,
-      "type": 2685
+      "type": 2697
     },
     "rust_specific_reason_counts": {
-      "coding-agent-application": 123,
-      "host-binding-error": 34,
+      "coding-agent-application": 132,
+      "host-binding-error": 45,
       "internal-operation-type": 115,
-      "model-http-transport": 33,
-      "native-constant": 192,
+      "model-http-transport": 42,
+      "native-constant": 240,
       "platform-path-normalization": 4,
-      "rust-module-path": 550,
+      "rust-module-path": 580,
       "test-support-crate": 46
     }
   },

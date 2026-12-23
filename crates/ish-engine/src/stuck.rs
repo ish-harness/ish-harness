@@ -12,9 +12,21 @@ use std::collections::HashSet;
 /// Identical consecutive fingerprints that trigger the nudge.
 pub const STUCK_THRESHOLD: usize = 3;
 
-/// The nudge text appended to the tool result.
-pub const STUCK_NUDGE: &str = "[ish] This is the third identical call with the same result. \
-Repeating it will not change anything: try a different approach, or if you are done, give your final answer.";
+/// The nudge text appended to the tool result of the `count`-th identical call.
+pub(crate) fn stuck_nudge(count: usize) -> String {
+    let ordinal = match count {
+        2 => "second".to_string(),
+        3 => "third".to_string(),
+        n if matches!(n % 10, 1..=3) && !matches!(n % 100, 11..=13) => {
+            format!("{n}{}", ["st", "nd", "rd"][n % 10 - 1])
+        }
+        n => format!("{n}th"),
+    };
+    format!(
+        "[ish] This is the {ordinal} identical call with the same result. \
+Repeating it will not change anything: try a different approach, or if you are done, give your final answer."
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fingerprint {
@@ -58,7 +70,7 @@ impl StuckGuard {
     /// Record one executed call. Returns the nudge to append to its tool
     /// result when this call is the threshold-th identical one in a row and
     /// its fingerprint has not been nudged yet.
-    pub fn record(&mut self, fingerprint: Fingerprint) -> Option<&'static str> {
+    pub fn record(&mut self, fingerprint: Fingerprint) -> Option<String> {
         if self.last.as_ref() == Some(&fingerprint) {
             self.streak += 1;
         } else {
@@ -66,7 +78,7 @@ impl StuckGuard {
             self.last = Some(fingerprint.clone());
         }
         if self.streak >= self.threshold && self.nudged.insert(fingerprint) {
-            return Some(STUCK_NUDGE);
+            return Some(stuck_nudge(self.streak));
         }
         None
     }
@@ -87,10 +99,23 @@ mod tests {
         let f = || fp("bash", json!({"command": "ls"}), "a b c");
         assert!(g.record(f()).is_none());
         assert!(g.record(f()).is_none()); // one repeat fewer than the threshold
-        assert_eq!(g.record(f()), Some(STUCK_NUDGE)); // at the threshold
-                                                      // Never again for that fingerprint, however long it continues.
+        assert_eq!(g.record(f()), Some(stuck_nudge(3))); // at the threshold
+                                                         // Never again for that fingerprint, however long it continues.
         assert!(g.record(f()).is_none());
         assert!(g.record(f()).is_none());
+    }
+
+    #[test]
+    fn the_nudge_names_the_threshold_that_was_reached() {
+        let mut g = StuckGuard::with_threshold(5);
+        let f = || fp("bash", json!({"command": "ls"}), "a b c");
+        for _ in 0..4 {
+            assert!(g.record(f()).is_none());
+        }
+        let nudge = g.record(f()).unwrap();
+        assert!(nudge.contains("the 5th identical call"), "{nudge}");
+        assert!(stuck_nudge(3).contains("the third identical call"));
+        assert!(stuck_nudge(12).contains("12th") && stuck_nudge(22).contains("22nd"));
     }
 
     #[test]

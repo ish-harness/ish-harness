@@ -197,6 +197,7 @@ agent_members! {
     per_run {
         user_prompt: Option<String>,
         history: Option<Value>,
+        spent: Option<Value>,
         approved_actions: Option<Value>,
         resume_checkpoint: Option<Value>,
         checkpoint_run_id: Option<Value>,
@@ -960,16 +961,17 @@ mod tests {
                 }]}}),
             ),
         ];
-        // The MCP transport runs the conformance fixture server.
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../sdks/conformance/fixtures/mcp_stdio_server.py"
+        // The MCP transport runs the conformance fixture server (left out locally without Python 3).
+        let python = crate::ffi::test_python::python_for(
+            "every_tool_producer_hands_out_descriptors_agent_run_accepts: mcp.transport.agent_tools",
         );
-        let transport = data(
-            "mcp.transport.start_stdio",
-            json!({"command": ["python3", fixture], "timeout": 10}),
-        )["handle"]
-            .clone();
+        let transport = python.map(|python| {
+            data(
+                "mcp.transport.start_stdio",
+                json!({"command": crate::ffi::test_python::mcp_fixture_command(&python), "timeout": 10}),
+            )["handle"]
+                .clone()
+        });
         // The fleet is opened into the global registry with a host that is never called.
         struct NoCalls;
         impl super::super::host_ops::HostCall for NoCalls {
@@ -985,10 +987,14 @@ mod tests {
         )
         .unwrap()["handle"]
             .clone();
-        let produced = produced.into_iter().chain([
-            ("mcp.transport.agent_tools", json!({"handle": transport})),
-            ("async_fleet.tool_definitions", json!({"handle": fleet})),
-        ]);
+        let produced = produced
+            .into_iter()
+            .chain(
+                transport
+                    .clone()
+                    .map(|handle| ("mcp.transport.agent_tools", json!({"handle": handle}))),
+            )
+            .chain([("async_fleet.tool_definitions", json!({"handle": fleet}))]);
         for (operation, payload) in produced {
             let tools = data(operation, payload)["tools"].clone();
             assert!(!tools.as_array().unwrap().is_empty(), "{operation}");
@@ -1012,7 +1018,9 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&directory).ok();
-        data("handle.close", json!({"handle": transport}));
+        if let Some(transport) = transport {
+            data("handle.close", json!({"handle": transport}));
+        }
         data("handle.close", json!({"handle": fleet}));
     }
 }

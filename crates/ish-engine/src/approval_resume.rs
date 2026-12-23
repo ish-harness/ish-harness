@@ -6,7 +6,7 @@
 
 use crate::persistence::SqliteWalLogger;
 use crate::types::{ChatMessage, ToolCall};
-use ish_data_plane::approvals;
+use ish_data_plane::approvals::{self, RunSpent};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -277,6 +277,7 @@ mod reapproval_tests {
             action.clone(),
             json!({}),
             json!({}),
+            None,
         )
         .unwrap();
         let next_id = persist_reapproval(
@@ -289,6 +290,7 @@ mod reapproval_tests {
             action,
             json!({}),
             json!({}),
+            None,
         )
         .unwrap();
         assert_eq!(next_id, "snap_gate");
@@ -306,12 +308,18 @@ mod reapproval_tests {
     fn reapproval_snapshot_and_previous_claim_complete_atomically() {
         let logger = SqliteWalLogger::in_memory().unwrap();
         let now = 1.0;
+        let spent = serde_json::to_string(&super::RunSpent {
+            turns: 2,
+            prompt_tokens: 30,
+            ..Default::default()
+        })
+        .unwrap();
         let previous_id = "snap_previous";
         let claim_token = "resume-token";
         logger
             .save_snapshot(
                 previous_id,
-                &json!({"snapshot_id": previous_id}).to_string(),
+                &json!({"snapshot_id": previous_id, "spent_json": spent}).to_string(),
                 now,
             )
             .unwrap();
@@ -335,6 +343,7 @@ mod reapproval_tests {
             action,
             json!({"doc": "value"}),
             json!({"parent": "value"}),
+            None,
         )
         .unwrap();
 
@@ -343,6 +352,8 @@ mod reapproval_tests {
             serde_json::from_str(&logger.get_snapshot(&next_id).unwrap().unwrap()).unwrap();
         assert_eq!(saved["status"], "pending_approval");
         assert_eq!(saved["trace_id"], "tr_resume");
+        // The host did not say what the resumed run had used: at least what the paused one had.
+        assert_eq!(saved["spent_json"], spent.as_str());
         assert_eq!(saved["source_data_json"], "{\"doc\":\"value\"}");
         assert_eq!(
             saved["inherited_source_data_json"],
@@ -376,6 +387,7 @@ mod reapproval_tests {
             },
             json!({}),
             json!({}),
+            None,
         )
         .unwrap_err();
         assert!(error.contains("no longer owned"));
@@ -397,6 +409,7 @@ pub fn persist_reapproval(
     action: ToolCall,
     source_data: Value,
     inherited_source_data: Value,
+    spent: Option<RunSpent>,
 ) -> Result<String, String> {
     if previous_snapshot_id.trim().is_empty() || claim_token.trim().is_empty() {
         return Err("previous snapshot id and claim token are required".into());
@@ -419,6 +432,11 @@ pub fn persist_reapproval(
             return Ok(requested.to_owned());
         }
     }
+    let spent = match spent {
+        Some(spent) => Some(spent),
+        // At least what the run had used at the previous pause.
+        None => previous_spent(logger, previous_snapshot_id)?,
+    };
     let (snapshot_id, snapshot) = build_approval_snapshot(
         requested_snapshot_id,
         trace_id,
@@ -426,6 +444,7 @@ pub fn persist_reapproval(
         action,
         &source_data,
         &inherited_source_data,
+        spent.as_ref(),
     )?;
     let now = now_seconds();
     let payload = serde_json::to_string(&snapshot)
@@ -445,6 +464,27 @@ pub fn persist_reapproval(
     Ok(snapshot_id)
 }
 
+/// The `spent_json` of an approval snapshot, when it is stored and has one.
+pub(crate) fn previous_spent(
+    logger: &SqliteWalLogger,
+    snapshot_id: &str,
+) -> Result<Option<RunSpent>, String> {
+    let Some(payload) = logger
+        .get_snapshot(snapshot_id)
+        .map_err(|error| format!("Could not load approval snapshot: {error}"))?
+    else {
+        return Ok(None);
+    };
+    let snapshot: Value = serde_json::from_str(&payload)
+        .map_err(|error| format!("Invalid approval snapshot JSON: {error}"))?;
+    let Some(text) = snapshot.get("spent_json").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    serde_json::from_str(text)
+        .map(Some)
+        .map_err(|error| format!("Invalid approval snapshot 'spent_json': {error}"))
+}
+
 /// Add host callback outcomes to the persisted conversation using the shared
 /// tool-message shape. SDKs pass raw callback outcomes; Rust owns warning and
 /// unknown-tool formatting plus history normalization.
@@ -455,9 +495,6 @@ pub fn append_resume_action_results(
 ) -> Result<Vec<ChatMessage>, String> {
     let mut history = serde_json::from_value::<Vec<ChatMessage>>(history_value.clone())
         .map_err(|error| format!("Invalid resumed history: {error}"))?;
-    if let Some(warning) = warning {
-        history.push(ChatMessage::user(warning));
-    }
     for result in action_results {
         let id = result
             .get("id")
@@ -489,6 +526,12 @@ pub fn append_resume_action_results(
             tool_calls: None,
             tool_call_id: Some(id.to_owned()),
         });
+    }
+    // The results follow their calls directly (every provider requires it): a call of the paused
+    // reply that was never run gets its result too, and the warning comes after them.
+    crate::history_shape::answer_open_calls(&mut history);
+    if let Some(warning) = warning {
+        history.push(ChatMessage::user(warning));
     }
     Ok(history)
 }
@@ -556,7 +599,11 @@ mod resume_history_tests {
     #[test]
     fn resume_history_formats_warning_results_and_unknown_tools_in_rust() {
         let history = append_resume_action_results(
-            &json!([{"role":"assistant","content":[{"type":"text","text":"Continue"}]}]),
+            &json!([{"role":"assistant","content":[{"type":"text","text":"Continue"}],"tool_calls":[
+                {"id":"call_1","name":"write_file","arguments":{}},
+                {"id":"call_2","name":"missing","arguments":{}},
+                {"id":"call_3","name":"write_file","arguments":{}}
+            ]}]),
             Some("[ENVIRONMENT DRIFT WARNING: 2 files modified.]"),
             &[
                 json!({"id":"call_1","name":"write_file","content":"written"}),
@@ -564,20 +611,28 @@ mod resume_history_tests {
             ],
         )
         .unwrap();
+        // The results follow their calls (a call that was never run gets one too) and the warning
+        // comes after them, so every provider accepts the history.
+        crate::history_shape::check_tool_pairing(&history).unwrap();
         let value = serde_json::to_value(history).unwrap();
+        assert_eq!(value[1]["role"], "tool");
+        assert_eq!(value[1]["tool_call_id"], "call_1");
         assert_eq!(
             value[1]["content"],
-            json!([{"type":"text","text":"[ENVIRONMENT DRIFT WARNING: 2 files modified.]"}])
-        );
-        assert_eq!(value[2]["role"], "tool");
-        assert_eq!(value[2]["tool_call_id"], "call_1");
-        assert_eq!(
-            value[2]["content"],
             json!([{"type":"text","text":"written"}])
         );
         assert_eq!(
-            value[3]["content"],
+            value[2]["content"],
             json!([{"type":"text","text":"Unknown tool 'missing'"}])
+        );
+        assert_eq!(value[3]["tool_call_id"], "call_3");
+        assert_eq!(
+            value[3]["content"][0]["text"],
+            crate::history_shape::UNFINISHED_CALL_RESULT
+        );
+        assert_eq!(
+            value[4]["content"],
+            json!([{"type":"text","text":"[ENVIRONMENT DRIFT WARNING: 2 files modified.]"}])
         );
     }
 
@@ -751,6 +806,7 @@ fn build_approval_snapshot(
     action: ToolCall,
     source_data: &Value,
     inherited_source_data: &Value,
+    spent: Option<&RunSpent>,
 ) -> Result<(String, Value), String> {
     if !history.iter().any(|message| {
         message.role == "assistant"
@@ -779,7 +835,7 @@ fn build_approval_snapshot(
         ish_context::capture_environment_fingerprint(&base_dir, 100)
             .into_iter()
             .collect();
-    let snapshot = json!({
+    let mut snapshot = json!({
         "snapshot_id": snapshot_id,
         "trace_id": trace_id,
         "status": "pending_approval",
@@ -796,12 +852,19 @@ fn build_approval_snapshot(
         "source_data_json": source_data.to_string(),
         "inherited_source_data_json": inherited_source_data.to_string(),
     });
+    if let Some(spent) = spent {
+        snapshot["spent_json"] = Value::String(
+            serde_json::to_string(spent)
+                .map_err(|error| format!("Could not encode the run's spend: {error}"))?,
+        );
+    }
     Ok((snapshot_id, snapshot))
 }
 
 /// Persist the first approval pause of a run under `snapshot_id`, so a host can
 /// load it with `get_snapshot` and resume it. (Follow-on pauses reached while
 /// resuming use [`persist_reapproval`], which also completes the resume claim.)
+#[allow(clippy::too_many_arguments)] // The members of the stored pause.
 pub fn persist_approval_pause(
     logger: &SqliteWalLogger,
     snapshot_id: &str,
@@ -810,6 +873,7 @@ pub fn persist_approval_pause(
     action: ToolCall,
     source_data: Value,
     inherited_source_data: Value,
+    spent: Option<RunSpent>,
 ) -> Result<(), String> {
     let (snapshot_id, snapshot) = build_approval_snapshot(
         Some(snapshot_id),
@@ -818,6 +882,7 @@ pub fn persist_approval_pause(
         action,
         &source_data,
         &inherited_source_data,
+        spent.as_ref(),
     )?;
     let payload = serde_json::to_string(&snapshot)
         .map_err(|error| format!("Could not encode approval snapshot: {error}"))?;

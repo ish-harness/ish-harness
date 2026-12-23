@@ -164,8 +164,8 @@ func main() {
 
 	cancellation := ish.NewCancellation()
 	var stream *ish.AgentStream = must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
-	for event := range stream.Events() {
-		var e ish.StreamEvent = event
+	for event, err := range stream.Events() {
+		var e ish.StreamEvent = must(event, err)
 		render(e.EventType)
 	}
 	render(must(stream.Result()).Content)

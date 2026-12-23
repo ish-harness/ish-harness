@@ -218,3 +218,9 @@ def test_the_section_6_rows_of_0_2_1_are_keyed_by_operation_not_by_client_method
     assert not any(r.kind not in ("removed",) for r in SPEC_021.rows if r.section == "6")
     # an `IshClient` declared in the lock is reported as a removed class, not matched against a section 6 row
     assert any("class IshClient must be gone" in line for line in check_021(SPEC_021, lock_for(SPEC_021) + "\nish.client: class IshClient()"))
+
+
+def test_the_committed_python_lock_holds_the_current_design_document():
+    # main() with no arguments reads the real lock (sdks/generator/api/python.txt) and the document of the current release; every row holds
+    assert cds.LOCK == CONFORMANCE.parents[1] / "sdks/generator/api/python.txt" and cds.DOC == cds.DOC_021
+    assert cds.main([]) == 0

@@ -1,4 +1,4 @@
-"""The uniform wrapper-only gate: one implementation, the same rules for Python, TypeScript, Go, C# and Java."""
+"""The uniform wrapper-only gate: one implementation, the same rules for Python, TypeScript, Go, C#, Java and Rust."""
 
 import importlib.util
 import json
@@ -41,6 +41,10 @@ class BranchCountTests(unittest.TestCase):
         self.assertEqual(branches("java", ".java", "class C { boolean f(boolean a, boolean b) { return a && b || a; } }")["C.f"], 2)
         self.assertGreaterEqual(branches("typescript", ".ts", "function f(x) { switch (x) { case 1: return 1; case 2: return 2; default: return 3; } }")["f"], 3)
         self.assertGreaterEqual(branches("go", ".go", "package p\nfunc f(x int) int { switch x { case 1: return 1; case 2: return 2 }; return 0 }")["f"], 2)
+
+    def test_the_scan_reads_all_six_sdks(self):
+        self.assertLessEqual({"python", "typescript", "go", "csharp", "java", "rust"}, set(checker.SOURCES))
+        self.assertIn("six SDKs", checker.__doc__.splitlines()[0])
 
     def test_rust_is_the_sixth_sdk_with_the_same_rules(self):
         src = "pub fn a(x: i32, y: bool) -> i32 { if x > 0 && y { return 1; } for i in 0..3 { if i == 1 || y {} } match x { 1 => 1, _ => 3 } }"

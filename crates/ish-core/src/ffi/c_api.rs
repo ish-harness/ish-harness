@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0005_0000
+    0x0006_0000
 }
 
 /// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
@@ -175,6 +175,15 @@ fn json_number_kind(value: &Value) -> Result<&'static str, String> {
     }
 }
 
+/// `JsonNumbers`: the kind of each JSON number literal of the array `value`, in its order (see [`json_number_kind`]). A host that
+/// decodes one JSON text asks once for all the numbers of the text.
+fn json_number_kinds(value: &Value) -> Result<Vec<&'static str>, String> {
+    let Value::Array(numbers) = value else {
+        return Err(invalid_argument("a JSON array of numbers is required"));
+    };
+    numbers.iter().map(json_number_kind).collect()
+}
+
 /// `WaitTimeout`: how long `Cancellation.wait(timeout)` waits, as `milliseconds` in every answer: a non-negative number of
 /// seconds is `Limited`, rounded up to the millisecond and no more than [`WAIT_TIMER_LIMIT_MS`] (a longer timeout waits that
 /// long); `null` is `Unlimited`, the longest wait; a negative, non-finite or non-number timeout is invalid_argument. Every
@@ -204,7 +213,13 @@ fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
     }
 }
 
-/// The answer data of a host value Rust classifies (`JsonNumber`, `WaitTimeout`), or None for another union name.
+/// `InterruptCheck`: how often, in `milliseconds`, a host's blocking wait for a call wakes so that its runtime can deliver an
+/// interrupt (Python raises Ctrl-C's KeyboardInterrupt only between waits, and on Windows a lock wait does not end for one). It
+/// is not a timeout: the host waits again until the call ends.
+const INTERRUPT_CHECK_MS: u64 = 50;
+
+/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`) or of a host question Rust
+/// answers (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
@@ -213,15 +228,25 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
                 .and_then(|value| json_number_kind(&value))
                 .map(|variant| json!({"variant": variant})),
         ),
+        "JsonNumbers" => Some(
+            decode()
+                .and_then(|value| json_number_kinds(&value))
+                .map(|kinds| json!({"variant": "JsonNumbers", "kinds": kinds})),
+        ),
         "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
             |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
+        )),
+        "InterruptCheck" => Some(Ok(
+            json!({"variant": "Every", "milliseconds": INTERRUPT_CHECK_MS}),
         )),
         _ => None,
     }
 }
 
 /// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
-/// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`).
+/// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float), `JsonNumbers` (an array of number literals, with the kind of
+/// each as `kinds`) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`). `InterruptCheck` answers how often a host's
+/// blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`).
 /// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
 ///
 /// # Safety
@@ -413,10 +438,12 @@ pub unsafe extern "C" fn ish_ffi_call(
             Err(error) => return ffi_error(format!("Payload is not valid UTF-8: {error}")),
         }
     };
-    let response =
-        catch_unwind(AssertUnwindSafe(|| ish_invoke_json(op, payload))).unwrap_or_else(|_| {
-            error_envelope("Rust core panicked during operation".to_string()).to_string()
-        });
+    let response = catch_unwind(AssertUnwindSafe(|| {
+        super::ish_invoke_json_from_host(op, payload)
+    }))
+    .unwrap_or_else(|_| {
+        error_envelope("Rust core panicked during operation".to_string()).to_string()
+    });
     CString::new(response)
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
@@ -1290,15 +1317,19 @@ impl Drop for CStorageConnector {
         // context on Windows.
         let callback = self.on_close;
         let user_data = self.user_data;
-        match std::thread::Builder::new()
-            .name("ish-storage-close-callback".into())
-            .spawn(move || unsafe { callback(user_data as *mut c_void) })
-        {
-            Ok(thread) => {
-                let _ = thread.join();
+        // The wait for the host is made off the worker (when this is one): the worker's queued
+        // tasks move to another thread first, so none of them waits behind the host.
+        super::off_runtime_worker(|| {
+            match std::thread::Builder::new()
+                .name("ish-storage-close-callback".into())
+                .spawn(move || unsafe { callback(user_data as *mut c_void) })
+            {
+                Ok(thread) => {
+                    let _ = thread.join();
+                }
+                Err(_) => unsafe { callback(user_data as *mut c_void) },
             }
-            Err(_) => unsafe { callback(user_data as *mut c_void) },
-        }
+        });
     }
 }
 
@@ -1307,61 +1338,67 @@ impl CStorageConnector {
         let callback = self.callback;
         let release_result = self.release_result;
         let user_data = self.user_data;
-        std::thread::Builder::new()
-            .name("ish-storage-callback".into())
-            .spawn(move || {
-                let request =
-                    CString::new(request.to_string()).map_err(|error| error.to_string())?;
-                let mut response: *const c_char = std::ptr::null();
-                let status =
-                    unsafe { callback(request.as_ptr(), &mut response, user_data as *mut c_void) };
-                let mut failure_text = None;
-                let parsed = if response.is_null() {
-                    Err(format!(
-                        "storage callback returned no JSON response (status {status})"
-                    ))
-                } else {
-                    let text = unsafe { CStr::from_ptr(response) }
-                        .to_str()
-                        .map(str::to_owned)
-                        .map_err(|error| {
-                            format!("storage callback returned invalid UTF-8: {error}")
-                        });
-                    unsafe { release_result(response, user_data as *mut c_void) };
-                    text.and_then(|text| {
-                        failure_text = Some(text.clone());
-                        serde_json::from_str::<serde_json::Value>(&text).map_err(|error| {
-                            format!("storage callback returned invalid JSON: {error}")
+        // As in `drop`: a store written from a runtime worker waits for the host off the worker.
+        super::off_runtime_worker(move || {
+            std::thread::Builder::new()
+                .name("ish-storage-callback".into())
+                .spawn(move || {
+                    let request =
+                        CString::new(request.to_string()).map_err(|error| error.to_string())?;
+                    let mut response: *const c_char = std::ptr::null();
+                    let status = unsafe {
+                        callback(request.as_ptr(), &mut response, user_data as *mut c_void)
+                    };
+                    let mut failure_text = None;
+                    let parsed = if response.is_null() {
+                        Err(format!(
+                            "storage callback returned no JSON response (status {status})"
+                        ))
+                    } else {
+                        let text = unsafe { CStr::from_ptr(response) }
+                            .to_str()
+                            .map(str::to_owned)
+                            .map_err(|error| {
+                                format!("storage callback returned invalid UTF-8: {error}")
+                            });
+                        unsafe { release_result(response, user_data as *mut c_void) };
+                        text.and_then(|text| {
+                            failure_text = Some(text.clone());
+                            serde_json::from_str::<serde_json::Value>(&text).map_err(|error| {
+                                format!("storage callback returned invalid JSON: {error}")
+                            })
                         })
-                    })
-                };
-                if status != 0 {
-                    // A failing host reports `{"error": text}`, a bare JSON string, or plain text.
-                    // The host's failure report (`{"type", "message", ...}`) is parsed by
-                    // `record`, like every host callback failure.
-                    let message = match parsed {
-                        Ok(serde_json::Value::Object(map))
-                            if map.get("message").is_some_and(serde_json::Value::is_string)
-                                || map.get("type").is_some_and(serde_json::Value::is_string) =>
-                        {
-                            failure_text
+                    };
+                    if status != 0 {
+                        // A failing host reports `{"error": text}`, a bare JSON string, or plain text.
+                        // The host's failure report (`{"type", "message", ...}`) is parsed by
+                        // `record`, like every host callback failure.
+                        let message = match parsed {
+                            Ok(serde_json::Value::Object(map))
+                                if map.get("message").is_some_and(serde_json::Value::is_string)
+                                    || map
+                                        .get("type")
+                                        .is_some_and(serde_json::Value::is_string) =>
+                            {
+                                failure_text
+                            }
+                            Ok(serde_json::Value::Object(map)) => map
+                                .get("error")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned),
+                            Ok(serde_json::Value::String(text)) => Some(text),
+                            Ok(_) => None,
+                            Err(_) => failure_text.filter(|text| !text.is_empty()),
                         }
-                        Ok(serde_json::Value::Object(map)) => map
-                            .get("error")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned),
-                        Ok(serde_json::Value::String(text)) => Some(text),
-                        Ok(_) => None,
-                        Err(_) => failure_text.filter(|text| !text.is_empty()),
+                        .unwrap_or_else(|| format!("storage callback failed with status {status}"));
+                        return Err(super::host_failure::record("storage", None, message));
                     }
-                    .unwrap_or_else(|| format!("storage callback failed with status {status}"));
-                    return Err(super::host_failure::record("storage", None, message));
-                }
-                parsed
-            })
-            .map_err(|error| format!("failed to start storage callback thread: {error}"))?
-            .join()
-            .map_err(|_| "storage callback thread panicked".to_string())?
+                    parsed
+                })
+                .map_err(|error| format!("failed to start storage callback thread: {error}"))?
+                .join()
+                .map_err(|_| "storage callback thread panicked".to_string())?
+        })
     }
 }
 
@@ -1501,7 +1538,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             super::global_registry()
                 .workflow_stores
                 .insert(id.clone(), Arc::new(store));
-            return Ok(json!({"handle":id}));
+            return Ok(json!({"handle": id, "warnings": []}));
         }
         let capacity = match options.get("capacity") {
             None | Some(serde_json::Value::Null) => None,
@@ -1532,7 +1569,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
         super::global_registry()
             .persistence
             .insert(id.clone(), logger);
-        Ok(json!({"handle":id}))
+        Ok(json!({"handle": id, "warnings": []}))
     }));
     let envelope = match result {
         Ok(Ok(data)) => json!({"ok":true,"data":data}),
@@ -1755,33 +1792,37 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
     model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback)>,
     extras: super::HostRunExtras,
 ) -> *mut c_char {
-    let response = agent_run_response(
-        payload_ptr,
-        on_event,
-        on_policy,
-        on_policy_decision,
-        user_data,
-        cancellation,
-        host_tool_callbacks,
-        lifecycle_callbacks,
-        model_callbacks,
-        extras,
-    );
-    record_stream_outcome(payload_ptr, &response);
+    let streams = named_streams(payload_ptr);
+    let response = streams.run(|| {
+        agent_run_response(
+            payload_ptr,
+            on_event,
+            on_policy,
+            on_policy_decision,
+            user_data,
+            cancellation,
+            host_tool_callbacks,
+            lifecycle_callbacks,
+            model_callbacks,
+            extras,
+        )
+    });
+    streams.record_outcome(&response);
     response_envelope(response)
 }
 
-/// The agent stream a run request names (`stream_handle`) records the run's outcome
-/// (`agent.stream.result`).
+/// The agent streams a run request names (`stream_handle`), taken when the run starts: they record
+/// the run's outcome (`agent.stream.result`) even when their handle is released while the run goes.
 ///
 /// # Safety
 /// `payload_ptr` must be null or a valid NUL-terminated string.
-unsafe fn record_stream_outcome(payload_ptr: *const c_char, response: &Result<Value, String>) {
-    if !payload_ptr.is_null() {
-        if let Ok(payload) = CStr::from_ptr(payload_ptr).to_str() {
-            super::stream::record_outcome_in(payload, response);
-        }
+unsafe fn named_streams(payload_ptr: *const c_char) -> super::stream::NamedStreams {
+    if payload_ptr.is_null() {
+        return super::stream::NamedStreams::none();
     }
+    // Read lossily: a payload that is not UTF-8 still names its stream, which then gets the
+    // run's error as its outcome.
+    super::stream::NamedStreams::in_payload(&CStr::from_ptr(payload_ptr).to_string_lossy())
 }
 
 fn response_envelope(response: Result<Value, String>) -> *mut c_char {
@@ -1817,14 +1858,20 @@ unsafe fn agent_run_response(
         let payload = if payload_ptr.is_null() {
             "{}"
         } else {
-            CStr::from_ptr(payload_ptr)
-                .to_str()
-                .map_err(|error| format!("Invalid UTF-8 payload: {error}"))?
+            CStr::from_ptr(payload_ptr).to_str().map_err(|error| {
+                // The stream the payload names is done at once (see `named_streams`).
+                super::stream::abandon_unattached_in(
+                    &CStr::from_ptr(payload_ptr).to_string_lossy(),
+                );
+                format!("Invalid UTF-8 payload: {error}")
+            })?
         };
         let args =
             super::extra_members::parse_entry_request("agent.run", payload).inspect_err(|_| {
                 super::stream::abandon_unattached_in(payload);
             })?;
+        // The handles the run names stay open until it returns (see `handles::Pins`).
+        let _pins = super::handles::Pins::of(&args);
         let context = user_data as usize;
         // `stream_handle`: the run streams into a Rust pull stream (see `stream`), under a token
         // that closing the stream cancels.
@@ -1974,19 +2021,26 @@ unsafe fn ffi_agent_run_callbacks_v2(
     require_stream: bool,
 ) -> *mut c_char {
     if require_stream && on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
+        return refused_run(
+            payload_ptr,
+            "on_event callback is required for streaming".into(),
+        );
     }
     if on_policy_decision.is_some() != release_policy_result.is_some()
         || on_tool.is_some() != release_tool_result.is_some()
         || on_lifecycle.is_some() != release_lifecycle_result.is_some()
         || on_model.is_some() != release_model_result.is_some()
     {
-        return ffi_error(
+        return refused_run(
+            payload_ptr,
             "callback and matching release callback must be provided together".into(),
         );
     }
     if on_policy.is_some() && on_policy_decision.is_some() {
-        return ffi_error("provide either on_policy or on_policy_decision, not both".into());
+        return refused_run(
+            payload_ptr,
+            "provide either on_policy or on_policy_decision, not both".into(),
+        );
     }
     ffi_agent_run_with_lifecycle_callbacks(
         payload_ptr,
@@ -2065,7 +2119,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_callbacks_v2_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2142,7 +2196,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_callbacks_v2_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2263,7 +2317,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_callbacks_v3_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2306,7 +2360,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_callbacks_v3_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2341,7 +2395,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_event.is_none() {
-        return ffi_error("on_event callback is required".into());
+        return refused_run(payload_json, "on_event callback is required".into());
     }
     ffi_agent_run_with_callbacks(payload_json, on_event, None, user_data, None, None)
 }
@@ -2365,10 +2419,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_event.is_none() {
-        return ffi_error("on_event callback is required".into());
+        return refused_run(payload_json, "on_event callback is required".into());
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2398,10 +2452,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_event.is_none() || on_policy.is_none() {
-        return ffi_error("on_event and on_policy callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event and on_policy callbacks are required".into(),
+        );
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2435,7 +2492,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_policy.is_none() {
-        return ffi_error("on_policy callback is required".into());
+        return refused_run(payload_json, "on_policy callback is required".into());
     }
     ffi_agent_run_with_callbacks(payload_json, None, on_policy, user_data, None, None)
 }
@@ -2454,7 +2511,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2480,10 +2537,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_policy.is_none() {
-        return ffi_error("on_policy callback is required".into());
+        return refused_run(payload_json, "on_policy callback is required".into());
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2512,7 +2569,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_event.is_none() || on_policy.is_none() {
-        return ffi_error("on_event and on_policy callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event and on_policy callbacks are required".into(),
+        );
     }
     ffi_agent_run_with_callbacks(payload_json, on_event, on_policy, user_data, None, None)
 }
@@ -2533,7 +2593,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision(
     user_data: *mut c_void,
 ) -> *mut c_char {
     let (Some(on_policy), Some(release_result)) = (on_policy, release_result) else {
-        return ffi_error("on_policy and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_policy and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2560,10 +2623,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let (Some(on_policy), Some(release_result)) = (on_policy, release_result) else {
-        return ffi_error("on_policy and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_policy and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2592,7 +2658,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision(
     let (Some(on_event), Some(on_policy), Some(release_result)) =
         (on_event, on_policy, release_result)
     else {
-        return ffi_error("on_event, on_policy, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_policy, and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2622,10 +2691,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_cancelable(
     let (Some(on_event), Some(on_policy), Some(release_result)) =
         (on_event, on_policy, release_result)
     else {
-        return ffi_error("on_event, on_policy, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_policy, and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2664,7 +2736,8 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_and_tools(
         on_tool,
         release_tool_result,
     ) else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "policy and tool callbacks with their release callbacks are required".into(),
         );
     };
@@ -2701,12 +2774,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_and_tools_cancel
         on_tool,
         release_tool_result,
     ) else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "policy and tool callbacks with their release callbacks are required".into(),
         );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2748,7 +2822,8 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_and_tools(
         release_tool_result,
     )
     else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "event, policy, and tool callbacks with release callbacks are required".into(),
         );
     };
@@ -2794,12 +2869,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_and_tools_can
         release_tool_result,
     )
     else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "event, policy, and tool callbacks with release callbacks are required".into(),
         );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2833,7 +2909,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_tools(
     user_data: *mut c_void,
 ) -> *mut c_char {
     let (Some(on_tool), Some(release_result)) = (on_tool, release_result) else {
-        return ffi_error("on_tool and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_tool and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2859,10 +2938,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_tools_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let (Some(on_tool), Some(release_result)) = (on_tool, release_result) else {
-        return ffi_error("on_tool and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_tool and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2890,7 +2972,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_tools(
 ) -> *mut c_char {
     let (Some(on_event), Some(on_tool), Some(release_result)) = (on_event, on_tool, release_result)
     else {
-        return ffi_error("on_event, on_tool, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_tool, and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2918,10 +3003,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_tools_cancelable(
 ) -> *mut c_char {
     let (Some(on_event), Some(on_tool), Some(release_result)) = (on_event, on_tool, release_result)
     else {
-        return ffi_error("on_event, on_tool, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_tool, and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -3089,9 +3177,11 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_fleet_envelope(options_json, || {
+    let out = open_fleet_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
-        let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        running_host()?;
+        let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        host.answers_failures = true;
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
             Arc::new(super::completion::FleetCompletionHost(host));
@@ -3103,7 +3193,8 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
             )
         });
         Ok((host, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 type FleetHostParts = (
@@ -3212,8 +3303,9 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_host_callback_envelope(options_json, || {
+    let out = open_host_callback_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
         let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
@@ -3226,7 +3318,8 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
             )
         });
         Ok((host, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 /// Parse the host-callback options, check that the owner keeps that handler, build the host with
@@ -3266,15 +3359,7 @@ unsafe fn open_host_callback_envelope(
         super::host_ops::host_callback_owner(registry, &owner, &handler)?;
         let (host, close) = host()?;
         let kept = Arc::new(super::host_ops::RegisteredHostCallback::new(host, close));
-        registry
-            .host_callbacks
-            .insert((owner.clone(), handler.clone()), kept);
-        // An owner closed meanwhile keeps nothing.
-        if super::host_ops::host_callback_owner(registry, &owner, &handler).is_err() {
-            registry
-                .host_callbacks
-                .remove(&(owner.clone(), handler.clone()));
-        }
+        super::host_ops::keep_host_callback(registry, &owner, &handler, kept);
         Ok(json!({"owner": owner, "handler": handler}))
     }));
     let envelope = match result {
@@ -3385,9 +3470,11 @@ pub unsafe extern "C" fn ish_ffi_http_server_open_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_http_server_envelope(options_json, || {
+    let out = open_http_server_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
-        let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        running_host()?;
+        let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        host.answers_failures = true;
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
             Arc::new(super::completion::FleetCompletionHost(host));
@@ -3395,7 +3482,8 @@ pub unsafe extern "C" fn ish_ffi_http_server_open_completion(
             super::completion::send_notice(notify, user_data, super::http_listener::CLOSED_NOTICE)
         });
         Ok(super::http_listener::Callbacks::new(host, false, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 /// Parse the server options, build the callbacks with `callbacks` and open the server; the
@@ -3491,10 +3579,8 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
         super::extra_members::fold(operation, &mut payload)?;
         super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
-        if super::abi_fault_injected(operation) {
-            return Err(format!(
-                "fault injected into operation '{operation}' by ISH_ABI_FAULT_INJECT"
-            ));
+        if let Some(fault) = super::abi_hooks::fault(operation) {
+            return Err(fault);
         }
         let host = CHostCall {
             callback: on_handler,
@@ -3505,7 +3591,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
         let mut data =
             super::host_ops::dispatch(operation, &payload, super::global_registry(), &host)
                 .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))??;
-        super::mutate_abi_value(operation, &mut data);
+        super::abi_hooks::poison_value(operation, &mut data);
         super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
@@ -3535,7 +3621,26 @@ fn completion_host(
         timeout: (timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)),
         closed: tokio_util::sync::CancellationToken::new(),
         inflight: super::completion::Inflight::default(),
+        answers_failures: false,
     }
+}
+
+/// The completion host of a v2 agent run: its requests follow the caller's token, or, with no caller
+/// token, the run's own (made for host-served events; a failing event handler cancels it), so a
+/// request in flight when that handler fails hears `__ish_cancel` at once, as with a caller token,
+/// instead of when the run returns.
+fn run_completion_host(
+    notify: IshCompletionCallback,
+    user_data: *mut c_void,
+    token: Option<&IshCancellationToken>,
+    timeout_ms: u64,
+    cancellation: Option<&RunCancellation>,
+) -> super::completion::CompletionHost {
+    let mut host = completion_host(notify, user_data, token, timeout_ms);
+    if host.token.is_none() {
+        host.token = cancellation.map(|run| run.token.clone());
+    }
+    host
 }
 
 /// A completion host whose address is handed to trampolines. A host-callback thread of an abandoned
@@ -3618,7 +3723,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             let payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
             let cancellation = token_arg(token).as_deref().map(|token| token.token.clone());
             plain_envelope = Some(super::with_call_cancellation(cancellation, || {
-                super::ish_invoke_json(operation, &payload.to_string())
+                super::ish_invoke_json_from_host(operation, &payload.to_string())
             }));
             return Ok(serde_json::Value::Null);
         }
@@ -3636,10 +3741,8 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         super::extra_members::fold(operation, &mut payload)?;
         super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
-        if super::abi_fault_injected(operation) {
-            return Err(format!(
-                "fault injected into operation '{operation}' by ISH_ABI_FAULT_INJECT"
-            ));
+        if let Some(fault) = super::abi_hooks::fault(operation) {
+            return Err(fault);
         }
         let host = completion_host(notify, user_data, token_arg(token).as_deref(), timeout_ms);
         // The call's token also reaches a host callback a handle keeps (a data policy's engine).
@@ -3655,7 +3758,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             ));
         }
         let mut data = outcome?;
-        super::mutate_abi_value(operation, &mut data);
+        super::abi_hooks::poison_value(operation, &mut data);
         super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
@@ -3676,90 +3779,17 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         .into_raw()
 }
 
-unsafe fn ffi_agent_completion(
-    payload_ptr: *const c_char,
-    on_event: Option<IshStreamEventCallback>,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    let Some(notify) = notify else {
-        return ffi_error("completion callback is required".into());
-    };
-    let token = token_arg(token);
-    let token = token.as_deref();
-    let host = OwnedCompletionHost::new(notify, user_data, token, u64::from(callback_timeout_ms));
-    // `host` outlives the run; a tool thread the run abandoned finds it closed.
-    ffi_agent_run_with_callbacks(
-        payload_ptr,
-        on_event,
-        None,
-        user_data,
-        token.map(IshCancellationToken::run_cancellation),
-        Some((
-            super::completion::tool_trampoline,
-            super::completion::tool_trampoline_release,
-            host.ptr() as usize,
-        )),
-    )
-}
-
-/// Completion-mode agent run: host tools are requested through `notify` as pending ids (see
-/// `ish_ffi_call_with_completion_handlers`) instead of a blocking tool callback, so the tool calls
-/// of one model turn run concurrently and tools may wait on one another. Each tool is requested as
-/// `(tool_name, arguments_json)` and completed with a result text; `ish_ffi_callback_fail` is a
-/// tool failure reported to the model. `callback_timeout_ms` (0 = none) is the per-tool deadline.
-/// `token` may be null.
+/// A run refused before it started: a stream it names is done at once, with the refusal as its
+/// outcome, so its consumer does not wait for a run that never comes.
 ///
 /// # Safety
-/// `payload_json` must be null or a valid NUL-terminated UTF-8 string. `notify`, `user_data` and a
-/// non-null `token` must stay valid and thread-safe until the call returns; `notify` must not
-/// block or unwind.
-#[no_mangle]
-pub unsafe extern "C" fn ish_ffi_agent_run_completion(
-    payload_json: *const c_char,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    ffi_agent_completion(
-        payload_json,
-        None,
-        notify,
-        user_data,
-        token,
-        callback_timeout_ms,
-    )
-}
-
-/// Streaming form of `ish_ffi_agent_run_completion`: `on_event` receives each serialized
-/// `StreamEvent` and must copy it before returning. A host whose event handler fails reports it
-/// with `ish_ffi_cancellation_token_fail(token, message)`; the run is cancelled and the call
-/// returns the `stream_handler_failed` error. `token` may be null (then failures cannot be
-/// reported).
-///
-/// # Safety
-/// As `ish_ffi_agent_run_completion`; `on_event` must also be thread-safe and must not unwind.
-#[no_mangle]
-pub unsafe extern "C" fn ish_ffi_agent_stream_completion(
-    payload_json: *const c_char,
-    on_event: Option<IshStreamEventCallback>,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
-    ffi_agent_completion(
-        payload_json,
-        on_event,
-        notify,
-        user_data,
-        token,
-        callback_timeout_ms,
-    )
+/// `payload_ptr` must be null or a valid NUL-terminated string.
+unsafe fn refused_run(payload_ptr: *const c_char, error: String) -> *mut c_char {
+    if !payload_ptr.is_null() {
+        // Read lossily: a payload that is not UTF-8 still ends the stream it names.
+        super::stream::refuse_run_in(&CStr::from_ptr(payload_ptr).to_string_lossy(), &error);
+    }
+    ffi_error(error)
 }
 
 #[allow(clippy::too_many_arguments)] // Mirrors the C entry point it backs.
@@ -3774,7 +3804,7 @@ unsafe fn ffi_agent_completion_v2(
 ) -> *mut c_char {
     use super::completion as completion_mode;
     let Some(notify) = notify else {
-        return ffi_error("completion callback is required".into());
+        return refused_run(payload_ptr, "completion callback is required".into());
     };
     let known = completion_mode::HANDLER_POLICY_DECISION
         | completion_mode::HANDLER_LIFECYCLE
@@ -3784,14 +3814,20 @@ unsafe fn ffi_agent_completion_v2(
         | completion_mode::HANDLER_EVENT
         | completion_mode::HANDLER_ASYNC_MODEL;
     if handlers & !known != 0 {
-        return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
+        return refused_run(
+            payload_ptr,
+            format!("unknown completion handler bits in {handlers:#x}"),
+        );
     }
     if handlers & completion_mode::HANDLER_MODEL != 0
         && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
     {
-        return ffi_error(super::invalid_argument(
-            "model_handler and async_model_handler were both given: an agent takes one model handler",
-        ));
+        return refused_run(
+            payload_ptr,
+            super::invalid_argument(
+                "model_handler and async_model_handler were both given: an agent takes one model handler",
+            ),
+        );
     }
     let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
         handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
@@ -3801,14 +3837,13 @@ unsafe fn ffi_agent_completion_v2(
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
         super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
-        if super::abi_fault_injected("agent.run") {
-            return ffi_error(
-                "fault injected into operation 'agent.run' by ISH_ABI_FAULT_INJECT".into(),
-            );
+        if let Some(fault) = super::abi_hooks::fault("agent.run") {
+            return refused_run(payload_ptr, fault);
         }
     }
     let token = token_arg(token);
     let token = token.as_deref();
+    let streams = named_streams(payload_ptr);
     let host_events = handlers & completion_mode::HANDLER_EVENT != 0;
     // Host-served events report a failing handler on the run's token (a fresh one without `token`).
     let cancellation = token
@@ -3819,8 +3854,27 @@ unsafe fn ffi_agent_completion_v2(
                 failure: Arc::new(parking_lot::Mutex::new(None)),
             })
         });
+    let mut host = run_completion_host(
+        notify,
+        user_data,
+        token,
+        u64::from(callback_timeout_ms),
+        cancellation.as_ref(),
+    );
+    if !streams.is_empty() {
+        // Closing the run's stream cancels the run: the host's requests follow it as they follow the
+        // call's token (abandoned, or told with `__ish_cancel` when Rust awaits them).
+        let followed = host.token.as_ref().map_or_else(
+            tokio_util::sync::CancellationToken::new,
+            tokio_util::sync::CancellationToken::child_token,
+        );
+        for stream in streams.iter() {
+            stream.link_cancellation(followed.clone());
+        }
+        host.token = Some(followed);
+    }
     let run = Box::new(completion_mode::CompletionRun {
-        host: completion_host(notify, user_data, token, u64::from(callback_timeout_ms)),
+        host,
         on_event,
         event_user_data: user_data as usize,
         events: cancellation.clone().filter(|_| host_events),
@@ -3828,55 +3882,64 @@ unsafe fn ffi_agent_completion_v2(
     let run_ptr = &*run as *const completion_mode::CompletionRun;
     // A model or tool request thread can outlive the run (an abandoned request): `run` is closed
     // and retired, not freed, when the run returns.
-    let response = agent_run_response(
-        payload_ptr,
-        (on_event.is_some() || host_events).then_some(
-            completion_mode::run_event_trampoline
-                as unsafe extern "C" fn(*const c_char, *mut c_void),
-        ),
-        None,
-        (handlers & completion_mode::HANDLER_POLICY_DECISION != 0).then_some((
-            completion_mode::policy_decision_trampoline as IshPolicyDecisionCallback,
-            completion_mode::json_result_release as IshPolicyDecisionFreeCallback,
-        )),
-        run_ptr as *mut c_void,
-        cancellation,
-        Some((
-            completion_mode::tool_trampoline,
-            completion_mode::tool_trampoline_release,
-            &(*run_ptr).host as *const completion_mode::CompletionHost as usize,
-        )),
-        (handlers & completion_mode::HANDLER_LIFECYCLE != 0).then_some((
-            completion_mode::lifecycle_trampoline as IshLifecycleCallback,
-            completion_mode::json_result_release as IshLifecycleResultFreeCallback,
-        )),
-        (handlers & completion_mode::HANDLER_MODEL != 0).then_some((
-            completion_mode::model_trampoline as IshModelCallCallback,
-            completion_mode::json_result_release as IshModelResultFreeCallback,
-        )),
-        super::HostRunExtras {
-            staged_tools: handlers & completion_mode::HANDLER_TOOL_STAGES != 0,
-            draft_model: (handlers & completion_mode::HANDLER_DRAFT_MODEL != 0).then_some((
-                completion_mode::draft_model_trampoline as IshModelCallCallback,
-                completion_mode::json_result_release as IshModelResultFreeCallback,
-                run_ptr as usize,
+    let response = streams.run(|| {
+        agent_run_response(
+            payload_ptr,
+            (on_event.is_some() || host_events).then_some(
+                completion_mode::run_event_trampoline
+                    as unsafe extern "C" fn(*const c_char, *mut c_void),
+            ),
+            None,
+            (handlers & completion_mode::HANDLER_POLICY_DECISION != 0).then_some((
+                completion_mode::policy_decision_trampoline as IshPolicyDecisionCallback,
+                completion_mode::json_result_release as IshPolicyDecisionFreeCallback,
             )),
-        },
-    );
+            run_ptr as *mut c_void,
+            cancellation,
+            Some((
+                completion_mode::tool_trampoline,
+                completion_mode::tool_trampoline_release,
+                &(*run_ptr).host as *const completion_mode::CompletionHost as usize,
+            )),
+            (handlers & completion_mode::HANDLER_LIFECYCLE != 0).then_some((
+                completion_mode::lifecycle_trampoline as IshLifecycleCallback,
+                completion_mode::json_result_release as IshLifecycleResultFreeCallback,
+            )),
+            (handlers & completion_mode::HANDLER_MODEL != 0).then_some((
+                completion_mode::model_trampoline as IshModelCallCallback,
+                completion_mode::json_result_release as IshModelResultFreeCallback,
+            )),
+            super::HostRunExtras {
+                staged_tools: handlers & completion_mode::HANDLER_TOOL_STAGES != 0,
+                draft_model: (handlers & completion_mode::HANDLER_DRAFT_MODEL != 0).then_some((
+                    completion_mode::draft_model_trampoline as IshModelCallCallback,
+                    completion_mode::json_result_release as IshModelResultFreeCallback,
+                    run_ptr as usize,
+                )),
+            },
+        )
+    });
+    #[cfg(test)]
+    super::test_pause::at("agent_run.before_host_close", &format!("{user_data:p}"));
     // The host hears of every request the run abandoned before the run's stream (if any) has its
     // outcome: a consumer that waits for `agent.stream.result` sees those notices first.
     run.host.close();
     completion_mode::retire(run);
-    record_stream_outcome(payload_ptr, &response);
+    streams.record_outcome(&response);
     // The test hook poisons the answer the host receives, as the dispatcher does for every other operation.
     response_envelope(response.map(|mut data| {
-        super::mutate_abi_value("agent.run", &mut data);
+        super::abi_hooks::poison_value("agent.run", &mut data);
         data
     }))
 }
 
-/// As ish_ffi_agent_run_completion / ish_ffi_agent_stream_completion, and the
-/// host can also serve policy decisions, lifecycle events and model calls.
+/// Completion-mode agent run: host tools are requested through `notify` as pending ids (see
+/// `ish_ffi_call_with_completion_handlers`) instead of a blocking tool callback, so the tool calls
+/// of one model turn run concurrently and tools may wait on one another. Each tool is requested as
+/// `(tool_name, arguments_json)` and completed with a result text; `ish_ffi_callback_fail` is a
+/// tool failure reported to the model. `callback_timeout_ms` (0 = none) is the per-tool deadline.
+/// `token` may be null.
+/// The host can also serve policy decisions, lifecycle events and model calls.
 /// `handlers` is a bit mask: 1 policy decision, 2 lifecycle, 4 model, 8 tool
 /// stages, 16 draft model. Each selected kind is requested through notify under
 /// the reserved name "__ish_policy_decision", "__ish_lifecycle", "__ish_model",
@@ -3899,7 +3962,6 @@ unsafe fn ffi_agent_completion_v2(
 /// ("__ish_event", <event>) and the run waits for its completion (the text is
 /// ignored); a failed completion cancels the run, which ends with code
 /// stream_handler_failed naming that request (details.callback_id).
-/// Tools and the other arguments are those of `ish_ffi_agent_run_completion`.
 /// With `"stream_handle"` (from agent.stream.open) in the request, any agent
 /// run entry point streams into that Rust pull stream: the run starts at the
 /// first agent.stream.advance, blocks while the stream holds 64 events and marks
@@ -3907,7 +3969,9 @@ unsafe fn ffi_agent_completion_v2(
 /// cancelled when a run starts fails it with code stream_cancelled.
 ///
 /// # Safety
-/// As `ish_ffi_agent_run_completion`.
+/// `payload_json` must be null or a valid NUL-terminated UTF-8 string. `notify`, `user_data` and a
+/// non-null `token` must stay valid and thread-safe until the call returns; `notify` must not
+/// block or unwind.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_agent_run_completion_v2(
     payload_json: *const c_char,
@@ -3928,11 +3992,14 @@ pub unsafe extern "C" fn ish_ffi_agent_run_completion_v2(
     )
 }
 
-/// Streaming form of `ish_ffi_agent_run_completion_v2`; `on_event` is as in
-/// `ish_ffi_agent_stream_completion`.
+/// Streaming form of `ish_ffi_agent_run_completion_v2`: `on_event` receives each serialized
+/// `StreamEvent` and must copy it before returning. A host whose event handler fails reports it
+/// with `ish_ffi_cancellation_token_fail(token, message)`; the run is cancelled and the call
+/// returns the `stream_handler_failed` error. `token` may be null (then failures cannot be
+/// reported).
 ///
 /// # Safety
-/// As `ish_ffi_agent_stream_completion`.
+/// As `ish_ffi_agent_run_completion_v2`; `on_event` must also be thread-safe and must not unwind.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_agent_stream_completion_v2(
     payload_json: *const c_char,
@@ -4100,6 +4167,9 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
     let Some(notify) = notify else {
         return ffi_error("completion callback is required".into());
     };
+    if let Err(error) = running_host() {
+        return ffi_error(error);
+    }
     let host = Box::new(completion_host(
         notify,
         user_data,
@@ -4122,6 +4192,39 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
         .is_some_and(|value| value["ok"] != json!(true));
     if failed {
         drop(Box::from_raw(raw as *mut super::completion::CompletionHost));
+    }
+    serving(options_json, Some(notify), user_data, out)
+}
+
+/// Why nothing that would call the host is started once it was quiesced.
+fn running_host() -> Result<(), String> {
+    if super::completion::hosts_quiesced() {
+        return Err("the host runtime is shutting down (ish_ffi_host_quiesce)".to_owned());
+    }
+    Ok(())
+}
+
+/// Record what the retained session `(notify, user_data)` serves: the handles its open answered.
+unsafe fn serving(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    out: *mut c_char,
+) -> *mut c_char {
+    let read = |text: *const c_char| {
+        (!text.is_null())
+            .then(|| {
+                serde_json::from_str::<serde_json::Value>(&CStr::from_ptr(text).to_string_lossy())
+            })
+            .and_then(Result::ok)
+    };
+    if let (Some(notify), Some(answer)) = (notify, read(out)) {
+        let named =
+            read(options_json).map_or_else(Vec::new, |value| super::handles::handles_named(&value));
+        let mut served = super::handles::handles_named(&answer);
+        served.retain(|id| !named.contains(id));
+        super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
+        super::uses::serves((notify as usize, user_data as usize), served);
     }
     out
 }
@@ -4229,7 +4332,8 @@ const SPAWN_ENTRIES: [&str; 8] = [
 /// When the entry point returns, Rust calls `notify(0, "__ish_done", response_json, user_data)`
 /// once, its last call to the host for this call, and releases the response itself. Returns 0
 /// when started, 1 for an unknown entry, 2 for an unknown or released `token_id`, 3 for a NULL or
-/// non-UTF-8 string and 4 when no thread could be started; then `notify` is never called.
+/// non-UTF-8 string, 4 when no thread could be started and 6 once the host was quiesced
+/// (`ish_ffi_host_quiesce`); then `notify` is never called.
 ///
 /// # Safety
 /// As the named entry point, except that `notify`, `on_event` and `user_data` must stay valid
@@ -4257,6 +4361,9 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
         let Some(entry) = SPAWN_ENTRIES.iter().copied().find(|name| *name == entry) else {
             return 1;
         };
+        if super::completion::hosts_quiesced() {
+            return super::completion::SPAWN_HOSTS_QUIESCED;
+        }
         let token = match token_id {
             0 => None,
             id => match token_by_id(id) {
@@ -4265,6 +4372,9 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             },
         };
         let payload = CStr::from_ptr(payload_json).to_owned();
+        // Pinned before this call returns, so the handles stay open for the whole spawned call even when
+        // the SDK objects that own them are collected while it runs (see `handles::Pins`).
+        let pins = super::handles::Pins::of_call(entry, &payload.to_string_lossy());
         // A blocking call (the caller waits on its own thread) has Rust serve its handlers one at a time.
         let blocking = handlers & super::completion::SPAWN_BLOCKING_CALL != 0;
         let call = SpawnedCall {
@@ -4275,11 +4385,23 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             callback_timeout_ms,
             handlers: handlers & !super::completion::SPAWN_BLOCKING_CALL,
         };
+        // A blocking pull of the run's stream waits on this call's handlers (`uses`).
+        let named = serde_json::from_str(&payload.to_string_lossy()).map_or_else(
+            |_| Vec::new(),
+            |value| super::handles::handles_named(&value),
+        );
+        super::uses::record(&named, "");
+        let host = (notify as usize, user_data as usize);
+        let streams = named
+            .into_iter()
+            .filter(|id| id.starts_with("agent_stream_"));
+        super::uses::serves(host, streams.collect());
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
             .spawn(move || {
                 let call = call;
+                let pins = pins;
                 let bound = blocking.then(|| {
                     super::completion::bound_handlers(
                         call.notify,
@@ -4290,8 +4412,19 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                 let response = catch_unwind(AssertUnwindSafe(|| call.run(entry, &payload)))
                     .unwrap_or_else(|_| ffi_error(format!("Rust core panicked in {entry}")));
                 drop(bound);
+                // The call's pins drop before the host hears it is done: a handle the host
+                // releases right after the done notice closes at once.
+                drop(pins);
                 let done = CString::new("__ish_done").expect("static name");
-                (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void);
+                // Through the pump a routed session's notices queue in, after the ones the call
+                // itself queued there (`__ish_cancel`), never past them.
+                let text = CStr::from_ptr(response).to_string_lossy();
+                if !super::pump::routed(call.notify, call.user_data, 0, "__ish_done", &text) {
+                    super::completion::notify_host(|| {
+                        (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
+                    });
+                }
+                super::uses::served((call.notify as usize, call.user_data));
                 ish_ffi_free(response);
             });
         if spawned.is_ok() {
@@ -4335,7 +4468,11 @@ pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
 /// result text of a nonzero status of the synchronous callback: compact JSON `{"type", "message"}`
 /// plus `"code"` and `"details"` (any JSON) for a typed ISH error (`"type"` only marks the report
-/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`.
+/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`,
+/// and 4 when the failure was delivered and no error envelope will ever name it (a server's handler,
+/// whose failure is answered as its response, or a fleet job's, recorded as the job's error): the
+/// host keeps the failure's error object, to attach it as the cause of the error that names the
+/// request (`details.callback_id`), only after 0 and drops it after any other answer.
 ///
 /// # Safety
 /// `error_text` must be null or a valid NUL-terminated string.
@@ -4370,6 +4507,16 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
+/// Stops Rust calling into the host, for a host runtime that is shutting down (an interpreter that is
+/// exiting while a run, a stream or a retained session is still alive): waits for every `notify` call
+/// running now and makes none after it returns, in the whole process and for good. A request Rust
+/// would send from then on fails as cancelled and a notice (`__ish_done` and the closed notices
+/// included) is dropped, so the host must not wait for one. Every other entry point stays callable.
+#[no_mangle]
+pub extern "C" fn ish_ffi_host_quiesce() {
+    let _ = catch_unwind(super::completion::quiesce_hosts);
+}
+
 /// Names the failure of a classic (non-completion) host callback. A host calls it on the callback's
 /// own thread, from inside a callback that is about to return its failure status, and keeps its own
 /// error object under the returned id. When the native call that made the callback then fails
@@ -4388,7 +4535,11 @@ pub extern "C" fn ish_ffi_callback_failure_id() -> u64 {
 /// of times before ish_ffi_callback_complete; the completion's response is the
 /// final value, and its content is emitted as one chunk if none was streamed.
 /// The run emits each chunk as a token event; for other requests the chunk is ignored.
-/// Same return codes as `ish_ffi_callback_complete`.
+/// Returns 0 when the chunk was taken (or ignored, for a request that is not a stream) and a
+/// refusal otherwise: 1 if `id` was never issued, 2 if the request already finished (completed,
+/// failed, cancelled, timed out or abandoned), 3 for a null or non-UTF-8 `text`. A host that gets a
+/// non-zero status raises `ish_ffi_host_error("chunk_refused", {"status": <status>})`: Rust adds
+/// `details.reason` and the message.
 ///
 /// # Safety
 /// `text` must be null or a valid NUL-terminated string.
@@ -6363,8 +6514,8 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn abi_version_is_5_0() {
-        assert_eq!(ish_ffi_abi_version(), 0x0005_0000);
+    fn abi_version_is_6_0() {
+        assert_eq!(ish_ffi_abi_version(), 0x0006_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -6379,23 +6530,23 @@ mod c_host_handler_tests {
             value
         };
         assert_eq!(
-            answer(5, 0),
-            json!({"ok": true, "data": {"major": 5, "minor": 0}})
+            answer(6, 0),
+            json!({"ok": true, "data": {"major": 6, "minor": 0}})
         );
         let wrong_major = answer(99, 0);
         assert_eq!(wrong_major["ok"], false);
         assert_eq!(wrong_major["code"], "library_abi_mismatch");
         assert_eq!(
             wrong_major["error"],
-            "unsupported ISH ABI version 0x00050000; this SDK needs major 99, minor >= 0"
+            "unsupported ISH ABI version 0x00060000; this SDK needs major 99, minor >= 0"
         );
         assert_eq!(
             wrong_major["details"],
-            json!({"found": "0x00050000", "major": 99, "minor": 0})
+            json!({"found": "0x00060000", "major": 99, "minor": 0})
         );
-        assert_eq!(answer(5, 1)["code"], "library_abi_mismatch");
-        // The ABI that removed the client is not the one before it.
-        assert_eq!(answer(4, 0)["code"], "library_abi_mismatch");
+        assert_eq!(answer(6, 1)["code"], "library_abi_mismatch");
+        // This ABI is not the one before it.
+        assert_eq!(answer(5, 0)["code"], "library_abi_mismatch");
     }
 
     #[test]
@@ -7008,9 +7159,14 @@ mod c_fleet_and_server_tests {
                 while let Some(found) = source[from..].find(marker) {
                     let begin = from + found;
                     from = begin + marker.len();
-                    // Top-level items only: nothing but modifiers (`pub`, `unsafe`, `extern "C"`) before the keyword
-                    // on a line that starts in column 0 (methods and nested items are indented).
-                    let line = source[..begin].rsplit('\n').next().unwrap_or("");
+                    // Top-level items only: nothing but modifiers (`pub`, `pub(crate)`, `unsafe`, `extern "C"`) before
+                    // the keyword on a line that starts in column 0 (methods and nested items are indented).
+                    let line = source[..begin]
+                        .rsplit('\n')
+                        .next()
+                        .unwrap_or("")
+                        .replace("pub(crate) ", "pub ")
+                        .replace("pub(super) ", "pub ");
                     if line.starts_with(char::is_whitespace)
                         || line.contains(['(', '=', '{', ';'])
                         || line.ends_with(char::is_alphanumeric)
@@ -7274,6 +7430,10 @@ mod c_fleet_and_server_tests {
                         json!(format!("v-{name}"))
                     },
                 );
+            }
+            if code == "chunk_refused" {
+                // Rust names the reason from the status (chunk_refused_tests covers every status).
+                details.insert("reason".into(), json!("unknown_status"));
             }
             let out = host_error(code, Some(&Value::Object(details.clone()).to_string()));
             assert_eq!(out["ok"], false, "{code}: {out}");
@@ -7581,5 +7741,151 @@ mod c_callback_cause_tests {
         assert!(!out.to_string().contains(MARKER_OPEN), "{out}");
         assert_eq!(out["details"]["callback_id"], id, "{out}");
         assert_eq!(out["details"]["callback_kind"], "policy", "{out}");
+    }
+}
+
+#[cfg(test)]
+mod c_storage_and_run_host_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Tells a waiting storage callback that a task of the runtime ran.
+    struct Told(std::sync::Mutex<mpsc::Receiver<()>>);
+
+    impl Told {
+        fn wait(&self) -> bool {
+            self.0
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .is_ok()
+        }
+    }
+
+    unsafe extern "C" fn answer_when_told(
+        _request: *const c_char,
+        response: *mut *const c_char,
+        user_data: *mut c_void,
+    ) -> i32 {
+        let told = (*(user_data as *const Told)).wait();
+        *response = if told {
+            c"null".as_ptr()
+        } else {
+            c"{\"error\":\"no task of the runtime ran\"}".as_ptr()
+        };
+        i32::from(!told)
+    }
+
+    unsafe extern "C" fn release_nothing(_: *const c_char, _: *mut c_void) {}
+
+    unsafe extern "C" fn close_when_told(user_data: *mut c_void) {
+        let told = (*(user_data as *const Told)).wait();
+        assert!(told, "no task of the runtime ran while the store closed");
+    }
+
+    unsafe extern "C" fn close_nothing(_: *mut c_void) {}
+
+    fn connector(told: &'static Told, closing_waits: bool) -> CStorageConnector {
+        CStorageConnector {
+            callback: answer_when_told,
+            release_result: release_nothing,
+            on_close: if closing_waits {
+                close_when_told
+            } else {
+                close_nothing
+            },
+            user_data: told as *const Told as usize,
+            scan_mode: false,
+        }
+    }
+
+    /// A storage request (or the store's close) made on a runtime worker waits for the host off
+    /// that worker: a task queued on the worker meanwhile (here, the one the host waits for) runs.
+    #[test]
+    fn a_storage_callback_made_on_a_runtime_worker_leaves_the_worker_to_other_tasks() {
+        for closing in [false, true] {
+            let (tell, told) = mpsc::channel();
+            let told: &'static Told = Box::leak(Box::new(Told(std::sync::Mutex::new(told))));
+            let connector = connector(told, closing);
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .build()
+                .unwrap();
+            let outcome = runtime.block_on(async move {
+                tokio::spawn(async move {
+                    // Queued on this worker (its next-task slot), behind the call below.
+                    tokio::spawn(async move {
+                        let _ = tell.send(());
+                    });
+                    if closing {
+                        drop(connector);
+                        Ok(serde_json::Value::Null)
+                    } else {
+                        connector.call(json!({"op": "get", "collection": "c", "key": "k"}))
+                    }
+                })
+                .await
+                .unwrap()
+            });
+            runtime.shutdown_timeout(Duration::from_secs(5));
+            assert_eq!(outcome, Ok(serde_json::Value::Null), "closing: {closing}");
+        }
+    }
+
+    unsafe extern "C" fn report_id(
+        id: u64,
+        _: *const c_char,
+        _: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        let sender = &*(user_data as *const std::sync::Mutex<mpsc::Sender<u64>>);
+        let _ = sender.lock().unwrap().send(id);
+    }
+
+    /// A v2 run with host-served events and no caller token: when its own token fires (a failing
+    /// event handler), a host request in flight hears `__ish_cancel` at once and ends cancelled.
+    #[test]
+    fn a_run_host_without_a_caller_token_follows_the_runs_own_token() {
+        let (sender, ids) = mpsc::channel();
+        let sender: &'static std::sync::Mutex<mpsc::Sender<u64>> =
+            Box::leak(Box::new(std::sync::Mutex::new(sender)));
+        let run = RunCancellation {
+            token: tokio_util::sync::CancellationToken::new(),
+            failure: Arc::new(parking_lot::Mutex::new(None)),
+        };
+        let host = Arc::new(run_completion_host(
+            report_id,
+            sender as *const _ as *mut c_void,
+            None,
+            60_000,
+            Some(&run),
+        ));
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiting = {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                let _ = done_tx.send(host.request_text("work", &json!({})));
+            })
+        };
+        let id = ids
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request never reached the host");
+        assert_ne!(id, 0);
+        run.token.cancel();
+        let outcome = done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request kept waiting after the run's token fired");
+        waiting.join().unwrap();
+        assert_eq!(
+            outcome,
+            Err(super::super::completion::CANCELLED.to_string())
+        );
+        assert_eq!(
+            ids.recv_timeout(Duration::from_secs(10)).unwrap(),
+            0,
+            "the host heard no __ish_cancel"
+        );
+        host.close();
     }
 }

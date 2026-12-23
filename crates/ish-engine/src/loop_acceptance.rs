@@ -67,6 +67,9 @@ impl ModelBackend for Scripted {
         if let Some(hook) = self.on_request.lock().as_ref() {
             hook(n);
         }
+        // A provider refuses a history whose tool calls and results do not pair up.
+        crate::history_shape::check_tool_pairing(history)
+            .map_err(|error| format!("400 invalid_request_error: {error}"))?;
         Ok((self.script)(n, history))
     }
 }
@@ -434,13 +437,13 @@ async fn cancel_at_turn_forty_ends_with_cancelled_as_a_result() {
             cancel.cancel();
         }
     }));
-    let result = runner(
+    let runner = runner(
         model.clone(),
         vec![tool],
         usize::MAX,
         RunnerConfig::default(),
-    )
-    .run_with_source_data_parented_cancellable(
+    );
+    let run = runner.run_with_source_data_parented_cancellable(
         "t".into(),
         None,
         "go".into(),
@@ -448,10 +451,122 @@ async fn cancel_at_turn_forty_ends_with_cancelled_as_a_result() {
         Some(token),
         None,
         None,
-    )
-    .await
-    .expect("cancel is a result");
+    );
+    // Without a turn limit a run that ignored its token would never end.
+    let result = tokio::time::timeout(std::time::Duration::from_secs(60), run)
+        .await
+        .expect("the cancelled run ends")
+        .expect("cancel is a result");
     assert_eq!(result.stop_reason, StopReason::Cancelled);
+}
+
+/// Cancels the run when called and never returns, so the run is cancelled while it is in flight.
+struct CancelsWhileRunning(CancellationToken);
+
+#[async_trait]
+impl ToolBackend for CancelsWhileRunning {
+    fn name(&self) -> &str {
+        "hang"
+    }
+    fn description(&self) -> &str {
+        "cancels the run and never returns"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        self.0.cancel();
+        std::future::pending::<()>().await;
+        unreachable!()
+    }
+}
+
+#[tokio::test]
+async fn a_session_id_run_cancelled_in_a_tool_stores_a_history_the_next_run_sends() {
+    let token = CancellationToken::new();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("c0", "hang", json!({}))]),
+        _ => reply(Some("done"), Vec::new()),
+    });
+    let config = RunnerConfig {
+        wal_logger: Some(crate::SqliteWalLogger::in_memory().unwrap()),
+        ..RunnerConfig::default()
+    };
+    let core = runner(
+        model.clone(),
+        vec![Arc::new(CancelsWhileRunning(token.clone()))],
+        10,
+        config,
+    );
+    let run = core.run_with_session_history_cancellable(
+        "t1".into(),
+        None,
+        "go".into(),
+        None,
+        Some("s1".into()),
+        Some(token),
+    );
+    let cancelled = tokio::time::timeout(std::time::Duration::from_secs(60), run)
+        .await
+        .expect("the cancelled run ends")
+        .expect("cancel is a result");
+    assert_eq!(cancelled.stop_reason, StopReason::Cancelled);
+    crate::history_shape::check_tool_pairing(&cancelled.history).unwrap();
+    // The stored rows are loaded into the next run's first request; the model refuses a call
+    // without its result, as every provider does.
+    let next = core
+        .run_with_session_history_cancellable(
+            "t2".into(),
+            None,
+            "again".into(),
+            None,
+            Some("s1".into()),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.content, "done");
+    let sent = &model.requests.lock()[1].0;
+    assert!(sent.iter().any(|message| {
+        message.tool_call_id.as_deref() == Some("c0")
+            && message.text() == crate::history_shape::UNFINISHED_CALL_RESULT
+    }));
+}
+
+#[tokio::test]
+async fn a_history_with_a_call_without_its_result_is_refused_before_any_request() {
+    let model = Scripted::new(|_, _| reply(Some("never"), Vec::new()));
+    let broken = vec![
+        ChatMessage::user("go"),
+        ChatMessage {
+            role: "assistant".into(),
+            content: Vec::new(),
+            name: None,
+            tool_calls: Some(vec![call("c9", "read", json!({}))]),
+            tool_call_id: None,
+        },
+    ];
+    let typed = runner(model.clone(), vec![], 5, RunnerConfig::default())
+        .run_with_history_events_typed(
+            "t".into(),
+            None,
+            "next".into(),
+            Some(broken),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+    let (code, details) = typed.abi_error_details();
+    assert_eq!(code, Some("invalid_argument"));
+    assert_eq!(details["kind"], "invalid_history");
+    let error = typed.to_string();
+    assert!(error.contains("InvalidHistoryError"), "{error}");
+    assert!(error.contains("'c9'"), "{error}");
+    assert_eq!(model.count(), 0);
 }
 
 // ---------------------------------------------------------------- Stuck guard and finish gate
@@ -480,7 +595,7 @@ async fn stuck_guard_nudges_once_per_repeated_call_and_never_ends_the_run() {
         .iter()
         .filter(|m| m.role == "tool")
         .enumerate()
-        .filter(|(_, m)| m.text().contains(crate::stuck::STUCK_NUDGE))
+        .filter(|(_, m)| m.text().contains(&crate::stuck::stuck_nudge(3)))
         .map(|(i, _)| i)
         .collect();
     assert_eq!(
@@ -514,7 +629,7 @@ async fn the_same_call_with_a_different_result_each_time_gets_no_nudge() {
     assert!(!result
         .history
         .iter()
-        .any(|m| m.text().contains(crate::stuck::STUCK_NUDGE)));
+        .any(|m| m.text().contains(&crate::stuck::stuck_nudge(3))));
 }
 
 #[tokio::test]
@@ -1081,4 +1196,296 @@ async fn cancel_during_async_data_plane_returns_cancelled_result_with_usage() {
     assert_eq!(result.stop_reason, StopReason::Cancelled);
     assert_eq!(result.prompt_tokens, 10);
     assert_eq!(result.completion_tokens, 5);
+}
+
+/// A 1x1 image as the loop sends it (already within every limit).
+pub(crate) fn pixel() -> crate::types::MessagePart {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let policy = crate::models::images::ImagePolicy::new(true, None);
+    let (media_type, data) =
+        crate::models::images::prepare_image("image/png", png, &policy).unwrap();
+    crate::types::MessagePart::Image { media_type, data }
+}
+
+async fn run_parts(
+    model: Arc<Scripted>,
+    config: RunnerConfig,
+    prompt: Vec<crate::types::MessagePart>,
+    history: Option<Vec<ChatMessage>>,
+) -> Result<crate::types::AgentResult, crate::CoreRunnerError> {
+    runner(model, vec![], 5, config)
+        .run_with_parts_streaming_cancellable(
+            "parts".into(),
+            Some("sys".into()),
+            prompt,
+            history,
+            &mut |_| {},
+            CancellationToken::new(),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_prompt_with_text_and_an_image_reaches_the_model_with_both_parts() {
+    let model = Scripted::new(|_, _| reply(Some("seen"), vec![]));
+    let prompt = vec![crate::types::MessagePart::text("what is this?"), pixel()];
+    run_parts(model.clone(), RunnerConfig::default(), prompt.clone(), None)
+        .await
+        .unwrap();
+    let sent = model.requests.lock()[0].0.last().unwrap().clone();
+    assert_eq!((sent.role.as_str(), sent.content), ("user", prompt));
+}
+
+#[tokio::test]
+async fn an_image_only_prompt_is_sent_and_one_without_parts_adds_no_message() {
+    let model = Scripted::new(|_, _| reply(Some("seen"), vec![]));
+    let earlier = vec![ChatMessage::user("hi"), ChatMessage::assistant("hello")];
+    // An empty text next to the image is dropped: a provider refuses an empty text part.
+    let prompt = vec![crate::types::MessagePart::text(""), pixel()];
+    for prompt in [prompt, Vec::new()] {
+        let config = RunnerConfig::default();
+        run_parts(model.clone(), config, prompt, Some(earlier.clone()))
+            .await
+            .unwrap();
+    }
+    let requests = model.requests.lock();
+    let expected = [
+        &earlier[..],
+        &[ChatMessage::with_parts("user", vec![pixel()])],
+    ]
+    .concat();
+    assert_eq!(requests[0].0[1..], expected);
+    assert_eq!(requests[1].0[1..], earlier);
+}
+
+#[tokio::test]
+async fn a_prompt_image_that_cannot_be_decoded_refuses_the_run() {
+    use crate::types::MessagePart;
+    let logger = crate::SqliteWalLogger::in_memory().unwrap();
+    let config = RunnerConfig {
+        wal_logger: Some(logger.clone()),
+        ..RunnerConfig::default()
+    };
+    let model = Scripted::new(|_, _| reply(Some("seen"), vec![]));
+    let core = runner(model.clone(), vec![], 5, config);
+    let run = |trace: &str, prompt| {
+        core.run_with_history_events_typed_parented(
+            trace.into(),
+            None,
+            prompt,
+            None,
+            Some("s1".into()),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    // The index counts the caller's parts, also the empty text that is dropped.
+    let text = MessagePart::text("");
+    let bad_base64 = MessagePart::image("image/png", "not base64!");
+    let not_an_image = MessagePart::image("image/png", "bm90IGFuIGltYWdl");
+    for (prompt, reason) in [
+        (
+            vec![text.clone(), bad_base64, pixel()],
+            "image could not be decoded: invalid base64",
+        ),
+        (vec![pixel(), not_an_image], "image could not be decoded"),
+    ] {
+        let error = run("refused", prompt).await.unwrap_err();
+        let message = error.to_string();
+        let expected = format!("Invalid image in prompt part 1: {reason}");
+        assert!(message.starts_with(&expected), "{message}");
+        let (code, details) = error.abi_error_details();
+        assert_eq!(code, Some("invalid_argument"));
+        assert_eq!(details["kind"], "invalid_image");
+        assert_eq!(details["index"], 1);
+        assert!(details["reason"].as_str().unwrap().starts_with(reason));
+    }
+    assert_eq!(model.count(), 0, "no request was made");
+    assert!(logger.get_session_messages("s1").unwrap().is_empty());
+    assert!(logger.list_traces(10).unwrap().is_empty());
+
+    // The same session goes on with the next prompt.
+    run("next", crate::prompt_parts("go")).await.unwrap();
+    assert_eq!(model.requests.lock()[0].0, [ChatMessage::user("go")]);
+}
+
+#[test]
+fn a_prompt_image_over_the_byte_limit_after_scaling_is_refused() {
+    let limits = ish_models::limits::ImageLimits {
+        max_edge_px: 100,
+        max_bytes: 10,
+        max_tokens_per_image: None,
+        max_images_per_request: None,
+        accepted_formats: &["png"],
+    };
+    let prompt = vec![crate::types::MessagePart::text("look"), pixel()];
+    let error = crate::prepare_prompt(prompt, Some(limits)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Invalid image in prompt part 1: image could not be decoded: it stays over 10 bytes after scaling"
+    );
+}
+
+#[tokio::test]
+async fn a_stored_session_keeps_an_image_only_prompt_once() {
+    let logger = crate::SqliteWalLogger::in_memory().unwrap();
+    let model = Scripted::new(|n, _| reply(Some(&format!("answer {n}")), vec![]));
+    for prompt in [vec![pixel()], crate::prompt_parts("and now?")] {
+        let config = RunnerConfig {
+            wal_logger: Some(logger.clone()),
+            ..RunnerConfig::default()
+        };
+        runner(model.clone(), vec![], 5, config)
+            .run_with_history_events(
+                "trace".into(),
+                None,
+                prompt,
+                None,
+                Some("s1".into()),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        model.requests.lock()[1].0,
+        [
+            ChatMessage::with_parts("user", vec![pixel()]),
+            ChatMessage::assistant("answer 0"),
+            ChatMessage::user("and now?"),
+        ]
+    );
+}
+
+#[test]
+fn a_compacted_transcript_is_stored_with_its_image_only_prompt() {
+    let old = vec![
+        ChatMessage::user("old"),
+        ChatMessage::assistant("old answer"),
+    ];
+    let prompt = vec![pixel()];
+    let answer = ChatMessage::assistant("answer");
+    // The prompt is gone from the compacted history: it is stored all the same.
+    let stored = crate::turn_loop::messages_after_persisted_session_prefix(
+        &[old[0].clone(), answer.clone()],
+        &old,
+        &[],
+        &prompt,
+    );
+    assert_eq!(stored, [ChatMessage::with_parts("user", prompt), answer]);
+}
+
+/// Drops the result of every tool call from the history before each request.
+struct DropsResults;
+
+#[async_trait]
+impl crate::interceptors::LifecycleObserver for DropsResults {
+    async fn dispatch(
+        &self,
+        event: crate::interceptors::LifecycleEvent,
+        context: &mut crate::interceptors::LifecycleContext,
+        _chunk: Option<&str>,
+    ) -> Result<(), String> {
+        if event == crate::interceptors::LifecycleEvent::BeforeModel {
+            if let Some(Value::Array(messages)) = context.input_payload.as_mut() {
+                messages.retain(|message| message["role"] != "tool");
+            }
+        }
+        Ok(())
+    }
+
+    fn dispatch_chunk(
+        &self,
+        _context: &crate::interceptors::LifecycleContext,
+        _chunk: &str,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_breaks_the_history_fails_the_run_before_the_request() {
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|_, _| reply(None, vec![call("c1", "read", json!({"path": "a"}))]));
+    let config = RunnerConfig {
+        lifecycle_observer: Some(Arc::new(DropsResults)),
+        ..RunnerConfig::default()
+    };
+    let error = runner(model.clone(), vec![tool], 5, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap_err();
+    assert!(error.contains("InvalidHistoryError"), "{error}");
+    assert_eq!(model.count(), 1, "the broken history was not sent");
+}
+
+#[test]
+fn a_prompt_image_is_prepared_off_the_worker() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        // The one thread for blocking work is taken, so the image cannot be prepared yet.
+        let (release, taken) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let _ = taken.recv();
+        });
+        let model = Scripted::new(|_, _| reply(Some("seen"), vec![]));
+        let run = run_parts(model.clone(), RunnerConfig::default(), vec![pixel()], None);
+        tokio::pin!(run);
+        assert!(
+            futures::poll!(&mut run).is_pending(),
+            "the image was prepared on the worker"
+        );
+        release.send(()).unwrap();
+        let bound = std::time::Duration::from_secs(60);
+        tokio::time::timeout(bound, run).await.unwrap().unwrap();
+        blocker.await.unwrap();
+    });
+}
+
+/// A session whose first call's result was never stored works in every later run, also after one
+/// that called a tool itself.
+#[tokio::test]
+async fn a_session_with_an_unstored_result_works_in_every_later_run() {
+    let logger = crate::SqliteWalLogger::in_memory().unwrap();
+    let calls = serde_json::to_string(&[call("c1", "read", json!({"path": "a"}))]).unwrap();
+    let question = [crate::types::MessagePart::text("first")];
+    logger
+        .save_session_message("s", "user", &question, None, None, None, 1.0)
+        .unwrap();
+    logger
+        .save_session_message("s", "assistant", &[], Some(&calls), None, None, 2.0)
+        .unwrap();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("c2", "read", json!({"path": "b"}))]),
+        _ => reply(Some("done"), vec![]),
+    });
+    for prompt in ["second", "third"] {
+        let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, true, false));
+        let config = RunnerConfig {
+            wal_logger: Some(logger.clone()),
+            ..RunnerConfig::default()
+        };
+        let result = runner(model.clone(), vec![tool], 5, config)
+            .run_with_session_history_cancellable(
+                "t".into(),
+                None,
+                prompt.into(),
+                None,
+                Some("s".into()),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.content, "done", "{prompt}");
+    }
 }

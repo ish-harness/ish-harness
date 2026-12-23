@@ -152,6 +152,24 @@ pub struct ToolCallContext<'a> {
     pub parent_span_id: Option<&'a str>,
 }
 
+/// What a command another host ran for a tool left (see
+/// [`ToolBackend::delegated_command_result`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DelegatedCommandOutcome {
+    /// The output the host kept (stdout and stderr together).
+    pub output: String,
+    /// The exit code; `None` when the command was stopped or the host gave none.
+    pub exit_code: Option<i64>,
+    /// The signal that ended the command (someone stopped it, or it crashed), as the host names it.
+    pub signal: Option<String>,
+    /// The command was stopped after this many seconds.
+    pub timed_out_after: Option<f64>,
+    /// The host kept only the end of a longer output.
+    pub truncated_by_host: bool,
+    /// How long the call took, in seconds.
+    pub took_seconds: f64,
+}
+
 /// A tool result as typed parts plus what the tool left on disk. `raw_output_path` names the file
 /// holding every byte of the uncapped output when the tool wrote one (a capped `bash` or search
 /// result, and every `bash` call); `truncated` says the parts' text is a cut of it.
@@ -302,6 +320,28 @@ pub trait ToolBackend: Send + Sync {
     fn secret_input_paths(&self) -> Vec<String> {
         Vec::new()
     }
+    /// For a host that carries out this call itself (an ACP client's `fs/*` and `terminal/*`
+    /// methods): the absolute path `path` (a file, or a command's folder) names under the tool's
+    /// own path rule, or `Err` when the rule refuses it. `None`: the tool has no such rule, and its calls are never
+    /// handed to another host.
+    fn delegable_path(&self, _path: &str) -> Option<Result<std::path::PathBuf, String>> {
+        None
+    }
+    /// For a host that runs this tool's command itself (an ACP client's terminal): the timeout,
+    /// in seconds, the tool's own rule gives a call that asked for `requested` (its default when
+    /// `None`), or `Err` for a timeout the rule refuses. `None`: the tool has no command rule,
+    /// and its commands are never handed to another host.
+    fn delegated_command_timeout(&self, _requested: Option<f64>) -> Option<Result<f64, String>> {
+        None
+    }
+    /// The result the tool's own rule makes of a command another host ran for it: the output
+    /// capped and stored as one of its own calls', with the same notes. `None`: no command rule.
+    fn delegated_command_result(
+        &self,
+        _outcome: &DelegatedCommandOutcome,
+    ) -> Option<Result<String, String>> {
+        None
+    }
     fn schema_json(&self) -> Option<serde_json::Value> {
         None
     }
@@ -359,6 +399,12 @@ pub trait ToolBackend: Send + Sync {
     /// separate from logical read-only status: adapters with thread-affine or
     /// otherwise non-parallel-safe callbacks can opt out. Existing backends
     /// inherit `read_only` behavior.
+    /// One of ish's own tools: a call may use every spelling of a parameter ish knows
+    /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's or an MCP server's tool gets only the common
+    /// ones.
+    fn own_tool(&self) -> bool {
+        false
+    }
     fn parallel_safe(&self) -> bool {
         self.read_only()
     }

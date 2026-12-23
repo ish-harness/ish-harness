@@ -167,7 +167,6 @@ function unexpressible(operation) {
 function handlers_call(operation, request, handlers) {
   const payload = { operation, payload: { ...request, registered_handlers: namesOf(handlers) } };
   const call = makeCall(core(), "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
-  call.routed = core().retainedFor(request);
   return call;
 }
 function callWithHandlers(operation, request, handlers, cancellation) {
@@ -1689,12 +1688,41 @@ async function run_operation_sequence(test_case) {
       }
       continue;
     }
+    if (at(step, "mock_signal") !== null) {
+      // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+      await mock_signal(str(at(step, "mock_signal")));
+      results[key] = {};
+      continue;
+    }
+    if (at(step, "socket_exchange") !== null) {
+      // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new one
+      // and the answer read until the server closes it.
+      const spec = sequence_ref(at(step, "socket_exchange"), results, test_case);
+      const port = num(at(spec, "port"));
+      const held = await held_connections(port, as_num(at(spec, "held")));
+      let answer;
+      try {
+        answer = { response: await socket_exchange(port, latin1(str(at(spec, "request")))) };
+      } finally {
+        for (const socket of held) socket.destroy();
+      }
+      results[key] = answer;
+      if (at(step, "record") !== false) recorded[key] = answer;
+      continue;
+    }
     const operation = str(at(step, "operation"));
     const payload = sequence_ref(at(step, "payload") ?? {}, results, test_case);
     const raw_expect = at(step, "expect_error");
     const expect = raw_expect === null || raw_expect === false ? null : raw_expect;
     let value;
-    const outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : invoke_async(operation, payload)));
+    // `poll_seconds`: an outcome that does not match the expectation yet is tried again every 20 ms until that many seconds have passed.
+    const poll_deadline = Date.now() + num(at(step, "poll_seconds")) * 1000;
+    let outcome;
+    for (;;) {
+      outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : invoke_async(operation, payload)));
+      if (outcome.ok === (expect === null) || Date.now() >= poll_deadline) break;
+      await sleep_ms(20);
+    }
     if (outcome.ok && expect === null) {
       value = outcome.value ?? null;
     } else if (outcome.ok) {
@@ -1706,6 +1734,11 @@ async function run_operation_sequence(test_case) {
       const shown = typeof expect === "string" && error.message.includes(expect) ? { error_contains: expect } : { error: error.message };
       shown.code = error.code ?? null;
       shown.error_type = uerrors_error_type(error.code ?? null);
+      // `fields` of a failed step names members of the error's details, as `details.<path>`.
+      for (const name of as_array(at(step, "fields")) ?? []) {
+        const found = sequence_field({ details: InvokeError.from(error).details }, name);
+        if (found !== null && found !== undefined) shown[name] = found;
+      }
       value = shown;
     }
     if (at(step, "record") !== false) {
@@ -2343,7 +2376,9 @@ async function facade_surface_results(kind) {
         ],
         edges: { fetch: ["summarize"], summarize: ["END"] },
       };
-      const validated = invoke("workflow.graph.validate", { handle: build_graph(graph), registered_handlers: ["fetch", "summarize"] });
+      const graph_handle = build_graph(graph);
+      const validated = invoke("workflow.graph.validate", { handle: graph_handle, registered_handlers: ["fetch", "summarize"] });
+      invoke("handle.close", { handle: graph_handle });
       return { graph, valid: at(validated, "valid"), node_count: at(validated, "node_count") };
     }
     default:
@@ -2787,6 +2822,35 @@ function socket_exchange(port, raw) {
   });
 }
 
+/** `held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then closed;
+ * 200 ms after they open, so the server has accepted them. */
+async function held_connections(port, count) {
+  const held = [];
+  for (let index = 0; index < (Number.isInteger(count) ? count : 0); index += 1) {
+    held.push(await new Promise((resolve, reject) => {
+      const socket = connect({ host: "127.0.0.1", port });
+      socket.on("error", () => {});
+      socket.once("connect", () => resolve(socket));
+      socket.once("error", reject);
+    }));
+  }
+  if (held.length > 0) await sleep_ms(200);
+  return held;
+}
+
+/** `refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message. */
+function refused_server(spec) {
+  const options = at(spec, "refused_options");
+  if (options === null) return null;
+  try {
+    open_socket_server(as_array(at(spec, "handlers")) ?? ["run", "stream", "stream_next", "stream_close"], options).close();
+  } catch (error) {
+    if (!(error instanceof InvokeError)) throw error;
+    return { code: error.code ?? null, error: error.message };
+  }
+  return { code: null, error: null };
+}
+
 async function http_server_socket_results(test_case) {
   const spec = at(test_case, "socket");
   // The bind defaults Rust resolves (no server is opened for them).
@@ -2796,10 +2860,12 @@ async function http_server_socket_results(test_case) {
   const before = invoke("http_server.address", { handle });
   const started = invoke("http_server.start", { handle });
   const port = num(at(started, "port"));
+  const held = await held_connections(port, at(spec, "held_connections"));
   const exchanges = {};
   for (const [name, raw] of Object.entries(obj(at(spec, "requests")))) {
     exchanges[name] = await socket_exchange(port, latin1(str(raw)));
   }
+  for (const socket of held) socket.destroy();
   // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
   const before_cancel = socket_host().cancelled.size;
   {
@@ -2824,7 +2890,7 @@ async function http_server_socket_results(test_case) {
   } catch {
     // already released
   }
-  return {
+  const results = {
     default_host: at(defaults, "host"),
     default_port: at(defaults, "port"),
     default_max_body_bytes: at(defaults, "max_body_bytes"),
@@ -2836,6 +2902,9 @@ async function http_server_socket_results(test_case) {
     stopped: at(stopped, "stopped"),
     stopped_again: at(stopped_again, "stopped"),
   };
+  const refused = refused_server(spec);
+  if (refused !== null) results.refused = refused;
+  return results;
 }
 
 // ---- leftovers.rs: the leftover agent surface every SDK exposes the same way ---------------------------------------
@@ -3400,6 +3469,7 @@ function uerrors_approval_details(error) {
     reason: details.reason,
     snapshot_id_present: Boolean(details.snapshot_id),
     action: action === undefined ? null : { name: action.name, id: action.id, arguments: action.arguments },
+    spent: details.spent ? { turns: details.spent.turns, tool_calls: details.spent.tool_calls } : null,
   };
 }
 
@@ -3594,6 +3664,31 @@ async function uerrors_host_failure_codes() {
     else if (via === "stream") handlers.stream = StreamHandler.blocking(fail);
     const env = envelope(() => run_agent(request, handlers));
     results[name] = { code: at(env, "code"), error_type: uerrors_error_type(uerrors_envelope_code(env)) };
+  }
+  // [code the host's model reports, its details, the SDK's class of it, the member read from its typed details]
+  const typed = [
+    ["auth_required", { variables: ["OPENAI_API_KEY", "AZURE_AI_KEY"] }, ish.errors.AuthRequiredError, "variables"],
+    ["interrupted", { stop_reason: "interrupted" }, ish.errors.InterruptedError, "stop_reason"],
+    ["job_not_ended", { job_id: "job-7" }, ish.errors.JobNotEndedError, "job_id"],
+  ];
+  for (const [code, details, error_class, member] of typed) {
+    const refuse = () => {
+      throw new IshError("host refused", code, details);
+    };
+    const request = uerrors_tool_request("lookup");
+    const handlers = uerrors_probe_handlers(uerrors_Probe_new(uerrors_tool_call_script("lookup"), refuse), request);
+    handlers.model = model_handler(refuse);
+    let raised = null;
+    try {
+      run_agent(request, handlers);
+    } catch (error) {
+      raised = error;
+    }
+    results[code] = {
+      code: raised?.code ?? null,
+      error_type: uerrors_error_type(raised?.code ?? null),
+      typed_details: raised instanceof error_class ? { [member]: raised.details[member] } : null,
+    };
   }
   return results;
 }
@@ -4102,6 +4197,23 @@ async function simple_api_results(kind, test_case) {
       for (const object of [sandbox, masker, mailbox, blobs]) object.close();
       return out;
     }
+    case "store_warnings": {
+      // The codes `warnings()` answers on each class that opens a store file: one ish made private, and links, whose
+      // target ish leaves as it is.
+      const codes = (owner) => {
+        const found = (owner.warnings() ?? []).map((warning) => warning.code);
+        owner.close();
+        return found;
+      };
+      return {
+        persistence_private: codes(new ish.Persistence({ path: join(storage, "private.db") })),
+        persistence: codes(new ish.Persistence({ path: join(storage, "persistence.db") })),
+        mailbox: codes(new ish.Mailbox({ path: join(storage, "mailbox.db") })),
+        control_plane: codes(new ish.ControlPlaneServer({
+          port: 0, workspace: storage, database_path: "control.sqlite3", admin_api_key: "conformance-admin-key-0123456789abcdef",
+        })),
+      };
+    }
     case "mailbox_path": {
       const memory = new ish.Mailbox();
       memory.send("jobs", { id: 1 });
@@ -4237,8 +4349,247 @@ async function simple_api_results(kind, test_case) {
       return undefined;
   }
 }
+// ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
+// These probes run after the case's base run: the mock's scripted answers are consumed in order, the base run's first.
+
+const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close"]);
+
+/** Tells the mock that a point was reached (a scripted answer with `wait_for_signal` waits for it) and waits for its answer. */
+async function mock_signal(name) {
+  const response = await fetch(`${env_str("ISH_CONFORMANCE_MOCK_URL")}/__signal/${name}`, { signal: AbortSignal.timeout(10000) });
+  await response.arrayBuffer();
+}
+
+/** An explicit close() of a handle a live core object names (a Context the session's agent names) closes it at once, while the
+ *  session is still open: a raw operation on it fails right after. */
+async function late_pinned_close() {
+  const directory = mkdtempSync(join(tmpdir(), "ish-pinned-close-"));
+  const model_config = { provider: "openai_chat", name: "gpt-4.1", base_url: env_str("ISH_CONFORMANCE_MOCK_URL"), api_key: "conformance-test-key" };
+  const store = new ish.Persistence({ path: join(directory, "sessions.db") });
+  const context = new ish.Context();
+  const session = new ish.Agent({ name: "conformance-session", model_config, persistence: store, context }).startSession();
+  let after;
+  try {
+    const handle = context[HANDLE]();
+    context.close();
+    try {
+      await invoke_raw("context.list", { handle });
+      after = { code: null, error: null };
+    } catch (error) {
+      if (!is_ish_error(error)) throw error;
+      after = { code: error.code ?? null, error: error.message };
+    }
+  } finally {
+    session.close();
+    store.close();
+  }
+  return { context_after_close: after };
+}
+
+const late_prompt_of = (test_case) => as_str(at(test_case, "user_prompt")) ?? "Return the expected response.";
+
+/** A host model answer that reports its own prompt tokens (no completion tokens, so total equals prompt). */
+function usage_reply(content, prompt_tokens, tool_call = null) {
+  const reply = { prompt_tokens, completion_tokens: 0 };
+  if (tool_call !== null) reply.tool_calls = [tool_call];
+  else reply.content = content;
+  return reply;
+}
+
+function usage_error(error) {
+  const details = error.details === null || error.details === undefined ? {} : wire(error.details);
+  return { ok: false, code: error.code ?? null, total_tokens: as_object(details) ? as_num(at(details, "total_tokens")) : null };
+}
+
+const is_ish_error = (error) => error instanceof IshError || error instanceof InvokeError;
+
+/** The parent delegates once to the host subagent `reviewer` (10 prompt tokens), then answers (10); the subagent's function runs
+ *  the child as its own Agent with the forwarded `delegation` (7). What the child and the parent report. */
+async function usage_parent_run(budget = {}) {
+  const child = {};
+  const reviewer = new ish.AsyncSubagent("reviewer", "Reviews", async (args) => {
+    const agent = new ish.Agent({ name: "reviewer", model_handler: () => usage_reply("child done", 7), delegation: wire(args.delegation) });
+    let result;
+    try {
+      result = await agent.runAsync(args.prepared_prompt);
+    } catch (error) {
+      if (is_ish_error(error)) Object.assign(child, usage_error(error));
+      throw error;
+    }
+    Object.assign(child, { ok: true, prompt_tokens: as_num(at(result, "prompt_tokens")) });
+    return at(result, "content");
+  });
+  let calls = 0;
+  const parent = new ish.Agent({
+    model_handler: () => {
+      calls += 1;
+      return calls === 1
+        ? usage_reply(null, 10, { id: "call_1", name: "task", arguments: { subagent_name: "reviewer", prompt: "Review" } })
+        : usage_reply("parent done", 10);
+    },
+    subagents: [reviewer],
+    ...budget,
+  });
+  let result;
+  try {
+    result = await parent.runAsync("Review the API");
+  } catch (error) {
+    if (!is_ish_error(error)) throw error;
+    return { error_code: error.code ?? null, child };
+  }
+  return { content: at(result, "content"), prompt_tokens: as_num(at(result, "prompt_tokens")), total_tokens: as_num(at(result, "total_tokens")), child };
+}
+
+async function late_host_subagent_usage() {
+  return { unbounded: await usage_parent_run(), bounded: await usage_parent_run({ max_total_tokens: 15, on_budget_exceeded: "raise" }) };
+}
+
+function usage_counts(counts) {
+  counts = counts === null || counts === undefined ? null : wire(counts);
+  if (counts === null) return null;
+  return Object.fromEntries(["prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens"].map((key) => [key, as_num(at(counts, key))]));
+}
+
+function usage_job(job) {
+  const usage = job !== null && job !== undefined && job.usage !== null && job.usage !== undefined ? wire(job.usage) : null;
+  return {
+    status: job === null || job === undefined ? null : as_str(job.status),
+    result: job === null || job === undefined ? null : as_str(job.result),
+    total: usage === null ? null : usage_counts(at(usage, "total")),
+    in_launching_run: usage === null ? null : usage_counts(at(usage, "in_launching_run")),
+  };
+}
+
+/** A promise with its resolver: the JS counterpart of an event another run sets. */
+function usage_signal() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, set: () => resolve(), is_set: false, mark() { this.is_set = true; this.set(); } };
+}
+
+/** Waits for `promise` for at most `ms` (the timer is dropped when it settles first). */
+async function usage_wait(promise, ms) {
+  let timer;
+  try {
+    await Promise.race([promise, new Promise((done) => { timer = setTimeout(done, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function late_fleet_job_usage(test_case) {
+  let first_done = usage_signal();
+  const parent_returned = usage_signal();
+  const gate = { wait: false };
+  let carried = null;
+  const worker_model = (tokens) => () => usage_reply(`part of ${tokens}`, tokens);
+  const make_worker = () => new ish.AsyncSubagent("worker", "Works", async (args) => {
+    const delegation = wire(args.delegation);
+    carried = { depth: at(delegation, "depth"), max_depth: at(delegation, "max_depth"), chain: at(delegation, "chain") };
+    const signal = first_done;
+    await new ish.Agent({ name: "worker", model_handler: worker_model(7), delegation }).runAsync(args.prompt);
+    signal.mark();
+    // the mock holds the launching run's last answer until this signal (case: wait_for_signal)
+    if (gate.wait) await mock_signal("first_run_done");
+    if (gate.wait) await usage_wait(parent_returned.promise, 30000);
+    await new ish.Agent({ name: "worker", model_handler: worker_model(5), delegation }).runAsync(args.prompt);
+    return "job done";
+  });
+
+  let outside_form;
+  const outside = new ish.Fleet([make_worker()]);
+  try {
+    const launched = await outside.launchAsync("worker", "work");
+    await outside.drainAsync({ timeout_seconds: 30 });
+    const listed = await outside.listAsync();
+    const got = await outside.getAsync(at(at(launched, "job"), "job_id"));
+    outside_form = { ...usage_job(got), listed_equals_get: json_eq(wire(listed[0]), wire(got)) };
+  } finally {
+    await outside.closeAsync();
+  }
+
+  first_done = usage_signal();
+  gate.wait = true;
+  let inside_form;
+  const inside = new ish.Fleet([make_worker()]);
+  try {
+    const tools = arr(at(await invoke_raw("async_fleet.tool_definitions", { handle: inside[HANDLE]() }), "tools"));
+    const launch = tools.find((tool) => at(tool, "name") === "launch_subagent");
+    const model_config = { provider: "openai_chat", name: "gpt-4.1", base_url: env_str("ISH_CONFORMANCE_MOCK_URL"), api_key: "conformance-test-key" };
+    // the run is the SDK's Agent, as in every SDK's runner (not a raw call)
+    const run = await call_async("agent.run", { name: "lead", max_depth: 2, user_prompt: late_prompt_of(test_case), model_config, tools: [launch] });
+    const first_finished_in_run = first_done.is_set;
+    parent_returned.mark();
+    await inside.drainAsync({ timeout_seconds: 30 });
+    const job = (await inside.listAsync())[0];
+    inside_form = { ...usage_job(job), parent_prompt_tokens: as_num(at(run, "prompt_tokens")), parent_content: as_str(at(run, "content")), first_run_finished_while_parent_ran: first_finished_in_run, delegation: carried };
+  } finally {
+    parent_returned.mark();
+    await inside.closeAsync();
+  }
+  return { launched_outside_a_run: outside_form, launched_by_a_run: inside_form };
+}
+
+/** Agent.stream over the mock (the case's provider), whose first streamed answer fails with a retryable error after one chunk and
+ *  whose retry answers: the token, reasoning and stream_retry events with their attempt. */
+function late_stream_attempts(test_case) {
+  const model_config = {
+    provider: as_str(at(test_case, "provider")) ?? "anthropic",
+    name: as_str(at(test_case, "root_model")) ?? "claude-3-5-sonnet",
+    base_url: env_str("ISH_CONFORMANCE_MOCK_URL"),
+    api_key: "conformance-test-key",
+  };
+  const events = [];
+  let content = null;
+  const stream = new ish.Agent({ model_config }).stream(late_prompt_of(test_case));
+  try {
+    for (const event of stream) {
+      const kind = at(event, "event_type");
+      const data = wire(event.data);
+      const attempt = as_num(at(event, "attempt"));
+      if (kind === "token" || kind === "reasoning") events.push({ event_type: kind, data, attempt });
+      else if (kind === "stream_retry") events.push({ event_type: kind, data: Object.fromEntries(["attempt", "reason", "status"].map((key) => [key, as_object(data) ? at(data, key) : null])), attempt });
+      else if (kind === "done") content = as_object(data) ? at(data, "content") : null;
+    }
+  } finally {
+    stream.close();
+  }
+  return { events, content };
+}
+
+/** A host model function keeps its chunk sender and answers; a chunk sent after the run ended is refused with chunk_refused,
+ *  details {status, reason}. */
+function late_chunk_refused() {
+  const kept = [];
+  const result = new ish.Agent({ model_handler: (_request, chunks) => { kept.push(chunks); chunks.send("on time"); return { content: "done" }; } }).run("go");
+  try {
+    kept[0].send("too late");
+  } catch (error) {
+    if (!is_ish_error(error)) throw error;
+    const details = error.details === null || error.details === undefined ? null : wire(error.details);
+    return { content: at(result, "content"), code: error.code ?? null, details: as_object(details) ? { status: at(details, "status"), reason: at(details, "reason") } : null };
+  }
+  return { content: at(result, "content"), code: null, details: null };
+}
+
+/** `{<kind>_results: the probe's object}`; a probe failure is reported as `{error, code}` so the comparison shows it. */
+async function late_simple_results(kind, test_case) {
+  try {
+    switch (kind) {
+      case "host_subagent_usage": return await late_host_subagent_usage();
+      case "fleet_job_usage": return await late_fleet_job_usage(test_case);
+      case "stream_attempts": return late_stream_attempts(test_case);
+      case "pinned_close": return await late_pinned_close();
+      default: return late_chunk_refused();
+    }
+  } catch (error) {
+    if (!is_ish_error(error)) throw error;
+    return { error: error.message, code: error.code ?? null };
+  }
+}
+
 const STREAM_DEFINITION = { pending: null };
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -4667,7 +5018,7 @@ async function run_case() {
     configured_tools.push({
       name: "echo",
       description: kind === "approved_action_tool" ? "Execute an approved action." : "Echo the supplied value",
-      parameters: { type: "object", properties: props, required: kind === "tool_number_kinds" ? [] : ["value"] },
+      schema: { type: "object", properties: props, required: kind === "tool_number_kinds" ? [] : ["value"] },
       raw_handles: kind === "source_register_resolution",
       requires_approval: kind === "approved_action_tool",
     });
@@ -5814,8 +6165,6 @@ async function run_case() {
             mask_pii: true,
         }), "handle"));
         const def_dp_h = str(at(invoke("data_policy.create", {}), "handle"));
-        const dec = invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read", path: "/safe/config" });
-        void dec;
         const perm_def_allow = at(invoke("permissions.check", { handle: def_p, operation: "read", path: "/unmatched" }), "allowed");
         const perm_exp_check = invoke("permissions.check", { handle: perm_h, operation: "read", path: "/safe/config" });
         const perm_def_deny = at(invoke("permissions.check", { handle: perm_h, operation: "write", path: "/unmatched" }), "allowed");
@@ -6016,9 +6365,9 @@ async function run_case() {
         const search_hits = arr(at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results")).map((h) => at(h, "doc_id"));
         const search_metadata = at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results", 0, "metadata");
 
-        const p_read = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision", "allowed");
-        const p_exp = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision");
-        const p_write = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "write_file", path: "secret/config" }), "decision", "allowed");
+        const p_read = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read", path: "secret/api-key" }), "decision", "allowed");
+        const p_exp = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read", path: "secret/api-key" }), "decision");
+        const p_write = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "write", path: "secret/config" }), "decision", "allowed");
         const p_unk = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision", "allowed");
         const p_unk_exp = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision");
 
@@ -7248,6 +7597,8 @@ async function run_case() {
     var total_cost_usd = metric_member("total_cost_usd", 0);
     var trace_id = as_object(result) && result.trace_id !== undefined ? result.trace_id : null;
     var verification = metric_member("verification", null);
+    // The 0.2.1 probes follow the base run (the mock answers its scripted bodies in order).
+    if (LATE_SIMPLE_KINDS.has(kind)) simple_results[`${kind}_results`] = await late_simple_results(kind, test_case);
     var operation_sequence_results = await run_operation_sequence(test_case);
     for (const context of DEFINITION_CONTEXTS.splice(0)) { try { context.close(); } catch { /* released */ } }
     var abi = invoke("abi.schema", {});

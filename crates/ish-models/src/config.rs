@@ -172,6 +172,63 @@ pub fn resolve_endpoint_with(
     (base_url, api_key)
 }
 
+/// `temperature`: unset, or a finite number.
+pub(crate) fn optional_temperature(config: &Value) -> Result<Option<f64>, String> {
+    match config.get("temperature") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
+            .filter(|number| number.is_finite())
+            .map(Some)
+            .ok_or_else(|| "ModelConfigurationError: temperature must be a finite number".into()),
+    }
+}
+
+/// The configuration error of a base URL no request can be sent to: anything but an `http://` or
+/// `https://` URL with a host (`localhost:8080/v1` parses as a URL of scheme `localhost`). The
+/// text does not repeat the value, which can hold a password (`user:password@proxy:8080/v1`).
+pub(crate) fn base_url_error(base_url: &str) -> Option<&'static str> {
+    let usable = reqwest::Url::parse(base_url.trim())
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
+    (!usable).then_some("base_url must be an http:// or https:// URL with a host")
+}
+
+/// A Gemini model id as the request path takes it: the API also writes a model as `models/<id>`,
+/// and the path already has that `models/`.
+pub(crate) fn gemini_model_id(model: &str) -> &str {
+    let model = model.trim();
+    model.strip_prefix("models/").unwrap_or(model)
+}
+
+/// `timeout` (seconds): unset, or a positive finite number.
+pub(crate) fn optional_timeout(config: &Value) -> Result<Option<f64>, String> {
+    match config.get("timeout") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
+            .filter(|number| number.is_finite() && *number > 0.0)
+            .map(Some)
+            .ok_or_else(|| {
+                "ModelConfigurationError: timeout must be a positive finite number".into()
+            }),
+    }
+}
+
+/// `retry_attempts`: unset, or a non-negative integer (more than 10 counts as 10).
+pub(crate) fn optional_retry_attempts(config: &Value) -> Result<Option<u32>, String> {
+    match config.get("retry_attempts") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) if value.is_i64() && !value.is_u64() => {
+            Err("ModelConfigurationError: retry_attempts must not be negative".into())
+        }
+        Some(value) => value
+            .as_u64()
+            .map(|attempts| attempts.min(10) as u32)
+            .map(Some)
+            .ok_or_else(|| "ModelConfigurationError: retry_attempts must be an integer".into()),
+    }
+}
+
 /// Construct the provider backend described by an agent model JSON value.
 ///
 /// A request-level timeout overrides the single-provider model timeout, while
@@ -241,19 +298,17 @@ fn provider_from_config(
     );
 
     // No temperature is sent unless the caller sets one.
-    let temperature = config.get("temperature").and_then(Value::as_f64);
+    let temperature = optional_temperature(config)?;
     // No total request deadline unless the caller sets one.
-    let timeout = timeout_override.or_else(|| config.get("timeout").and_then(Value::as_f64));
-    let retries = match config.get("retry_attempts") {
-        None | Some(Value::Null) => crate::transport::DEFAULT_RETRY_ATTEMPTS,
-        Some(Value::Number(value)) if value.is_f64() => {
-            return Err("ModelConfigurationError: retry_attempts must be an integer".into());
+    let timeout = match timeout_override {
+        Some(seconds) if seconds.is_finite() && seconds > 0.0 => Some(seconds),
+        Some(_) => {
+            return Err("ModelConfigurationError: timeout must be a positive finite number".into())
         }
-        Some(value) => value
-            .as_u64()
-            .unwrap_or(crate::transport::DEFAULT_RETRY_ATTEMPTS as u64)
-            .min(10) as u32,
+        None => optional_timeout(config)?,
     };
+    let retries =
+        optional_retry_attempts(config)?.unwrap_or(crate::transport::DEFAULT_RETRY_ATTEMPTS);
     let reasoning_effort = config
         .get("reasoning_effort")
         .and_then(Value::as_str)
@@ -261,6 +316,17 @@ fn provider_from_config(
     if let Some(effort) = reasoning_effort.as_deref() {
         crate::effort::validate(&provider, effort)?;
     }
+    let show_reasoning = match config.get("reasoning_display") {
+        None | Some(Value::Null) => true,
+        Some(value) => match value.as_str() {
+            Some("summarized") => true,
+            Some("omitted") => false,
+            _ => return Err(
+                "ModelConfigurationError: reasoning_display must be \"summarized\" or \"omitted\""
+                    .into(),
+            ),
+        },
+    };
     let cost_rate_provenance = config
         .get("cost_rate_provenance")
         .cloned()
@@ -279,6 +345,7 @@ fn provider_from_config(
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         )
+        .with_reasoning_summaries(show_reasoning)
         .with_images(config.get("images").and_then(Value::as_bool))
         .with_context_window_tokens(config.get("context_window_tokens").and_then(Value::as_u64))
         .with_store(
@@ -446,8 +513,16 @@ mod tests {
             );
         }
 
-        let defaulted = json!({"model":"gpt-4.1", "retry_attempts":-1});
-        assert!(provider_from_config(&defaulted, None).is_ok());
+        let negative = json!({"model":"gpt-4.1", "retry_attempts":-1});
+        assert_eq!(
+            provider_from_config(&negative, None).err().as_deref(),
+            Some("ModelConfigurationError: retry_attempts must not be negative")
+        );
+        let text = json!({"model":"gpt-4.1", "retry_attempts":"3"});
+        assert_eq!(
+            provider_from_config(&text, None).err().as_deref(),
+            Some("ModelConfigurationError: retry_attempts must be an integer")
+        );
 
         let clamped = json!({"model":"gpt-4.1", "retry_attempts":11});
         assert!(provider_from_config(&clamped, None).is_ok());
@@ -475,5 +550,56 @@ mod tests {
             api_key_env_names("openai_chat"),
             ["OPENAI_API_KEY", "AZURE_AI_KEY"]
         );
+    }
+
+    #[test]
+    fn a_request_timeout_that_is_not_a_positive_number_is_refused() {
+        let config = json!({"model":"gpt-4.1", "api_key":"k", "timeout":30});
+        for seconds in [-1.0, 0.0, f64::NAN, f64::INFINITY] {
+            let error = super::model_backend_from_config(&config, Some(seconds))
+                .err()
+                .unwrap_or_else(|| panic!("{seconds} was accepted"));
+            assert_eq!(
+                error,
+                "ModelConfigurationError: timeout must be a positive finite number"
+            );
+        }
+        assert!(super::model_backend_from_config(&config, Some(0.5)).is_ok());
+    }
+
+    #[test]
+    fn a_temperature_or_timeout_of_the_wrong_kind_is_refused() {
+        for (field, value, error) in [
+            (
+                "temperature",
+                json!("0.2"),
+                "ModelConfigurationError: temperature must be a finite number",
+            ),
+            (
+                "timeout",
+                json!(-5),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+            (
+                "timeout",
+                json!(0),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+            (
+                "timeout",
+                json!("30"),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+        ] {
+            let mut config = json!({"model":"gpt-4.1"});
+            config[field] = value;
+            assert_eq!(
+                provider_from_config(&config, None).err().as_deref(),
+                Some(error),
+                "{field}"
+            );
+        }
+        let config = json!({"model":"gpt-4.1", "temperature":0.2, "timeout":30});
+        assert!(provider_from_config(&config, None).is_ok());
     }
 }
