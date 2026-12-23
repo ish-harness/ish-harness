@@ -3175,8 +3175,9 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_fleet_envelope(options_json, || {
+    let out = open_fleet_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
         let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
         host.answers_failures = true;
         let user_data = user_data as usize;
@@ -3190,7 +3191,8 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
             )
         });
         Ok((host, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 type FleetHostParts = (
@@ -3299,8 +3301,9 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_host_callback_envelope(options_json, || {
+    let out = open_host_callback_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
         let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
@@ -3313,7 +3316,8 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
             )
         });
         Ok((host, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 /// Parse the host-callback options, check that the owner keeps that handler, build the host with
@@ -3464,8 +3468,9 @@ pub unsafe extern "C" fn ish_ffi_http_server_open_completion(
     user_data: *mut c_void,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    open_http_server_envelope(options_json, || {
+    let out = open_http_server_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
         let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
         host.answers_failures = true;
         let user_data = user_data as usize;
@@ -3475,7 +3480,8 @@ pub unsafe extern "C" fn ish_ffi_http_server_open_completion(
             super::completion::send_notice(notify, user_data, super::http_listener::CLOSED_NOTICE)
         });
         Ok(super::http_listener::Callbacks::new(host, false, close))
-    })
+    });
+    serving(options_json, notify, user_data, out)
 }
 
 /// Parse the server options, build the callbacks with `callbacks` and open the server; the
@@ -4166,6 +4172,9 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
     let Some(notify) = notify else {
         return ffi_error("completion callback is required".into());
     };
+    if let Err(error) = running_host() {
+        return ffi_error(error);
+    }
     let host = Box::new(completion_host(
         notify,
         user_data,
@@ -4188,6 +4197,39 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
         .is_some_and(|value| value["ok"] != json!(true));
     if failed {
         drop(Box::from_raw(raw as *mut super::completion::CompletionHost));
+    }
+    serving(options_json, Some(notify), user_data, out)
+}
+
+/// Why nothing that would call the host is started once it was quiesced.
+fn running_host() -> Result<(), String> {
+    if super::completion::hosts_quiesced() {
+        return Err("the host runtime is shutting down (ish_ffi_host_quiesce)".to_owned());
+    }
+    Ok(())
+}
+
+/// Record what the retained session `(notify, user_data)` serves: the handles its open answered.
+unsafe fn serving(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    out: *mut c_char,
+) -> *mut c_char {
+    let read = |text: *const c_char| {
+        (!text.is_null())
+            .then(|| {
+                serde_json::from_str::<serde_json::Value>(&CStr::from_ptr(text).to_string_lossy())
+            })
+            .and_then(Result::ok)
+    };
+    if let (Some(notify), Some(answer)) = (notify, read(out)) {
+        let named =
+            read(options_json).map_or_else(Vec::new, |value| super::handles::handles_named(&value));
+        let mut served = super::handles::handles_named(&answer);
+        served.retain(|id| !named.contains(id));
+        super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
+        super::uses::serves((notify as usize, user_data as usize), served);
     }
     out
 }
@@ -4295,7 +4337,8 @@ const SPAWN_ENTRIES: [&str; 8] = [
 /// When the entry point returns, Rust calls `notify(0, "__ish_done", response_json, user_data)`
 /// once, its last call to the host for this call, and releases the response itself. Returns 0
 /// when started, 1 for an unknown entry, 2 for an unknown or released `token_id`, 3 for a NULL or
-/// non-UTF-8 string and 4 when no thread could be started; then `notify` is never called.
+/// non-UTF-8 string, 4 when no thread could be started and 6 once the host was quiesced
+/// (`ish_ffi_host_quiesce`); then `notify` is never called.
 ///
 /// # Safety
 /// As the named entry point, except that `notify`, `on_event` and `user_data` must stay valid
@@ -4323,6 +4366,9 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
         let Some(entry) = SPAWN_ENTRIES.iter().copied().find(|name| *name == entry) else {
             return 1;
         };
+        if super::completion::hosts_quiesced() {
+            return super::completion::SPAWN_HOSTS_QUIESCED;
+        }
         let token = match token_id {
             0 => None,
             id => match token_by_id(id) {
@@ -4344,6 +4390,17 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             callback_timeout_ms,
             handlers: handlers & !super::completion::SPAWN_BLOCKING_CALL,
         };
+        // A blocking pull of the run's stream waits on this call's handlers (`uses`).
+        let named = serde_json::from_str(&payload.to_string_lossy()).map_or_else(
+            |_| Vec::new(),
+            |value| super::handles::handles_named(&value),
+        );
+        super::uses::record(&named, "");
+        let host = (notify as usize, user_data as usize);
+        let streams = named
+            .into_iter()
+            .filter(|id| id.starts_with("agent_stream_"));
+        super::uses::serves(host, streams.collect());
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
@@ -4364,9 +4421,15 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                 // releases right after the done notice closes at once.
                 drop(pins);
                 let done = CString::new("__ish_done").expect("static name");
-                super::completion::notify_host(|| {
-                    (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
-                });
+                // Through the pump a routed session's notices queue in, after the ones the call
+                // itself queued there (`__ish_cancel`), never past them.
+                let text = CStr::from_ptr(response).to_string_lossy();
+                if !super::pump::routed(call.notify, call.user_data, 0, "__ish_done", &text) {
+                    super::completion::notify_host(|| {
+                        (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
+                    });
+                }
+                super::uses::served((call.notify as usize, call.user_data));
                 ish_ffi_free(response);
             });
         if spawned.is_ok() {

@@ -521,8 +521,11 @@ test("a blocking pull on a stream opened asynchronously serves the run's host fu
   // The run of a stream opened with streamAsync calls its model handler on the event loop; a blocking next() or result() holds the
   // event loop, so it serves the run's callbacks itself while it waits (a child process, so a hang fails the test instead of the suite).
   const { spawnSync } = await import("node:child_process");
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
-  assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+  // Run several times: a notice left queued for the event loop killed the process at exit in about one run in two.
+  for (let run = 0; run < 12; run += 1) {
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
+    assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+  }
 });
 
 /** The loopback model server of `modelServer` on a thread of its own: it answers while this thread blocks in a native call. */
@@ -829,12 +832,76 @@ test("a chunk sent after the run ended raises chunk_refused", { timeout: TEST_TI
   assert.throws(() => kept[0].send("late"), (error) => error instanceof ish.errors.IshError && error.code === "chunk_refused");
 });
 
+// The child of the next test: the store's handler is asynchronous, so no blocking call that needs the store can be answered.
+const ASYNC_STORE_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const store = new ish.Persistence({ storage: async (request) => (request.op === "query" ? [] : request.op === "get" ? null : request.op === "put_if" ? true : {}) });
+const model_config = JSON.parse(process.env.FIXTURE_MODEL);
+const code = (work) => {
+  try {
+    work();
+    return "answered";
+  } catch (error) {
+    return error.code;
+  }
+};
+const agent = (id) => new ish.Agent({ model_config, persistence: store, session_id: id });
+const session = await agent("prompted").startSessionAsync();
+const run = await ish.Evaluation.prepareRunAsync([{ id: "a", input: "x" }], { persistence: store, run_id: "run-1" });
+console.log("startSession " + code(() => agent("blocking").startSession()));
+console.log("prompt " + code(() => {
+  const stream = session.prompt("x");
+  for (const event of stream) if (event === undefined) break;
+  stream.result();
+}));
+console.log("set " + code(() => new ish.Context({ persistence: store, namespace: "n" }).set("k", "v")));
+console.log("finish " + code(() => run.finish({ status: "failed" })));
+process.exit(0);
+`;
+
+test("a blocking call that needs a store with an asynchronous handler is refused, not hung", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Opening the session and its turn do not wait for the store, so they answer; writing the context and finishing the eval run do,
+  // and Rust says so on the requests they cannot end without.
+  const { spawnSync } = await import("node:child_process");
+  const served = await modelServerOnAThread();
+  try {
+    const env = { ...process.env, FIXTURE_MODEL: JSON.stringify(served.model_config) };
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", ASYNC_STORE_CHILD], { env, encoding: "utf8", timeout: 60_000 });
+    const expected = ["startSession answered", "prompt answered", "set async_handler_in_sync_call", "finish async_handler_in_sync_call"];
+    assert.equal(child.stdout.trim(), expected.join("\n"), child.stderr);
+  } finally {
+    await served.close();
+  }
+});
+
+test("every cancelled run wakes a tool that waits without limit", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Each run is cancelled from inside its tool, which waits for nothing but that cancellation.
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  let woke = 0;
+  const runs = 100;
+  for (let index = 0; index < runs; index += 1) {
+    const cancellation = new ish.Cancellation();
+    const wait = (_args, request) =>
+      new Promise((resolve) => {
+        request.onCancel(() => {
+          woke += 1;
+          resolve("woke");
+        });
+        cancellation.cancel();
+      });
+    const hold = new ish.Tool("hold", "d", "text: string", wait);
+    const agent = new ish.Agent({ model_handler, tools: [hold] });
+    await agent.runAsync("x", { cancellation });
+  }
+  for (let deadline = Date.now() + 10_000; woke < runs && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(woke, runs);
+});
+
 // A JavaScript host answers a storage connector only on its one thread, so every blocking call on a
 // handle made from the store has to serve it. In a child process: a call that waits for an answer the
 // thread cannot give blocks it for good.
 const ONE_THREAD_HOST = `
 import * as ish from INDEX;
-import { core } from RUNTIME;
 const rows = new Map();
 const storage = (request) => {
   const slot = request.collection + "\\u0000" + request.key;
@@ -858,10 +925,9 @@ const finished = run.finish();
 const context = new ish.Context({ persistence: store, namespace: "n" });
 context.set("k", "v");
 const value = context.get("k").value;
-const held = core().retained.size;
 context.close();
 run.close();
-console.log(JSON.stringify({ finished: finished.finished, value, held, left: core().retained.size }));
+console.log(JSON.stringify({ finished: finished.finished, value }));
 store.close();
 `;
 
@@ -892,7 +958,7 @@ function oneThreadHost(script) {
   return async () => {
     const { spawnSync } = await import("node:child_process");
     const module = (path) => JSON.stringify(new URL(path, import.meta.url).href);
-    const source = script.replace("INDEX", module("../dist/index.js")).replace("RUNTIME", module("../dist/runtime.js"));
+    const source = script.replace("INDEX", module("../dist/index.js"));
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8", timeout: 60_000 });
     assert.equal(child.signal, null, `the host hung: ${child.stderr}`);
     assert.equal(child.status, 0, child.stderr);
@@ -901,8 +967,7 @@ function oneThreadHost(script) {
 }
 
 test("blocking calls on a run and a context of a host store answer on a one-thread host", { timeout: TEST_TIMEOUT_MS }, async () => {
-  // The run and the context are forgotten once closed: only the store's own handle stays.
-  assert.deepEqual(await oneThreadHost(ONE_THREAD_HOST)(), { finished: true, value: "v", held: 3, left: 1 });
+  assert.deepEqual(await oneThreadHost(ONE_THREAD_HOST)(), { finished: true, value: "v" });
 });
 
 test("blocking calls on a run and a context of an asynchronous host store refuse on a one-thread host and do not hang", { timeout: TEST_TIMEOUT_MS }, async () => {

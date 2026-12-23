@@ -42,6 +42,8 @@ pub const COMPLETION_INVALID_ARGUMENT: i32 = 3;
 /// `ish_ffi_callback_reject_async`) answers it; a host keeps a failure's error object only after
 /// [`COMPLETION_OK`].
 pub const COMPLETION_FAILURE_ANSWERED: i32 = 4;
+/// `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn`: the host was quiesced, nothing was started.
+pub const SPAWN_HOSTS_QUIESCED: i32 = 6;
 
 pub(crate) const CANCELLED: &str = "operation cancelled";
 /// Prefix of the error of a request that missed its deadline. Error code `handler_timeout`.
@@ -365,6 +367,11 @@ pub(super) fn notify_host<R>(call: impl FnOnce() -> R) -> Option<R> {
     // Recursive: a host may issue another request from inside `notify` while `quiesce_hosts` waits.
     let quiesced = HOSTS_QUIESCED.read_recursive();
     (!*quiesced).then(call)
+}
+
+/// Whether [`quiesce_hosts`] was called: nothing that would call a host is started any more.
+pub(crate) fn hosts_quiesced() -> bool {
+    *HOSTS_QUIESCED.read_recursive()
 }
 
 /// Stop calling into the host, for a host runtime that is shutting down (`ish_ffi_host_quiesce`):
@@ -713,6 +720,7 @@ pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name:
         answers_failures: false,
     };
     let _ = host.send(0, name, "{}");
+    super::uses::served((notify as usize, user_data));
 }
 
 /// Tool-shaped trampoline that lets agent entry points drive a [`CompletionHost`]: `user_data`

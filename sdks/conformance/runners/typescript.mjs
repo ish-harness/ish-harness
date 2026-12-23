@@ -167,7 +167,6 @@ function unexpressible(operation) {
 function handlers_call(operation, request, handlers) {
   const payload = { operation, payload: { ...request, registered_handlers: namesOf(handlers) } };
   const call = makeCall(core(), "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
-  call.needs = core().needed(request);
   return call;
 }
 function callWithHandlers(operation, request, handlers, cancellation) {

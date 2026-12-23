@@ -3,6 +3,7 @@
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -186,6 +187,17 @@ class OperationReachTests(unittest.TestCase):
 
 
 class HardCapTests(unittest.TestCase):
+    def test_the_generation_gate_runs_the_surface_checks_and_fails_with_them(self):
+        import check_generated
+        ran = []
+
+        def run(argv):
+            ran.append(Path(argv[-1]).name)
+            return subprocess.CompletedProcess(argv, 1 if argv[-1].endswith("check_rust_features.py") else 0)
+
+        self.assertEqual(check_generated.surface_problems(run), ["sdks/generator/check_rust_features.py failed"])
+        self.assertEqual(ran, ["check_member_optionality.py", "check_rust_features.py"])
+
     def test_the_hand_written_cap_is_one_constant_for_every_sdk(self):
         import check_generated
         self.assertLessEqual(check_generated.HAND_WRITTEN_CAP, 150)
