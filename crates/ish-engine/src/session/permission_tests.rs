@@ -628,6 +628,74 @@ async fn a_folder_that_joins_or_leaves_is_told_to_the_sandbox() {
     assert_eq!(joined(), ["sandbox changed"]);
 }
 
+/// The sandbox is told of a mode that was set.
+#[tokio::test]
+async fn a_mode_that_is_set_is_told_to_the_sandbox() {
+    let work = work();
+    let session = work.start(Some("ask"), false).await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    joined();
+    session.set_mode("auto").unwrap();
+    assert_eq!(joined(), ["sandbox changed"]);
+}
+
+/// The sandbox is told of what a load brings: a session that was closed, and one that is live and is loaded with
+/// another working folder or other settings.
+#[tokio::test]
+async fn what_a_load_changes_is_told_to_the_sandbox() {
+    let mut work = work();
+    let session = work.start(Some("auto"), false).await;
+    let session = work.again(session).await;
+    let joined = |session: &Session| std::mem::take(&mut *session.settings.joined.lock());
+    assert_eq!(joined(&session), ["sandbox changed"]);
+    let id = session.id().to_string();
+    let other = work.path("added");
+    std::fs::create_dir(&other).unwrap();
+    let load = |cwd, settings| {
+        work.host.load_session_with(
+            &id,
+            LoadOptions {
+                cwd,
+                mcp_servers: None,
+                settings,
+            },
+        )
+    };
+    load(None, SettingsChange::default()).await.unwrap();
+    assert!(joined(&session).is_empty(), "nothing changed");
+    load(Some(other), SettingsChange::default()).await.unwrap();
+    assert_eq!(joined(&session), ["sandbox changed"]);
+    let off = SettingsChange {
+        interactive: Some(false),
+        ..SettingsChange::default()
+    };
+    load(None, off).await.unwrap();
+    assert_eq!(joined(&session), ["sandbox changed"]);
+}
+
+/// The sandbox is told when the settings files, read again, want another one.
+#[tokio::test]
+async fn a_sandbox_that_the_settings_change_is_told_to_the_sandbox() {
+    let work = work();
+    let session = work.start(Some("auto"), true).await;
+    work.bash(&session, "ls", "allow_once").await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    joined();
+    session.read_settings().unwrap();
+    assert!(joined().is_empty(), "nothing changed");
+    work.write(
+        "data/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    session.read_settings().unwrap();
+    assert_eq!(joined(), ["sandbox changed"]);
+    // between turns it is what was read last
+    assert_eq!(
+        session.sandbox_of_settings(true),
+        Some(SandboxMode::WorkspaceNetwork)
+    );
+}
+
 #[tokio::test]
 async fn the_request_for_a_change_shows_the_change_and_writes_nothing() {
     let work = work();
