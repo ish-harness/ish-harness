@@ -59,9 +59,17 @@ pub(crate) struct CallHooks {
     /// What the `before_tool` hook said of the calls that were put to the policy handler, so that
     /// it runs once for each.
     asked: Mutex<HashMap<String, Result<(), Refusal>>>,
+    #[cfg(test)]
+    refuse_next: Mutex<Option<Refusal>>,
 }
 
 impl CallHooks {
+    /// The next call is refused for a reason whose feature is not there yet.
+    #[cfg(test)]
+    pub(crate) fn refuse_next(&self, refusal: Refusal) {
+        *self.refuse_next.lock() = Some(refusal);
+    }
+
     /// The turn ended: its calls did too.
     pub(crate) fn clear(&self) {
         self.asked.lock().clear();
@@ -94,6 +102,10 @@ impl Session {
 
     async fn decide(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
+        #[cfg(test)]
+        if let Some(refusal) = self.call_hooks.refuse_next.lock().take() {
+            return Err(refusal);
+        }
         let said = self.call_hooks.asked.lock().remove(call.id);
         match said {
             Some(said) => said?,

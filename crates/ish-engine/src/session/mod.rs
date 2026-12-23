@@ -20,6 +20,7 @@ pub mod meter;
 mod meter_tests;
 mod open_mark;
 mod operations;
+pub(crate) use operations::built;
 #[cfg_attr(not(test), allow(dead_code))]
 mod questions;
 // No plan is presented yet.
@@ -331,6 +332,9 @@ struct LoadLock {
 }
 
 /// Many sessions, one store.
+///
+/// Dropping the last handle waits for nothing: a turn or a close that runs keeps the host, and its sessions from any
+/// other host, until it ended. To open them again at once, close them first ([`Self::shutdown`]).
 #[derive(Clone)]
 pub struct SessionHost {
     inner: Arc<HostInner>,
@@ -608,6 +612,9 @@ pub struct LoadedSession {
     pub newly_live: bool,
 }
 
+/// A value for a caller, its confirmation, and what the work held for the caller until then.
+type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
+
 impl HostInner {
     /// Remove the files kept for session `id`, whose rows are gone: its folder beside this store
     /// and the output folder its id names. What could not be removed is returned.
@@ -700,29 +707,36 @@ impl HostInner {
         Ok(())
     }
 
-    /// Give `value` to the caller that waits on `answer` and wait until it has it. `false`: the
-    /// caller stopped waiting, before or after the value was sent, and nobody has it.
-    async fn deliver<T>(
+    /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
+    /// go of `kept` as it takes the value, so nothing is held any more when its call returns. It
+    /// comes back when the caller stopped waiting, before or after the value was sent, and nobody
+    /// has it.
+    async fn deliver<T, K>(
         &self,
-        answer: oneshot::Sender<(T, oneshot::Sender<()>)>,
+        answer: oneshot::Sender<Delivery<T, K>>,
         value: T,
-    ) -> bool {
+        kept: K,
+    ) -> Option<K> {
+        let kept = Arc::new(Mutex::new(Some(kept)));
         let (taken, confirmed) = oneshot::channel();
-        if answer.send((value, taken)).is_err() {
-            return false;
+        if answer.send((value, taken, kept.clone())).is_ok() {
+            #[cfg(test)]
+            self.answers.fetch_add(1, Ordering::SeqCst);
+            let _ = confirmed.await;
         }
-        #[cfg(test)]
-        self.answers.fetch_add(1, Ordering::SeqCst);
-        confirmed.await.is_ok()
+        let kept = kept.lock().take();
+        kept
     }
 }
 
 /// The caller's side of [`deliver`].
-async fn receive<T>(
-    answered: oneshot::Receiver<(Result<T, UiError>, oneshot::Sender<()>)>,
+async fn receive<T, K>(
+    answered: oneshot::Receiver<Delivery<Result<T, UiError>, K>>,
 ) -> Result<T, UiError> {
-    let (value, taken) = answered.await.map_err(|_| shutting_down())?;
+    let (value, taken, kept) = answered.await.map_err(|_| shutting_down())?;
     // nothing is awaited from here on: the caller has the value
+    let kept = kept.lock().take();
+    drop(kept);
     let _ = taken.send(());
     value
 }
@@ -910,7 +924,7 @@ impl SessionHost {
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
         tokio::spawn(async move {
-            let (_life, _keep) = (life, keep);
+            let _keep = keep;
             // nobody has the id yet: a session that cannot be owned is not stored. The mark comes
             // first, as for a load.
             let created = match open_mark::OpenMark::take(&inner.store, &id) {
@@ -938,7 +952,8 @@ impl SessionHost {
                 }
             };
             let made = started.as_ref().ok().cloned();
-            if let (false, Some(session)) = (inner.deliver(answer, started).await, made) {
+            if let (Some(_life), Some(session)) = (inner.deliver(answer, started, life).await, made)
+            {
                 session.close_with("closed").await;
             }
         });
@@ -1078,7 +1093,7 @@ impl SessionHost {
             let _keep = keep;
             // The load lock is kept until the answer is taken: no other caller gets a session that
             // is then closed for want of this one.
-            let _load_guard = host.inner.lock_session(&id).await;
+            let load_guard = host.inner.lock_session(&id).await;
             let loaded = host
                 .load_session_locked(&id, options, origin, held, false)
                 .await;
@@ -1087,7 +1102,9 @@ impl SessionHost {
                 .ok()
                 .filter(|loaded| loaded.newly_live)
                 .map(|loaded| loaded.session.clone());
-            if let (false, Some(session)) = (host.inner.deliver(answer, loaded).await, made) {
+            let (inner, kept) = (host.inner.clone(), (load_guard, host));
+            if let (Some(_kept), Some(session)) = (inner.deliver(answer, loaded, kept).await, made)
+            {
                 session.close_locked("closed").await;
             }
         });
@@ -3375,6 +3392,8 @@ pub struct FnSessionFactory {
     pub functions: Option<String>,
     /// See [`SessionFactory::default_settings`].
     pub settings: SessionSettings,
+    /// See [`SessionFactory::secrets`].
+    pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 }
 
 impl FnSessionFactory {
@@ -3390,6 +3409,7 @@ impl FnSessionFactory {
             end_jobs_on_close: true,
             functions: None,
             settings: SessionSettings::default(),
+            secrets: Arc::new(Vec::new),
         }
     }
 }
@@ -3419,6 +3439,9 @@ impl SessionFactory for FnSessionFactory {
     fn default_settings(&self) -> SessionSettings {
         self.settings.clone()
     }
+    fn secrets(&self) -> Vec<String> {
+        (self.secrets)()
+    }
 }
 
 #[cfg(test)]
@@ -3431,6 +3454,8 @@ mod pause_tests;
 mod plan_tests;
 #[cfg(test)]
 mod queue_tests;
+#[cfg(test)]
+mod refused_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]

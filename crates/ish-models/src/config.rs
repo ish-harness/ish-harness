@@ -172,6 +172,44 @@ pub fn resolve_endpoint_with(
     (base_url, api_key)
 }
 
+/// The credentials of every model configured anywhere in `value` (an agent's definition: its model,
+/// the fallbacks, the models of its subagents): the keys, those in a base URL and in the headers,
+/// also when they come from the provider's variables.
+pub fn secrets_in(value: &Value) -> Vec<String> {
+    fn walk(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                let text = |key: &str| map.get(key).and_then(Value::as_str);
+                let name = text("name").or_else(|| text("model")).unwrap_or("");
+                let (key, url) = (text("api_key"), text("base_url"));
+                let headers = map.get("extra_headers").filter(|value| !value.is_null());
+                if key.is_some()
+                    || url.is_some()
+                    || headers.is_some()
+                    || map.contains_key("provider")
+                {
+                    let provider = resolve_provider(text("provider"), name, url);
+                    let provider = provider.unwrap_or("openai_chat");
+                    let (url, key) = resolve_endpoint(provider, url, key);
+                    let headers = crate::transport::parse_gateway_headers(headers);
+                    let headers = headers.unwrap_or_default();
+                    for secret in crate::transport::request_secrets(&url, &key, &headers) {
+                        if !found.contains(&secret) {
+                            found.push(secret);
+                        }
+                    }
+                }
+                map.values().for_each(|value| walk(value, found));
+            }
+            Value::Array(items) => items.iter().for_each(|item| walk(item, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(value, &mut found);
+    found
+}
+
 /// `temperature`: unset, or a finite number.
 pub(crate) fn optional_temperature(config: &Value) -> Result<Option<f64>, String> {
     match config.get("temperature") {
@@ -536,6 +574,29 @@ mod tests {
         );
         assert_eq!(base_url_env_names("anthropic"), ["ANTHROPIC_BASE_URL"]);
         assert_eq!(base_url_env_names("gemini"), ["GEMINI_BASE_URL"]);
+    }
+
+    #[test]
+    fn the_credentials_of_every_configured_model_are_found() {
+        let found = super::secrets_in(&json!({
+            "model": {"provider": "openai_chat", "name": "m", "api_key": "main-key-0001"},
+            "fallbacks": [{"provider": "anthropic", "name": "n", "api_key": "second-key-02",
+                "extra_headers": {"x-gateway-token": "gateway-token-3"}}],
+            "subagents": [{"agent": {"model": {"name": "m", "api_key": "main-key-0001",
+                "base_url": "https://ann:pass-word-4@gateway.example/v1"}}}],
+            "instructions": "no secret",
+        }));
+        for secret in [
+            "main-key-0001",
+            "second-key-02",
+            "gateway-token-3",
+            "pass-word-4",
+        ] {
+            let times = found.iter().filter(|known| *known == secret).count();
+            assert_eq!(times, 1, "{secret}");
+        }
+        assert!(!found.iter().any(|known| known == "no secret"));
+        assert!(super::secrets_in(&json!({"tools": [{"name": "a"}]})).is_empty());
     }
 
     #[test]

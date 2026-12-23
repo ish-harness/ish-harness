@@ -560,6 +560,7 @@ mod lifecycle;
 mod max_connections_tests;
 mod mcp;
 mod overrides;
+mod own_tools;
 mod permissions;
 mod persistence;
 mod persistence_snapshots;
@@ -1164,6 +1165,7 @@ struct JsonOperationTool {
     exposed: bool,
     handles_are_raw: bool,
     read_only: bool,
+    declared_read_only: bool,
     return_direct: bool,
     parallel_safe: bool,
     mutates: bool,
@@ -1350,6 +1352,7 @@ pub fn json_operation_tool_with_skill_gate(
             .get("raw_handles")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        declared_read_only: ish_data_plane::tool_backend::declared_read_only(spec),
         read_only: metadata.read_only,
         return_direct: spec
             .get("return_direct")
@@ -2996,7 +2999,13 @@ impl ToolBackend for JsonOperationTool {
         self.return_direct
     }
 
+    fn declared_read_only(&self) -> bool {
+        self.declared_read_only
+    }
     fn own_tool(&self) -> bool {
+        self.arguments_field.is_none() && own_tools::is_own(&self.name, &self.operation)
+    }
+    fn takes_every_spelling(&self) -> bool {
         self.arguments_field.is_none()
     }
 

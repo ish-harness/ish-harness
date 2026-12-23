@@ -1086,6 +1086,40 @@ fn touch(marker: &Path) -> (String, Vec<String>) {
     }
 }
 
+/// The server's provider keys are not stored or shown, whatever a model writes.
+#[tokio::test]
+async fn the_servers_provider_keys_are_hidden_in_a_session() {
+    let root = policy_root("keys");
+    let key = "server-provider-key-01";
+    let mut settings = ControlPlaneSettings::default();
+    settings
+        .provider_api_keys
+        .insert("anthropic".into(), key.into());
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(ServerSessionFactory::new(
+            root.to_path_buf(),
+            root.join("engine.sqlite3"),
+            hermetic(settings),
+        )),
+        jobs: Arc::new(NoJobs),
+    });
+    let options = ish_data_plane::events::SessionOptions {
+        agent: Some(json!({
+            "provider": "mock",
+            "mock_responses": [{"content": format!("the key is {key}.")}],
+        })),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let parts = vec![serde_json::from_value(json!({"type": "text", "text": "go"})).unwrap()];
+    let mut turn = session.prompt(parts).await.unwrap();
+    while turn.next().await.is_some() {}
+    let events = serde_json::to_string(&host.stored_events(session.id(), 0).unwrap()).unwrap();
+    assert!(events.contains("the key is [redacted]"), "{events}");
+    assert!(!events.contains(key), "{events}");
+}
+
 /// Settings with no environment fallbacks, so the policies are at their defaults.
 fn hermetic(settings: ControlPlaneSettings) -> ResolvedSettings {
     settings.resolve_with(|_| None)

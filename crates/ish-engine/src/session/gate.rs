@@ -402,6 +402,12 @@ impl ToolBackend for GatedTool {
     fn own_tool(&self) -> bool {
         self.inner.own_tool()
     }
+    fn takes_every_spelling(&self) -> bool {
+        self.inner.takes_every_spelling()
+    }
+    fn declared_read_only(&self) -> bool {
+        self.inner.declared_read_only()
+    }
     fn host_function(&self) -> Option<bool> {
         self.inner.host_function()
     }

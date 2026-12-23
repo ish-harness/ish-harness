@@ -28606,6 +28606,400 @@
       }
     },
     {
+      "id": "a_session_shows_each_call_that_did_not_run_and_who_refused_it",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "In a readonly session a model response has a call the mode refuses, one of a tool that does not exist and one whose arguments are no JSON. Each has one tool_start and one tool_end, in the order of the calls, with status failed and `refused` as the reason; only the mode's refusal has a permission_resolved, without a request_id. The turn goes on and the model answers.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                },
+                {
+                  "name": "look",
+                  "description": "Read a note file.",
+                  "operation": "context.file.read",
+                  "read_only": true,
+                  "mutates": false,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "readonly",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the notes"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.tool_call_id"
+          ]
+        },
+        {
+          "key": "e6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e8",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e9",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e10",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e11",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.stop_reason",
+            "event.data.result.tool_calls_count"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          }
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_mode",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    },
+                    {
+                      "id": "call_unknown",
+                      "type": "function",
+                      "function": {
+                        "name": "no_such_tool",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "call_arguments",
+                      "type": "function",
+                      "function": {
+                        "name": "look",
+                        "arguments": "{not json"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "none ran"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_mode"
+          },
+          "e3": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_unknown"
+          },
+          "e4": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_arguments"
+          },
+          "e5": {
+            "event.event_type": "permission_resolved",
+            "event.data.outcome": "mode",
+            "event.data.tool_call_id": "call_mode"
+          },
+          "e6": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_mode",
+            "event.data.status": "failed",
+            "event.data.refused": "mode"
+          },
+          "e7": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_unknown",
+            "event.data.status": "failed",
+            "event.data.refused": "unknown_tool"
+          },
+          "e8": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_arguments",
+            "event.data.status": "failed",
+            "event.data.refused": "invalid_arguments"
+          },
+          "e9": {
+            "event.event_type": "token"
+          },
+          "e10": {
+            "event.event_type": "usage"
+          },
+          "e11": {
+            "event.event_type": "turn_end",
+            "event.data.stop_reason": "end_turn",
+            "event.data.result.tool_calls_count": 3
+          },
+          "end_of_stream": {},
+          "turn_result": {
+            "content": "none ran",
+            "stop_reason": "end_turn"
+          }
+        }
+      }
+    },
+    {
       "id": "session_ask_mode_pauses_a_call_and_answers_permissions",
       "kind": "basic",
       "level": "sdk",
@@ -28764,7 +29158,7 @@
           },
           "fields": [
             "event.event_type",
-            "event.data.option_id"
+            "event.data.outcome"
           ]
         },
         {
@@ -28920,7 +29314,7 @@
           "answer": {},
           "e4": {
             "event.event_type": "permission_resolved",
-            "event.data.option_id": "allow_once"
+            "event.data.outcome": "allow_once"
           },
           "e5": {
             "event.event_type": "tool_end"
@@ -35404,6 +35798,7 @@
       "session": {
         "drive": "session",
         "mode": "auto",
+        "interactive": true,
         "tools": [
           {
             "name": "refund_order",

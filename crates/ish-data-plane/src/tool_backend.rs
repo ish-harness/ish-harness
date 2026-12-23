@@ -420,11 +420,20 @@ pub trait ToolBackend: Send + Sync {
     /// separate from logical read-only status: adapters with thread-affine or
     /// otherwise non-parallel-safe callbacks can opt out. Existing backends
     /// inherit `read_only` behavior.
-    /// One of ish's own tools: a call may use every spelling of a parameter ish knows
-    /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's or an MCP server's tool gets only the common
-    /// ones.
+    /// Whether who provides the tool says itself that it changes nothing. A session goes by this,
+    /// not by [`Self::read_only`], which holds for a tool that says nothing.
+    fn declared_read_only(&self) -> bool {
+        self.read_only()
+    }
+    /// One of the tools ish builds itself, so its name says what it does.
     fn own_tool(&self) -> bool {
         false
+    }
+    /// Whether a call may use every spelling of a parameter ish knows
+    /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's function and an MCP server's tool get
+    /// only the common ones.
+    fn takes_every_spelling(&self) -> bool {
+        self.own_tool()
     }
     /// Whether this tool runs a function of the host application, and then whether the application
     /// declared it read-only. A session goes by that declaration alone: the name of a host's
