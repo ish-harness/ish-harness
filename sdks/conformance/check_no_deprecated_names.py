@@ -6,15 +6,15 @@ every crate under crates/ (the generated crate `ish-harness` included), the gene
 the Python, TypeScript, Go, C# and Java SDKs. Python is read with `ast`, everything else with tree-sitter, so a string or an
 ordinary comment is never a finding. There is no allowlist: a finding is fixed by removing the name.
 
-Rule 1, deprecated. The marker itself is the finding, whatever it stands on (function bodies are read only in Python):
+Rule 1, deprecated, in the public sources. The marker itself is the finding, whatever it stands on (function bodies are read only in Python):
   Rust         #[deprecated], also inside #[cfg_attr(..)], nested ones too; #[allow(deprecated)] marks nothing
   C#           [Obsolete] / [ObsoleteAttribute], qualified or not
-  Java         @Deprecated, and the block tag @deprecated of a /** */ comment
-  TypeScript   the block tag @deprecated of a /** */ comment
+  Java         @Deprecated, and the block tag `deprecated` of a /** */ comment
+  TypeScript   the block tag `deprecated` of a /** */ comment
   Go           a doc comment (it touches a declaration) with a paragraph that starts with "Deprecated:"
-  Python       any use of DeprecationWarning or PendingDeprecationWarning, `deprecated` of `warnings` or `typing_extensions`,
+  Python       any use of the two deprecation warning classes, `deprecated` of `warnings` or `typing_extensions`,
                and the docstring directive `.. deprecated::`
-  C header     the attribute `deprecated`, and @deprecated / \\deprecated in a /** */ or /// comment
+  C header     the attribute `deprecated`, and the `deprecated` tag (with @ or \\) in a /** */ or /// comment
 
 Rule 2, second name. An export that gives something another name than the one it already has:
   Rust         `pub use a::X as Y` (functions, types, modules and crates alike) and `pub extern crate x as y`;
@@ -38,18 +38,27 @@ Not a second name: a re-export under the same name; an alias of a union, tuple, 
 resolved, so a rename of an item of a private module is a finding too: the item takes its public name where it is declared.
 Not found: a wrapper that only forwards, an empty subclass, names made by a macro, and a file `y.rs` that only re-exports `x`.
 
-Tests, benches, examples, build outputs and the conformance programs are not read. A language without source files is an error,
-and so is a file that does not parse: a scan that reads nothing proves nothing.
+Tests, benches, examples, build outputs and the conformance programs are not read by these two rules. A language without source files is
+an error, and so is a file that does not parse: a scan that reads nothing proves nothing.
 
-Usage: check_no_deprecated_names.py [--root DIR]      (needs sdks/python's dev extra for tree-sitter)
+Rule 3, a marker as text, anywhere. Every source, schema and manifest under crates/ and sdks/ (tests, benches, examples, the conformance
+programs, the generator and the generated SDKs included; build outputs not) is searched for what the language's tools read as a marker:
+`MARKERS`. The generator writes all six languages, so in it the markers of each count. A comment or a string that spells a marker is one,
+so a test or a check builds such a text from pieces; there is no file that is left out. The word in prose is none.
+
+Usage: check_no_deprecated_names.py [--root DIR]      all three rules on the repository; exit 2 when an SDK is not generated
+       check_no_deprecated_names.py FOLDER ...         rule 3 alone on these folders; exit 2 when one is missing
+(needs sdks/python's dev extra for tree-sitter)
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +84,7 @@ TEST_ONLY = re.compile(r"^#\[\s*cfg\s*\(\s*(?:all\s*\(\s*)?test\b")
 RUST_TYPES = frozenset({"struct_item", "enum_item", "union_item", "trait_item", "type_item"})
 GO_PREDECLARED = frozenset("any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string "
                            "uint uint8 uint16 uint32 uint64 uintptr true false nil iota".split())
-BLOCK_TAG = re.compile(r"^(?:\s*/\*\*|\s*\*)?\s*@deprecated\b", re.M)
+BLOCK_TAG = re.compile(r"^(?:\s*/\*\*|\s*\*)?\s*@" r"deprecated\b", re.M)
 C_TAG = re.compile(r"^(?:\s*/\*\*|\s*///|\s*\*)?\s*[@\\]deprecated\b", re.M)
 
 
@@ -306,7 +315,7 @@ def typescript_findings(root) -> list[tuple[int, str]]:
         if node.type == "comment" and text_of(node).startswith("/**"):
             tag = BLOCK_TAG.search(text_of(node))
             if tag:
-                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@deprecated"))
+                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@" "deprecated"))
         elif node.type == "export_statement":
             found += typescript_export(node, own, renamed)
     return found
@@ -424,7 +433,7 @@ def java_findings(root) -> list[tuple[int, str]]:
         elif node.type == "block_comment" and text_of(node).startswith("/**"):
             tag = BLOCK_TAG.search(text_of(node))
             if tag:
-                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@deprecated"))
+                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@" "deprecated"))
     return found
 
 
@@ -436,7 +445,7 @@ def c_findings(root) -> list[tuple[int, str]]:
         elif node.type == "comment" and text_of(node).startswith(("/**", "///")):
             tag = C_TAG.search(text_of(node))
             if tag:
-                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@deprecated"))
+                found.append(deprecated(line_of(node) + text_of(node)[:tag.end()].count("\n"), "@" "deprecated"))
         elif node.type == "type_definition":
             old = node.child_by_field_name("type")
             for new in node.children_by_field_name("declarator"):
@@ -458,7 +467,7 @@ def python_findings(source: str, public: bool, is_init: bool) -> list[tuple[int,
     for node in ast.walk(tree):
         if isinstance(node, (ast.Name, ast.Attribute)):
             name = node.id if isinstance(node, ast.Name) else node.attr
-            if name in {"DeprecationWarning", "PendingDeprecationWarning"}:
+            if name in {"Deprecation" "Warning", "PendingDeprecation" "Warning"}:
                 found.append(deprecated(node.lineno, name))
             elif isinstance(node, ast.Attribute) and name == "deprecated" and isinstance(node.value, ast.Name) and node.value.id in {"warnings", "typing_extensions"}:
                 found.append(deprecated(node.lineno, f"{node.value.id}.deprecated"))
@@ -592,16 +601,79 @@ def scan(root: Path = ROOT) -> list[str]:
     return [f"{name}:{line}: {text}" for name, line, text in sorted(set(found))]
 
 
+# ---- Markers as text -------------------------------------------------------------------------------------------------
+
+
+SKIPPED = frozenset({"node_modules", "target", "dist", ".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache"})
+MARKERS = {
+    ".rs": r"#!?\[\s*(?:cfg_attr\([^\]]*)?deprecated\b",
+    **dict.fromkeys((".py", ".pyi"), r"@(?:\w+\.)*deprecated\b|\b(?:Pending)?Deprecation" r"Warning\b"),
+    ".go": r"^\s*(?://|\*)?\s*Deprecated:",
+    ".cs": r"\[(?:\"(?:[^\"\\\n]|\\.)*\"|[^\]\"])*?\bObsolete(?:Attribute)?\s*[(,\]]",  # at any place of an attribute list
+    ".java": r"@(?:java\.lang\.)?[Dd]eprecated\b",
+    **dict.fromkeys((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"), r"@" r"deprecated\b"),
+    ".json": r"\"deprecated\"\s*:(?!\s*false\b)",
+    **dict.fromkeys((".h", ".hpp", ".c", ".cc", ".cpp"), r"\[\[deprecated\b|__attribute__\s*\(\(\s*(?:__)?deprecated|__declspec\(\s*deprecated"),
+    ".toml": r"^\s*deprecated\s*=\s*(?!false\b)|\bstatus\s*=\s*\"deprecated\"",
+}
+# The generator writes all six languages, so the markers of each count in it.
+GENERATOR = ROOT / "sdks" / "generator"
+ANY = "|".join(dict.fromkeys(f"(?:{pattern})" for pattern in MARKERS.values()))
+# One generated file per SDK: without them the check would pass over an SDK that is not there.
+GENERATED = (
+    "sdks/python/src/ish/facades.py", "sdks/typescript/src/index.ts", "sdks/go/ish/top.go", "sdks/csharp/ish/Classes.g.cs",
+    "sdks/java/src/main/java/io/github/ishharness/Agent.java", "crates/ish-harness/src/classes.rs",
+)
+
+
+def marker_sources(folder: Path) -> Iterator[Path]:
+    for base, folders, files in os.walk(folder):
+        built = {"bin", "obj"} if any(name.endswith(".csproj") for name in files) else set()
+        folders[:] = sorted(set(folders) - SKIPPED - built)
+        yield from (Path(base, name) for name in sorted(files) if Path(name).suffix in MARKERS)
+
+
+def markers(path: Path) -> list[str]:
+    """`file:line: text` of each marker in the file."""
+    pattern = ANY if path.is_relative_to(GENERATOR) else MARKERS[path.suffix]
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    numbers = sorted({text.count("\n", 0, m.end() - 1) for m in re.finditer(pattern, text, re.M)})
+    return [f"{path}:{number + 1}: {lines[number].strip()[:160]}" for number in numbers]
+
+
+def text_markers(folders: list[Path], root: Path | None = None) -> int:
+    """Prints each marker of the folders; 0 none, 1 a marker, 2 nothing proved: a missing folder, or (of `root`) an SDK that is not generated."""
+    absent = [str(folder) for folder in folders if not folder.is_dir()] + ([name for name in GENERATED if not (root / name).is_file()] if root else [])
+    if absent:
+        print(f"not there, so nothing is proved: {', '.join(absent)} (run sdks/generator/generate.py)", file=sys.stderr)
+        return 2
+    read = [path for folder in folders for path in marker_sources(folder)]
+    found = [line for path in read for line in markers(path)]
+    for line in found:
+        print(line)
+    print(f"deprecated markers: {len(found)} in {len(read)} files", file=sys.stderr)
+    return 1 if found else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT, help="the repository tree to read (default: this one)")
+    parser.add_argument("folders", type=Path, nargs="*", help="search these folders for markers as text and do nothing else")
     args = parser.parse_args(argv)
-    findings = scan(args.root.resolve())
+    if args.folders:
+        return text_markers([folder.resolve() for folder in args.folders])
+    root = args.root.resolve()
+    # a tree of its own (--root) need not hold the generated SDKs that the repository's must
+    status = text_markers([root / "crates", root / "sdks"], root if root == ROOT else None)
+    if status == 2:
+        return status
+    findings = scan(root)
     if findings:
         print(f"{len(findings)} public name(s) deprecated or exported twice; remove the name, there is no allowlist:", *findings, sep="\n  ", file=sys.stderr)
         return 1
     print("no deprecated and no second public names in the Rust crates, the C header and the six SDKs")
-    return 0
+    return status
 
 
 if __name__ == "__main__":

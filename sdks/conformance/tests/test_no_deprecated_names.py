@@ -1,6 +1,8 @@
-"""The deprecated/second-name gate: a planted name of each kind fails in each language, ordinary code passes."""
+"""The deprecated/second-name gate: a planted name of each kind fails in each language, ordinary code passes. A text that would be a marker
+here is written in pieces, because the gate reads this file too."""
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +29,7 @@ GO_HEAD = 'package ish\nimport "example.com/ish/types"\nimport "time"\n'
 # A clean file per language: same-name re-exports, aliases that are no second name, and every marker in a string or an ordinary comment.
 CLEAN = {
     CORE: '''// #[deprecated] pub use a::X as Y;
-/* @deprecated */
+/* @''' '''deprecated */
 pub mod engine { pub struct Runner; }
 pub use engine::Runner;
 pub use engine::{self, Runner as _};
@@ -58,14 +60,14 @@ mod tests { #[deprecated] pub struct Old; pub use super::Runner as Second; }
     "crates/ish-core/tests/old.rs": "#[deprecated] pub struct Old;\n",
     "crates/ish-engine/src/lib.rs": "pub struct A;\n",
     CRATE: "pub use ish_core::Runner;\n",
-    PYTHON: '''"""Says DeprecationWarning and `B = A` in words."""
-# DeprecationWarning, warnings.deprecated, Old = Agent
+    PYTHON: '''"""Says Deprecation''' '''Warning and `B = A` in words."""
+# Deprecation''' '''Warning, warnings.deprecated, Old = Agent
 import ctypes as C
 import os
 from typing import Literal, Union
 from . import types
 class Agent:
-    def close(self): return "DeprecationWarning"
+    def close(self): return "Deprecation''' '''Warning"
 class Mode: FAST = 1
 Kind = Literal["a", "b"]
 Either = Union[Agent, Mode]
@@ -78,9 +80,9 @@ _hidden = Agent
 ''',
     "sdks/python/src/ish/_kernel.py": "from .api import Agent as Other\nThing = Other\n",
     INIT: 'from .api import Agent, Mode as _Mode\n__all__ = ["Agent"]\n',
-    TYPESCRIPT: '''// @deprecated export { A as B }
-/* @deprecated */
-/** Explains what `@deprecated` means. */
+    TYPESCRIPT: '''// @''' '''deprecated export { A as B }
+/* @''' '''deprecated */
+/** Explains what `@''' '''deprecated` means. */
 import { Agent, Raw as Tool } from "./classes.js";
 import { Foreign } from "elsewhere";
 export { Agent } from "./classes.js";
@@ -92,7 +94,7 @@ export type Swapped<A, B> = Pair<B, A>;
 export type Routable = object;
 export type Text = string;
 export type Outside = Foreign;
-export const text = "/** @deprecated */ export { A as B }";
+export const text = "/** @''' '''deprecated */ export { A as B }";
 export const mode = Agent.FAST;
 export const made = Agent();
 const local = Agent;
@@ -129,11 +131,11 @@ public class Agent { [Serializable] public string S = "[Obsolete]"; }
 ''',
     JAVA: '''package io.github.ishharness;
 // @Deprecated
-/* @deprecated */
-/** Explains {@code @deprecated} in a sentence, @deprecated included. */
+/* @''' '''deprecated */
+/** Explains {@code @''' '''deprecated} in a sentence, @''' '''deprecated included. */
 public class Agent { @Override public String toString() { return "@Deprecated"; } }
 ''',
-    HEADER: '''/* @deprecated in an ordinary comment */
+    HEADER: '''/* @''' '''deprecated in an ordinary comment */
 #ifndef ISH_H
 #define ISH_H
 #define ISH_VERSION 6u
@@ -159,18 +161,18 @@ DEPRECATED = [
     (CSHARP, "[Serializable, System.ObsoleteAttribute]\npublic class A {}\n", 1),
     (JAVA, "class A {\n  @Deprecated void old() {}\n}\n", 2),
     (JAVA, "class A {\n  @Deprecated(since = \"1\") void old() {}\n}\n", 2),
-    (JAVA, "/**\n * Old.\n * @deprecated use B\n */\nclass A {}\n", 3),
-    (TYPESCRIPT, "/** @deprecated */\nexport const old = 1;\n", 1),
-    (TYPESCRIPT, "export class A {\n  /**\n   * Old.\n   * @deprecated use b\n   */\n  a() {}\n}\n", 4),
+    (JAVA, "/**\n * Old.\n * @" "deprecated use B\n */\nclass A {}\n", 3),
+    (TYPESCRIPT, "/** @" "deprecated */\nexport const old = 1;\n", 1),
+    (TYPESCRIPT, "export class A {\n  /**\n   * Old.\n   * @" "deprecated use b\n   */\n  a() {}\n}\n", 4),
     (GO, "package ish\n\n// Old runs.\n//\n// Deprecated: use New.\nfunc Old() {}\n", 5),
     (GO, "package ish\n\ntype T struct {\n\tOld int // Deprecated: use New.\n}\n", 4),
     (GO, "package ish\n\n/*\nDeprecated: use New.\n*/\nvar Old = 1\n", 4),
-    (PYTHON, "import warnings\ndef old():\n    warnings.warn('x', DeprecationWarning)\n", 3),
-    ("sdks/python/src/ish/_kernel.py", "import builtins\nX = builtins.PendingDeprecationWarning\n", 2),
-    (PYTHON, "import warnings\n@warnings.deprecated('x')\ndef old(): ...\n", 2),
+    (PYTHON, "import warnings\ndef old():\n    warnings.warn('x', Deprecation" "Warning)\n", 3),
+    ("sdks/python/src/ish/_kernel.py", "import builtins\nX = builtins.PendingDeprecation" "Warning\n", 2),
+    (PYTHON, "import warnings\n@" "warnings.deprecated('x')\ndef old(): ...\n", 2),
     (PYTHON, "from typing_extensions import deprecated\n", 1),
     (PYTHON, 'def old():\n    """Old.\n\n    .. deprecated:: 1\n    """\n', 4),
-    (HEADER, "/** @deprecated use b */\nvoid a(void);\n", 1),
+    (HEADER, "/** @" "deprecated use b */\nvoid a(void);\n", 1),
     (HEADER, "__attribute__((deprecated)) void a(void);\n", 1),
 ]
 
@@ -276,8 +278,102 @@ def run_cli(root):
 
 
 def test_the_command_exits_with_the_verdict(tree, tmp_path_factory):
+    # The clean files spell markers in comments and strings: no finding of the parsed rules, but one of the text rule.
+    spelled = run_cli(tree)
+    assert spelled.returncode == 1 and f"{CORE}:1: " in spelled.stdout and "second name" not in spelled.stderr
+    for name, text in CLEAN.items():
+        write(tree, name, re.sub("(?i)deprecat|obsolete", "gone", text))
     assert run_cli(tree).returncode == 0
     write(tree, GO, GO_HEAD + "type B = types.A\n")
     planted = run_cli(tree)
     assert planted.returncode == 1 and f"{GO}:4: second name: `B`" in planted.stderr
-    assert run_cli(tmp_path_factory.mktemp("empty")).returncode == 1
+    assert run_cli(tmp_path_factory.mktemp("empty")).returncode == 2  # no crates/ and no sdks/: nothing is proved
+
+
+# ---- markers as text, anywhere under crates/ and sdks/ -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("name", "text"), [
+    ("a.rs", "#[deprecated]\npub fn old() {}"),
+    ("a.rs", '#[deprecated(since = "0.2.1", note = "use new")]'),
+    ("a.rs", '#[cfg_attr(feature = "x", deprecated)]'),
+    ("a.py", '@' 'typing_extensions.deprecated("use new")\ndef old(): ...'),
+    ("a.py", 'warnings.warn("old", Deprecation' 'Warning)'),
+    ("a.ts", "/** @" "deprecated use next() */"),
+    ("a.go", "// Old is the old one.\n//\n// Deprecated: use New.\nfunc Old() {}"),
+    ("a.go", "/*\nDeprecated: use New.\n*/"),
+    ("a.cs", '[Obsolete("use New")] public void Old() {}'),
+    ("a.cs", '[Serializable, Obsolete] public class Old {}'),
+    ("a.cs", '[Conditional("A]"),\n Obsolete("use New")] public void Old() {}'),
+    ("a.pyi", "@" "deprecated\ndef old(): ..."),
+    ("a.cjs", "/** @" "deprecated */"),
+    ("a.cts", "/** @" "deprecated */"),
+    ("a.tsx", "/** @" "deprecated */"),
+    ("a.c", "__attribute__((deprecated)) void old(void) {}"),
+    ("a.hpp", '[[deprecated("use new")]] void old();'),
+    ("a.toml", 'deprecated = "use new"'),
+    ("a.toml", '[badges]\nmaintenance = { status = "deprecated" }'),
+    ("a.java", "@Deprecated(since = \"0.2.1\") public void old() {}"),
+    ("a.java", "/** @" "deprecated use next() */"),
+    ("a.json", '{"properties": {"old": {"deprecated": true}}}'),
+    ("a.h", "__attribute__((deprecated)) void old(void);"),
+])
+def test_a_text_marker_fails(tmp_path, capsys, name, text):
+    (tmp_path / name).write_text("\n" + text, encoding="utf-8")
+    assert gate.main([str(tmp_path)]) == 1
+    assert f"{name}:" in capsys.readouterr().out
+
+
+def test_the_line_of_the_marker_is_named(tmp_path, capsys):
+    (tmp_path / "a.go").write_text("package a\n\n// Deprecated: use New.\nfunc Old() {}\n", encoding="utf-8")
+    assert gate.main([str(tmp_path)]) == 1
+    assert "a.go:3: // Deprecated: use New." in capsys.readouterr().out
+
+
+def test_the_word_in_prose_or_data_is_no_marker(tmp_path):
+    (tmp_path / "a.rs").write_text('// Claude Mythos Preview (deprecated)\nconst KEYS: [&str; 1] = ["deprecated"];', encoding="utf-8")
+    (tmp_path / "a.cs").write_text('var x = list[0]; // Obsolete, but only in words\nint Obsolete = 1;', encoding="utf-8")
+    (tmp_path / "a.json").write_text('{"deprecated": false, "note": "deprecated"}', encoding="utf-8")
+    (tmp_path / "a.go").write_text("// The deprecated relay range.\n", encoding="utf-8")
+    assert gate.main([str(tmp_path)]) == 0
+
+
+def test_a_missing_folder_proves_nothing(tmp_path):
+    assert gate.main([str(tmp_path / "none")]) == 2
+
+
+def test_a_marker_of_another_language_counts_in_the_generator(tmp_path, monkeypatch):
+    monkeypatch.setattr(gate, "GENERATOR", tmp_path)
+    (tmp_path / "emit.py").write_text('LINE = "// Deprecated: use New."\nATTRIBUTE = "[Obsolete]"', encoding="utf-8")
+    assert len(gate.markers(tmp_path / "emit.py")) >= 1
+
+
+def test_the_sources_and_the_generated_sdks_have_no_marker():
+    assert gate.main([]) == 0
+
+
+@pytest.mark.parametrize(("name", "text"), [
+    ("crates/ish-core/tests/old.rs", "#[deprecated]\nfn old() {}"),
+    ("crates/ish-core/benches/old.rs", "#[deprecated]\nfn old() {}"),
+    ("crates/ish-core/examples/old.rs", "#[deprecated]\nfn old() {}"),
+    ("crates/ish-core/Cargo.toml", 'deprecated = "x"'),
+    ("sdks/conformance/old.json", '{"deprecated": true}'),
+    ("sdks/generator/emit.py", 'LINE = "[Obsolete]"'),
+    ("sdks/go/cmd/conformance/old.go", "package main\n\n// Deprecated: use New.\nfunc Old() {}"),
+])
+def test_the_command_reads_what_the_parsed_rules_leave_out(tree, name, text):
+    for path, clean in CLEAN.items():
+        write(tree, path, re.sub("(?i)deprecat|obsolete", "gone", clean))
+    write(tree, name, text)
+    if "generator" in name:
+        # the generator's rule is the repository's own folder; its markers are those of every language
+        assert gate.text_markers([tree / "sdks"]) == 0
+        gate_generator, gate.GENERATOR = gate.GENERATOR, tree / "sdks/generator"
+        try:
+            assert gate.text_markers([tree / "sdks"]) == 1
+        finally:
+            gate.GENERATOR = gate_generator
+        return
+    assert gate.scan(tree) == []
+    planted = run_cli(tree)
+    assert planted.returncode == 1 and f"{name}:" in planted.stdout
