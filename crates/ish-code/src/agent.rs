@@ -58,9 +58,6 @@ pub struct CodingAgentOptions {
     /// The job controller `bash` calls run under, shared by every turn of a session host so the host lists,
     /// ends and after a restart takes over the jobs of all of them. `None`: one of the agent's own.
     pub job_controller: Option<ish_caps::jobs::JobController>,
-    /// The agent's runs are the turns of one conversation: the messages a compaction replaced by a
-    /// summary stay readable in the turns after it. Off: each run stands alone.
-    pub one_conversation: bool,
 }
 
 // ish-setting: preset
@@ -76,8 +73,6 @@ pub struct CodingAgent {
     /// The job supervisor behind `bash`: background jobs are listed and ended through it.
     pub jobs: ish_caps::jobs::JobController,
     launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
-    /// What the `write` and `edit` calls created since the latest `/undo` checkpoint.
-    pub(crate) created: crate::undo::Recorder,
 }
 
 impl Deref for CodingAgent {
@@ -92,45 +87,44 @@ impl CodingAgent {
     pub fn set_run_id(&self, run_id: &str) {
         self.launcher.set_run_id(Some(run_id.to_string()));
     }
-
-    /// Expands safe `@path` mentions from the configured workspace into the
-    /// prompt. References that are missing or resolve outside the workspace
-    /// remain literal so the agent can explain them without granting access.
-    pub fn expand_mentions(&self, prompt: &str) -> String {
-        let mut expanded = String::with_capacity(prompt.len());
-        let mut cursor = 0;
-        for (start, _) in prompt.match_indices('@') {
-            if start < cursor {
-                continue;
-            }
-            expanded.push_str(&prompt[cursor..start]);
-            let end = prompt[start + 1..]
-                .find(char::is_whitespace)
-                .map(|offset| start + 1 + offset)
-                .unwrap_or(prompt.len());
-            let mention = &prompt[start..end];
-            let relative = &prompt[start + 1..end];
-            let candidate = self.workspace.join(relative);
-            let referenced = candidate
-                .canonicalize()
-                .ok()
-                .filter(|path| path.starts_with(&self.workspace) && path.is_file())
-                .and_then(|path| std::fs::read_to_string(path).ok());
-            if let Some(contents) = referenced {
-                expanded.push_str(&format!(
-                    "Referenced workspace file {}:\n{}",
-                    mention, contents
-                ));
-            } else {
-                expanded.push_str(mention);
-            }
-            cursor = end;
-        }
-        expanded.push_str(&prompt[cursor..]);
-        expanded
-    }
 }
 
+/// Expands safe `@path` mentions from the workspace, a canonical path, into the
+/// prompt. References that are missing or resolve outside the workspace
+/// remain literal so the agent can explain them without granting access.
+pub(crate) fn expand_mentions(workspace: &Path, prompt: &str) -> String {
+    let mut expanded = String::with_capacity(prompt.len());
+    let mut cursor = 0;
+    for (start, _) in prompt.match_indices('@') {
+        if start < cursor {
+            continue;
+        }
+        expanded.push_str(&prompt[cursor..start]);
+        let end = prompt[start + 1..]
+            .find(char::is_whitespace)
+            .map(|offset| start + 1 + offset)
+            .unwrap_or(prompt.len());
+        let mention = &prompt[start..end];
+        let relative = &prompt[start + 1..end];
+        let candidate = workspace.join(relative);
+        let referenced = candidate
+            .canonicalize()
+            .ok()
+            .filter(|path| path.starts_with(workspace) && path.is_file())
+            .and_then(|path| std::fs::read_to_string(path).ok());
+        if let Some(contents) = referenced {
+            expanded.push_str(&format!(
+                "Referenced workspace file {}:\n{}",
+                mention, contents
+            ));
+        } else {
+            expanded.push_str(mention);
+        }
+        cursor = end;
+    }
+    expanded.push_str(&prompt[cursor..]);
+    expanded
+}
 impl Default for CodingAgentOptions {
     fn default() -> Self {
         Self {
@@ -152,7 +146,6 @@ impl Default for CodingAgentOptions {
             output_dir: None,
             full_tool_results: false,
             job_controller: None,
-            one_conversation: false,
         }
     }
 }
@@ -197,6 +190,17 @@ pub fn create_coding_agent(
     model: Arc<dyn ModelBackend>,
     workspace: impl AsRef<Path>,
     options: CodingAgentOptions,
+) -> Result<CodingAgent, String> {
+    recorded_coding_agent(model, workspace, options, &Default::default())
+}
+
+/// [`create_coding_agent`] whose `write` and `edit` calls record in `created` what they create,
+/// for `/undo`.
+pub(crate) fn recorded_coding_agent(
+    model: Arc<dyn ModelBackend>,
+    workspace: impl AsRef<Path>,
+    options: CodingAgentOptions,
+    created: &crate::undo::Recorder,
 ) -> Result<CodingAgent, String> {
     std::fs::create_dir_all(workspace.as_ref()).map_err(|e| {
         format!(
@@ -251,7 +255,6 @@ pub fn create_coding_agent(
     config.agent_name = "ish_coder".into();
     config.resolve_source_data_in_rust = true;
     config.full_tool_results = options.full_tool_results;
-    config.context_archives = options.one_conversation.then(Arc::default);
     if let Some(path) = options.database.as_deref() {
         let logger = SqliteWalLogger::open_with_options(
             Some(path),
@@ -267,8 +270,7 @@ pub fn create_coding_agent(
     }
     let context = first_context(&workspace_text, &mode);
 
-    let created = crate::undo::Recorder::default();
-    let mut tools = workspace_tools(&sandbox, &mode, &created)?;
+    let mut tools = workspace_tools(&sandbox, &mode, created)?;
     let plan = options.planner.then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
@@ -337,7 +339,6 @@ pub fn create_coding_agent(
         plan,
         jobs,
         launcher,
-        created,
     })
 }
 
@@ -504,7 +505,7 @@ impl ToolBackend for ApprovedTool {
 /// the call as the tool itself parses it (`ish_caps::coding_tools::mutating_call`), so every
 /// argument name the tool accepts is shown; a call the tool would refuse for its arguments, its
 /// path or an unreadable file has no preview and is not offered for approval.
-fn approval_preview(
+pub(crate) fn approval_preview(
     tool: &str,
     sandbox: &ish_caps::LocalSandbox,
     args: &Value,
@@ -529,7 +530,7 @@ fn thousands(n: usize) -> String {
 
 /// `text` with each run of more than 20 blanks counted instead of printed: it would push what
 /// follows it out of sight.
-fn collapsed_blanks(text: &str) -> String {
+pub(crate) fn collapsed_blanks(text: &str) -> String {
     const LONGEST: usize = 20;
     let blank = |character: char| character == ' ' || character == '\t';
     let mut shown = String::with_capacity(text.len());
@@ -670,7 +671,7 @@ pub(crate) fn visible(text: &str) -> String {
 
 /// The lines of `text`, each as [`visible`] shows it. A line ends at `\n` only, so a carriage
 /// return inside a line is shown as `\r`.
-fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
     let text = text.strip_suffix('\n').unwrap_or(text);
     (!text.is_empty())
         .then(|| text.split('\n').map(visible))
@@ -884,7 +885,9 @@ impl ToolBackend for CodingPlanTool {
 
 #[cfg(test)]
 mod preview_tests {
-    use super::{approval_preview, create_coding_agent, whole_preview, CodingAgentOptions};
+    use super::{
+        approval_preview, create_coding_agent, expand_mentions, whole_preview, CodingAgentOptions,
+    };
     use super::{collapsed_blanks, edit_preview, thousands, write_preview, Current};
     use serde_json::json;
     use std::sync::Arc;
@@ -1369,15 +1372,8 @@ mod preview_tests {
         std::fs::write(root.join("notes.txt"), "local note").unwrap();
         let outside = root.parent().unwrap().join("ish-code-outside.txt");
         std::fs::write(&outside, "outside note").unwrap();
-        let coding_agent = create_coding_agent(
-            Arc::new(ish_models::MockModel::new(Vec::new())),
-            &root,
-            CodingAgentOptions {
-                ..CodingAgentOptions::default()
-            },
-        )
-        .unwrap();
-        let expanded = coding_agent.expand_mentions("Read @notes.txt and @../ish-code-outside.txt");
+        let workspace = root.canonicalize().unwrap();
+        let expanded = expand_mentions(&workspace, "Read @notes.txt and @../ish-code-outside.txt");
         assert!(expanded.contains("local note"));
         assert!(expanded.contains("@../ish-code-outside.txt"));
         std::fs::remove_file(outside).unwrap();

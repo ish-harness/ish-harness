@@ -1,0 +1,722 @@
+//! The terminal session by scripted input and output.
+
+use super::*;
+use crate::acp::{host, open_store};
+use crate::cli::parse_options_from;
+use ish_data_plane::types::{ModelResponse, ToolCall};
+use ish_engine::session::commands::advertised;
+use ish_engine::session::SessionStore;
+use ish_models::ModelBackend;
+use serde_json::{json, Value};
+use std::io::{BufReader, Cursor, Read};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Mutex;
+
+const KEY_VAR: &str = "ISH_TEST_TERMINAL_KEY";
+
+fn env() -> EnvFn {
+    Arc::new(|name| (name == KEY_VAR).then(|| "fake-key-for-the-terminal-test".into()))
+}
+
+fn options(workspace: &Path, more: &[&str]) -> Options {
+    let workspace = workspace.to_string_lossy();
+    let words = ["code", "--api-key-env", KEY_VAR, "--workspace", &*workspace];
+    let words = words.iter().chain(more).map(|word| word.to_string());
+    parse_options_from(words).unwrap()
+}
+
+/// A terminal session over a store of its own, for the tests that look elsewhere than at what it
+/// prints.
+pub(crate) async fn typed(
+    model: Arc<dyn ModelBackend>,
+    workspace: &Path,
+    mode: &str,
+    input: impl BufRead + Send + 'static,
+    interrupts: &Interrupts,
+) -> Result<bool, String> {
+    let options = options(workspace, &["--mode", mode]);
+    let shared = Shared {
+        interrupts: interrupts.clone(),
+        ..Shared::default()
+    };
+    let store = SessionStore::open_in_memory().unwrap();
+    let host = host(&options, env(), store, Some(model), Some(shared.clone()))?;
+    run(&options, "m", &host, &shared, input, Screen::standard()).await
+}
+
+/// A folder of the test's own, removed when it ends, with the workspace and the store in it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let unique = format!(
+            "ish-code-terminal-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        );
+        let folder = Self(std::env::temp_dir().join(unique));
+        std::fs::create_dir_all(folder.workspace()).unwrap();
+        folder
+    }
+
+    fn workspace(&self) -> PathBuf {
+        self.0.join("workspace")
+    }
+
+    fn add_skill(&self, name: &str) {
+        let skill = self.workspace().join(".agents/skills").join(name);
+        std::fs::create_dir_all(&skill).unwrap();
+        let manifest = format!("---\nname: {name}\ndescription: Does {name}\n---\nDo it.\n");
+        std::fs::write(skill.join("SKILL.md"), manifest).unwrap();
+    }
+
+    fn options(&self, more: &[&str]) -> Options {
+        let config = self.0.join("config").to_string_lossy().into_owned();
+        let own = ["--config-dir", &config, "--skills"];
+        options(&self.workspace(), &[&own, more].concat())
+    }
+
+    /// The ids of the stored sessions.
+    async fn stored(&self) -> Vec<String> {
+        let options = self.options(&[]);
+        let store = open_store(&options).unwrap();
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|row| row.session_id)
+            .collect()
+    }
+
+    /// Runs a terminal session with these flags, over the folder's store.
+    async fn terminal(
+        &self,
+        more: &[&str],
+        model: Arc<Model>,
+        input: impl BufRead + Send + 'static,
+        interrupts: &Interrupts,
+    ) -> Seen {
+        let options = self.options(more);
+        let shared = Shared {
+            interrupts: interrupts.clone(),
+            ..Shared::default()
+        };
+        let store = open_store(&options).unwrap();
+        let host = host(&options, env(), store, Some(model), Some(shared.clone())).unwrap();
+        let (answers, notes) = (Written::default(), Written::default());
+        let screen = Screen {
+            answers: Box::new(answers.clone()),
+            notes: Box::new(notes.clone()),
+        };
+        let session = run(&options, "m", &host, &shared, input, screen);
+        let left = tokio::time::timeout(std::time::Duration::from_secs(60), session)
+            .await
+            .expect("the session ended");
+        host.shutdown().await;
+        interrupts.drop_checkpoint();
+        Seen {
+            left,
+            answers: answers.text(),
+            notes: notes.text(),
+        }
+    }
+
+    async fn typed(&self, more: &[&str], model: Arc<Model>, lines: &str) -> Seen {
+        let input = Cursor::new(lines.as_bytes().to_vec());
+        let interrupts = Interrupts::default();
+        self.terminal(more, model, input, &interrupts).await
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Clone, Default)]
+struct Written(Arc<Mutex<Vec<u8>>>);
+
+impl Written {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a person saw of a session.
+struct Seen {
+    left: Result<bool, String>,
+    answers: String,
+    notes: String,
+}
+
+/// What a call of the model comes to; `None`: it never answers.
+type Answer = Box<dyn FnOnce() -> Option<Result<ModelResponse, String>> + Send>;
+
+/// Plays `answers`, then says "ok"; keeps every conversation and tool list it was sent.
+#[derive(Default)]
+struct Model {
+    answers: Mutex<std::collections::VecDeque<Answer>>,
+    seen: Mutex<Vec<Vec<ChatMessage>>>,
+    tools: Mutex<Vec<String>>,
+}
+
+impl Model {
+    fn new(answers: Vec<Answer>) -> Arc<Self> {
+        Arc::new(Self {
+            answers: Mutex::new(answers.into()),
+            ..Self::default()
+        })
+    }
+
+    fn texts(&self) -> Vec<Vec<String>> {
+        let seen = self.seen.lock().unwrap();
+        seen.iter()
+            .map(|history| history.iter().map(ChatMessage::text).collect())
+            .collect()
+    }
+
+    /// The conversation of the last call, as one text.
+    fn last(&self) -> String {
+        self.texts().pop().expect("the model was asked").join("\n")
+    }
+}
+
+fn reply(text: Option<&str>, calls: Vec<ToolCall>) -> ModelResponse {
+    ModelResponse {
+        content: text.map(str::to_owned),
+        tool_calls: calls,
+        prompt_tokens: 70,
+        cached_prompt_tokens: 0,
+        cache_write_tokens: 0,
+        completion_tokens: 7,
+        reasoning_tokens: 0,
+        total_tokens: 77,
+        latency_ms: 0.0,
+        provider: None,
+        model: None,
+        estimated_cost_usd: None,
+        cost_rate_provenance: None,
+    }
+}
+
+fn says(text: impl Into<String>) -> Answer {
+    let text = text.into();
+    Box::new(move || Some(Ok(reply(Some(&text), vec![]))))
+}
+
+fn calls(name: &str, arguments: Value) -> Answer {
+    let call = ToolCall {
+        id: uuid(),
+        name: name.into(),
+        arguments,
+    };
+    Box::new(move || Some(Ok(reply(None, vec![call]))))
+}
+
+fn uuid() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("call-{}", NEXT.fetch_add(1, Ordering::SeqCst))
+}
+
+#[async_trait::async_trait]
+impl ModelBackend for Model {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        self.generate_with_tools(history, &[]).await
+    }
+
+    async fn generate_with_tools(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        self.seen.lock().unwrap().push(history.to_vec());
+        self.tools.lock().unwrap().push(json!(tools).to_string());
+        let answer = self.answers.lock().unwrap().pop_front();
+        match answer.map(|answer| answer()) {
+            None => Ok(reply(Some("ok"), vec![])),
+            Some(Some(answer)) => answer,
+            Some(None) => std::future::pending().await,
+        }
+    }
+}
+
+/// Input whose lines come when the test sends them, and that ends when the sender goes.
+struct Typing(Receiver<&'static str>);
+
+impl Read for Typing {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let Ok(line) = self.0.recv() else {
+            return Ok(0);
+        };
+        into[..line.len()].copy_from_slice(line.as_bytes());
+        Ok(line.len())
+    }
+}
+
+fn long() -> String {
+    "a long answer ".repeat(4_000)
+}
+
+fn write(path: &str) -> Answer {
+    calls("write", json!({"path": path, "content": "agent\n"}))
+}
+
+// ----- a prompt, the end of the input, a resume, /clear -----
+
+#[tokio::test]
+async fn a_prompt_is_answered_and_the_session_goes_on_after_a_restart() {
+    let folder = Folder::new("resume");
+    let model = Model::new(vec![says("the first answer")]);
+    let seen = folder
+        .typed(&["--mode", "ask"], model, "first\n/history\n")
+        .await;
+    assert_eq!(seen.left, Ok(false), "the input ended");
+    assert!(
+        seen.answers.contains("the first answer\n"),
+        "{}",
+        seen.answers
+    );
+    assert!(seen.answers.contains(" user: first\n"), "{}", seen.answers);
+    let stored = folder.stored().await;
+    assert_eq!(stored.len(), 1);
+    let how = format!("ish code --resume {}", stored[0]);
+    assert!(seen.notes.contains(&how), "{}", seen.notes);
+
+    let model = Model::new(vec![]);
+    let flags = ["--resume", &stored[0]];
+    let seen = folder
+        .typed(&flags, model.clone(), "/status\nsecond\n")
+        .await;
+    assert!(seen.answers.contains("Mode: ask\n"), "{}", seen.answers);
+    let last = model.last();
+    assert!(last.contains("first\nthe first answer"), "{last}");
+    assert!(last.ends_with("second"), "{last}");
+    assert_eq!(folder.stored().await, stored);
+
+    let unknown = folder
+        .typed(&["--resume", "nope"], Model::new(vec![]), "x\n")
+        .await;
+    assert!(unknown.left.unwrap_err().contains("nope"));
+}
+
+#[tokio::test]
+async fn a_session_without_a_conversation_is_not_kept() {
+    let folder = Folder::new("empty");
+    let seen = folder
+        .typed(&[], Model::new(vec![]), "/status\n/clear\n")
+        .await;
+    assert_eq!(seen.left, Ok(false));
+    assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
+    assert!(folder.stored().await.is_empty());
+}
+
+#[tokio::test]
+async fn clear_starts_a_new_conversation_and_keeps_the_old_one_stored() {
+    let folder = Folder::new("clear");
+    let model = Model::new(vec![]);
+    let flags = ["--mode", "readonly"];
+    let lines = "first\n/clear\nsecond\n/status\n";
+    let seen = folder.typed(&flags, model.clone(), lines).await;
+    assert!(seen.answers.contains("Conversation history cleared.\n"));
+    assert!(
+        seen.answers.contains("Mode: readonly\n"),
+        "{}",
+        seen.answers
+    );
+    let last = model.texts().pop().unwrap();
+    assert!(last.ends_with(&["second".into()]) && !last.contains(&"first".into()));
+    assert_eq!(folder.stored().await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_failed_turn_says_so_and_undo_takes_it_out_of_the_conversation() {
+    let repo = crate::undo::tests::repo();
+    let model = Model::new(vec![
+        write("made.txt"),
+        Box::new(|| Some(Err("Model API error (400): refused".into()))),
+    ]);
+    let interrupts = Interrupts::default();
+    let input = Cursor::new(b"first\n/undo\nsecond\n".to_vec());
+    let left = typed(model.clone(), &repo.0, "auto", input, &interrupts).await;
+    assert_eq!(left, Ok(false));
+    assert!(!repo.0.join("made.txt").exists());
+    let last = model.texts().pop().unwrap();
+    assert!(last.ends_with(&["second".into()]) && !last.contains(&"first".into()));
+
+    let folder = Folder::new("failed");
+    let model = Model::new(vec![Box::new(|| {
+        Some(Err("Model API error (400): refused".into()))
+    })]);
+    let seen = folder.typed(&[], model, "first\n").await;
+    assert!(
+        seen.notes.contains("ish code: the turn failed: "),
+        "{}",
+        seen.notes
+    );
+    assert!(seen.notes.contains("refused"), "{}", seen.notes);
+}
+
+// ----- what a turn asks -----
+
+#[tokio::test]
+async fn a_change_waits_for_a_yes() {
+    for (answer, written) in [("y\n", true), ("n\n", false), ("\n", false), ("", false)] {
+        let folder = Folder::new("permission");
+        let model = Model::new(vec![write("made.txt")]);
+        let lines = format!("go\n{answer}");
+        let seen = folder
+            .typed(&["--mode", "ask"], model.clone(), &lines)
+            .await;
+        assert!(
+            seen.notes
+                .contains("Approval required for write:\n--- /dev/null (a new file)")
+                && seen.notes.contains("+agent")
+                && seen.notes.contains("Proceed? [y/N] "),
+            "{}",
+            seen.notes
+        );
+        let made = folder.workspace().join("made.txt").exists();
+        assert_eq!(made, written, "{answer:?}");
+        // Refused or not, the turn goes on to its end.
+        assert_eq!(model.texts().len(), 2, "{answer:?}");
+    }
+}
+
+#[test]
+fn an_option_that_lasts_is_chosen_by_its_number_and_anything_else_is_a_no() {
+    let option = |id: &str| json!({"option_id": id, "name": id, "kind": id});
+    let options = [
+        "allow_once",
+        "allow_session",
+        "reject_once",
+        "reject_session",
+    ]
+    .map(option);
+    let ask: PermissionAsk = serde_json::from_value(json!({
+        "tool": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": [],
+        "options": options
+    }))
+    .unwrap();
+    for (typed, chosen) in [
+        ("y", "allow_once"),
+        ("YES", "allow_once"),
+        ("1", "allow_session"),
+        ("2", "reject_session"),
+        ("0", "reject_once"),
+        ("3", "reject_once"),
+        ("sure", "reject_once"),
+        ("", "reject_once"),
+    ] {
+        assert_eq!(permission_option(typed, &ask), chosen, "{typed:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_question_is_answered_by_number_in_words_or_not_at_all() {
+    let question = json!({"question": "Which\u{1b}[2J colour?", "allow_text": true,
+                          "options": [{"label": "red"}, {"label": "blue"}]});
+    for (answer, expected) in [("2\n", "blue"), ("green\n", "green"), ("", "")] {
+        let folder = Folder::new("question");
+        let model = Model::new(vec![calls("ask_user", question.clone())]);
+        let lines = format!("go\n{answer}");
+        let seen = folder.typed(&[], model.clone(), &lines).await;
+        assert!(
+            seen.notes.contains("  1. red\n  2. blue\n"),
+            "{}",
+            seen.notes
+        );
+        assert!(!seen.notes.contains('\u{1b}'), "{}", seen.notes);
+        let result = model.texts().pop().unwrap().pop().unwrap();
+        assert!(result.contains(expected), "{answer:?}: {result}");
+        assert!(!result.contains("red"), "{answer:?}: {result}");
+        assert_eq!(model.texts().len(), 2);
+    }
+}
+
+/// An answer that is not taken is said to be so, and the turn does not wait for another.
+#[tokio::test]
+async fn an_answer_that_is_too_long_declines_the_question() {
+    let folder = Folder::new("long-answer");
+    let question = json!({"question": "Which colour?"});
+    let model = Model::new(vec![calls("ask_user", question)]);
+    let lines = format!("go\n{}\n", "green ".repeat(20_000));
+    let seen = folder.typed(&[], model.clone(), &lines).await;
+    assert!(
+        seen.notes.contains("ish code: the answer is longer"),
+        "{}",
+        seen.notes
+    );
+    assert_eq!(model.texts().len(), 2);
+    assert!(!model.last().contains("green"));
+}
+
+#[tokio::test]
+async fn a_plan_is_changed_then_approved_and_carried_out() {
+    let folder = Folder::new("plan");
+    let presents = || calls("present_plan", json!({"plan": "1. write made.txt"}));
+    let model = Model::new(vec![
+        write("too-early.txt"),
+        presents(),
+        presents(),
+        write("made.txt"),
+    ]);
+    let lines = "go\nname the file first\n2\n/status\n/plan\n";
+    let seen = folder
+        .typed(&["--mode", "plan"], model.clone(), lines)
+        .await;
+    assert!(
+        seen.notes.contains("Plan 1:\n1. write made.txt\n"),
+        "{}",
+        seen.notes
+    );
+    assert!(seen.notes.contains("Plan 2:\n"), "{}", seen.notes);
+    assert!(model.last().contains("name the file first"));
+    assert!(!folder.workspace().join("too-early.txt").exists());
+    assert!(
+        folder.workspace().join("made.txt").exists(),
+        "{}",
+        seen.notes
+    );
+    assert!(seen.answers.contains("Mode: auto\n"), "{}", seen.answers);
+    assert!(
+        seen.answers.contains("Plan 2 (approved):"),
+        "{}",
+        seen.answers
+    );
+
+    // Without an answer nothing is approved.
+    let folder = Folder::new("plan-rejected");
+    let model = Model::new(vec![presents(), write("made.txt")]);
+    let seen = folder
+        .typed(&["--mode", "plan"], model.clone(), "go\n")
+        .await;
+    assert_eq!(seen.left, Ok(false));
+    assert_eq!(model.texts().len(), 1);
+    assert!(!folder.workspace().join("made.txt").exists());
+}
+
+// ----- Ctrl-C -----
+
+/// Ctrl-C while a permission is asked cancels the turn; what is typed next is a prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
+    let folder = Folder::new("ctrl-c");
+    let interrupts = Interrupts::default();
+    let model = Model::new(vec![write("made.txt")]);
+    let (keys, input) = channel();
+    keys.send("go\n").unwrap();
+    let person = std::thread::spawn({
+        let (interrupts, model) = (interrupts.clone(), model.clone());
+        move || {
+            while model.texts().is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // (The question follows the model's answer; before it the cancel is the same.)
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let pressed = interrupts.interrupt();
+            keys.send("y\n").unwrap();
+            pressed
+        }
+    });
+    let input = BufReader::new(Typing(input));
+    let flags = ["--mode", "ask"];
+    let seen = folder
+        .terminal(&flags, model.clone(), input, &interrupts)
+        .await;
+    assert_eq!(person.join().unwrap(), Pressed::Cancelled);
+    assert_eq!(seen.left, Ok(false));
+    assert!(seen.notes.contains("Proceed? [y/N]"), "{}", seen.notes);
+    assert!(!folder.workspace().join("made.txt").exists());
+    assert_eq!(model.texts().len(), 2);
+    assert!(model.last().ends_with("\ny"), "{}", model.last());
+}
+
+#[tokio::test]
+async fn a_failed_or_cancelled_compaction_leaves_the_conversation_as_it_was() {
+    let folder = Folder::new("failed-compact");
+    let interrupts = Interrupts::default();
+    let pressed = interrupts.clone();
+    let model = Model::new(vec![
+        says(long()),
+        says("two"),
+        Box::new(|| Some(Err("Model API error (400): refused".into()))),
+        Box::new(move || {
+            assert_eq!(pressed.interrupt(), Pressed::Cancelled);
+            None
+        }),
+    ]);
+    let input = Cursor::new(b"first\nsecond\n/compact\n/compact\nthird\n".to_vec());
+    let seen = folder
+        .terminal(&[], model.clone(), input, &interrupts)
+        .await;
+    let failed = "Not compacted, the conversation is as it was: ";
+    assert!(seen.answers.contains(failed), "{}", seen.answers);
+    assert!(seen.answers.contains("refused"));
+    let last = model.last();
+    assert!(last.contains(&long()) && last.ends_with("second\ntwo\nthird"));
+    // Nothing runs any more: the next Ctrl-C ends the session.
+    assert_eq!(interrupts.interrupt(), Pressed::Leave);
+}
+
+// ----- the commands -----
+
+#[tokio::test]
+async fn only_text_and_skills_reach_the_model() {
+    let folder = Folder::new("loop");
+    folder.add_skill("review");
+    let model = Model::new(vec![]);
+    let seen = folder
+        .typed(
+            &[],
+            model.clone(),
+            "/help\n/status\n/plan\n/context\n/skills\n/undo\n/compact\n/model\n/model x\n/history\n\
+             /clear\n/status now\n/unknown word\n/usr/bin/env is a path\n/review the diff\n/exit\n\
+             never read\n",
+        )
+        .await;
+    let prompts: Vec<String> = model
+        .texts()
+        .iter()
+        .map(|history| history.last().unwrap().clone())
+        .collect();
+    assert_eq!(prompts.len(), 3, "{prompts:?}");
+    assert_eq!(prompts[0], "/unknown word");
+    assert_eq!(prompts[1], "/usr/bin/env is a path");
+    assert!(prompts[2].starts_with("Use the skill \"review\""));
+    assert!(prompts[2].ends_with("the diff"));
+
+    let workspace = folder.workspace().canonicalize().unwrap();
+    for expected in [
+        "/exit: ".to_string(),
+        "/review [what to do with the skill]: Does review\n".into(),
+        format!("Workspace: {}\nMode: auto\n", workspace.display()),
+        "Messages: 0\nBackground jobs: 0\n".into(),
+        "No plan yet.\n".into(),
+        "mode: \"auto\"\n".into(),
+        "review: Does review\n".into(),
+        "Nothing to undo.\n".into(),
+        "Current model: ".into(),
+        "Model changes apply on restart; use --model x.\n".into(),
+        "/status takes nothing".into(),
+    ] {
+        assert!(
+            seen.answers.contains(&expected),
+            "{expected}: {}",
+            seen.answers
+        );
+    }
+}
+
+#[tokio::test]
+async fn compact_asks_the_model_for_a_summary_and_the_next_turn_goes_on_from_it() {
+    let folder = Folder::new("compact");
+    let model = Model::new(vec![says(long()), says("two"), says("THE SUMMARY")]);
+    let lines = "first\nsecond\n/compact keep every file name\nthird\n";
+    let seen = folder.typed(&[], model.clone(), lines).await;
+    let said = "Compacted the conversation: ";
+    assert!(seen.answers.contains(said), "{}", seen.answers);
+    let texts = model.texts();
+    assert_eq!(texts.len(), 4, "a summary call and three turns");
+    let asked = texts[2].join("\n");
+    assert!(asked.contains("keep every file name"), "{asked}");
+    assert!(
+        asked.contains(&long()),
+        "the summary is of the conversation"
+    );
+    let next = texts[3].join("\n");
+    assert!(next.contains("THE SUMMARY") && next.ends_with("third"));
+    assert!(!next.contains(&long()), "the older messages are gone");
+    // The messages the summary replaced stay readable.
+    let tools = model.tools.lock().unwrap();
+    assert!(!tools[1].contains("ish_read_context_archive"));
+    assert!(tools[3].contains("ish_read_context_archive"));
+}
+
+/// As `ish code` itself starts it.
+#[tokio::test]
+async fn the_command_runs_the_session_over_its_own_store() {
+    let folder = Folder::new("whole");
+    let model = Model::new(vec![]);
+    let options = folder.options(&[]);
+    let input = Cursor::new(b"first\n".to_vec());
+    let status = crate::cli::run_with_model(options, Some(model), input, env()).await;
+    assert_eq!(status, 0);
+    assert_eq!(folder.stored().await.len(), 1);
+    // Without a key it does not start.
+    let input = Cursor::new(b"first\n".to_vec());
+    let nothing: EnvFn = Arc::new(|_| None);
+    let status = crate::cli::run_with_model(folder.options(&[]), None, input, nothing).await;
+    assert_eq!(status, 1);
+    assert_eq!(folder.stored().await.len(), 1);
+}
+
+#[tokio::test]
+async fn undo_after_a_compaction_brings_back_the_conversation_before_the_turn() {
+    let repo = crate::undo::tests::repo();
+    let model = Model::new(vec![says(long()), says("two"), says("THE SUMMARY")]);
+    let input = Cursor::new(b"first\nsecond\n/compact\n/undo\nthird\n".to_vec());
+    let interrupts = Interrupts::default();
+    typed(model.clone(), &repo.0, "auto", input, &interrupts)
+        .await
+        .unwrap();
+    let last = model.texts().pop().unwrap();
+    assert!(last.iter().any(|text| text == "first"), "{}", last.len());
+    assert!(!last
+        .iter()
+        .any(|text| text == "second" || text.contains("THE SUMMARY")));
+}
+
+#[tokio::test]
+async fn a_mentioned_file_goes_to_the_model_with_the_prompt() {
+    let folder = Folder::new("mention");
+    std::fs::write(folder.workspace().join("notes.txt"), "a local note").unwrap();
+    let model = Model::new(vec![]);
+    folder.typed(&[], model.clone(), "read @notes.txt\n").await;
+    assert!(model.last().contains("a local note"), "{}", model.last());
+}
+
+#[test]
+fn a_skill_of_the_folder_is_a_command_unless_a_built_in_has_its_name() {
+    let folder = Folder::new("skills");
+    for name in ["review", "undo", "help"] {
+        folder.add_skill(name);
+    }
+    let commands = crate::commands::FolderCommands {
+        context: Default::default(),
+        skills: crate::agent::workspace_skills(&folder.workspace()),
+        interrupts: None,
+    };
+    let offered = advertised(&commands);
+    let names: Vec<&str> = offered.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["undo", "compact", "plan", "context", "status", "skills", "review"]
+    );
+    assert!(matches!(
+        parse_terminal("/help", &commands),
+        Some(TerminalCall::Terminal { .. })
+    ));
+}
+
+#[test]
+fn only_a_session_takes_the_plan_mode_and_only_the_terminal_goes_on_with_one() {
+    let parse = |words: &[&str]| parse_options_from(words.iter().map(|word| word.to_string()));
+    assert_eq!(parse(&["--mode", "plan"]).unwrap().mode, "plan");
+    assert!(parse(&["serve-acp", "--mode", "plan"]).is_ok());
+    assert!(parse(&["run", "x", "--mode", "plan"]).is_err());
+    assert!(parse(&["serve-mcp", "--mode", "plan"]).is_err());
+    assert!(parse(&["run", "x", "--resume", "id"]).is_err());
+}

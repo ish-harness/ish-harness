@@ -18,7 +18,6 @@ use parking_lot::Mutex;
 pub(crate) struct Bench {
     pub skills: Vec<(&'static str, &'static str)>,
     pub context: Vec<(String, Value)>,
-    plan: Option<String>,
     undone: Mutex<usize>,
 }
 
@@ -34,9 +33,6 @@ impl WorkspaceCommands for Bench {
     }
     fn context(&self) -> Vec<(String, Value)> {
         self.context.clone()
-    }
-    fn plan(&self) -> Option<String> {
-        self.plan.clone()
     }
     fn undo(&self) -> Undone {
         *self.undone.lock() += 1;
@@ -344,7 +340,6 @@ async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
     session.set_mode("readonly").unwrap();
     let status = say(&session, "/status").await;
     assert!(status.starts_with("Mode: readonly\n"), "{status}");
-    assert_eq!(say(&session, "/undo").await, "Restored.");
 
     assert_eq!(model.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(session.history(), before);
@@ -359,6 +354,35 @@ async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
     for word in ["/context", "/status", "Restored", "two words"] {
         assert!(!asked.contains(word), "{word} in {asked}");
     }
+}
+
+#[tokio::test]
+async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_load() {
+    let long = "a long answer ".repeat(4_000);
+    let script = vec![
+        response(Some(&long), vec![]),
+        response(Some("second"), vec![]),
+        response(Some("the summary"), vec![]),
+        response(Some("third"), vec![]),
+    ];
+    let (host, model) = bench_host(script, Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    let before = session.history();
+    turn(&session, text("two")).await;
+    assert!(say(&session, "/compact").await.starts_with("Compacted"));
+    let id = session.id().to_string();
+    session.close().await;
+    let session = host.load_session(&id, None).await.unwrap().session;
+    assert_eq!(say(&session, "/undo").await, "Restored.");
+    assert_eq!(session.history(), before);
+    session.close().await;
+    let session = host.load_session(&id, None).await.unwrap().session;
+    assert_eq!(session.history(), before);
+    turn(&session, text("three")).await;
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("one") && asked.contains("three"));
+    assert!(!asked.contains("two") && !asked.contains("the summary"));
 }
 
 #[tokio::test]
@@ -777,7 +801,7 @@ struct Stuck {
     asked: tokio::sync::Notify,
 }
 
-#[async_trait]
+#[async_trait::async_trait]
 impl crate::models::ModelBackend for Stuck {
     async fn generate(
         &self,

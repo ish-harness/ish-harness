@@ -2,11 +2,12 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
+use crate::agent::{first_context, recorded_coding_agent, workspace_skills, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
+use crate::terminal::Shared;
 use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
@@ -33,6 +34,8 @@ struct CodingSessionFactory {
     model: Option<Arc<dyn ish_models::ModelBackend>>,
     /// The key the last turn was built with, which may come from the credential store.
     turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
+    /// What the turns share when the sessions are the terminal's.
+    terminal: Option<Shared>,
 }
 
 /// The `--mode` a server's sessions start in.
@@ -214,7 +217,10 @@ impl SessionFactory for CodingSessionFactory {
         options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
-        let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
+        let shared = self.terminal.clone().unwrap_or_default();
+        options.output_dir = shared.output_dir;
+        let agent =
+            recorded_coding_agent(model, &workspace, options, &shared.created).map_err(invalid)?;
         let runner = agent.runner();
         let mut tools: Vec<_> = runner.tools.values().cloned().collect();
         tools.sort_by(|a, b| a.name().cmp(b.name()));
@@ -239,6 +245,10 @@ impl SessionFactory for CodingSessionFactory {
                 agent_mode(context.mode.unwrap_or(self.mode)),
             ),
             skills: skills.unwrap_or_default(),
+            interrupts: self
+                .terminal
+                .as_ref()
+                .map(|shared| shared.interrupts.clone()),
         })
     }
 
@@ -293,11 +303,12 @@ fn jobs_dir() -> std::path::PathBuf {
     ish_caps::user_temp_dir("code-jobs")
 }
 
-fn host(
+pub(crate) fn host(
     options: &Options,
     env: EnvFn,
     store: SessionStore,
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    terminal: Option<Shared>,
 ) -> Result<SessionHost, String> {
     let mode = start_mode(options)?;
     // One job controller for every session of this host: the host lists and ends each session's background
@@ -319,12 +330,13 @@ fn host(
             mode,
             model,
             turn_key: Default::default(),
+            terminal,
         }),
         jobs,
     }))
 }
 
-fn open_store(options: &Options) -> Result<SessionStore, String> {
+pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
     // `SessionStore::open` creates the folder itself, readable by its owner only.
     let path = match &options.flags.config_dir {
         Some(dir) => dir.join("sessions.db"),
@@ -341,7 +353,7 @@ fn open_store(options: &Options) -> Result<SessionStore, String> {
 /// How long closing the sessions may take once the client has left. All sessions close at the same
 /// time; a close waits up to 12 seconds for its cancelled turn to end, then ends the session's
 /// background jobs and stops its MCP servers. Past this the server returns anyway.
-const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+pub(crate) const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Serves ACP until the client disconnects, then closes every session it opened: their background
 /// jobs end (unless the sandbox is isolated, where they outlive the session) and their MCP servers
@@ -359,8 +371,22 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let host = host(options, Arc::clone(&env), store, model)?;
+    let host = host(options, Arc::clone(&env), store, model, None)?;
     serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
+}
+
+/// Closes the sessions of `host`.
+pub(crate) async fn close(host: &SessionHost, deadline: std::time::Duration) {
+    if tokio::time::timeout(deadline, host.shutdown())
+        .await
+        .is_err()
+    {
+        eprintln!(
+            "ish code: sessions were still closing after {} s; \
+             a background job of theirs may still run",
+            deadline.as_secs_f64()
+        );
+    }
 }
 
 /// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left.
@@ -378,16 +404,7 @@ where
     let config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
     let served = serve_acp(reader, writer, config).await;
-    if tokio::time::timeout(close_deadline, host.shutdown())
-        .await
-        .is_err()
-    {
-        eprintln!(
-            "ish code: sessions were still closing {} s after the client disconnected; \
-             a background job of theirs may still run",
-            close_deadline.as_secs_f64()
-        );
-    }
+    close(&host, close_deadline).await;
     served.map_err(|e| e.to_string())
 }
 
@@ -641,6 +658,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
         };
         let known = factory.secrets();
         for key in ["key-of-this-agent-1", "key-of-the-provider-2"] {
@@ -673,6 +691,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
         };
         let names = factory.auth_env_names();
         assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
@@ -687,6 +706,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
         };
         let default_names = default_factory.auth_env_names();
         assert!(
@@ -714,6 +734,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
         };
         let mut bad_effort = std::collections::BTreeMap::new();
         bad_effort.insert("effort".into(), json!("extreme"));
@@ -755,6 +776,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
         };
         let session_id = format!("acp-test-{unique}");
         let config = std::collections::BTreeMap::new();

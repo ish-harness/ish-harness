@@ -35,7 +35,9 @@ it ends; what a killed session left is removed after seven days.
 ## Other session commands
 
 - `/compact [instructions]` — have the model summarise the older conversation; the instructions say what the summary must keep.
-- `/clear` — reset active conversation messages.
+- `/clear` — start a new conversation; the one before stays stored.
+
+`ish code --resume ID` goes on with a stored conversation; the ID is printed when a session ends.
 
 ## Programmatic checkpoints and state recovery
 

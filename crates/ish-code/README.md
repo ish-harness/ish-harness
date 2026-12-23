@@ -172,7 +172,7 @@ exit statuses.
 | Mode | Behaviour |
 | --- | --- |
 | `auto` | Mounts mutation and host-shell tools without a prompt. Use a disposable workspace for untrusted tasks. |
-| `ask` | The interactive session shows a preview of every `bash`, `write` and `edit` call (the command and the folder it runs in, or the file's change as the tool will apply it, with control characters shown as escapes) and runs it only after `y`; a call whose preview cannot be built is refused. A headless `run` refuses `ask` with exit status 2 before any request. |
+| `ask` | The interactive session shows a preview of every `bash`, `write` and `edit` call (the command and the folder it runs in, or the file's change as the tool will apply it, with control characters shown as escapes) and runs it only after `y`; a call whose preview cannot be built is shown by its arguments. A headless `run` refuses `ask` with exit status 2 before any request. |
 | `readonly` | Does not mount mutation or process tools. |
 
 ### Provider settings

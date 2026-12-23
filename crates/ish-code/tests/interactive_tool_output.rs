@@ -68,6 +68,8 @@ async fn session(workspace: &Path, database: &str, replies: Vec<ModelResponse>) 
             &workspace.to_string_lossy(),
             "--db",
             database,
+            "--config-dir",
+            &workspace.with_file_name("config").to_string_lossy(),
         ]
         .into_iter()
         .map(str::to_owned),
@@ -80,9 +82,11 @@ async fn session(workspace: &Path, database: &str, replies: Vec<ModelResponse>) 
     let input = std::io::Cursor::new(b"go\n/exit\n".to_vec());
     // The key comes from this lookup, not the process environment, so a developer's own ISH_*
     // variables never redirect the test.
-    let env = |name: &str| (name == KEY_VAR).then(|| "fake-key-for-the-interactive-test".into());
+    let env = Arc::new(|name: &str| {
+        (name == KEY_VAR).then(|| "fake-key-for-the-interactive-test".to_string())
+    });
     assert_eq!(
-        run_with_model(options, Some(model.clone()), input, &env).await,
+        run_with_model(options, Some(model.clone()), input, env).await,
         0
     );
     let seen = model.seen.lock().unwrap().clone();

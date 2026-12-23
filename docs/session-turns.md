@@ -119,7 +119,7 @@ of `POST /api/sessions`. A command is sent like any other prompt or queued messa
 
 | Command | Says |
 | --- | --- |
-| `/undo` | What it put back. Until sessions keep checkpoints of files, that there is nothing to undo |
+| `/undo` | What it put back: the files, and the conversation from before the last turn that asked the model. Only the terminal of `ish code` keeps a checkpoint of the files until sessions do; elsewhere there is nothing to undo |
 | `/compact [what the summary must keep]` | What the compaction saved; the same as `compact(instructions=)` |
 | `/plan` | The plan that was presented, and the steps the agent works through |
 | `/context` | The entries of the context store |

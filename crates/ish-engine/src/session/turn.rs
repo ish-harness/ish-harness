@@ -315,6 +315,7 @@ impl Opening {
                 }
             }
             mark_prompt(state, &self.turn_id);
+            state.before_turn = state.prompt_mark.clone();
             state.history.push(json!(message));
         }
         events.push(start_event(&self.turn_id, &self.parts, &self.origin));

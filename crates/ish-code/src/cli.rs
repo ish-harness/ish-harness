@@ -1,17 +1,11 @@
 //! `ish code`: argument parsing and the subcommands (`run`, `settings`, `eval`, `serve-acp`, `serve-mcp`, interactive).
 
 use crate::agent::{create_coding_agent, CodingAgent, CodingAgentOptions};
-use crate::commands::Conversation;
 use crate::config::{IsolatedFlag, RawFlags, RunSettings};
 use crate::headless;
-use ish_data_plane::types::{AgentResult, ChatMessage, StreamEvent};
-use ish_engine::session::commands::{
-    self, help_text, parse_terminal, terminal_commands, CommandHost, CommandOutcome, Terminal,
-    TerminalCall,
-};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
@@ -35,6 +29,8 @@ pub struct Options {
     pub format: String,
     /// `serve-acp --login`: the client runs the server's command line this way to sign in.
     pub login: bool,
+    /// The session the terminal goes on with (`--resume`).
+    pub resume: Option<String>,
 }
 
 /// Splits `--flag=value` into the flag and its value.
@@ -75,6 +71,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         flags: RawFlags::default(),
         format: "json".into(),
         login: false,
+        resume: None,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = split_flag(&arg);
@@ -112,7 +109,16 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                     }
                 })
             }
-            "--mode" => out.mode = crate::agent::permission_mode(&value("--mode")?)?.to_string(),
+            // Only a session has a plan to decide on.
+            "--mode" => {
+                out.mode = match value("--mode")? {
+                    mode if mode == "plan" && ["code", "serve-acp"].contains(&&*out.command) => {
+                        mode
+                    }
+                    mode => crate::agent::permission_mode(&mode)?.to_string(),
+                }
+            }
+            "--resume" => out.resume = Some(value("--resume")?),
             "--output-format" => {
                 out.output_json = match value("--output-format")?.as_str() {
                     "text" => false,
@@ -197,6 +203,9 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
     if out.login && out.command != "serve-acp" {
         return Err("--login is only supported by serve-acp".into());
     }
+    if out.resume.is_some() && out.command != "code" {
+        return Err("--resume is only supported by the interactive session".into());
+    }
     out.prompt = prompt;
     Ok(out)
 }
@@ -237,22 +246,14 @@ pub fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-fn make_agent(
-    options: &Options,
-    model: Option<Arc<dyn ish_models::ModelBackend>>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(CodingAgent, RunSettings), String> {
-    let settings = RunSettings::resolve(&options.flags, env, std::path::Path::new("/"), true)?;
-    let model = model.unwrap_or_else(|| crate::model::build_model(&settings));
-    let mut coding_options = agent_options(options, &settings);
-    // With `--db` the stored full tool outputs (and background-job logs) are kept beside the
-    // database, in `<database file>.tool-output`, so the paths its tool results name ("full
-    // output: PATH") still exist after ish exits, and the next start with the same database uses
-    // the same folder. They stay owner-only, like the database file. Without `--db` (or with an
-    // in-memory store) they go to a per-user temp folder removed when ish exits; nothing saved
-    // then names them. A folder that cannot be used (it cannot be created, or it is a link, not
-    // a folder, or another user's) is skipped with a warning, as in a headless run.
-    coding_options.output_dir = options
+/// With `--db` the stored full tool outputs (and background-job logs) are kept beside the
+/// database, in `<database file>.tool-output`, so the paths its tool results name ("full
+/// output: PATH") still exist after ish exits, and the next start with the same database uses
+/// the same folder. They stay owner-only, like the database file. Without `--db` (or with an
+/// in-memory store) there is no such folder. One that cannot be used (it cannot be created, or it
+/// is a link, not a folder, or another user's) is skipped with a warning, as in a headless run.
+pub(crate) fn kept_outputs(options: &Options) -> Option<PathBuf> {
+    options
         .db
         .as_deref()
         .and_then(headless::database_output_folder)
@@ -266,13 +267,22 @@ fn make_agent(
                 );
                 false
             }
-        });
-    coding_options.one_conversation = options.command == "code";
-    let agent = create_coding_agent(model, &options.workspace, coding_options)?;
-    Ok((agent, settings))
+        })
 }
 
-fn trace_id() -> String {
+fn make_agent(
+    options: &Options,
+    model: Option<Arc<dyn ish_models::ModelBackend>>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<CodingAgent, String> {
+    let settings = RunSettings::resolve(&options.flags, env, std::path::Path::new("/"), true)?;
+    let model = model.unwrap_or_else(|| crate::model::build_model(&settings));
+    let mut coding_options = agent_options(options, &settings);
+    coding_options.output_dir = kept_outputs(options);
+    create_coding_agent(model, &options.workspace, coding_options)
+}
+
+pub(crate) fn trace_id() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -280,47 +290,24 @@ fn trace_id() -> String {
     format!("ish-code-{}-{now}", std::process::id())
 }
 
-pub(crate) async fn run_prompt(
-    agent: &CodingAgent,
-    prompt: &str,
-    as_json: bool,
-    history: Option<Vec<ChatMessage>>,
-    expand_mentions: bool,
-    cancel: CancellationToken,
-) -> Result<AgentResult, String> {
-    let prompt = if expand_mentions {
-        agent.expand_mentions(prompt)
-    } else {
-        prompt.to_string()
-    };
-    let mut on_event = |event: StreamEvent| {
-        if !as_json && event.event_type == "token" {
-            if let Some(text) = event.data.as_str() {
-                print!("{text}");
-                let _ = io::stdout().flush();
-            }
-        }
-    };
+/// Runs one prompt on its own and prints the result.
+async fn run_prompt(agent: &CodingAgent, prompt: &str) -> Result<(), String> {
     let result = agent
         .runner()
         .run_with_history_streaming_cancellable(
             trace_id(),
             Some(agent.system_prompt().to_string()),
-            prompt,
-            history,
-            &mut on_event,
-            cancel,
+            prompt.to_string(),
+            None,
+            &mut |_| {},
+            CancellationToken::new(),
         )
         .await?;
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
-        );
-    } else if !result.content.is_empty() && !result.content.ends_with('\n') {
-        println!();
-    }
-    Ok(result)
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
+    );
+    Ok(())
 }
 
 /// What Ctrl-C acts on in the interactive session: the running turn, if any (it is cancelled and
@@ -329,7 +316,7 @@ pub(crate) async fn run_prompt(
 pub(crate) struct Interrupts {
     state: Arc<Mutex<InterruptState>>,
     /// Raised when Ctrl-C ends the session.
-    leave: CancellationToken,
+    pub(crate) leave: CancellationToken,
 }
 
 /// What a Ctrl-C did.
@@ -361,12 +348,12 @@ impl Interrupts {
     pub(crate) fn interrupt(&self) -> Pressed {
         let state = self.state.lock().unwrap();
         match &state.turn {
+            _ if state.busy => Pressed::AlreadyHandled,
             Some(turn) if turn.is_cancelled() => Pressed::AlreadyHandled,
             Some(turn) => {
                 turn.cancel();
                 Pressed::Cancelled
             }
-            None if state.busy => Pressed::AlreadyHandled,
             None => {
                 self.leave.cancel();
                 Pressed::Leave
@@ -376,7 +363,7 @@ impl Interrupts {
 
     /// See `InterruptState::after_capture`.
     #[cfg(test)]
-    fn captured(&self) {
+    pub(crate) fn captured(&self) {
         let action = self.state.lock().unwrap().after_capture.take();
         if let Some(mut action) = action {
             action();
@@ -402,7 +389,10 @@ impl Interrupts {
     /// The checkpoint of the latest prompt. It takes the place of the previous one under the
     /// same ref, so nothing of the previous one is left to delete.
     /// The line to print when the one replaced had an `/undo` that was not complete.
-    fn set_checkpoint(&self, checkpoint: crate::undo::Checkpoint) -> Option<&'static str> {
+    pub(crate) fn set_checkpoint(
+        &self,
+        checkpoint: crate::undo::Checkpoint,
+    ) -> Option<&'static str> {
         let mut state = self.state.lock().unwrap();
         state.checkpoint = Some(checkpoint);
         std::mem::take(&mut state.incomplete).then_some(
@@ -410,12 +400,12 @@ impl Interrupts {
         )
     }
 
-    fn checkpoint(&self) -> Option<crate::undo::Checkpoint> {
+    pub(crate) fn checkpoint(&self) -> Option<crate::undo::Checkpoint> {
         self.state.lock().unwrap().checkpoint.clone()
     }
 
     /// There is no checkpoint from now on: the one held, if any, is deleted.
-    fn drop_checkpoint(&self) {
+    pub(crate) fn drop_checkpoint(&self) {
         let held = self.state.lock().unwrap().checkpoint.take();
         if let Some(held) = held {
             crate::undo::discard(&held);
@@ -464,7 +454,7 @@ impl Interrupts {
 
 /// What a turn starts with, once `taken` came of preparing its checkpoint: what cannot be
 /// taken is said, and the checkpoint before is given up when it would undo more than this turn.
-fn after_prepare(
+pub(crate) fn after_prepare(
     interrupts: &Interrupts,
     cancel: &CancellationToken,
     warned: &mut std::collections::HashSet<String>,
@@ -505,7 +495,7 @@ fn unrecorded_warnings<'a>(
 }
 
 /// The line for a checkpoint that took long enough to be noticed.
-fn slow_checkpoint(took: std::time::Duration) -> Option<String> {
+pub(crate) fn slow_checkpoint(took: std::time::Duration) -> Option<String> {
     (took > std::time::Duration::from_secs(1)).then(|| {
         format!(
             "ish code: the undo checkpoint took {:.1} s",
@@ -515,236 +505,16 @@ fn slow_checkpoint(took: std::time::Duration) -> Option<String> {
 }
 
 /// What the session says when a turn failed: the error, and what became of the turn's work. The
-/// conversation is the one from before the turn, so the model no longer knows what the turn
-/// changed; the files stay changed, and `/undo` puts them back when there is a checkpoint.
-fn failed_turn(error: &str, checkpoint: bool) -> String {
+/// conversation keeps what the turn had done; `/undo` takes both back when there is a checkpoint.
+pub(crate) fn failed_turn(error: &str, checkpoint: bool) -> String {
     let files = if checkpoint {
-        "Files it changed stay changed; /undo puts them back."
+        "Files it changed stay changed; /undo takes the turn back."
     } else {
         "Files it changed stay changed."
     };
     format!(
-        "ish code: the turn failed: {error}\nish code: the conversation is as it was before the turn. {files}"
+        "ish code: the turn failed: {error}\nish code: the conversation keeps what it did. {files}"
     )
-}
-
-/// Watches Ctrl-C for the interactive session (see [`Interrupts`]).
-fn spawn_interrupt_watcher(interrupts: Interrupts) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        while tokio::signal::ctrl_c().await.is_ok() {
-            match interrupts.interrupt() {
-                Pressed::Cancelled => eprintln!("\nish code: turn cancelled"),
-                Pressed::AlreadyHandled => {}
-                Pressed::Leave => eprintln!(),
-            }
-        }
-    })
-}
-
-/// `history` up to its first assistant message with a tool call that has no result (a cancelled
-/// turn ends there): a provider refuses a conversation with such a call. The message's text is
-/// kept, its calls and whatever followed them are not.
-pub(crate) fn without_unanswered_calls(mut history: Vec<ChatMessage>) -> Vec<ChatMessage> {
-    let answered: std::collections::HashSet<&str> = history
-        .iter()
-        .filter(|m| m.role == "tool")
-        .filter_map(|m| m.tool_call_id.as_deref())
-        .collect();
-    let unanswered = history.iter().position(|m| {
-        m.tool_calls
-            .iter()
-            .flatten()
-            .any(|call| !answered.contains(call.id.as_str()))
-    });
-    let Some(at) = unanswered else {
-        return history;
-    };
-    history.truncate(at + 1);
-    let mut message = history.pop().expect("the message found above");
-    if !message.text().is_empty() {
-        message.tool_calls = None;
-        history.push(message);
-    }
-    history
-}
-
-async fn interactive(
-    agent: &CodingAgent,
-    workspace: &Path,
-    model_name: &str,
-    mode: &str,
-    input: impl BufRead + Send + 'static,
-) -> Result<bool, String> {
-    let interrupts = Interrupts::default();
-    let watcher = spawn_interrupt_watcher(interrupts.clone());
-    let result = interactive_loop(agent, workspace, model_name, mode, input, &interrupts).await;
-    watcher.abort();
-    interrupts.drop_checkpoint();
-    result
-}
-
-pub(crate) async fn interactive_loop(
-    agent: &CodingAgent,
-    workspace: &Path,
-    model_name: &str,
-    mode: &str,
-    input: impl BufRead + Send + 'static,
-    interrupts: &Interrupts,
-) -> Result<bool, String> {
-    println!("ish code · {} · /help for commands", workspace.display());
-    let session = trace_id();
-    let mut conversation = Conversation::new(agent, model_name, mode, interrupts);
-    // The paths already warned about: each is said once in a session.
-    let mut warned = std::collections::HashSet::new();
-    let mut lines = Lines::of(input);
-    loop {
-        // Waiting for a line ends on Ctrl-C too, so that the session closes as `/exit` closes it.
-        let line = tokio::select! {
-            biased;
-            () = interrupts.leave.cancelled() => return Ok(true),
-            line = lines.next() => line?,
-        };
-        let Some(line) = line else {
-            break;
-        };
-        let prompt = line.trim();
-        if prompt.is_empty() {
-            continue;
-        }
-        let prompt = match parse_terminal(prompt, conversation.workspace()) {
-            None => prompt.to_string(),
-            Some(TerminalCall::Command(call)) => {
-                match commands::run(call, &mut conversation).await {
-                    CommandOutcome::Prompt(prompt) => prompt,
-                    CommandOutcome::Said(text) => {
-                        println!("{text}");
-                        continue;
-                    }
-                }
-            }
-            Some(TerminalCall::Terminal { command, arguments }) => {
-                match command {
-                    Terminal::Exit => break,
-                    Terminal::Help => println!(
-                        "{}",
-                        help_text(&terminal_commands(conversation.workspace()))
-                    ),
-                    Terminal::Clear => {
-                        conversation.clear();
-                        println!("Conversation history cleared.");
-                    }
-                    Terminal::Model if arguments.is_empty() => {
-                        println!("Current model: {model_name}")
-                    }
-                    Terminal::Model => {
-                        println!("Model changes apply on restart; use --model {arguments}.")
-                    }
-                    Terminal::History => {
-                        for (i, m) in conversation.history.iter().enumerate() {
-                            println!(
-                                "{} {}: {}",
-                                i + 1,
-                                m.role,
-                                match m.text() {
-                                    text if text.is_empty() => "[tool activity]".to_string(),
-                                    text => text,
-                                }
-                            );
-                        }
-                    }
-                }
-                continue;
-            }
-        };
-        // From here a Ctrl-C cancels this turn, also while the checkpoint is taken.
-        let cancel = interrupts.begin_turn();
-        // A read-only turn changes no file: no checkpoint then. The checkpoint before
-        // stays the one `/undo` uses until this turn starts.
-        let mut pending = None;
-        if mode != "readonly" {
-            let began = std::time::Instant::now();
-            let taken = crate::undo::prepare(workspace, &session, &agent.created, &cancel);
-            if let Some(notice) = slow_checkpoint(began.elapsed()) {
-                eprintln!("{notice}");
-            }
-            pending = after_prepare(interrupts, &cancel, &mut warned, taken);
-        }
-        #[cfg(test)]
-        interrupts.captured();
-        if cancel.is_cancelled() {
-            interrupts.end_turn();
-            continue;
-        }
-        match pending.map(crate::undo::Pending::start).transpose() {
-            Ok(Some(checkpoint)) => {
-                if let Some(line) = interrupts.set_checkpoint(checkpoint) {
-                    eprintln!("{line}");
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                interrupts.drop_checkpoint();
-                eprintln!("ish code: warning: no undo checkpoint for this turn: {error}");
-            }
-        }
-        let outcome = run_prompt(
-            agent,
-            &prompt,
-            false,
-            Some(conversation.history.clone()),
-            true,
-            cancel.clone(),
-        )
-        .await;
-        interrupts.end_turn();
-        match outcome {
-            Ok(result) => conversation.turn_done(result),
-            // The session goes on with the conversation as it was before the turn
-            // (and `/undo` still puts back the files the turn changed).
-            Err(error) => {
-                conversation.turn_failed();
-                eprintln!("{}", failed_turn(&error, interrupts.checkpoint().is_some()));
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// The session's input, read on a thread of its own and only when asked: between prompts the
-/// approval question reads the terminal itself.
-struct Lines {
-    ask: std::sync::mpsc::Sender<()>,
-    read: tokio::sync::mpsc::Receiver<std::io::Result<Option<String>>>,
-}
-
-impl Lines {
-    fn of(mut input: impl BufRead + Send + 'static) -> Self {
-        let (ask, asked) = std::sync::mpsc::channel();
-        let (send, read) = tokio::sync::mpsc::channel(1);
-        std::thread::spawn(move || {
-            while asked.recv().is_ok() {
-                let mut line = String::new();
-                let outcome = input
-                    .read_line(&mut line)
-                    .map(|length| (length > 0).then_some(line));
-                if send.blocking_send(outcome).is_err() {
-                    break;
-                }
-            }
-        });
-        Self { ask, read }
-    }
-
-    /// The next line; `None` at the end of the input.
-    async fn next(&mut self) -> Result<Option<String>, String> {
-        if self.ask.send(()).is_err() {
-            return Ok(None);
-        }
-        match self.read.recv().await {
-            Some(outcome) => outcome.map_err(|error| error.to_string()),
-            None => Ok(None),
-        }
-    }
 }
 
 async fn eval_jsonl(agent: &CodingAgent, path: &str) -> Result<(), String> {
@@ -759,7 +529,7 @@ async fn eval_jsonl(agent: &CodingAgent, path: &str) -> Result<(), String> {
             .get("input")
             .and_then(Value::as_str)
             .ok_or_else(|| format!("line {}: missing string input", i + 1))?;
-        run_prompt(agent, prompt, true, None, false, CancellationToken::new()).await?;
+        run_prompt(agent, prompt).await?;
     }
     Ok(())
 }
@@ -897,10 +667,16 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         }
         _ => {}
     }
-    run_with_model(options, None, io::BufReader::new(io::stdin()), &process_env).await
+    run_with_model(
+        options,
+        None,
+        io::BufReader::new(io::stdin()),
+        Arc::new(process_env),
+    )
+    .await
 }
 
-/// The commands that build one agent (interactive, `eval`, `serve-mcp`) with `model` in place of
+/// The interactive session, `eval` and `serve-mcp` with `model` in place of
 /// the provider model the settings name, the interactive session reading `input`, and `env` in
 /// place of the process environment (tests).
 #[doc(hidden)]
@@ -908,11 +684,14 @@ pub async fn run_with_model(
     options: Options,
     model: Option<Arc<dyn ish_models::ModelBackend>>,
     input: impl BufRead + Send + 'static,
-    env: &(dyn Fn(&str) -> Option<String> + Sync),
+    env: crate::acp::EnvFn,
 ) -> i32 {
     let result = async {
-        let (agent, settings) = make_agent(&options, model, env)?;
-        let model_name = settings.model.clone();
+        if options.command == "code" {
+            let left = crate::terminal::interactive(&options, model, env, input).await?;
+            return Ok(if left { headless::EXIT_INTERRUPTED } else { 0 });
+        }
+        let agent = make_agent(&options, model, &*env)?;
         match options.command.as_str() {
             "eval" => eval_jsonl(
                 &agent,
@@ -923,21 +702,6 @@ pub async fn run_with_model(
             )
             .await
             .map(|()| 0),
-            "code" => interactive(
-                &agent,
-                &options.workspace,
-                &model_name,
-                &options.mode,
-                input,
-            )
-            .await
-            .map(|interrupted| {
-                if interrupted {
-                    headless::EXIT_INTERRUPTED
-                } else {
-                    0
-                }
-            }),
             "serve-mcp" => serve_mcp(&agent).await.map(|()| 0),
             other => Err(format!("unknown command: {other}")),
         }
@@ -979,15 +743,17 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --trajectory PATH             ISH_TRAJECTORY (default: none; /logs/agent/trajectory.json when isolated)
   --log-dir PATH                ISH_LOG_DIR (default: none; /logs/agent when isolated)
   --isolated[=force]            the run is inside a container (checked), or force for a VM
-Other: --workspace, -w PATH; --mode auto|ask|readonly; --output-format text|json; --max-turns N (default: none);
+Other: --workspace, -w PATH; --mode auto|ask|readonly|plan (plan: a session's); --output-format text|json; --max-turns N (default: none);
   --planner, --subagents, --skills, --context-tools (off by default); --db PATH; --format json (settings);
-  --version, -V; --help, -h
+  --resume ID (go on with a stored session); --version, -V; --help, -h
 Exit status: 0 finished (any stop reason), 1 the run failed for another reason (a tool, the --db store), 2 bad configuration
   or usage, 3 provider failure, 4 context overflow, 130 interrupted (a second signal ends ish at once).";
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::tests::typed;
+    use ish_data_plane::types::ChatMessage;
 
     /// The `--flag` words of `text`.
     fn flags_in(text: &str) -> std::collections::BTreeSet<String> {
@@ -1142,6 +908,11 @@ mod tests {
         interrupts.end_turn();
         interrupts.set_busy(true);
         assert_eq!(interrupts.interrupt(), Pressed::AlreadyHandled);
+        // (`/undo` runs in a turn of its own.)
+        let undoing = interrupts.begin_turn();
+        assert_eq!(interrupts.interrupt(), Pressed::AlreadyHandled);
+        assert!(!undoing.is_cancelled());
+        interrupts.end_turn();
         interrupts.set_busy(false);
         assert!(!interrupts.leave.is_cancelled());
         assert_eq!(interrupts.interrupt(), Pressed::Leave);
@@ -1165,7 +936,6 @@ mod tests {
         std::fs::create_dir_all(&folder.0).unwrap();
         let model: Arc<dyn ish_models::ModelBackend> =
             Arc::new(ish_models::MockModel::new(Vec::new()));
-        let agent = create_coding_agent(model, &folder.0, CodingAgentOptions::default()).unwrap();
         let interrupts = Interrupts::default();
         let (hold, held) = std::sync::mpsc::channel();
         let pressed = {
@@ -1177,10 +947,9 @@ mod tests {
         };
         let left = tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            interactive_loop(
-                &agent,
+            typed(
+                model,
                 &folder.0,
-                "m",
                 "readonly",
                 io::BufReader::new(Silent(held)),
                 &interrupts,
@@ -1249,8 +1018,6 @@ mod tests {
             command: "while :; do echo tick >> ticks; sleep 0.1; done".into(),
             seen: Mutex::new(Vec::new()),
         });
-        let agent =
-            create_coding_agent(model.clone(), &folder.0, CodingAgentOptions::default()).unwrap();
         let ticks = folder.0.join("ticks");
         let interrupts = Interrupts::default();
         // The user presses Ctrl-C once the command is running.
@@ -1263,7 +1030,7 @@ mod tests {
         };
         let workspace = folder.0.clone();
         let input = io::Cursor::new(b"first\nsecond\n".to_vec());
-        interactive_loop(&agent, &workspace, "m", "readonly", input, &interrupts)
+        typed(model.clone(), &workspace, "auto", input, &interrupts)
             .await
             .unwrap();
         // It cancelled the turn; it did not end the session.
@@ -1346,11 +1113,11 @@ mod tests {
     #[tokio::test]
     async fn a_failed_turn_keeps_the_session_and_its_history() {
         let model = flaky(1);
-        let (agent, folder) = agent_in("failed-turn", model.clone());
+        let (_, folder) = agent_in("failed-turn", model.clone());
         let input = io::Cursor::new(b"first\nsecond\n/exit\n".to_vec());
         let interrupts = Interrupts::default();
         let workspace = folder.0.clone();
-        interactive_loop(&agent, &workspace, "m", "auto", input, &interrupts)
+        typed(model.clone(), &workspace, "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -1460,10 +1227,9 @@ mod tests {
             }),
         ];
         let model = Arc::new(Scripted(Mutex::new(steps.into())));
-        let agent = create_coding_agent(model, &root, CodingAgentOptions::default()).unwrap();
         let interrupts = Interrupts::default();
         let input = io::Cursor::new(b"first\nsecond\n/undo\n".to_vec());
-        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
+        typed(model, &root, "auto", input, &interrupts)
             .await
             .unwrap();
         let refs = refs.lock().unwrap().clone();
@@ -1515,7 +1281,6 @@ mod tests {
             model: Scripted(Mutex::new(steps.into())),
             seen: seen.clone(),
         });
-        let agent = create_coding_agent(model, &root, CodingAgentOptions::default()).unwrap();
         let interrupts = Interrupts::default();
         let mut taken = 0;
         interrupts.state.lock().unwrap().after_capture = Some(Box::new({
@@ -1529,7 +1294,7 @@ mod tests {
             }
         }));
         let input = io::Cursor::new(b"first\nsecond\n/undo\nthird\n".to_vec());
-        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
+        typed(model, &root, "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(state(&root), before);
@@ -1632,7 +1397,7 @@ mod tests {
         let with = failed_turn("the provider refused", true);
         assert_eq!(
             with,
-            "ish code: the turn failed: the provider refused\nish code: the conversation is as it was before the turn. Files it changed stay changed; /undo puts them back."
+            "ish code: the turn failed: the provider refused\nish code: the conversation keeps what it did. Files it changed stay changed; /undo takes the turn back."
         );
         let without = failed_turn("the provider refused", false);
         assert!(
@@ -1684,13 +1449,10 @@ mod tests {
             let repo = repo();
             let before = state(&repo.0);
             let kept = untouched(&repo.0);
-            let agent =
-                create_coding_agent(flaky(0), &repo.0, CodingAgentOptions::default()).unwrap();
             let interrupts = Interrupts::default();
-            interactive_loop(
-                &agent,
+            typed(
+                flaky(0),
                 &repo.0,
-                "m",
                 mode,
                 io::Cursor::new(b"hello\n".to_vec()),
                 &interrupts,

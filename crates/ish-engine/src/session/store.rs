@@ -144,6 +144,9 @@ pub struct SessionState {
     /// What the conversation held before the prompt of the last turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_mark: Option<super::fork::PromptMark>,
+    /// The same of the last turn that asked the model, for `/undo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_turn: Option<super::fork::PromptMark>,
     /// The sequences a restore hides, as `(first, last)`.
     #[serde(default)]
     pub undone: Vec<(u64, u64)>,
@@ -304,6 +307,7 @@ impl Default for SessionState {
             history: Vec::new(),
             history_epoch: 0,
             prompt_mark: None,
+            before_turn: None,
             undone: Vec::new(),
             queue: super::queue::QueueState::default(),
             context: Default::default(),

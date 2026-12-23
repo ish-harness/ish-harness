@@ -67,6 +67,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The `ish` binary trusts the system's root certificates beside its built-in ones, and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
 - `ish code login` stores the provider's API key in the macOS Keychain or the Windows Credential Manager, on other systems in a file only its owner can read; `ish code logout` removes it. A stored key is used only for the provider and address it was entered for, and a variable wins over it.
 - `ish code serve-acp` offers sign-in in a terminal, `auth/status`, `auth/status_update` and `logout`, and a `model` option per session (`--models` or `ISH_MODELS`).
+- The interactive session is a session of ish's session store: `--resume ID` goes on with it after a restart, `/clear` starts a new one and keeps the old one stored, and permissions, questions of the agent and plans (`--mode plan`) are answered at the prompt.
 - `--mode ask` is refused by a headless run. Subagents, planning, skills and context tools are off by default.
 
 ### SDKs and packaging

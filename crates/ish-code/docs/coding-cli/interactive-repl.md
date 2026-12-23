@@ -15,6 +15,20 @@ ish code --workspace . --model gpt-4o-mini
 Inside the REPL, the agent inspects files, proposes edits and tracks plans. It
 applies your approval mode before it changes files or runs commands.
 
+The conversation is a session in ish's session store, the one `ish code serve-acp` uses (`sessions.db`, in
+`--config-dir` when it is given). When it ends, ish prints how to go on with it: `ish code --resume ID`, in the folder
+and mode it had. A session in which nothing was asked is not kept.
+
+## What the agent asks
+
+- In `ask` mode, before a change or a command: `y` allows it once; any other answer, or the end of the input, refuses it.
+  Where the request offers more (allow it for the session), those options are numbered.
+- A question of the agent: type the number of an option, or your own words when it takes them. An empty line skips it.
+- With `--mode plan` the agent changes nothing until you approve its plan: type the number of a decision, or what the plan
+  must change.
+
+Input that is not a terminal is read the same way: the line after a prompt answers what that prompt's turn asks.
+
 ## Slash commands
 
 | Command | Purpose |
@@ -24,14 +38,16 @@ applies your approval mode before it changes files or runs commands.
 | `/plan` | Show the current structured plan |
 | `/compact [instructions]` | Replace the older conversation with a summary |
 | `/<skill> [request]` | With `--skills`: start a turn that uses this workspace skill (a built-in command of the same name wins) |
-| `/undo` | Put the workspace's files back as they were before the latest agent turn |
-| `/clear` | Clear active conversation history |
+| `/undo` | Put the workspace's files and the conversation back as they were before the latest agent turn |
+| `/clear` | Start a new conversation; the one before stays stored |
 | `/status` | Show the workspace, mode, model, message count and running background jobs |
 | `/history` | Show the conversation history |
 | `/context` / `/skills` | Inspect loaded workspace context and skills |
 | `/exit` (`/quit`, `/q`) | Exit the coding REPL |
 
-A slash with any other name (`/usr/bin`, `/unknown`) is ordinary text for the model.
+A slash with any other name (`/usr/bin`, `/unknown`) is ordinary text for the model. A command that takes nothing
+refuses words after it and says how it is used. `/help`, `/clear`, `/model`, `/history` and `/exit` belong to the
+terminal; the others are the same in every client of a session.
 
 ## Session compaction
 
@@ -45,13 +61,13 @@ every SDK.
 
 ## Ctrl-C and failed turns
 
-- Ctrl-C while a turn runs cancels that turn: the command it was waiting for is stopped, a tool call left without a
-  result is removed from the conversation, and the prompt returns. `/undo` still restores the files the turn changed.
+- Ctrl-C while a turn runs cancels that turn: the command it was waiting for is stopped, a question it asked is
+  withdrawn, and the prompt returns. `/undo` still restores the files the turn changed.
   Pressing it again while the turn is still winding down, or while `/undo` runs, does nothing more.
 - Ctrl-C at the prompt ends the session with exit status 130, cleaning up as `/exit` does.
 - A turn that fails (the provider refused the request, a tool failed fatally) prints `ish code: the turn failed: ...`
-  and the session goes on with the conversation as it was before that turn. The files the turn changed stay
-  changed, and the message says that `/undo` puts them back.
+  and the session goes on. The conversation keeps what the turn did, the files it changed stay changed, and the
+  message says that `/undo` takes the turn back.
 
 ## Undo checkpoints
 
@@ -88,4 +104,5 @@ What `/undo` does not cover:
 - Commits, branch changes and stashes the turn made.
 - Submodules and nested repositories.
 - A workspace that is not in a Git repository: no checkpoint is taken.
+- A turn from before `--resume`: the checkpoint ends with the terminal session that took it.
 - Your own edits to recorded files after the checkpoint: `/undo` reverts those too.

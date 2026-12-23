@@ -30,10 +30,11 @@
 //! ([`SessionStore::history_head`]).
 
 use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreError};
+use super::{ui_store_error, Session};
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
-use ish_data_plane::events::{kind, limits, payload, CoreEvent, SessionForked};
+use ish_data_plane::events::{kind, limits, payload, CoreEvent, SessionForked, UiError};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -309,6 +310,27 @@ pub(super) fn sweep_unfinished(store: &Arc<SessionStore>) {
         .spawn(work);
 }
 
+impl Session {
+    /// The conversation as it was before the last turn that asked the model.
+    pub(super) fn back_before_turn(&self) -> Result<(), UiError> {
+        let Some(mark) = self.state.lock().before_turn.clone() else {
+            return Ok(());
+        };
+        let history = {
+            let conn = self.host.store.conn.lock();
+            SessionStore::history_head(&conn, &self.id, mark.epoch, mark.messages)
+        };
+        let history = history.map_err(ui_store_error)?;
+        self.commit(|state, _| {
+            state.rewrite_history(Vec::new());
+            state.cut_to(history);
+            state.before_turn = None;
+            Ok(())
+        })
+        .map(drop)
+    }
+}
+
 impl SessionStore {
     /// Copy a session under a new id, whole or up to a checkpoint (see the module's description), in
     /// one transaction: the copy is there complete, or not at all. No host owns it yet.
@@ -469,6 +491,7 @@ impl SessionStore {
             }
         };
         state.prompt_mark = None;
+        state.before_turn = None;
         state.history_epoch = 0;
         // What waits was written for the other session, which also keeps what it cost and the
         // copies of changed files.
