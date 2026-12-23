@@ -935,6 +935,8 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         }
         // Offered: refused when nobody let it out, or without a reason.
         now.set(workspace, vec![], vec![], true);
+        // (what the loop let out stays while the limits are the same, so it is taken back first)
+        now.turn_ended();
         let (offered, result) = call(&sandbox, ask("needed")).await;
         assert!(offered && result.unwrap_err().contains("nobody allowed"));
         now.let_out(vec!["call".into()], "true");
