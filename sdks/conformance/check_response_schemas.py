@@ -13,7 +13,7 @@ that is not an ``operation<TAB>envelope`` row fails the check (Rust writes each 
 ``--require-all`` additionally fails when some operation produced no successful response in the trace.
 
 An operation whose contract is that it never succeeds names the codes it fails with (``always_fails``) and has the response
-schema ``{"not": {}}``, which accepts nothing. For it any success fails the check, and ``--require-all`` requires that the codes
+schema ``{"not": {}}`` (beside its ``$schema``), which accepts nothing. For it any success fails the check, and ``--require-all`` requires that the codes
 of its failures are exactly the declared ones: a code never seen and a code not declared both fail.
 The validator is a small stdlib implementation of the JSON Schema subset the catalog uses.
 """
@@ -163,7 +163,8 @@ def marker_problems(catalog: dict, known_codes: Iterable[str]) -> list[str]:
     known = set(known_codes)
     problems = []
     for op, entry in sorted(catalog.items()):
-        marked, unsatisfiable = "always_fails" in entry, entry["response_schema"] == UNSATISFIABLE
+        marked = "always_fails" in entry
+        unsatisfiable = {key: value for key, value in entry["response_schema"].items() if key != "$schema"} == UNSATISFIABLE
         if marked != unsatisfiable:
             problems.append(f"{op}: always_fails and the response schema {json.dumps(UNSATISFIABLE)} belong together")
         codes = entry.get("always_fails", [])

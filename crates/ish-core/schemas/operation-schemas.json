@@ -41108,6 +41108,7 @@
         "additionalProperties": false
       },
       "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "not": {}
       },
       "required_order": [
