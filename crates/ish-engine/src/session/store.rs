@@ -113,10 +113,12 @@ pub struct SessionState {
     /// (`ui_queue`); the state holds why they are held.
     #[serde(default, rename = "queue_held", with = "super::queue::held")]
     pub queue: super::queue::QueueState,
-    /// What `history` takes of the context window (`context`), and what the session has cost
-    /// (`cost`).
-    #[serde(flatten)]
-    pub meter: crate::session::meter::Meter,
+    /// What `history` takes of the context window.
+    #[serde(default)]
+    pub context: super::meter::ContextUse,
+    /// What the session has cost.
+    #[serde(default)]
+    pub cost: super::meter::Cost,
     #[serde(default)]
     pub jobs: Vec<JobRecord>,
     #[serde(default)]
@@ -159,6 +161,10 @@ pub struct ClientSet {
     pub mcp_servers: bool,
     #[serde(default)]
     pub cwd: bool,
+    #[serde(default)]
+    pub folders: bool,
+    #[serde(default)]
+    pub sandbox: bool,
 }
 
 impl ClientSet {
@@ -167,7 +173,7 @@ impl ClientSet {
     fn unrecorded() -> Self {
         Self {
             mcp_servers: true,
-            cwd: false,
+            ..Self::default()
         }
     }
 }
@@ -217,7 +223,8 @@ impl Default for SessionState {
             history_epoch: 0,
             undone: Vec::new(),
             queue: super::queue::QueueState::default(),
-            meter: crate::session::meter::Meter::default(),
+            context: Default::default(),
+            cost: Default::default(),
             jobs: Vec::new(),
             title: None,
             title_source: None,
@@ -574,6 +581,22 @@ fn remove_rows(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+impl SessionState {
+    pub(crate) fn meter(&self) -> super::meter::Meter {
+        super::meter::Meter {
+            used: self.context.used,
+            window: self.context.size,
+            cost: self.cost,
+        }
+    }
+
+    pub(crate) fn set_meter(&mut self, meter: super::meter::Meter) {
+        self.context.used = meter.used;
+        self.context.size = meter.window;
+        self.cost = meter.cost;
+    }
+}
+
 /// The state as its row holds it, with the length of the conversation that is stored beside it.
 fn saved_json(state: &SessionState) -> serde_json::Result<String> {
     let mut saved = serde_json::to_value(state)?;
@@ -788,6 +811,7 @@ impl SessionStore {
                     return Ok(false);
                 }
                 write_history(&tx, id, state)?;
+                super::queue::write_rows(&tx, id, &state.queue)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {
@@ -1114,7 +1138,7 @@ impl SessionStore {
         // What waits was written for the other session.
         state.queue = Default::default();
         // The copy takes as much of the window, and has cost nothing yet.
-        state.meter.cost = Default::default();
+        state.cost = Default::default();
         let state_json = saved_json(&state)?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",

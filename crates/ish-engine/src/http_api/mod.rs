@@ -10,9 +10,11 @@
 //! [`guard_request`] is the browser guard a listener runs on each request head before reading the
 //! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
-use crate::session::{AddressGuard, ClientOrigin, Session, SessionHost, SessionState};
+use crate::session::{AddressGuard, ClientOrigin, LoadOptions, Session, SessionHost, SessionState};
 use crate::sse::SseStream;
-use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, UiError};
+use ish_data_plane::events::{
+    ContentPart, McpServerSpec, SandboxMode, SessionOptions, SettingsChange, UiError,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -24,10 +26,22 @@ use tokio_util::sync::CancellationToken;
 mod guard;
 #[cfg(test)]
 mod limits_tests;
+mod routes;
 #[cfg(test)]
 mod tests;
 
 pub use guard::{guard_request, GuardRefusal};
+use routes::Found;
+
+/// The start options a create and a load take beside the others.
+const SETTINGS: [&str; 6] = [
+    "interactive",
+    "answer_timeout_seconds",
+    "commands",
+    "settings_files",
+    "additional_folders",
+    "sandbox",
+];
 
 /// A parsed HTTP request.
 #[derive(Debug, Clone, Default)]
@@ -81,9 +95,6 @@ pub struct ApiPolicy {
     /// ish-server: session options may carry `agent` (model, provider, workspace tools).
     /// `serve_http`: the member is rejected with `invalid_request`.
     pub allow_agent_options: bool,
-    /// ish-server only: `GET /api/sessions`, `GET /api/sessions/{id}`,
-    /// `POST /api/sessions/{id}/fork`, on the same store.
-    pub legacy_session_routes: bool,
 }
 
 /// How long a request waits for the name of a client's MCP server to be looked up.
@@ -121,8 +132,15 @@ pub struct ClientLimits {
     /// Session options and loads may name HTTP MCP servers whose URL is, or resolves to, an
     /// address that is not public (loopback, private, link-local, ...). Refused with 403 otherwise.
     pub allow_private_mcp_servers: bool,
-    /// Session options may set `cwd`. Refused with 403 otherwise.
+    /// Session options may set `cwd`, and a session may be given additional folders. Refused with
+    /// 403 otherwise.
     pub allow_cwd: bool,
+    /// Clients may change which folders are trusted: the settings of a trusted folder can name
+    /// programs that then run, so the option that allows it is `allow_stdio_mcp_servers`.
+    pub allow_trust: bool,
+    /// Clients may turn a session's sandbox off and let a command run outside it. Refused with 403
+    /// otherwise.
+    pub allow_unconfined: bool,
 }
 
 impl ClientLimits {
@@ -133,6 +151,7 @@ impl ClientLimits {
             allow_stdio_mcp_servers: false,
             allow_private_mcp_servers: false,
             allow_cwd: false,
+            allow_trust: false,
             ..Self::default()
         }
     }
@@ -146,6 +165,8 @@ impl Default for ClientLimits {
             allow_stdio_mcp_servers: true,
             allow_private_mcp_servers: true,
             allow_cwd: true,
+            allow_trust: true,
+            allow_unconfined: false,
         }
     }
 }
@@ -209,14 +230,19 @@ struct ClientAsk<'a> {
     servers_field: &'a str,
     cwd: Option<&'a str>,
     cwd_field: &'a str,
+    folders: Option<&'a [String]>,
+    sandbox: Option<SandboxMode>,
+    /// What stands before the names of the other members: `options.` in a create.
+    under: &'a str,
     /// The members are a stored session's, not this request's.
     stored: bool,
 }
 
 /// A server's rule on what its clients may ask for: at most [`MAX_SESSION_MCP_SERVERS`] MCP
 /// servers (400), no stdio MCP server (a command on the host), no HTTP MCP server at an address
-/// `guard` refuses, no working directory (403). `Some(reply)`: the refusal (`invalid_request`),
-/// naming the member (`field`) and, for a 403, the server option that would allow it.
+/// `guard` refuses, no working directory or additional folder, no sandbox turned off (403).
+/// `Some(reply)`: the refusal, naming the member (`field`) and, for a 403 (`forbidden`), the server
+/// option that would allow it.
 async fn refuse_client_options(
     limits: ClientLimits,
     guard: Option<AddressGuard>,
@@ -228,14 +254,15 @@ async fn refuse_client_options(
         ""
     };
     let forbidden = |field: &str, why: String, option: &str| {
-        Some(json_reply(
-            403,
-            bad(format!(
-                "{whose}'{field}' is refused: {why}; the host of this server allows it with the \
-                 server option {option}"
-            ))
-            .with_details(json!({ "field": field, "option": option, "stored": asked.stored }))
-            .to_body(),
+        Some(error_reply(
+            UiError::forbidden(
+                option,
+                format!(
+                    "{whose}'{field}' is refused: {why}; the host of this server allows it with \
+                     the server option {option}"
+                ),
+            )
+            .with_details(json!({ "field": field, "option": option, "stored": asked.stored })),
         ))
     };
     if asked.servers.len() > MAX_SESSION_MCP_SERVERS {
@@ -312,6 +339,20 @@ async fn refuse_client_options(
             "allow_session_cwd",
         );
     }
+    if !limits.allow_cwd && asked.folders.is_some_and(|folders| !folders.is_empty()) {
+        return forbidden(
+            &format!("{}additional_folders", asked.under),
+            "the clients of this server do not add folders to a session".into(),
+            "allow_session_cwd",
+        );
+    }
+    if !limits.allow_unconfined && asked.sandbox == Some(SandboxMode::Off) {
+        return forbidden(
+            &format!("{}sandbox", asked.under),
+            "the clients of this server do not turn the sandbox off".into(),
+            "allow_unconfined",
+        );
+    }
     None
 }
 
@@ -373,21 +414,34 @@ fn percent_decode(text: &str, plus_is_space: bool) -> Result<String, UiError> {
     String::from_utf8(out).map_err(|_| bad("percent-encoding is not valid UTF-8"))
 }
 
-fn query_param(query: Option<&str>, name: &str) -> Result<Option<String>, UiError> {
-    let Some(query) = query else { return Ok(None) };
-    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        if percent_decode(key, true)? == name {
-            return Ok(Some(percent_decode(value, true)?));
-        }
-    }
-    Ok(None)
+/// The names and values of a query, decoded.
+fn query_pairs(query: Option<&str>) -> Result<Vec<(String, String)>, UiError> {
+    let pairs = query.unwrap_or_default().split('&');
+    pairs
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            Ok((percent_decode(name, true)?, percent_decode(value, true)?))
+        })
+        .collect()
 }
 
-/// A JSON object body with only `allowed` members. An empty body is `{}` when `optional`.
+fn query_param(query: Option<&str>, name: &str) -> Result<Option<String>, UiError> {
+    let mut pairs = query_pairs(query)?.into_iter();
+    Ok(pairs
+        .find(|(given, _)| given == name)
+        .map(|(_, value)| value))
+}
+
+/// Whether the query of a `DELETE /api/sessions/{id}` asks to delete the stored session.
+pub fn deletes_stored(query: Option<&str>) -> bool {
+    matches!(query_param(query, "stored"), Ok(Some(value)) if value == "true")
+}
+
+/// A JSON object body with only `allowed` members (`None`: the operation checks them). An empty body is `{}` when `optional`.
 fn object_body(
     request: &ApiRequest,
-    allowed: &[&str],
+    allowed: Option<&[&str]>,
     optional: bool,
 ) -> Result<Map<String, Value>, UiError> {
     if request.body.iter().all(u8::is_ascii_whitespace) {
@@ -402,8 +456,10 @@ fn object_body(
     let Value::Object(map) = value else {
         return Err(bad("request body must be a JSON object"));
     };
-    if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
-        return Err(bad(format!("unknown member '{unknown}'")));
+    if let Some(allowed) = allowed {
+        if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
+            return Err(bad(format!("unknown member '{unknown}'")));
+        }
     }
     Ok(map)
 }
@@ -444,6 +500,20 @@ fn route_segments(rest: &str) -> Result<Option<Vec<String>>, UiError> {
         }
     }
     Ok(Some(segments))
+}
+
+/// Whether `request` has one of these methods and paths (`/api/sessions/{id}/<name>`).
+fn is_one_of(request: &ApiRequest, routes: &[(&str, &str)]) -> bool {
+    let Some(rest) = request.path.strip_prefix("/api/sessions") else {
+        return false;
+    };
+    let Ok(Some(segments)) = route_segments(rest) else {
+        return false;
+    };
+    match segments.as_slice() {
+        [_, name] => routes.contains(&(request.method.as_str(), name)),
+        _ => false,
+    }
 }
 
 impl SessionApi {
@@ -497,11 +567,15 @@ impl SessionApi {
                         &[]
                     };
                     let cwd = state.cwd.as_deref().filter(|_| state.client_set.cwd);
+                    let folders = state.client_set.folders.then_some(&state.folders[..]);
                     let asked = ClientAsk {
                         servers,
                         servers_field: "mcp_servers",
                         cwd,
                         cwd_field: "cwd",
+                        folders,
+                        sandbox: state.sandbox.filter(|_| state.client_set.sandbox),
+                        under: "",
                         stored: true,
                     };
                     match refuse_client_options(limits, guard, asked).await {
@@ -677,17 +751,12 @@ impl SessionApi {
     /// with the same path decoding as routing, so a listener can reserve a stream slot before the
     /// request runs, whatever spelling of the path reached it.
     pub fn opens_stream(&self, request: &ApiRequest) -> bool {
-        let Some(rest) = request.path.strip_prefix("/api/sessions") else {
-            return false;
-        };
-        let Ok(Some(segments)) = route_segments(rest) else {
-            return false;
-        };
-        let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
-        matches!(
-            (parts.as_slice(), request.method.as_str()),
-            ([_, "events"], "GET") | ([_, "prompt"], "POST")
-        )
+        is_one_of(request, &[("GET", "events"), ("POST", "prompt")])
+    }
+
+    /// Whether `request` queues a message (`POST …/queue`), decided the same way.
+    pub fn enqueues(&self, request: &ApiRequest) -> bool {
+        is_one_of(request, &[("POST", "queue")])
     }
 
     async fn route(&self, request: &ApiRequest, rest: &str) -> Result<ApiReply, UiError> {
@@ -695,7 +764,6 @@ impl SessionApi {
             return Ok(not_found_route(format!("no route {}", request.path)));
         };
         let method = request.method.as_str();
-        let legacy = self.policy.legacy_session_routes;
         let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
         // a request that names a live session is client activity (idle expiry)
         if let Some(Ok(session)) = parts.first().map(|id| self.host.session(id)) {
@@ -703,12 +771,13 @@ impl SessionApi {
         }
         match (parts.as_slice(), method) {
             ([], "POST") => self.create(request).await,
-            ([], "GET") if legacy => self.list(),
+            ([], "GET") => self.list(request).await,
             ([], _) => Ok(wrong_method(method, &request.path)),
 
-            ([id], "DELETE") => self.close(id).await,
-            ([id], "GET") if legacy => self.show(id),
-            ([_], _) => Ok(wrong_method(method, &request.path)),
+            ([id], "DELETE") => self.close(id, request).await,
+            // no session has this id: ids are UUIDs
+            (["search"], "POST") => self.search(request).await,
+            (["search"], _) => Ok(wrong_method(method, &request.path)),
 
             ([id, "prompt"], "POST") => self.prompt(id, request).await,
             ([id, "load"], "POST") => self.load(id, request).await,
@@ -724,39 +793,28 @@ impl SessionApi {
                 Ok(ok(json!({ "options": options })))
             }
             ([id, "config"], "PATCH") => self.set_config(id, request),
-            ([id, "jobs"], "GET") => {
-                let jobs = self.host.session(id)?.jobs();
-                Ok(ok(json!({ "jobs": jobs })))
-            }
-            ([id, "jobs", job_id], "DELETE") => {
-                let end = self.host.session(id)?.end_job(job_id).await?;
-                Ok(ok(json!({
-                    "job_id": end.job_id,
-                    "exit_code": end.exit_code,
-                    "signal": end.signal,
-                })))
-            }
-            ([id, "fork"], "POST") if legacy => {
-                let new_id = self.host.fork_session(id)?;
-                Ok(ok(json!({ "session_id": new_id })))
-            }
-
-            ([_, "prompt" | "load" | "cancel" | "mode" | "config" | "jobs"], _)
-            | ([_, "events"], _)
-            | ([_, "permissions", _], _)
-            | ([_, "jobs", _], _) => Ok(wrong_method(method, &request.path)),
-            ([_, "fork"], _) if legacy => Ok(wrong_method(method, &request.path)),
-            _ => Ok(not_found_route(format!("no route {}", request.path))),
+            ([_, "prompt" | "load" | "cancel" | "mode" | "config" | "events"], _)
+            | ([_, "permissions", _], _) => Ok(wrong_method(method, &request.path)),
+            ([id, rest @ ..], _) => match routes::find(rest, request)? {
+                Found::Operation(operation, members) => {
+                    self.operation(id, operation, members).await
+                }
+                Found::WrongMethod => Ok(wrong_method(method, &request.path)),
+                Found::None => Ok(not_found_route(format!("no route {}", request.path))),
+            },
         }
     }
 
     async fn create(&self, request: &ApiRequest) -> Result<ApiReply, UiError> {
-        let body = object_body(request, &["options"], true)?;
+        let body = object_body(request, Some(&["options"]), true)?;
         let options = match body.get("options") {
             None | Some(Value::Null) => SessionOptions::default(),
             Some(Value::Object(map)) => {
-                const MEMBERS: [&str; 5] = ["mode", "interactive", "cwd", "mcp_servers", "agent"];
-                if let Some(unknown) = map.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
+                let known = |key: &str| {
+                    matches!(key, "mode" | "cwd" | "mcp_servers" | "agent")
+                        || SETTINGS.contains(&key)
+                };
+                if let Some(unknown) = map.keys().find(|key| !known(key)) {
                     return Err(bad(format!("unknown session option '{unknown}'")));
                 }
                 if !self.policy.allow_agent_options
@@ -777,6 +835,9 @@ impl SessionApi {
             servers_field: "options.mcp_servers",
             cwd: options.cwd.as_deref(),
             cwd_field: "options.cwd",
+            folders: options.settings.additional_folders.as_deref(),
+            sandbox: options.settings.sandbox,
+            under: "options.",
             stored: false,
         };
         if let Some(refused) = refuse_client_options(self.limits, self.mcp_guard(), asked).await {
@@ -802,7 +863,7 @@ impl SessionApi {
 
     async fn prompt(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let session = self.host.session(id)?;
-        let body = object_body(request, &["text", "parts"], false)?;
+        let body = object_body(request, Some(&["text", "parts"]), false)?;
         let parts: Vec<ContentPart> = match (body.get("text"), body.get("parts")) {
             (Some(Value::String(text)), None) => vec![ContentPart::Text { text: text.clone() }],
             (None, Some(parts)) => serde_json::from_value(parts.clone())
@@ -816,13 +877,22 @@ impl SessionApi {
     }
 
     async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
-        let body = object_body(request, &["mcp_servers"], true)?;
+        let mut body = object_body(request, None, true)?;
         let servers = mcp_servers_member(&body)?;
+        body.remove("mcp_servers");
+        if let Some(unknown) = body.keys().find(|key| !SETTINGS.contains(&key.as_str())) {
+            return Err(bad(format!("unknown member '{unknown}'")));
+        }
+        let settings: SettingsChange = serde_json::from_value(Value::Object(body))
+            .map_err(|error| bad(format!("invalid session options: {error}")))?;
         let asked = ClientAsk {
             servers: servers.as_deref().unwrap_or_default(),
             servers_field: "mcp_servers",
             cwd: None,
             cwd_field: "cwd",
+            folders: settings.additional_folders.as_deref(),
+            sandbox: settings.sandbox,
+            under: "",
             stored: false,
         };
         if let Some(refused) = refuse_client_options(self.limits, self.mcp_guard(), asked).await {
@@ -854,7 +924,12 @@ impl SessionApi {
                 reservation.release();
             }
         };
-        let loaded = match self.host.load_session_for_client(id, servers, origin).await {
+        let options = LoadOptions {
+            cwd: None,
+            mcp_servers: servers,
+            settings,
+        };
+        let loaded = match self.host.load_session_for_client(id, options, origin).await {
             Ok(loaded) => loaded,
             Err(error) => {
                 release();
@@ -909,22 +984,9 @@ impl SessionApi {
         }
     }
 
-    fn permission(
-        &self,
-        id: &str,
-        request_id: &str,
-        request: &ApiRequest,
-    ) -> Result<ApiReply, UiError> {
-        let session = self.host.session(id)?;
-        let body = object_body(request, &["option_id"], false)?;
-        let option_id = string_member(&body, "option_id")?;
-        session.answer_permission(request_id, &option_id)?;
-        Ok(ok(json!({})))
-    }
-
     fn set_mode(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let session = self.host.session(id)?;
-        let body = object_body(request, &["mode"], false)?;
+        let body = object_body(request, Some(&["mode"]), false)?;
         let mode = string_member(&body, "mode")?;
         session.set_mode(&mode)?;
         Ok(ok(json!({ "mode": session.mode().as_str() })))
@@ -932,7 +994,7 @@ impl SessionApi {
 
     fn set_config(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let session = self.host.session(id)?;
-        let body = object_body(request, &["key", "value"], false)?;
+        let body = object_body(request, Some(&["key", "value"]), false)?;
         let key = string_member(&body, "key")?;
         let value = body
             .get("value")
@@ -942,26 +1004,14 @@ impl SessionApi {
         Ok(ok(json!({ "option": option })))
     }
 
-    async fn close(&self, id: &str) -> Result<ApiReply, UiError> {
-        self.host.close_session(id).await?;
+    /// `DELETE …/{id}` closes the session, which stays stored; with `?stored=true` it is deleted.
+    async fn close(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
+        let query = request.query.as_deref();
+        match query_param(query, "stored")?.as_deref() {
+            _ if deletes_stored(query) => self.host.delete_session(id).await?,
+            None | Some("false") => self.host.close_session(id).await?,
+            Some(_) => return Err(bad("'stored' must be true or false")),
+        }
         Ok(ok(json!({})))
-    }
-
-    fn list(&self) -> Result<ApiReply, UiError> {
-        let sessions = self.host.list_sessions()?;
-        Ok(ok(json!({ "sessions": sessions })))
-    }
-
-    fn show(&self, id: &str) -> Result<ApiReply, UiError> {
-        let summary = self.host.summary(id)?;
-        // The reply is one JSON document; it is filled a part of the history at a time, so the
-        // log is not held a second time beside it.
-        let mut events = Vec::new();
-        self.host.each_history_page(id, |page| {
-            events.extend(page.into_iter().map(|event| json!(event)));
-        })?;
-        let mut body = serde_json::to_value(&summary).unwrap_or(Value::Null);
-        body["events"] = Value::Array(events);
-        Ok(ok(body))
     }
 }

@@ -786,13 +786,13 @@ async fn a_fork_starts_with_no_messages_and_no_cost_of_its_own() {
     assert!(store.fork(session.id(), "copy").unwrap());
     let from = store.load_state(session.id()).unwrap().unwrap();
     assert_eq!(from.queue.messages().len(), 1);
-    assert_eq!(from.meter.used, Some(15));
-    assert!(from.meter.cost.known_usd > 0.0);
+    assert_eq!(from.meter().used, Some(15));
+    assert!(from.meter().cost.known_usd > 0.0);
     // Its log has the copied `usage` events; the cost is a number of its own, not their sum.
     let copy = store.load_state("copy").unwrap().unwrap();
     assert!(copy.queue.messages().is_empty() && copy.queue.held().is_none());
-    assert_eq!(copy.meter.used, Some(15), "the same conversation");
-    assert_eq!(copy.meter.cost_usd(), Some(0.0));
+    assert_eq!(copy.meter().used, Some(15), "the same conversation");
+    assert_eq!(copy.meter().cost_usd(), Some(0.0));
 }
 
 // ----- 6: a turn that is built again -----
@@ -862,6 +862,7 @@ async fn a_permission_nobody_gives_in_time_refuses_the_call_and_the_turn_goes_on
     *world.factory.answer_limit.lock() = Some(Duration::from_secs(1));
     let session = world.session().await;
     session.set_mode("ask").unwrap();
+    session.state.lock().options.interactive = true;
     prompt(&session, "go").await;
     let events = world.events(&session);
     let find = |kind: &str| &events.iter().find(|e| e.kind == kind).unwrap().payload;
@@ -880,6 +881,7 @@ async fn permission_requests_are_in_the_one_registry_and_a_question_takes_no_opt
     let world = World::new(&model, RunnerConfig::default());
     let session = world.session().await;
     session.set_mode("ask").unwrap();
+    session.state.lock().options.interactive = true;
     let mut turn = session.prompt(text("go")).await.unwrap();
     let request = loop {
         let event = turn.next().await.unwrap();
@@ -949,8 +951,10 @@ async fn the_stored_conversation_and_queue_hold_no_secret() {
     let history = read("SELECT message_json FROM ui_history");
     assert!(history.contains("find ") && history.contains("looking for "));
     assert!(!history.contains(SECRET), "{history}");
+    let queue = read("SELECT parts_json FROM ui_queue");
+    assert!(queue.contains(" now") && !queue.contains(SECRET), "{queue}");
     let state = read("SELECT state_json FROM ui_sessions");
-    assert!(state.contains(" now") && !state.contains(SECRET), "{state}");
+    assert!(!state.contains(SECRET), "{state}");
 }
 
 /// An answer is not masked anywhere else; when the run goes on after it, the model reads what the

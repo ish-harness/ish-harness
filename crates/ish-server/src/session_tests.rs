@@ -279,7 +279,6 @@ fn engine_api(root: &Path) -> SessionApi {
         host,
         ApiPolicy {
             allow_agent_options: true,
-            legacy_session_routes: true,
         },
         ish_engine::http_api::ClientLimits::default(),
     )
@@ -458,7 +457,7 @@ async fn ask_mode_permission_answers_allow_once_and_reject_once() {
     let env = Env::new();
     for (option, status) in [("allow_once", "completed"), ("reject_once", "failed")] {
         let id = env
-            .create(json!({"mode": "ask", "agent": fixture_agent()}))
+            .create(json!({"mode": "ask", "interactive": true, "agent": fixture_agent()}))
             .await;
         let mut stream = env.prompt(&id, "go").await;
         let mut events = stream.until("permission_requested").await;
@@ -709,7 +708,7 @@ async fn every_route_under_an_unknown_session_is_404_session_not_found() {
 }
 
 #[tokio::test]
-async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matching() {
+async fn sessions_are_listed_shown_and_forked_with_exact_matching() {
     let env = Env::new();
     let id = env.create(json!({"agent": fixture_agent()})).await;
     env.prompt(&id, "go").await.drain().await;
@@ -718,23 +717,13 @@ async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matchi
     assert_eq!(status, 200);
     let row = &body["sessions"][0];
     assert_eq!(row["session_id"], id.as_str());
-    for key in [
-        "created_ms",
-        "updated_ms",
-        "title",
-        "last_sequence",
-        "closed_reason",
-    ] {
+    for key in ["created_at", "updated_at", "title", "last_sequence"] {
         assert!(row.get(key).is_some(), "{key}: {row}");
     }
     let (status, body) = env.json("GET", &format!("/api/sessions/{id}"), None).await;
     assert_eq!(status, 200);
     assert_eq!(body["session_id"], id.as_str());
-    assert!(body["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|e| e["kind"] == "turn_start"));
+    assert_eq!(body["turn_running"], false);
     let (status, body) = env
         .json("POST", &format!("/api/sessions/{id}/fork"), None)
         .await;
@@ -787,7 +776,6 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         env.state.sessions.host().clone(),
         ApiPolicy {
             allow_agent_options: false,
-            legacy_session_routes: false,
         },
         ish_engine::http_api::ClientLimits::default(),
     );
@@ -1207,7 +1195,7 @@ async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operato
         )
         .await;
     assert_eq!(status, 403, "{body}");
-    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body["code"], "forbidden");
     assert_eq!(
         body["details"]["option"], "allow_private_mcp_servers",
         "{body}"
@@ -1606,4 +1594,12 @@ async fn the_server_holds_its_session_limit_and_closes_its_sessions_when_it_shut
     );
     drop(store);
     remove_test_root(&root);
+}
+
+#[test]
+fn a_request_to_the_user_stays_open_for_a_day() {
+    use ish_engine::session::SessionFactory as _;
+    let (_, factory) = crate::sessions::in_memory_api();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    assert_eq!(factory.longest_answer_wait(), Some(day));
 }

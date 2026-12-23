@@ -222,6 +222,10 @@ pub trait SessionFactory: Send + Sync {
     fn admit(&self, _agent: Option<&Value>, _mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
         Ok(())
     }
+    /// The same policy on a folder that is added to a session's working directory.
+    fn admit_folder(&self, _path: &str) -> Result<(), UiError> {
+        Ok(())
+    }
 }
 
 /// The ACP client's file and terminal capabilities, used when it advertised them in `initialize`.
@@ -746,6 +750,8 @@ impl SessionHost {
             client_set: ClientSet {
                 mcp_servers: origin.is_some() && !options.mcp_servers.is_empty(),
                 cwd: origin.is_some() && options.cwd.is_some(),
+                folders: origin.is_some() && options.settings.additional_folders.is_some(),
+                sandbox: origin.is_some() && options.settings.sandbox.is_some(),
             },
             ..SessionState::default()
         };
@@ -871,18 +877,28 @@ impl SessionHost {
                 )));
             }
         }
+        for folder in change.additional_folders.iter().flatten() {
+            self.factory.admit_folder(folder)?;
+        }
         change.apply(settings);
         Ok(())
     }
 
     /// Put the start options a load names into `state`.
-    fn apply_load(&self, state: &mut SessionState, change: &SettingsChange) -> Result<(), UiError> {
+    fn apply_load(
+        &self,
+        state: &mut SessionState,
+        change: &SettingsChange,
+        from_client: bool,
+    ) -> Result<(), UiError> {
         self.apply_settings(change, &mut state.options)?;
         if let Some(folders) = &change.additional_folders {
             state.folders.clone_from(folders);
+            state.client_set.folders = from_client;
         }
         if let Some(sandbox) = change.sandbox {
             state.sandbox = Some(sandbox);
+            state.client_set.sandbox = from_client;
         }
         Ok(())
     }
@@ -957,7 +973,7 @@ impl SessionHost {
                 });
                 let changed = settings != SettingsChange::default();
                 if changed {
-                    self.apply_load(&mut session.state.lock(), &settings)?;
+                    self.apply_load(&mut session.state.lock(), &settings, origin.is_some())?;
                 }
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
@@ -1005,6 +1021,7 @@ impl SessionHost {
                 asked.mcp_servers = servers.clone();
                 asked.client_set.mcp_servers = !servers.is_empty();
             }
+            self.apply_load(&mut asked, &settings, true)?;
             (origin.admit)(asked).await?;
         }
         // a stored session is checked again: its saved servers and agent options may predate the
@@ -1023,7 +1040,7 @@ impl SessionHost {
             state.client_set.cwd = false;
             state.cwd = cwd;
         }
-        self.apply_load(&mut state, &settings)?;
+        self.apply_load(&mut state, &settings, origin.is_some())?;
         self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on.
         state.queue.hold(queue::HoldReason::Reloaded);
@@ -1499,7 +1516,7 @@ impl Session {
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
         let mcp_outputs = Arc::new(ish_caps::mcp::McpOutputStore::for_session(&id));
-        let meter = meter::SessionMeter::new(state.meter);
+        let meter = meter::SessionMeter::new(state.meter());
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
         Arc::new_cyclic(|weak: &Weak<Self>| Self {
@@ -2062,6 +2079,12 @@ impl Session {
             // settled just now by someone else
             Err(_) => Err(UiError::item_not_found(ItemKind::Permission, request_id)),
         }
+    }
+
+    /// Whether the open permission request `id` is about a command outside the sandbox.
+    pub(crate) fn asks_unconfined(&self, id: &str) -> bool {
+        let mut open = self.pauses.pending().into_iter();
+        open.any(|request| request.id == id && !request.payload()["unconfined"].is_null())
     }
 
     /// The ids of the requests (permissions, questions, plans) that wait for an answer.
@@ -2749,7 +2772,11 @@ impl Session {
         // and a close need not wait for any.
         let mut starting = tokio::spawn({
             let (specs, cwd) = (specs.clone(), cwd.clone());
-            async move { mcp::start_all(&specs, cwd.as_deref(), !from_client, guard.as_ref()).await }
+            async move {
+                let start = |spec| mcp::ServerStart::new(spec, cwd.as_deref());
+                let servers: Vec<_> = specs.into_iter().map(start).collect();
+                mcp::start_all(&servers, !from_client, guard.as_ref()).await
+            }
         });
         let give_up = self.starts.lock().clone();
         // A close that begins gives up the start: a server that comes up anyway is stopped.

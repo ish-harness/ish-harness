@@ -587,6 +587,7 @@ mod sandbox_fs;
 mod server_host;
 #[cfg(test)]
 mod session_host_tests;
+mod session_ops;
 mod sessions;
 #[cfg(test)]
 mod sessions_tests;

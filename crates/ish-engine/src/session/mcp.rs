@@ -3,7 +3,7 @@
 //! of that session only and stopped when it closes.
 
 use async_trait::async_trait;
-use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient};
+use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient, StdioServer};
 use ish_caps::mcp::{
     mcp_output_reader_schema, tool_parts_text, AddressGuard, MCP_OUTPUT_READER,
     MCP_OUTPUT_READER_DESCRIPTION,
@@ -500,19 +500,39 @@ pub fn saved_values_missing(
     )))
 }
 
+/// A server to start: its definition, and what only the core says about the start. The rest is not
+/// saved, sent or taken from a client.
+#[derive(Clone)]
+pub struct ServerStart {
+    pub spec: McpServerSpec,
+    /// The folder a `stdio` server starts in.
+    pub cwd: Option<String>,
+    /// The name a `stdio` server is told it was started by (`StdioServer::argv0`).
+    pub argv0: Option<String>,
+}
+
+impl ServerStart {
+    pub fn new(spec: McpServerSpec, cwd: Option<&str>) -> Self {
+        Self {
+            spec,
+            cwd: cwd.map(str::to_string),
+            argv0: None,
+        }
+    }
+}
+
 /// Starts every server at once (a slow or unreachable one does not hold up the others) and
-/// lists each one's tools; the outcomes are in the order of `specs`. `from_host` and `guard`:
+/// lists each one's tools; the outcomes are in the order of `servers`. `from_host` and `guard`:
 /// see [`start_server`].
 pub async fn start_all(
-    specs: &[McpServerSpec],
-    cwd: Option<&str>,
+    servers: &[ServerStart],
     from_host: bool,
     guard: Option<&AddressGuard>,
 ) -> Vec<Result<McpConnection, String>> {
     futures::future::join_all(
-        specs
+        servers
             .iter()
-            .map(|spec| start_server(spec, cwd, from_host, guard)),
+            .map(|server| start_server(server, from_host, guard)),
     )
     .await
 }
@@ -526,11 +546,11 @@ pub async fn start_all(
 /// With a `guard`, an HTTP server is connected to only at the addresses the guard gives for its
 /// host, for every connection of the server's lifetime.
 pub async fn start_server(
-    spec: &McpServerSpec,
-    cwd: Option<&str>,
+    server: &ServerStart,
     from_host: bool,
     guard: Option<&AddressGuard>,
 ) -> Result<McpConnection, String> {
+    let spec = &server.spec;
     // The spec's own limit for every request; without one, 30 s to start the server and list its
     // tools and 300 s for a tool call.
     let timeouts = McpTimeouts::of(spec.timeout)?;
@@ -543,15 +563,13 @@ pub async fn start_server(
                 .iter()
                 .map(|p| (p.name.clone(), p.value.clone()))
                 .collect();
-            NativeMcpClient::start_stdio_with_client_info(
+            let start = StdioServer {
                 command,
-                cwd.map(str::to_string),
-                if env.is_empty() { None } else { Some(env) },
-                timeouts,
-                None,
-                None,
-            )
-            .await?
+                argv0: server.argv0.clone(),
+                cwd: server.cwd.clone(),
+                env: (!env.is_empty()).then_some(env),
+            };
+            NativeMcpClient::start_stdio_server(start, timeouts, None, None).await?
         }
         "sse" => {
             return Err(format!(
@@ -893,7 +911,9 @@ for line in sys.stdin:
     async fn probe(mode: &str) -> Option<(tempfile::TempDir, McpConnection)> {
         let dir = tempfile::tempdir().unwrap();
         let spec = fake_spec(&dir, mode, None)?;
-        let connection = start_server(&spec, None, true, None).await.unwrap();
+        let connection = start_server(&ServerStart::new(spec.clone(), None), true, None)
+            .await
+            .unwrap();
         Some((dir, connection))
     }
 
@@ -910,7 +930,12 @@ for line in sys.stdin:
             name: "second".into(),
             ..first.clone()
         };
-        let outcomes = start_all(&[first, second], None, true, None).await;
+        let outcomes = start_all(
+            &[first, second].map(|spec| ServerStart::new(spec, None)),
+            true,
+            None,
+        )
+        .await;
         let connections: Vec<McpConnection> = outcomes.into_iter().map(Result::unwrap).collect();
         let names: Vec<String> = connections
             .iter()
@@ -941,11 +966,15 @@ for line in sys.stdin:
             name: "second".into(),
             ..first.clone()
         };
-        let connections: Vec<McpConnection> = start_all(&[first, second], None, true, None)
-            .await
-            .into_iter()
-            .map(Result::unwrap)
-            .collect();
+        let connections: Vec<McpConnection> = start_all(
+            &[first, second].map(|spec| ServerStart::new(spec, None)),
+            true,
+            None,
+        )
+        .await
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
         assert!(session_tools(&[], &HashSet::new()).is_empty());
         let taken: HashSet<String> = [MCP_OUTPUT_READER.to_string()].into();
         let tools = session_tools(&connections, &taken);
@@ -1008,7 +1037,9 @@ for line in sys.stdin:
             return;
         };
         assert!(spec.validate().is_ok());
-        let connection = start_server(&spec, None, true, None).await.unwrap();
+        let connection = start_server(&ServerStart::new(spec.clone(), None), true, None)
+            .await
+            .unwrap();
         let tool = connection.tools[0].clone();
         let outcome = tool.call_parts(json!({}), context()).await;
         stop_all(vec![connection]).await;
@@ -1186,7 +1217,6 @@ for line in sys.stdin:
             host.clone(),
             ApiPolicy {
                 allow_agent_options: false,
-                legacy_session_routes: false,
             },
             crate::http_api::ClientLimits::default(),
         );
@@ -2137,7 +2167,7 @@ server.serve_forever()
         assert_sse_refused(&loaded.err().expect("refused").message);
         // Starting the server directly.
         assert_sse_refused(
-            &start_server(&sse_spec(), None, true, None)
+            &start_server(&ServerStart::new(sse_spec(), None), true, None)
                 .await
                 .err()
                 .expect("refused"),

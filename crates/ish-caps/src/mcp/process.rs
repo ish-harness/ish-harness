@@ -12,6 +12,19 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
 
+/// What a stdio MCP server is started with.
+#[derive(Clone, Default)]
+pub struct StdioServer {
+    /// The program and its arguments.
+    pub command: Vec<String>,
+    /// The name the program is told it was started by, where that is not `command[0]`: a program
+    /// started at the target of a link still finds what belongs to the link (`.venv/bin/python`
+    /// its virtual environment).
+    pub argv0: Option<String>,
+    pub cwd: Option<String>,
+    pub env: Option<std::collections::HashMap<String, String>>,
+}
+
 /// The command that starts a stdio MCP server: `command[0]` with the rest as its arguments, in
 /// `cwd`. Its environment is what any child of ish inherits when not isolated
 /// ([`crate::shell::child_environment`], B.0): the allowlist (PATH, HOME, toolchain variables and,
@@ -25,12 +38,19 @@ use tokio::sync::Notify;
 /// than left to the standard library's own search, which would also try relative PATH entries.
 /// A relative program with a folder (`./server`, `bin/server`) is taken relative to `cwd` (ish's
 /// folder when there is none) on every platform, and started by its absolute path.
-pub(crate) fn server_command(
-    command: &[String],
-    cwd: Option<String>,
-    env: Option<std::collections::HashMap<String, String>>,
-) -> tokio::process::Command {
-    server_command_in(&crate::shell::process_environment(), command, cwd, env)
+pub(crate) fn server_command(server: &StdioServer) -> tokio::process::Command {
+    let StdioServer {
+        command, cwd, env, ..
+    } = server;
+    let host = crate::shell::process_environment();
+    #[allow(unused_mut)]
+    let mut started = server_command_in(&host, command, cwd.clone(), env.clone());
+    // Windows finds a program's folder by its own path, and has no link in its place to lose.
+    #[cfg(unix)]
+    if let Some(argv0) = &server.argv0 {
+        started.arg0(argv0);
+    }
+    started
 }
 
 /// [`server_command`] with `host` as the process environment.
@@ -775,6 +795,24 @@ mod windows {
 mod tests {
     use super::{find_program, server_command_in};
 
+    /// A server started at the target of a link is told the link's name.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_is_told_the_name_it_was_given() {
+        let shell = |argv0: Option<&str>| super::StdioServer {
+            command: ["/bin/sh", "-c", "echo $0"].map(String::from).to_vec(),
+            argv0: argv0.map(String::from),
+            ..Default::default()
+        };
+        for (argv0, told) in [
+            (Some("/work/bin/link"), "/work/bin/link"),
+            (None, "/bin/sh"),
+        ] {
+            let output = super::server_command(&shell(argv0)).output().await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), told);
+        }
+    }
+
     /// The process groups scanned during a grace period, with the thread each scan ran on.
     #[cfg(unix)]
     static GROUP_SCANS: std::sync::Mutex<Vec<(i32, std::thread::ThreadId)>> =
@@ -1103,7 +1141,10 @@ mod tests {
     fn a_variable_that_is_not_unicode_does_not_stop_a_server_start() {
         const CHILD: &str = "ISH_TEST_NOT_UNICODE_CHILD";
         if std::env::var_os(CHILD).is_some() {
-            let command = super::server_command(&["server".to_string()], None, None);
+            let command = super::server_command(&super::StdioServer {
+                command: vec!["server".to_string()],
+                ..Default::default()
+            });
             assert!(command
                 .as_std()
                 .get_envs()

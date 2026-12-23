@@ -1593,7 +1593,7 @@ mod tests {
         .await;
         let address = server.address();
         let mut control = Client::connect(address).await;
-        let id = new_session(&mut control, json!({"mode": "ask"})).await;
+        let id = new_session(&mut control, json!({"mode": "ask", "interactive": true})).await;
         let mut first = Client::connect(address).await;
         first
             .open_sse(
@@ -1725,8 +1725,8 @@ mod tests {
         );
         let response = client.call("GET", "/api/sessions", None).await;
         assert_eq!(
-            response.status, 405,
-            "the legacy list route is ish-server only"
+            (response.status, response.body),
+            (200, json!({"sessions": []}))
         );
         let response = client.call("DELETE", "/api/sessions/x/jobs/j", None).await;
         assert_eq!(

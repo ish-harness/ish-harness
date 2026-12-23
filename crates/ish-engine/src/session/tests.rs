@@ -1421,7 +1421,7 @@ async fn a_second_prompt_while_a_turn_runs_is_rejected_and_controls_still_work()
     waiting.await;
     assert_eq!(
         session.prompt(text("x")).await.err().unwrap().code,
-        UiErrorCode::InvalidRequest
+        UiErrorCode::TurnRunning
     );
     session.set_mode("ask").unwrap(); // controls act on a running session
     release.notify_waiters();

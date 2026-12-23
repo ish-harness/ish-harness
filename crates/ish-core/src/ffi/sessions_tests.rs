@@ -284,11 +284,7 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
         "session.answer_permission",
         json!({"handle": handle, "request_id": "perm_1", "option_id": "allow_once"}),
     );
-    assert!(
-        ["unknown_permission_option", "invalid_request"]
-            .contains(&unknown["code"].as_str().unwrap()),
-        "{unknown}"
-    );
+    assert_eq!(unknown["code"], "item_not_found", "{unknown}");
 
     assert_eq!(
         data("session.jobs", json!({"handle": handle}))["jobs"],
@@ -1386,7 +1382,7 @@ fn a_session_http_client_cannot_start_a_process_reach_a_private_mcp_server_or_pi
     for (body, option) in &refusals {
         let (status, answer) = plain_request(port, "POST", "/api/sessions", body);
         assert_eq!(status, 403, "{body}: {answer}");
-        assert_eq!(answer["code"], "invalid_request", "{answer}");
+        assert_eq!(answer["code"], "forbidden", "{answer}");
         assert_eq!(answer["details"]["option"], *option, "{answer}");
         assert!(
             answer["error"].as_str().unwrap().contains(option),
@@ -1478,7 +1474,7 @@ fn closing_a_session_while_its_turn_waits_on_a_permission_gives_the_stream_the_c
     agent["tools"] = json!(tools);
     let handle = data(
         "session.start",
-        json!({"agent": agent, "options": {"mode": "ask"}}),
+        json!({"agent": agent, "options": {"mode": "ask", "interactive": true}}),
     )["handle"]
         .as_str()
         .unwrap()

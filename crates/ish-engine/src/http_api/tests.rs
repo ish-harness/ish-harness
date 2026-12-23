@@ -53,14 +53,12 @@ fn with_header(mut request: ApiRequest, name: &str, value: &str) -> ApiRequest {
 pub(super) fn serve_policy() -> ApiPolicy {
     ApiPolicy {
         allow_agent_options: false,
-        legacy_session_routes: false,
     }
 }
 
 fn server_policy() -> ApiPolicy {
     ApiPolicy {
         allow_agent_options: true,
-        legacy_session_routes: true,
     }
 }
 
@@ -422,8 +420,8 @@ async fn control_errors_carry_their_codes_and_change_nothing() {
             &format!("{base}/permissions/none"),
             Some(json!({"option_id": "allow_once"})),
         ),
-        400,
-        "invalid_request",
+        404,
+        "item_not_found",
     )
     .await;
     // the mapping the table promises for the codes a failed turn carries
@@ -517,7 +515,6 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
 
     // wrong method on a known path: 405
     for (method, path) in [
-        ("GET", "/api/sessions".to_string()),
         ("PUT", "/api/sessions".to_string()),
         ("POST", base.clone()),
         ("GET", format!("{base}/prompt")),
@@ -530,10 +527,12 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
         ("GET", format!("{base}/jobs/j1")),
         ("GET", format!("{base}/permissions/r1")),
         ("GET", format!("{base}/load")),
+        ("GET", format!("{base}/fork")),
+        ("GET", "/api/sessions/search".to_string()),
     ] {
         assert_error(&api, request(method, &path, None), 405, "invalid_request").await;
     }
-    // unknown routes: 404 invalid_request (legacy fork is not a route under this policy)
+    // unknown routes: 404 invalid_request
     for path in [
         format!("{base}/"),
         "/api/sessions/".to_string(),
@@ -541,7 +540,6 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
         format!("{base}/prompt/extra"),
         format!("{base}/jobs/j1/more"),
         format!("{base}//prompt"),
-        format!("{base}/fork"),
         format!("{base}/permissions"),
     ] {
         assert_error(&api, request("POST", &path, None), 404, "invalid_request").await;
@@ -669,32 +667,8 @@ async fn agent_option_is_rejected_by_serve_http_and_accepted_by_ish_server() {
 }
 
 #[tokio::test]
-async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
-    let (plain, _, _) = api_with(vec![], vec![], serve_policy());
-    let id = create(&plain, json!({})).await;
-    assert_error(
-        &plain,
-        request("GET", "/api/sessions", None),
-        405,
-        "invalid_request",
-    )
-    .await;
-    assert_error(
-        &plain,
-        request("GET", &format!("/api/sessions/{id}"), None),
-        405,
-        "invalid_request",
-    )
-    .await;
-    assert_error(
-        &plain,
-        request("POST", &format!("/api/sessions/{id}/fork"), None),
-        404,
-        "invalid_request",
-    )
-    .await;
-
-    let (api, _, _) = api_with(vec![], vec![], server_policy());
+async fn list_info_history_fork_and_delete_answer_on_every_server() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
     let id = create(&api, json!({})).await;
     prompt_frames(&api, &id, "hello").await;
     let (status, body) = json(&api, request("GET", "/api/sessions", None)).await;
@@ -702,14 +676,7 @@ async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
     let sessions = body["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
     let row = &sessions[0];
-    for key in [
-        "session_id",
-        "created_ms",
-        "updated_ms",
-        "title",
-        "last_sequence",
-        "closed_reason",
-    ] {
+    for key in ["cwd", "folders", "title", "created_at", "updated_at"] {
         assert!(row.get(key).is_some(), "{key}: {row}");
     }
     assert_eq!(row["session_id"], id.as_str());
@@ -718,11 +685,13 @@ async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
     let (status, body) = json(&api, request("GET", &format!("/api/sessions/{id}"), None)).await;
     assert_eq!(status, 200);
     assert_eq!(body["session_id"], id.as_str());
-    assert!(body["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|e| e["kind"] == "turn_start"));
+    assert_eq!(body["turn_running"], false);
+    assert_eq!(body.get("events"), None);
+
+    for wrong in ["limit=many", "before=-1"] {
+        let path = format!("/api/sessions/{id}/history?{wrong}");
+        assert_error(&api, request("GET", &path, None), 400, "invalid_request").await;
+    }
 
     let (status, body) = json(
         &api,
@@ -733,13 +702,83 @@ async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
     let forked = body["session_id"].as_str().unwrap().to_string();
     assert_ne!(forked, id);
     assert_eq!(api.host().list_sessions().unwrap().len(), 2);
-    // exact matching: the legacy routes do not catch the new ones
-    let (status, _) = json(
+    let first = json(&api, request("GET", "/api/sessions?limit=1", None))
+        .await
+        .1;
+    assert_eq!(first["sessions"].as_array().unwrap().len(), 1);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let next = format!("/api/sessions?limit=1&cursor={cursor}");
+    let next = json(&api, request("GET", &next, None)).await.1;
+    assert_eq!(next["sessions"].as_array().unwrap().len(), 1);
+    assert_ne!(next["sessions"][0], first["sessions"][0]);
+
+    // a close keeps the stored session, `stored=true` deletes it
+    let path = format!("/api/sessions/{forked}");
+    let deleted = json(
         &api,
-        request("GET", &format!("/api/sessions/{id}/config"), None),
+        request("DELETE", &format!("{path}?stored=true"), None),
     )
     .await;
-    assert_eq!(status, 200);
+    assert_eq!(deleted, (200, json!({})));
+    assert_error(&api, request("GET", &path, None), 404, "session_not_found").await;
+    let path = format!("/api/sessions/{id}");
+    assert_eq!(json(&api, request("DELETE", &path, None)).await.0, 200);
+    assert_eq!(json(&api, request("GET", &path, None)).await.0, 200);
+    let unsure = format!("{path}?stored=yes");
+    assert_error(
+        &api,
+        request("DELETE", &unsure, None),
+        400,
+        "invalid_request",
+    )
+    .await;
+}
+
+/// What the host of a server keeps to itself is refused by name, before the operation runs.
+#[tokio::test]
+async fn trust_folders_and_the_sandbox_need_the_hosts_option() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let api = SessionApi::new(host, serve_policy(), ClientLimits::untrusted_clients());
+    let id = create(&api, json!({})).await;
+    let trust = json!({"path": "/", "decision": "trusted", "content_hash": "x"});
+    let base = format!("/api/sessions/{id}");
+    let folder = Some(json!({"path": "/"}));
+    let refused = |settings: Value| json!({ "options": settings });
+    for (method, path, body, option) in [
+        (
+            "PUT",
+            format!("{base}/trust"),
+            Some(trust),
+            "allow_stdio_mcp_servers",
+        ),
+        (
+            "POST",
+            format!("{base}/folders"),
+            folder,
+            "allow_session_cwd",
+        ),
+        (
+            "POST",
+            "/api/sessions".into(),
+            Some(refused(json!({"additional_folders": ["/"]}))),
+            "allow_session_cwd",
+        ),
+        (
+            "POST",
+            "/api/sessions".into(),
+            Some(refused(json!({"sandbox": "off"}))),
+            "allow_unconfined",
+        ),
+        (
+            "POST",
+            format!("{base}/load"),
+            Some(json!({"sandbox": "off"})),
+            "allow_unconfined",
+        ),
+    ] {
+        let body = assert_error(&api, request(method, &path, body), 403, "forbidden").await;
+        assert_eq!(body["details"]["option"], option, "{path}");
+    }
 }
 
 #[tokio::test]
@@ -850,8 +889,8 @@ async fn a_prompt_while_a_turn_runs_and_on_a_closed_session_is_rejected_before_t
             &format!("/api/sessions/{id}/prompt"),
             Some(json!({"text": "again"})),
         ),
-        400,
-        "invalid_request",
+        409,
+        "turn_running",
     )
     .await;
     // controls still work during the turn
@@ -942,7 +981,7 @@ async fn permissions_are_answered_through_the_route_inside_the_open_stream() {
         vec![bash.clone()],
         serve_policy(),
     );
-    let id = create(&api, json!({"mode": "ask"})).await;
+    let id = create(&api, json!({"mode": "ask", "interactive": true})).await;
     let mut stream = sse(
         &api,
         request(
@@ -984,8 +1023,8 @@ async fn permissions_are_answered_through_the_route_inside_the_open_stream() {
     assert_error(
         &api,
         request("POST", &path, Some(json!({"option_id": "allow_once"}))),
-        400,
-        "invalid_request",
+        404,
+        "item_not_found",
     )
     .await;
 }
@@ -1054,7 +1093,7 @@ async fn jobs_are_listed_and_ended_through_the_routes() {
 #[tokio::test]
 async fn two_sessions_in_one_server_are_isolated() {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let a = create(&api, json!({"mode": "ask"})).await;
+    let a = create(&api, json!({"mode": "ask", "interactive": true})).await;
     let b = create(&api, json!({})).await;
     let (fa, fb) = tokio::join!(prompt_frames(&api, &a, "a"), prompt_frames(&api, &b, "b"));
     assert_range(&fa, 1);
@@ -1092,7 +1131,7 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
         vec![bash.clone()],
         serve_policy(),
     );
-    let id = create(&api, json!({"mode": "ask"})).await;
+    let id = create(&api, json!({"mode": "ask", "interactive": true})).await;
     let mut first = sse(
         &api,
         request(
@@ -1339,7 +1378,7 @@ async fn a_client_servers_read_only_hint_does_not_skip_the_permission_question()
     );
     let id = create(
         &api,
-        json!({"mode": "ask", "mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
+        json!({"mode": "ask", "interactive": true, "mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
     )
     .await;
     let mut stream = sse(
@@ -1516,7 +1555,7 @@ async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_lo
         )
         .await;
         assert_eq!(status, 403, "{body}");
-        assert_eq!(body["code"], "invalid_request", "{body}");
+        assert_eq!(body["code"], "forbidden", "{body}");
         assert_eq!(
             body["details"],
             json!({"field": field, "option": option, "stored": true})
@@ -1560,7 +1599,7 @@ async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_lo
 async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the_same_stream() {
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let (api0, _) = restart(&store);
-    let id = create(&api0, json!({"mode": "ask"})).await;
+    let id = create(&api0, json!({"mode": "ask", "interactive": true})).await;
     prompt_frames(&api0, &id, "before the restart").await;
     let stored = api0.host().stored_events(&id, 0).unwrap();
     let last = stored.last().unwrap().sequence;

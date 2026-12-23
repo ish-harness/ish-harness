@@ -232,7 +232,7 @@ async fn untrusted_clients_cannot_name_stdio_or_private_mcp_servers_or_a_cwd() {
         )
         .await;
         assert_eq!(status, 403, "{options}: {body}");
-        assert_eq!(body["code"], "invalid_request", "{body}");
+        assert_eq!(body["code"], "forbidden", "{body}");
         assert_eq!(body["details"]["field"], field, "{body}");
         assert_eq!(body["details"]["option"], option, "{body}");
         let message = body["error"].as_str().unwrap();

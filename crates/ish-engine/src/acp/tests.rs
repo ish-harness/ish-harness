@@ -262,7 +262,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
         .iter()
         .map(|m| m["id"].as_str().unwrap())
         .collect();
-    assert_eq!(modes, ["auto", "ask", "readonly"]);
+    assert_eq!(modes, ["auto", "ask", "readonly", "plan"]);
     let options = result["configOptions"].as_array().unwrap();
     let effort = options.iter().find(|o| o["id"] == "effort").unwrap();
     assert_eq!(
@@ -271,8 +271,8 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
     );
     let verbose = options.iter().find(|o| o["id"] == "verbose").unwrap();
     assert_eq!(
-        (verbose["type"].as_str(), verbose["currentValue"].as_bool()),
-        (Some("boolean"), Some(false))
+        (verbose["type"].as_str(), verbose["currentValue"].as_str()),
+        (Some("select"), Some("off"))
     );
     s.client
         .wait_until("available_commands_update", |_| {
@@ -870,6 +870,7 @@ async fn an_unknown_permission_option_rejects_the_call() {
     let session = host
         .start_session(ish_data_plane::events::SessionOptions {
             mode: Some("ask".into()),
+            settings: crate::session::tests::asking(),
             ..Default::default()
         })
         .await
@@ -960,7 +961,8 @@ async fn set_config_option_with_a_select_and_a_boolean() {
         .find(|o| o["id"] == "verbose")
         .unwrap()
         .clone();
-    assert_eq!(verbose["currentValue"], true);
+    // a client that shows no switch gets a choice of two
+    assert_eq!(verbose["currentValue"], "on");
     // the change is a core event too: between turns it arrives as `_ish/session_event`
     s.client
         .wait_until("config_changed", |_| {
@@ -1311,9 +1313,11 @@ async fn prompt_ended_with(reason: &str) -> Result<Value, Value> {
     tokio::time::timeout(WAIT, entered)
         .await
         .expect("the tool started");
+    let log = s.host.stored_events(&id, 0).unwrap();
+    let start = log.iter().find(|event| event.kind == "turn_start").unwrap();
     session.emit(
         "turn_end",
-        json!({"turn_id": "t", "stop_reason": reason, "message": format!("ended: {reason}")}),
+        json!({"turn_id": start.payload["turn_id"], "stop_reason": reason, "message": format!("ended: {reason}")}),
     );
     let answer = turn.wait().await;
     // clean up the real turn: its own end arrives between prompts, as `_ish/session_event`
@@ -1543,7 +1547,7 @@ async fn an_empty_prompt_and_an_unsupported_block_are_invalid_params_and_a_secon
         .await
         .expect("the tool started");
     let second = s.client.prompt(&id, "again").await.unwrap_err();
-    assert_eq!(error_code(&second), (-32600, "invalid_request".to_string()));
+    assert_eq!(error_code(&second), (-32600, "turn_running".to_string()));
     // controls still work and the first turn is unharmed
     s.client
         .request(
@@ -2977,7 +2981,7 @@ async fn session_close_and_delete_are_advertised_and_answered() {
     let init = s.client.initialize(no_caps()).await;
     assert_eq!(
         init["agentCapabilities"]["sessionCapabilities"],
-        json!({"close": {}, "delete": {}, "list": {}})
+        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}, "title": {}})
     );
     let closed = s.client.new_session(json!([])).await;
     s.client.prompt(&closed, "hi").await.unwrap();

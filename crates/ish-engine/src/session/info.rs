@@ -81,9 +81,9 @@ fn sandbox(state: &SessionState) -> SandboxState {
 
 fn usage(state: &SessionState) -> SessionUsage {
     SessionUsage {
-        session_cost_usd: state.meter.cost_usd(),
-        context_used: state.meter.used,
-        context_window: state.meter.window,
+        session_cost_usd: state.meter().cost_usd(),
+        context_used: state.meter().used,
+        context_window: state.meter().window,
         ..SessionUsage::default()
     }
 }

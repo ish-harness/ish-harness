@@ -874,9 +874,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     // a name only the guard knows: the connection uses the guard's answer, not a lookup of its own
     table.set("pinned.test", Ok(vec![LOOPBACK]));
     let spec = stub.spec("pinned", "pinned.test");
-    let connection = mcp::start_server(&spec, None, true, Some(&guard))
-        .await
-        .expect("connected where the guard said");
+    let connection = mcp::start_server(
+        &mcp::ServerStart::new(spec.clone(), None),
+        true,
+        Some(&guard),
+    )
+    .await
+    .expect("connected where the guard said");
     assert_eq!(connection.tools.len(), 1);
     let asked = table.asked.load(Ordering::SeqCst);
     assert!(asked >= 2, "asked for each connection, {asked} times");
@@ -895,8 +899,7 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     let literal = McpStub::start(OnDelete::Answer).await;
     table.set("127.0.0.1", Err("its address 127.0.0.1 is not public"));
     let error = mcp::start_server(
-        &literal.spec("literal", "127.0.0.1"),
-        None,
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
         true,
         Some(&guard),
     )
@@ -906,9 +909,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     assert!(error.contains("is not public"), "{error}");
     assert!(literal.requests.lock().is_empty());
     // and without a guard the same server is reached
-    let open = mcp::start_server(&literal.spec("literal", "127.0.0.1"), None, true, None)
-        .await
-        .unwrap();
+    let open = mcp::start_server(
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
+        true,
+        None,
+    )
+    .await
+    .unwrap();
     mcp::stop_all(vec![open]).await;
 }
 
@@ -951,7 +958,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Together(arrived.clone(), 3)).await;
         let spec = stub.spec(&format!("s{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -965,7 +976,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Never).await;
         let spec = stub.spec(&format!("n{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();

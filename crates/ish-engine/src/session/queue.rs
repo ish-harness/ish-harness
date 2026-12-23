@@ -165,8 +165,8 @@ impl From<UiError> for QueueError {
     }
 }
 
-fn json(parts: &[ContentPart]) -> Vec<u8> {
-    serde_json::to_vec(parts).expect("content parts are JSON")
+fn json(parts: &[ContentPart]) -> String {
+    serde_json::to_string(parts).expect("content parts are JSON")
 }
 
 fn content_hash(parts: &[ContentPart]) -> String {

@@ -368,7 +368,7 @@ async fn an_approved_plan_is_carried_out_in_the_same_turn_and_nothing_changes_be
 #[tokio::test]
 async fn changes_and_a_rejection_keep_the_session_in_plan_mode() {
     let desk = Desk::new(vec![
-        json!({"decision": "changes", "text": "tests first"}),
+        json!({"decision": "changes_requested", "text": "tests first"}),
         json!({"decision": "rejected", "text": "never mind"}),
     ]);
     let model = ScriptModel::new(vec![

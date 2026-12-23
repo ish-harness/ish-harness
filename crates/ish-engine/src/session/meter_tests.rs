@@ -2,6 +2,7 @@
 
 use crate::models::{AttemptUsage, ModelError};
 use crate::session::meter::{Cost, Meter, SessionMeter};
+use crate::session::SessionState;
 use crate::turn_loop::usage_test_support::{call, dollar_rates, response, Bulk, Script};
 use crate::types::{ChatMessage, CostRateProvenance, MessagePart, ModelResponse};
 use crate::{Agent, CoreRunner, CoreRunnerError, RunnerConfig, ToolBackend};
@@ -461,9 +462,12 @@ async fn a_restart_goes_on_from_what_was_stored() {
         .await
         .unwrap();
     assert_eq!(meter.read().used, Some(770));
-    let stored = serde_json::to_string(&meter.read()).unwrap();
+    let mut state = SessionState::default();
+    state.set_meter(meter.read());
+    let stored = serde_json::to_string(&state).unwrap();
 
-    let meter = SessionMeter::new(serde_json::from_str(&stored).unwrap());
+    let state: SessionState = serde_json::from_str(&stored).unwrap();
+    let meter = SessionMeter::new(state.meter());
     let read = meter.read();
     assert_eq!((read.used, read.window), (Some(770), Some(32_768)));
     assert_eq!(read.cost_usd(), Some(120.0 + 840.0));
@@ -481,6 +485,6 @@ async fn a_restart_goes_on_from_what_was_stored() {
         ..Meter::default()
     };
     assert_eq!(SessionMeter::new(incomplete).read(), incomplete);
-    let empty: Meter = serde_json::from_str("{}").unwrap();
+    let empty = SessionState::default().meter();
     assert_eq!(empty, Meter::default());
 }

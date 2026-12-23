@@ -343,7 +343,7 @@ impl SafePoints for TurnPoints {
                     }
                 }
             }
-            state.meter = session.meter.read();
+            state.set_meter(session.meter.read());
             Ok(given)
         });
         // Not stored: nothing was given, and the run goes on as it is.
@@ -363,7 +363,7 @@ impl SafePoints for TurnPoints {
         self.mask_new(history);
         let stored = self.session.commit::<_, UiError>(|state, _events| {
             self.keep(history, state);
-            state.meter = self.session.meter.read();
+            state.set_meter(self.session.meter.read());
             Ok(())
         });
         if stored.is_ok() {
@@ -1360,7 +1360,7 @@ impl Session {
                     points.keep(history, state);
                 }
                 state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
-                state.meter = self.meter.read();
+                state.set_meter(self.meter.read());
                 state.queue.turn_ended(reason);
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())

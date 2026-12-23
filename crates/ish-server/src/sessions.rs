@@ -514,6 +514,9 @@ fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
     }
 }
 
+/// How long a request to the user stays open on a server.
+const ANSWER_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
+
 impl SessionFactory for ServerSessionFactory {
     /// The operator's policy, on the options the session API parsed: the `agent` member is
     /// checked (no key members; a `base_url` only from `ISH_ALLOWED_BASE_URLS` unless the
@@ -548,6 +551,16 @@ impl SessionFactory for ServerSessionFactory {
             }
         }
         Ok(())
+    }
+
+    /// Inside the workspace, like a session's working directory.
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        resolve_cwd(&self.workspace, path).map(drop)
+    }
+
+    /// Nobody may be there to answer a request, and its turn holds a session slot meanwhile.
+    fn longest_answer_wait(&self) -> Option<Duration> {
+        Some(ANSWER_LIMIT)
     }
 
     fn session_deleted(&self, id: &str) {
@@ -718,6 +731,7 @@ pub(crate) async fn handle(
                 .note_prompt_caller(id, crate::may_use_server_key(auth));
         }
     }
+    let audited = audit_event(method, path, request.query.as_deref(), &Value::Null).is_some();
     let call = SessionCall {
         state: Arc::clone(state),
         auth: auth.clone(),
@@ -726,7 +740,7 @@ pub(crate) async fn handle(
         request,
         stream_slot,
     };
-    if audit_event(method, path, &Value::Null).is_none() {
+    if !audited {
         return call.carry_out().await;
     }
     // A route with an audit entry is carried out and recorded in a task of its own: the server
@@ -768,6 +782,7 @@ impl SessionCall {
             stream_slot,
         } = self;
         let (state, auth, method, path) = (&state, &auth, &method, path.as_str());
+        let query = request.query.clone();
         match state.sessions.handle(request).await {
             ApiReply::NotMine => None,
             ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE, stream_slot)),
@@ -787,7 +802,7 @@ impl SessionCall {
                     }
                     // The session API has acted. An audit entry that cannot be written is never
                     // dropped silently: the caller is told, with the result of what was done.
-                    if !audit(state, auth, method, path, &reply).await {
+                    if !audit(state, auth, method, path, query.as_deref(), &reply).await {
                         return Some(json_response(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({
@@ -810,21 +825,19 @@ impl SessionCall {
 /// The key under which the session calls still running are counted.
 pub(crate) const SESSION_CALLS: &str = "session-calls";
 
-/// Whether a request is a prompt to a session (`POST /api/sessions/{id}/prompt`), in any
-/// spelling of the path the session API routes there.
+/// Whether a request sends a session a message to run (`POST /api/sessions/{id}/prompt` or
+/// `/queue`), in any spelling of the path the session API routes there.
 pub(crate) fn is_prompt(
     api: &ish_engine::http_api::SessionApi,
     method: &Method,
     path: &str,
 ) -> bool {
-    *method == Method::POST
-        && api.opens_stream(&ApiRequest {
-            method: method.as_str().to_string(),
-            path: path.to_string(),
-            query: None,
-            headers: Vec::new(),
-            body: Vec::new(),
-        })
+    let request = ApiRequest {
+        method: method.as_str().to_string(),
+        path: path.to_string(),
+        ..ApiRequest::default()
+    };
+    *method == Method::POST && (api.opens_stream(&request) || api.enqueues(&request))
 }
 
 /// The path segments after `/api/sessions`, percent-decoded as the session API reads them.
@@ -838,7 +851,12 @@ fn session_segments(path: &str) -> Vec<String> {
 }
 
 /// The audit event of a session route and its details, for a route that has one.
-fn audit_event(method: &Method, path: &str, reply: &Value) -> Option<(&'static str, Value)> {
+fn audit_event(
+    method: &Method,
+    path: &str,
+    query: Option<&str>,
+    reply: &Value,
+) -> Option<(&'static str, Value)> {
     let segments = session_segments(path);
     let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
     match (method.as_str(), segments.as_slice()) {
@@ -850,7 +868,26 @@ fn audit_event(method: &Method, path: &str, reply: &Value) -> Option<(&'static s
             "SESSION_FORKED",
             json!({"source_session_id": source, "session_id": reply.get("session_id")}),
         )),
-        ("DELETE", [id]) => Some(("SESSION_CLOSED", json!({"session_id": id}))),
+        ("DELETE", [id]) => {
+            let event = if ish_engine::http_api::deletes_stored(query) {
+                "SESSION_DELETED"
+            } else {
+                "SESSION_CLOSED"
+            };
+            Some((event, json!({"session_id": id})))
+        }
+        ("PUT", [id, "trust"]) => Some((
+            "SESSION_TRUST_CHANGED",
+            json!({"session_id": id, "path": reply.get("path"), "state": reply.get("state")}),
+        )),
+        ("POST", [id, "folders"] | [id, "folders", "remove"]) => Some((
+            "SESSION_FOLDER_CHANGED",
+            json!({"session_id": id, "folders": reply.get("folders")}),
+        )),
+        ("POST", [id, "checkpoints", checkpoint, "restore"]) => Some((
+            "SESSION_RESTORED",
+            json!({"session_id": id, "checkpoint_id": checkpoint}),
+        )),
         _ => None,
     }
 }
@@ -862,9 +899,10 @@ async fn audit(
     auth: &AuthIdentity,
     method: &Method,
     path: &str,
+    query: Option<&str>,
     reply: &Value,
 ) -> bool {
-    let Some((name, mut details)) = audit_event(method, path, reply) else {
+    let Some((name, mut details)) = audit_event(method, path, query, reply) else {
         return true;
     };
     details["tenant"] = json!(auth.tenant);
@@ -892,7 +930,6 @@ pub(crate) fn in_memory_api() -> (ish_engine::http_api::SessionApi, Arc<ServerSe
         host,
         ish_engine::http_api::ApiPolicy {
             allow_agent_options: true,
-            legacy_session_routes: true,
         },
         ish_engine::http_api::ClientLimits::default(),
     );

@@ -35,8 +35,7 @@ impl Default for Cost {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(from = "Saved", into = "Saved")]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Meter {
     /// Tokens of the conversation.
     pub used: Option<u64>,
@@ -45,41 +44,11 @@ pub struct Meter {
     pub cost: Cost,
 }
 
-/// A meter as a session's state holds it.
-#[derive(Default, Serialize, Deserialize)]
-struct Saved {
-    #[serde(default)]
-    context: SavedContext,
-    #[serde(default)]
-    cost: Cost,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct SavedContext {
-    used: Option<u64>,
-    size: Option<u64>,
-}
-
-impl From<Saved> for Meter {
-    fn from(saved: Saved) -> Self {
-        Self {
-            used: saved.context.used,
-            window: saved.context.size,
-            cost: saved.cost,
-        }
-    }
-}
-
-impl From<Meter> for Saved {
-    fn from(meter: Meter) -> Self {
-        Self {
-            context: SavedContext {
-                used: meter.used,
-                size: meter.window,
-            },
-            cost: meter.cost,
-        }
-    }
+/// The use of the context window as a session's state holds it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContextUse {
+    pub used: Option<u64>,
+    pub size: Option<u64>,
 }
 
 impl Meter {
