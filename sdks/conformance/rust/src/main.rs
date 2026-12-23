@@ -2346,6 +2346,10 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                 Value::Array(parts) => parts.iter().filter_map(Value::as_str).collect(),
                 request => request.as_str().unwrap_or_default().to_string(),
             };
+            // `fill`: what an earlier step answered (a session id), put where the request names it.
+            for (name, value) in spec["fill"].as_object().into_iter().flatten() {
+                request = request.replace(name, value.as_str().unwrap_or_default());
+            }
             if let Some(parts) = spec["body"].as_array() {
                 let body: String = parts.iter().filter_map(Value::as_str).collect();
                 let length = latin1(&body).len();

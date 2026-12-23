@@ -1146,6 +1146,7 @@ impl Session {
             Ok(())
         })?;
         if restores_conversation {
+            self.say_sandbox_again_if_hidden(from, end);
             self.meter.compacted(0);
         }
         self.tell(tracker.take_notices());

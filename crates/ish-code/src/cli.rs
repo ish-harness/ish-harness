@@ -3,6 +3,7 @@
 use crate::agent::{create_coding_agent, CodingAgent, CodingAgentOptions};
 use crate::config::{IsolatedFlag, RawFlags, RunSettings};
 use crate::headless;
+use ish_caps::confine::SandboxMode;
 use ish_data_plane::types::{ChatMessage, StreamEvent};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
@@ -110,6 +111,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                     }
                 })
             }
+            "--sandbox" => out.flags.sandbox = Some(value("--sandbox")?),
             "--mode" => {
                 out.mode = crate::agent::permission_mode(&value("--mode")?)?.to_string();
                 out.mode_given = true;
@@ -215,6 +217,15 @@ const COMMANDS: &[&str] = &[
     "status",
 ];
 
+/// The confinement of an invocation's commands: what the caller chose, else on for the sessions of a person or a
+/// client and off for one-shot runs, whose place (a container, a CI job) is the caller's to confine.
+pub fn sandbox_mode(options: &Options, settings: &RunSettings) -> SandboxMode {
+    settings.sandbox.unwrap_or(match options.command.as_str() {
+        "code" | "serve-acp" | "serve-mcp" => SandboxMode::Workspace,
+        _ => SandboxMode::Off,
+    })
+}
+
 /// Agent options of an invocation (the `coding` preset plus the opt-in toggles).
 pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOptions {
     CodingAgentOptions {
@@ -227,11 +238,32 @@ pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOp
         context_window_tokens: settings.context_window,
         max_output_tokens: settings.max_output_tokens.map(|n| n as usize),
         isolated: settings.isolated,
+        sandbox: sandbox_mode(options, settings),
+        own_folders: own_folders(options, settings),
         images: Some(settings.images),
         database: options.db.clone(),
         provider_key_vars: settings.api_key_env.iter().cloned().collect(),
         ..Default::default()
     }
+}
+
+/// Where the options put ish's own files: its settings and sessions, its logs, and the database with the files
+/// SQLite keeps beside it.
+pub(crate) fn own_folders(options: &Options, settings: &RunSettings) -> Vec<PathBuf> {
+    let mut own: Vec<PathBuf> = settings.config_dir.iter().cloned().collect();
+    own.extend(settings.log_dir.iter().cloned());
+    let database = options
+        .db
+        .as_deref()
+        .map(ish_storage::wal::sqlite_database_file);
+    if let Some(Ok(Some(file))) = database {
+        own.extend(["", "-wal", "-shm", "-journal"].map(|end| {
+            let mut name = file.clone().into_os_string();
+            name.push(end);
+            PathBuf::from(name)
+        }));
+    }
+    own
 }
 
 pub fn process_env(name: &str) -> Option<String> {
@@ -269,6 +301,12 @@ fn make_agent(
             }
         });
     let agent = create_coding_agent(model, &options.workspace, coding_options)?;
+    if let Some(warning) = &agent.sandbox_warning {
+        eprintln!("ish code: warning: {warning}");
+    }
+    if let Some(notice) = &agent.sandbox_notice {
+        eprintln!("ish code: {notice}");
+    }
     Ok((agent, settings))
 }
 
@@ -977,7 +1015,7 @@ pub async fn run_with_model(
     let result = async {
         let (agent, settings) = make_agent(&options, model, env)?;
         let model_name = settings.model.clone();
-        match options.command.as_str() {
+        let result = match options.command.as_str() {
             "eval" => eval_jsonl(
                 &agent,
                 options
@@ -1004,7 +1042,9 @@ pub async fn run_with_model(
             }),
             "serve-mcp" => serve_mcp(&agent).await.map(|()| 0),
             other => Err(format!("unknown command: {other}")),
-        }
+        };
+        agent.remove_temp_dir();
+        result
     }
     .await;
     match result {
@@ -1043,6 +1083,8 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --trajectory PATH             ISH_TRAJECTORY (default: none; /logs/agent/trajectory.json when isolated)
   --log-dir PATH                ISH_LOG_DIR (default: none; /logs/agent when isolated)
   --isolated[=force]            the run is inside a container (checked), or force for a VM
+  --sandbox MODE                ISH_SANDBOX: workspace (commands write only there, no network), workspace_network,
+                                off (default: workspace; off for run and eval)
 Other: --workspace, -w PATH; --mode auto|ask|readonly; --output-format text|json; --max-turns N (default: none);
   --planner, --subagents, --skills, --context-tools (off by default); --db PATH; --format json (settings);
   --version, -V; --help, -h

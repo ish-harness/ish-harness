@@ -407,6 +407,13 @@ fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
     }
 }
 
+/// Adds to the parameters of `bash` the two with which a command asks to run outside its session's confinement.
+pub fn offer_unconfined(parameters: &mut Value) {
+    parameters["properties"]["unconfined"] = json!({"type":"boolean","description":"Ask to run this one command outside the sandbox, when it needs what the sandbox refuses. A person may be asked."});
+    parameters["properties"]["reason"] =
+        json!({"type":"string","description":"With `unconfined`: why the command needs it."});
+}
+
 // ---- the tool backend ------------------------------------------------------------------
 
 struct CodingTool {
@@ -435,8 +442,7 @@ impl CodingTool {
 
     /// Runs the tool: the result text and the record of its full-output file, when it has one.
     async fn run(&self, arguments: Value) -> Result<(String, Option<ToolOutputRecord>), String> {
-        let arguments =
-            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)?;
+        let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)?;
         if self.name_str() == "bash" {
             let (sandbox, arguments) = self.reaching(arguments, CWD_NAMES);
             let (command, cwd) = match mutating_call("bash", &arguments) {
@@ -445,6 +451,13 @@ impl CodingTool {
                 Err(error) => return Err(self.bad(&error)),
             };
             let timeout = pick_number(&arguments, TIMEOUT_NAMES);
+            // Accepted only where `parameters` offers it.
+            let sandbox = if arguments["unconfined"] == true {
+                self.outside(&command, &arguments)?;
+                sandbox.let_out()
+            } else {
+                sandbox
+            };
             // Dropping this future (the run was cancelled) cancels the call at its job supervisor, as a
             // timeout would; what survives it is listed as a job (`JobController::run_call`).
             return sandbox
@@ -474,6 +487,34 @@ impl CodingTool {
         })
         .await
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
+    }
+
+    /// The tool's parameters as they are now: `bash` has two more where a command may ask to run outside its session's
+    /// confinement.
+    fn parameters(&self) -> Value {
+        let mut parameters = self.descriptor["parameters"].clone();
+        if self.name_str() == "bash" && self.sandbox.may_ask() {
+            offer_unconfined(&mut parameters);
+        }
+        parameters
+    }
+
+    /// Takes the permission of one command that asks to run outside its session's confinement.
+    fn outside(&self, command: &str, arguments: &Value) -> Result<(), String> {
+        let reason = arguments["reason"].as_str().unwrap_or_default();
+        if reason.trim().is_empty() {
+            return Err(self.bad("`unconfined` needs a `reason`"));
+        }
+        let let_out = crate::jobs::current_job_owner()
+            .and_then(|owner| Some((owner.sandbox?, owner.call)))
+            .is_some_and(|(sandbox, call)| sandbox.take_let_out(&call, command));
+        if !let_out {
+            return Err(
+                "bash: nobody allowed this command to run outside the sandbox; it was not run."
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     /// The sandbox a call works in, with what the running session gives it, and the call's arguments for it: a path
@@ -650,7 +691,7 @@ impl ToolBackend for CodingTool {
     }
 
     fn schema_json(&self) -> Option<Value> {
-        self.descriptor.get("parameters").cloned()
+        Some(self.parameters())
     }
 
     fn read_only(&self) -> bool {
@@ -661,6 +702,9 @@ impl ToolBackend for CodingTool {
         self.descriptor["mutates"].as_bool().unwrap_or(true)
     }
 
+    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        self.sandbox.own_confinement()
+    }
     fn own_tool(&self) -> bool {
         true
     }
@@ -732,10 +776,11 @@ impl ToolBackend for CodingTool {
     }
 
     /// `bash` gives a command another host runs its own default timeout (300 s unless the
-    /// sandbox sets one).
+    /// sandbox sets one). A confined command is not handed over: nothing would confine it there.
     fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
-        (self.descriptor["operation"].as_str() == Some("sandbox.bash"))
-            .then(|| self.sandbox.bash_timeout(requested))
+        (self.descriptor["operation"].as_str() == Some("sandbox.bash")
+            && self.sandbox.confinement_now().is_none())
+        .then(|| self.sandbox.bash_timeout(requested))
     }
 
     /// `bash` caps and stores the output another host's command printed as its own.
@@ -751,9 +796,8 @@ impl ToolBackend for CodingTool {
 impl CodingTool {
     async fn call_parts_uncancelled(&self, arguments: Value) -> Result<ToolOutput, ToolCallError> {
         use ish_data_plane::types::MessagePart;
-        let arguments =
-            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)
-                .map_err(ToolCallError::from_legacy)?;
+        let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)
+            .map_err(ToolCallError::from_legacy)?;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
                 let (sandbox, reached, _raise_on_drop) = self.call_sandbox(json!({ "path": path }));

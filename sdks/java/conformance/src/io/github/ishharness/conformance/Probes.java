@@ -2039,10 +2039,17 @@ public final class Probes {
         java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
         ObjectNode answer;
         try {
-          StringBuilder request = new StringBuilder(exchange.path("request").asText(""));
+          StringBuilder named = new StringBuilder(exchange.path("request").asText(""));
           if (exchange.path("request").isArray()) {
-            exchange.path("request").forEach(part -> request.append(part.asText("")));
+            exchange.path("request").forEach(part -> named.append(part.asText("")));
           }
+          // `fill`: what an earlier step answered (a session id), put where the request names it.
+          String filled = named.toString();
+          for (var fills = exchange.path("fill").fields(); fills.hasNext(); ) {
+            var fill = fills.next();
+            filled = filled.replace(fill.getKey(), fill.getValue().asText(""));
+          }
+          StringBuilder request = new StringBuilder(filled);
           if (exchange.path("body").isArray()) {
             StringBuilder body = new StringBuilder();
             exchange.path("body").forEach(part -> body.append(part.asText("")));

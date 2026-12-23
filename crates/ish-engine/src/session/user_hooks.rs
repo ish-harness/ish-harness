@@ -510,6 +510,16 @@ impl HookRunner {
         }
     }
 
+    /// Where commands are confined: hooks and the interpreters of their scripts are not looked for where commands
+    /// write.
+    pub(crate) fn keep_path_outside(&mut self, folders: &FolderSet) {
+        let value =
+            crate::settings::resolve::path_outside(path_of(&self.env, cfg!(windows)), folders);
+        self.env
+            .retain(|name, _| !(cfg!(windows) && name.eq_ignore_ascii_case("PATH")));
+        self.env.insert("PATH".into(), value);
+    }
+
     /// The environment for [`Self::new`]: ish's own without its provider keys (`provider_key_vars` besides the
     /// standard ones) and the declared secrets.
     pub fn environment(
@@ -750,6 +760,17 @@ mod tests {
         let path = format!("{system};{system}\\WindowsPowerShell\\v1.0");
         env.insert("PATH".into(), path);
         env
+    }
+
+    #[test]
+    fn a_confined_hooks_path_leads_nowhere_a_command_writes() {
+        let work = work();
+        let mut runner = work.runner.clone();
+        let inside = runner.folders[0].join("bin");
+        let path = format!("relative:{}:/usr/bin", inside.display());
+        runner.env.insert("PATH".into(), path);
+        runner.keep_path_outside(&FolderSet::new(&runner.folders[0]).unwrap());
+        assert_eq!(runner.env["PATH"], "/usr/bin");
     }
 
     fn words(words: &[&str]) -> Vec<String> {

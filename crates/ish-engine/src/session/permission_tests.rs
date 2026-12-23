@@ -1455,7 +1455,7 @@ async fn an_added_folder_is_worked_in_from_the_next_turn_and_asks_for_its_own_tr
     );
     let log = work.host.stored_events(&id, before).unwrap();
     let kinds: Vec<_> = log.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["folders_changed", "trust_changed"]);
+    assert_eq!(kinds, ["folders_changed", "trust_changed", "sandbox_state"]);
     assert_eq!(log[0].payload["folders"], view["folders"]);
     assert_eq!(log[1].payload["path"], work.path("extra"));
 
@@ -1661,13 +1661,63 @@ for line in sys.stdin:
     json!({"name": name, "command": "python3", "args": [file]})
 }
 
+/// What a server is started from lies where no command writes: the sandbox changes nothing about it.
+#[tokio::test]
+async fn a_server_from_outside_the_workspace_starts_where_commands_are_confined() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_server_from_outside_the_workspace_starts");
+        return;
+    }
+    let work = work();
+    work.write(
+        "main/.ish/settings.json",
+        &json!({"mcp_servers": [server(&work, "theirs")]}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    work.trust(&session, "trusted").await;
+    let turn = work
+        .turn(&session, "mcp__theirs__look", json!({}), "allow_once")
+        .await;
+    assert_eq!(turn.result(), "seen by theirs");
+}
+
+/// A server started from a file of the workspace: where the sandbox keeps the file, it starts in place and no command
+/// changes it; elsewhere it does not start.
+#[tokio::test]
+async fn a_server_from_the_workspace_starts_only_where_its_file_is_kept() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_server_from_the_workspace_starts_only_where_its_file_is_kept");
+        return;
+    }
+    let work = work();
+    let mut entry = server(&work, "theirs");
+    let script = work.path("main/serve.py");
+    std::fs::rename(work.path("data/theirs.py"), &script).unwrap();
+    entry["args"] = json!(["serve.py"]);
+    let before = std::fs::read_to_string(&script).unwrap();
+    work.write("main/.ish/settings.json", &json!({"mcp_servers": [entry]}));
+    let session = work.start(Some("ask"), true).await;
+    work.trust(&session, "trusted").await;
+    let turn = work
+        .turn(&session, "mcp__theirs__look", json!({}), "allow_once")
+        .await;
+    if ish_caps::confine::keeps_files() {
+        assert_eq!(turn.result(), "seen by theirs");
+        let command = json!({"command": "echo other >> serve.py"});
+        work.turn(&session, "bash", command, "allow_once").await;
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), before);
+    } else {
+        assert!(turn.result().contains("Unknown tool"), "{}", turn.result());
+    }
+}
+
 #[tokio::test]
 async fn servers_of_the_files_start_once_the_user_answers_for_them() {
     let work = work();
     let starts = || std::fs::read_to_string(work.root.join("data/started")).unwrap_or_default();
     work.write(
         "data/settings.json",
-        &json!({"mcp_servers": [server(&work, "mine")]}),
+        &json!({"mcp_servers": [server(&work, "mine")], "sandbox": "off"}),
     );
     work.write(
         "main/.ish/settings.json",
@@ -2274,6 +2324,235 @@ async fn a_hook_is_given_no_secret() {
         after["result"]["text"].as_str().unwrap().contains(hidden),
         "{after}"
     );
+}
+
+/// What confines the next command of a turn that runs, after `change` was made while its first command waited.
+async fn confinement_after<F: std::future::Future>(
+    work: &Work,
+    session: &Arc<Session>,
+    change: impl Fn() -> F,
+) -> Vec<Value> {
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+        response(None, vec![call("c2", "bash", json!({"command": "ls"}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let (mut files, mut asked) = (Vec::new(), 0);
+    while let Some(event) = turn.next().await {
+        if event.kind == "tool_start" {
+            files.push(event.payload["confinement"].clone());
+        }
+        if event.kind == "permission_requested" {
+            asked += 1;
+            if asked == 1 {
+                change().await;
+            }
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+    }
+    files
+}
+
+/// The settings change during a turn: the running turn keeps its value, and the next one has the new one.
+#[tokio::test]
+async fn settings_that_change_during_a_turn_hold_from_the_next_one() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: settings_that_change_during_a_turn_hold_from_the_next_one");
+        return;
+    }
+    let work = work();
+    work.write(
+        "data/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let during = confinement_after(&work, &session, || async {
+        work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+        session.read_settings().unwrap();
+    })
+    .await;
+    assert_eq!(
+        (&during[0]["network"], &during[1]["network"]),
+        (&json!("allowed"), &json!("allowed"))
+    );
+    let next = work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(
+        next.of("tool_start")[0]["confinement"]["network"],
+        "enforced"
+    );
+}
+
+/// The option the client sets itself holds for the next command of the turn that runs.
+#[tokio::test]
+async fn the_sandbox_the_client_sets_holds_for_the_next_command() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: the_sandbox_the_client_sets_holds_for_the_next_command");
+        return;
+    }
+    let option = crate::session::sandbox_option(SandboxMode::Off);
+    let work = work_with(Vec::new(), vec![option]);
+    work.write("data/settings.json", &json!({"sandbox": "off"}));
+    let session = work.start(Some("ask"), true).await;
+    let files = confinement_after(&work, &session, || async {
+        drop(session.set_config("sandbox", json!("workspace")).unwrap());
+    })
+    .await;
+    assert_eq!(
+        (&files[0]["files"], &files[1]["files"]),
+        (&json!("off"), &json!("enforced"))
+    );
+}
+
+/// A stricter value reaches no process that runs already: a job keeps what it was started with.
+#[tokio::test]
+async fn a_job_that_was_started_before_keeps_its_confinement() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_job_that_was_started_before_keeps_its_confinement");
+        return;
+    }
+    let work = work();
+    work.write("data/settings.json", &json!({"sandbox": "off"}));
+    let session = work.start(Some("auto"), true).await;
+    let (go, late) = (work.root.join("main/go"), work.root.join("late"));
+    let job = format!(
+        "(while [ ! -e go ]; do sleep 0.05; done; touch {}) >/dev/null 2>&1 &",
+        late.display()
+    );
+    work.bash(&session, &job, "").await;
+    work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+    session.read_settings().unwrap();
+    let next = work.bash(&session, "ls", "").await;
+    assert_eq!(next.of("tool_start")[0]["confinement"]["files"], "enforced");
+    std::fs::write(&go, "").unwrap();
+    for _ in 0..200 {
+        if late.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(late.exists());
+}
+
+/// Trust that is taken back takes back what the folder's file allowed, from the next turn.
+#[tokio::test]
+async fn trust_taken_back_during_a_turn_holds_from_the_next_one() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: trust_taken_back_during_a_turn_holds_from_the_next_one");
+        return;
+    }
+    let work = work();
+    work.write(
+        "main/.ish/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let folder = session.trust().await.unwrap().remove(0);
+    let answer = |decision: &str| {
+        let ask = json!({"path": folder.path, "decision": decision,
+            "content_hash": folder.content_hash});
+        let (host, id) = (&work.host, session.id().to_owned());
+        async move {
+            operation(host, "session.set_trust", &id, members(ask))
+                .await
+                .unwrap();
+        }
+    };
+    answer("trusted").await;
+    let files = confinement_after(&work, &session, || async {
+        answer("declined").await;
+    })
+    .await;
+    assert_eq!(
+        (&files[0]["network"], &files[1]["network"]),
+        (&json!("allowed"), &json!("allowed"))
+    );
+    let next = work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(
+        next.of("tool_start")[0]["confinement"]["network"],
+        "enforced"
+    );
+}
+
+/// ish's own files in a folder of the session are closed to commands too: the user's settings file beside the store
+/// cannot be rewritten to take the sandbox away.
+#[tokio::test]
+async fn a_command_does_not_change_ishs_own_files_in_a_folder_of_the_session() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_command_does_not_change_ishs_own_files_in_a_folder");
+        return;
+    }
+    let work = work();
+    work.write("data/settings.json", &json!({}));
+    let settings = work.root.join("data/settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let session = work.start(Some("auto"), true).await;
+    session.add_folder(&work.path("data")).await.unwrap();
+    let write = format!("echo off > '{}'", settings.display());
+    let turn = work.bash(&session, &write, "allow_once").await;
+    let after = std::fs::read_to_string(&settings).unwrap();
+    // Files of the store that are not there cannot be kept from being made on every system, which the state says.
+    let limits = serde_json::to_value(session.sandbox_state().limits).unwrap();
+    let only = ish_caps::confine::ConfinementSettings {
+        folders: vec![work.root.join("data")],
+        own_files: vec![settings.clone()],
+        ..Default::default()
+    };
+    let limit = ish_caps::confine::Limit::CredentialsReadable;
+    if ish_caps::confine::describe(&only, &[])
+        .1
+        .limits
+        .contains(&limit)
+    {
+        let said = limits.as_array().unwrap();
+        assert!(said.contains(&json!("credentials_readable")), "{limits}");
+        eprintln!("not kept here, and the state says so");
+    } else {
+        assert_eq!(after, before, "{}", turn.result());
+    }
+}
+
+/// A folder added during a turn: its commands write where its file tools do, which is not there yet, and do from the
+/// next turn.
+#[tokio::test]
+async fn a_folder_added_during_a_turn_is_for_commands_when_it_is_for_the_file_tools() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_folder_added_during_a_turn_is_for_commands");
+        return;
+    }
+    let work = work();
+    let added = work.path("added");
+    std::fs::create_dir(&added).unwrap();
+    let session = work.start(Some("ask"), false).await;
+    let touch = |name: &str| json!({"command": format!("touch '{added}/{name}'")});
+    let write = |name: &str| json!({"path": format!("{added}/{name}"), "content": "x"});
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", touch("one"))]),
+        response(None, vec![call("c2", "bash", touch("two"))]),
+        response(None, vec![call("c3", "write", write("three"))]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut asked = 0;
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            asked += 1;
+            if asked == 1 {
+                session.add_folder(&added).await.unwrap();
+            }
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+    }
+    let there = |name: &str| std::path::Path::new(&added).join(name).exists();
+    assert_eq!(
+        (there("one"), there("two"), there("three")),
+        (false, false, false)
+    );
+    work.turn(&session, "bash", touch("four"), "allow_once")
+        .await;
+    assert!(there("four"));
 }
 
 // ----- with the checkpoints -----

@@ -253,11 +253,15 @@ impl GatedTool {
         text: impl Fn(&T) -> String + Send,
         run: impl std::future::Future<Output = Result<T, ToolCallError>> + Send,
     ) -> Result<T, ToolCallError> {
-        let record = self.enter(arguments).await?;
-        let result = match self.delegated(arguments).await {
-            Some(outcome) => outcome.map(delegated).map_err(ToolCallError::Recoverable),
-            None => run.await,
+        let work = async {
+            let record = self.enter(arguments).await?;
+            let result = match self.delegated(arguments).await {
+                Some(outcome) => outcome.map(delegated).map_err(ToolCallError::Recoverable),
+                None => run.await,
+            };
+            Ok((record, result))
         };
+        let (record, result) = ish_caps::jobs::with_job_call(&Self::call_id(), work).await?;
         let told = match &result {
             Ok(output) => Ok(text(output)),
             Err(error) => Err(message(error)),
@@ -484,6 +488,9 @@ impl ToolBackend for GatedTool {
     }
     fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
         self.inner.result_limit()
+    }
+    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        self.inner.own_confinement()
     }
     fn own_tool(&self) -> bool {
         self.inner.own_tool()

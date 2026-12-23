@@ -11,7 +11,6 @@ use ish_data_plane::events::{
 };
 use ish_data_plane::paths::canonicalize;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
 /// The most folders added to a session's working folder.
 const MAX_ADDED_FOLDERS: usize = 16;
@@ -245,21 +244,5 @@ impl Session {
         self.read_settings()?;
         self.sandbox_changed();
         Ok(view)
-    }
-
-    // The two places where the work on the operating system's sandbox joins: its `session/sandbox.rs` has both, and
-    // these go when the two are merged. Until then no command leaves the confinement it has.
-
-    /// The folders, the working folder, the mode or `interactive` have changed.
-    pub(super) fn sandbox_changed(&self) {
-        self.settings.changed.store(true, Ordering::SeqCst);
-        #[cfg(test)]
-        self.settings.joined.lock().push("sandbox changed".into());
-    }
-
-    /// The `bash` call `_call_id` asked to run outside the sandbox, and a rule or the user allowed it.
-    pub(super) fn let_command_out(&self, _call_id: &str) {
-        #[cfg(test)]
-        self.settings.joined.lock().push(format!("out {_call_id}"));
     }
 }

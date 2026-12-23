@@ -446,6 +446,10 @@ pub trait ToolBackend: Send + Sync {
     fn own_tool(&self) -> bool {
         false
     }
+    /// What confines the commands of a tool whose sandbox has confinement of its own, whatever its session says.
+    fn own_confinement(&self) -> Option<crate::events::CallConfinement> {
+        None
+    }
     /// Whether a call may use every spelling of a parameter ish knows
     /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's function and an MCP server's tool get
     /// only the common ones.

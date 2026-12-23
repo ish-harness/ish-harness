@@ -721,6 +721,9 @@ def run_operation_sequence(test_case: Any) -> Any:
             try:
                 request = spec.get("request")
                 raw = "".join(map(_str, request)) if isinstance(request, list) else _str(request)
+                # `fill`: what an earlier step answered (a session id), put where the request names it.
+                for name, value in (spec.get("fill") or {}).items():
+                    raw = raw.replace(name, _str(value))
                 if isinstance(spec.get("body"), list):
                     body = "".join(map(_str, spec["body"]))
                     raw += f"Content-Length: {len(latin1(body))}\r\n\r\n{body}"

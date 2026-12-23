@@ -530,6 +530,7 @@ async fn a_timed_out_call_names_only_its_owners_running_jobs() {
         limits: Default::default(),
         output_path: e.dir.path().join(format!("{id}.out")),
         background_log_path: e.dir.path().join("jobs").join(format!("{id}.log")),
+        confinement: None,
     };
     let server = "sleep 300 > /dev/null 2>&1 &";
     let mine = with_job_owner(
@@ -604,6 +605,7 @@ async fn a_timed_out_call_without_a_session_names_only_its_runs_running_jobs() {
         limits: Default::default(),
         output_path: e.dir.path().join(format!("{id}.out")),
         background_log_path: e.dir.path().join("jobs").join(format!("{id}.log")),
+        confinement: None,
     };
     let server = "sleep 300 > /dev/null 2>&1 &";
     let mine = run_a.run(call("c1", server, 20)).await.unwrap();
@@ -628,4 +630,43 @@ async fn a_timed_out_call_without_a_session_names_only_its_runs_running_jobs() {
     assert!(timed_out.timed_out);
     assert_eq!(ids(&timed_out.running_jobs), Vec::<String>::new());
     c.end_all().await;
+}
+
+/// What several calls left running is ended together: a close takes as long as its slowest supervisor, not as all of
+/// them one after another.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_several_calls_left_running_is_ended_together() {
+    if !have_shell() {
+        return;
+    }
+    const CALLS: usize = 5;
+    const DELAY: Duration = Duration::from_millis(1500);
+    let mut e = env();
+    // Each supervisor answers this late.
+    e.cfg.test_hooks.supervisor_env = vec![(
+        "ISH_SUPERVISOR_TEST_REPLY_DELAY_MS".into(),
+        DELAY.as_millis().to_string(),
+    )];
+    let c = JobController::new(e.cfg.clone());
+    let calls: Vec<_> = (0..CALLS)
+        .map(|i| {
+            let (c, request) = (c.clone(), req(&e, &format!("c{i}"), "sleep 7741 & echo up"));
+            tokio::spawn(async move { c.run_call(request).await })
+        })
+        .collect();
+    for call in calls {
+        call.await.unwrap().unwrap();
+    }
+    let procs: Vec<(u32, u64)> = c.jobs_now().into_iter().flat_map(|j| j.procs).collect();
+    assert!(procs.len() >= CALLS, "{procs:?}");
+    let start = Instant::now();
+    let left = c.end_unowned().await;
+    let took = start.elapsed();
+    assert!(left.is_empty(), "{left:?}");
+    for (pid, start) in procs {
+        assert_ne!(procid::start_time(pid), Some(start), "{pid} still runs");
+    }
+    // It asks three times: what runs, end it, what still runs.
+    assert!(took < DELAY * (CALLS as u32), "{took:?}");
 }

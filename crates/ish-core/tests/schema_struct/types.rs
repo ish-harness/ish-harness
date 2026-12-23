@@ -1816,10 +1816,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "what a confinement found; a session tells it as SandboxState",
     ),
     (
-        "ish-caps::SandboxMode",
-        "the sandbox's own word for ish-data-plane::SandboxMode",
-    ),
-    (
         "ish-engine::Action",
         "part of a session's stored record of changes",
     ),

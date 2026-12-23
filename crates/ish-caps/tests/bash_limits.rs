@@ -187,6 +187,7 @@ async fn through_the_launcher(
             limits,
             output_path: output_path.clone(),
             background_log_path: e.dir.path().join("jobs").join(format!("{id}.log")),
+            confinement: None,
         })
         .await?;
     Ok((

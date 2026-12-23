@@ -44,6 +44,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: "1"
+      ISH_REQUIRE_CONFINEMENT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -318,6 +319,8 @@ jobs:
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+      # Linux and macOS runners confine commands: a test that finds one that does not fails instead of passing empty.
+      ISH_REQUIRE_CONFINEMENT: ${{ contains(matrix.os, 'windows') && '0' || '1' }}
     strategy:
       fail-fast: false
       matrix:

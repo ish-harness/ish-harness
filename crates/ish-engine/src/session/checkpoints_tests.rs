@@ -790,7 +790,9 @@ async fn a_turn_that_is_not_stored_leaves_no_checkpoint() {
         .unwrap();
     assert!(session.prompt(text("go")).await.is_err());
     assert!(!changes::has_record(bench.host.store(), &id));
-    assert_eq!(bench.events(&id).len(), 0);
+    // Only what the session said when it opened.
+    let said: Vec<String> = bench.events(&id).into_iter().map(|e| e.kind).collect();
+    assert_eq!(said, ["sandbox_state"]);
 }
 
 #[tokio::test]

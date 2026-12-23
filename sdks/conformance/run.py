@@ -1461,6 +1461,14 @@ def expand_requests(case):
     return case if expanded == requests else {**case, "socket": {**case["socket"], "requests": expanded}}
 
 
+def for_this_system(case):
+    """The case with each step's `payload_on.<system>` members laid over its `payload`: a shell command that `cmd.exe` and `sh` spell differently."""
+    steps = [{**{name: value for name, value in step.items() if name != "payload_on"},
+              "payload": {**step["payload"], **step["payload_on"].get(this_system(), {})}} if "payload_on" in step else step
+             for step in case.get("operation_sequence", [])]
+    return {**case, "operation_sequence": steps} if steps else case
+
+
 def run_one(sdk, case):
     if case["kind"] == "rust_tests":
         return run_rust_tests(sdk, case)
@@ -1472,7 +1480,7 @@ def run_one(sdk, case):
             raise AssertionError(f"{sdk}/{case['id']}: rows that differ from expected.rows (or are missing there): {json.dumps(wrong)}; "
                                  f"rows only expected: {sorted(set(expected) - set(rows))}")
         return {"rows": rows}
-    case = expand_requests(case)
+    case = for_this_system(expand_requests(case))
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"

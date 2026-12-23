@@ -4,6 +4,7 @@ pub use os_sandbox as sandbox;
 pub mod change_preview;
 pub mod coding_tools;
 pub mod command_rule;
+pub mod confine;
 pub mod file_tools;
 pub mod hook_command;
 pub mod jobs;

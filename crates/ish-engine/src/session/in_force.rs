@@ -121,6 +121,7 @@ impl InForce {
         let mut secrets = factory.secret_env_names();
         secrets.extend(provider_keys.iter().cloned());
         let (mut layers, mut effective) = (None, None);
+        let mut confined = false;
         if let (true, Ok(folders)) = (state.options.settings_files, &folders) {
             let trust = FolderStore::new(store.clone(), factory.rules_owner());
             let before = earlier.and_then(|earlier| earlier.layers.as_ref());
@@ -129,17 +130,25 @@ impl InForce {
                 Some(before) => before.read_again(&settings, folders, &trust, &secrets),
             };
             let read = read.map_err(UiError::invalid_request)?;
-            effective = Some(resolve(
-                &ClientValues {
-                    mode: starts_in,
-                    mcp_servers: state.mcp_servers.clone(),
-                    ..ClientValues::default()
-                },
-                &read,
-                defaults(factory, state),
-                // This build has no sandbox for commands.
-                Confinement::Off,
-            ));
+            let client = ClientValues {
+                mode: starts_in,
+                sandbox: super::sandbox::chosen(state).map(sandbox_of_mode),
+                mcp_servers: state.mcp_servers.clone(),
+                ..ClientValues::default()
+            };
+            let defaults = defaults(factory, state);
+            let mut resolved = resolve(&client, &read, defaults, Confinement::Off);
+            // Where commands are confined, what they can write is not started from where it lies. The sandbox cannot
+            // except single files of a folder.
+            let off = resolved.sandbox == Sandbox::Off && state.unconfined_allowed;
+            confined = !off && ish_caps::confine::status().files;
+            if confined {
+                let confinement = Confinement::On {
+                    protects_files: ish_caps::confine::keeps_files(),
+                };
+                resolved = resolve(&client, &read, defaults, confinement);
+            }
+            effective = Some(resolved);
             layers = Some(read);
         } else if state.options.settings_files {
             let why = folders.as_ref().err().cloned().unwrap_or_default();
@@ -149,7 +158,7 @@ impl InForce {
         }
         let named = effective.iter().flat_map(|e| &e.secret_env_names);
         secrets.extend(named.cloned());
-        let runner = match (&effective, &folders) {
+        let mut runner = match (&effective, &folders) {
             (Some(effective), Ok(folders)) if !effective.hooks.is_empty() => Some(HookRunner::new(
                 id.to_string(),
                 folders,
@@ -158,6 +167,9 @@ impl InForce {
             )),
             _ => None,
         };
+        if let (true, Some(runner), Ok(folders)) = (confined, &mut runner, &folders) {
+            runner.keep_path_outside(folders);
+        }
         let env = shell_environment(&process_environment(), false, &provider_keys, &secrets);
         Ok(Self {
             folders,
@@ -268,6 +280,15 @@ impl InForce {
     }
 
     /// The list of models of the settings files, as the values of the option `model`.
+    /// The sandbox the settings files want, where they could be read.
+    pub(crate) fn sandbox_mode(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
+        Some(match self.effective.as_ref()?.sandbox {
+            Sandbox::Off if unconfined_allowed => SandboxMode::Off,
+            Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,
+            _ => SandboxMode::Workspace,
+        })
+    }
+
     pub fn offer_models(&self, options: &mut [ConfigOption]) {
         let models = self.effective.as_ref().and_then(|e| e.models.as_ref());
         let option = options.iter_mut().find(|option| option.key == "model");
@@ -282,6 +303,14 @@ impl InForce {
     }
 }
 
+fn sandbox_of_mode(mode: SandboxMode) -> Sandbox {
+    match mode {
+        SandboxMode::Off => Sandbox::Off,
+        SandboxMode::WorkspaceNetwork => Sandbox::WorkspaceNetwork,
+        SandboxMode::Workspace => Sandbox::Workspace,
+    }
+}
+
 /// What holds where no file says anything: the values of the definition.
 fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
     let options = factory.config_options(&super::info::context(None, state, None));
@@ -291,7 +320,11 @@ fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
     };
     Defaults {
         mode: factory.default_mode(),
-        sandbox: Sandbox::Workspace,
+        sandbox: sandbox_of_mode(
+            factory
+                .command_places(&super::info::context(None, state, None))
+                .sandbox,
+        ),
         planner: on("planner"),
         subagents: on("subagents"),
         skills: on("skills"),
@@ -504,6 +537,22 @@ impl Session {
         FolderStore::new(self.host.store.clone(), self.factory().rules_owner())
     }
 
+    /// ish's own files in the session's folders, which no command reaches either.
+    pub(crate) fn settings_own_files(&self) -> Vec<PathBuf> {
+        self.settings.reach.read().own_files.clone()
+    }
+
+    /// The files that hooks and MCP servers are started from: those of the running turn and those read last.
+    pub(crate) fn settings_programs(&self) -> Vec<PathBuf> {
+        let turn = self.settings.turn.lock().clone();
+        let read = [turn, self.settings_read()];
+        let effective = read.iter().flatten().filter_map(|r| r.effective.as_ref());
+        let mut programs: Vec<PathBuf> = effective.flat_map(|e| e.programs.clone()).collect();
+        programs.sort();
+        programs.dedup();
+        programs
+    }
+
     /// `future` with the session's folders and secret variables known to the tools that run in it.
     pub(super) async fn reaching<F: std::future::Future>(&self, future: F) -> F::Output {
         // (Boxed: a turn is several layers of calls, and its future is large.)
@@ -526,11 +575,7 @@ impl Session {
         let running = self.settings.turn_id.lock().is_some();
         let turn = self.settings.turn.lock().clone().filter(|_| running);
         let read = turn.or_else(|| self.settings_read())?;
-        Some(match read.effective.as_ref()?.sandbox {
-            Sandbox::Off if unconfined_allowed => SandboxMode::Off,
-            Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,
-            _ => SandboxMode::Workspace,
-        })
+        read.sandbox_mode(unconfined_allowed)
     }
 
     /// Starts the MCP servers of the settings files that are not running yet, and stops those the files, or the

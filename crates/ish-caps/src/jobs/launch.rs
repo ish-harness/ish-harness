@@ -198,9 +198,16 @@ pub(super) fn start(
     if req.strict_memory {
         args.push("--rlimit-strict-as".into());
     }
+    if let Some(path) = &req.error_path {
+        args.push("--err".into());
+        args.push(path.clone().into_os_string());
+    }
     if let Some(t) = req.timeout {
         args.push("--timeout-ms".into());
         args.push((t.as_millis().max(1) as u64).to_string().into());
+    }
+    if let Some(confinement) = &req.confinement {
+        args.extend(confinement.policy().arguments());
     }
     args.push("--cwd".into());
     args.push(req.cwd.clone().into_os_string());
@@ -750,6 +757,13 @@ pub(super) fn start(
     }
     if req.strict_memory {
         args.push("--rlimit-strict-as".into());
+    }
+    if let Some(path) = &req.error_path {
+        args.push("--err".into());
+        args.push(path.clone().into_os_string());
+    }
+    if req.verbatim {
+        args.push("--verbatim".into());
     }
     if let Some(t) = req.timeout {
         args.push("--timeout-ms".into());

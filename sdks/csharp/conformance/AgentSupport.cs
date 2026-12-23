@@ -920,6 +920,14 @@ internal static partial class Runner
                     var request = Js.AsArray(Js.At(spec, "request")) is { } parts
                         ? string.Concat(parts.Select(part => Js.Str(part) ?? ""))
                         : Js.Str(Js.At(spec, "request")) ?? "";
+                    // `fill`: what an earlier step answered (a session id), put where the request names it.
+                    if (Js.At(spec, "fill") is JsonObject fills)
+                    {
+                        foreach (var fill in fills)
+                        {
+                            request = request.Replace(fill.Key, Js.Str(fill.Value) ?? "");
+                        }
+                    }
                     if (Js.AsArray(Js.At(spec, "body")) is { } bodyParts)
                     {
                         var body = string.Concat(bodyParts.Select(part => Js.Str(part) ?? ""));

@@ -36,6 +36,9 @@ pub struct ShellCallRequest {
     /// Bytes the call's pipes receive after it returned go here (`jobs/<call_id>.log`), rotated
     /// past 10 MB keeping the previous file (at most 20 MB per job).
     pub background_log_path: PathBuf,
+    /// What the shell and everything it starts are confined to; `None`: nothing. A launcher that cannot confine
+    /// them says so ([`ShellLauncher::confines`]) and is never given one.
+    pub confinement: Option<crate::confine::Confinement>,
 }
 
 /// A background job as the launcher reports it.
@@ -69,6 +72,11 @@ pub struct ShellCallOutcome {
 #[async_trait]
 pub trait ShellLauncher: Send + Sync + Debug {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String>;
+
+    /// Whether [`run`](Self::run) applies [`ShellCallRequest::confinement`], or fails when it cannot.
+    fn confines(&self) -> bool {
+        false
+    }
 }
 
 /// Variables that carry credentials ish itself reads (B.1): the model providers' keys, the
@@ -864,7 +872,7 @@ mod unix_launcher {
 
     fn signal_group(pid: u32, signal: i32) {
         if let Ok(pid) = i32::try_from(pid) {
-            // SAFETY: the child leads its own process group (process_group(0)).
+            // SAFETY: the child leads its own process group.
             unsafe { libc::kill(-pid, signal) };
         }
     }
@@ -893,26 +901,30 @@ mod unix_launcher {
             .try_clone()
             .map_err(|e| format!("could not duplicate the output pipe: {e}"))?;
 
-        let mut process = tokio::process::Command::new(&request.shell);
+        let mut process = tokio::process::Command::from(crate::confine::confined_command(
+            request.confinement.as_ref().map(|c| c.policy()),
+            &request.shell,
+            &["-c".into(), request.command.clone().into()],
+            &request.cwd,
+        )?);
         process
-            .arg("-c")
-            .arg(&request.command)
-            .current_dir(&request.cwd)
             .env_clear()
             .envs(request.env.iter().map(|(k, v)| (k, v)))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(write_fd))
             .stderr(std::process::Stdio::from(write_fd2))
             .kill_on_drop(false);
-        {
+        // A confined command starts in a session of its own, and so in a group of its own too.
+        if request.confinement.is_none() {
             use std::os::unix::process::CommandExt;
             process.as_std_mut().process_group(0);
         }
         crate::os_sandbox::configure_process_limits(process.as_std_mut(), request.limits)?;
         crate::os_sandbox::prepare_child_signal();
-        let mut child = process
-            .spawn()
-            .map_err(|e| format!("could not start shell process: {e}"))?;
+        let mut child = process.spawn().map_err(|e| {
+            crate::confine::start_error(&e)
+                .unwrap_or_else(|| format!("could not start shell process: {e}"))
+        })?;
         // Close the parent's copies of the write ends: the reader sees EOF when the last
         // process holding the pipe exits.
         drop(process);
@@ -977,6 +989,10 @@ mod unix_launcher {
 impl ShellLauncher for ProcessGroupLauncher {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String> {
         unix_launcher::run(request).await
+    }
+
+    fn confines(&self) -> bool {
+        true
     }
 }
 

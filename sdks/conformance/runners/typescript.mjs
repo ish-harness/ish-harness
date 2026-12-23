@@ -1753,6 +1753,8 @@ async function run_operation_sequence(test_case) {
       try {
         const request = at(spec, "request");
         let raw = Array.isArray(request) ? request.map(str).join("") : str(request);
+        // `fill`: what an earlier step answered (a session id), put where the request names it.
+        for (const [name, value] of Object.entries(obj(at(spec, "fill")))) raw = raw.replaceAll(name, str(value));
         const body = as_array(at(spec, "body"))?.map(str).join("");
         if (body !== undefined) raw += `Content-Length: ${latin1(body).length}\r\n\r\n${body}`;
         const response = await socket_exchange(port, latin1(raw));

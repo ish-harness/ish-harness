@@ -349,6 +349,7 @@ impl McpOutputStore {
                     - crate::output_cap::OUTPUT_HEAD_CHARS
                     - crate::output_cap::OUTPUT_TAIL_CHARS,
                 warnings: Vec::new(),
+                confinement: None,
             });
             Ok::<_, String>((view, record))
         })

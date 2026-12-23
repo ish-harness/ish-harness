@@ -15,8 +15,8 @@ use super::{
     stream,
 };
 use crate::engine::session::{
-    EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost, SessionHostConfig,
-    SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
+    CommandPlaces, EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost,
+    SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
 use crate::sandbox::LocalSandbox;
 use dashmap::DashMap;
@@ -128,6 +128,7 @@ struct Definition {
     prepared: Arc<Value>,
     options: Vec<ConfigOption>,
     auth_env_names: Vec<String>,
+    places: CommandPlaces,
     tools_root: Option<Result<PathBuf, String>>,
     secret_env_names: Vec<String>,
 }
@@ -153,6 +154,7 @@ impl Definition {
         let prepared = self.prepared.clone();
         factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.options = self.options.clone();
+        factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
         // an agent without a name keeps its rules with the other agents without one
         factory.rules_owner = self.prepared["name"].as_str().map(str::to_string);
@@ -351,6 +353,11 @@ pub(super) fn host_of(
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
     let sandboxes = agent_sandboxes(&prepared, registry);
+    let folders = sandboxes.iter().map(|sandbox| sandbox.root_dir.clone());
+    let places = CommandPlaces {
+        folders: folders.collect(),
+        ..CommandPlaces::default()
+    };
     let job_controllers = sandbox_job_controllers(&prepared, registry);
     // The one folder the agent's file tools work in, for the rules and the settings files.
     let mut roots: Vec<PathBuf> = sandboxes
@@ -373,6 +380,7 @@ pub(super) fn host_of(
         prepared: Arc::new(prepared),
         options,
         auth_env_names,
+        places,
         tools_root,
         secret_env_names,
     };
@@ -430,7 +438,7 @@ fn sandbox_handles(prepared: &Value) -> Vec<String> {
     handles
 }
 
-/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
+/// The job supervisors of the agent's sandboxes.
 fn sandbox_job_controllers(
     prepared: &Value,
     reg: &UniversalHandleRegistry,

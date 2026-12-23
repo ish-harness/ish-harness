@@ -121,7 +121,7 @@ impl Session {
         }
         // A rule or the user let it out: this one call.
         if leaves {
-            self.let_command_out(call.id);
+            self.let_command_out(call.id, call.declared);
         }
         Ok(())
     }
@@ -210,7 +210,7 @@ impl Session {
             masked: hidden,
             // Whatever else it is asked about, the user is told that it runs outside.
             unconfined: self.call_of(call).unconfined.then(|| UnconfinedAsk {
-                reason: arguments["unconfined"].as_str().unwrap_or("").to_string(),
+                reason: arguments["reason"].as_str().unwrap_or("").to_string(),
             }),
         }));
         let refused = |message: String| Refusal::new(RefusedBy::User, message);

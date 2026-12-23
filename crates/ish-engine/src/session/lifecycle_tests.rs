@@ -370,7 +370,12 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     }
     assert_eq!(
         kinds,
-        ["session_closed", "mode_changed", "session_closed"],
+        [
+            "sandbox_state",
+            "session_closed",
+            "mode_changed",
+            "session_closed"
+        ],
         "{kinds:?}"
     );
     // a cursor of the earlier open ends with its own close
@@ -379,7 +384,7 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     while let Some(event) = old.next().await {
         old_kinds.push(event.kind);
     }
-    assert_eq!(old_kinds, ["session_closed"]);
+    assert_eq!(old_kinds, ["sandbox_state", "session_closed"]);
 }
 
 /// A waiter on a session's turns is told when one is over, and by then no turn is running.
@@ -434,7 +439,7 @@ async fn a_closed_session_refuses_changes_and_writes_nothing_into_the_log_of_its
         "{events:?}"
     );
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["session_closed", "mode_changed"]);
+    assert_eq!(kinds, ["sandbox_state", "session_closed", "mode_changed"]);
     assert_eq!(store.load_state(&id).unwrap().unwrap().mode, "ask");
     loaded.session.close().await;
 }
@@ -515,7 +520,7 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // chunks of a first attempt end right at a page of the store; their retry starts the next
-    let before = STORED_PAGE - 3;
+    let before = STORED_PAGE - 4; // after `sandbox_state`
     for n in 0..before {
         session.emit(kind::WARNING, json!({"message": n}));
     }
@@ -642,7 +647,7 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         assert!(store.unfinished_deletes().unwrap().is_empty());
         assert!(gone.iter().all(|folder| !folder.exists()), "{step}");
         assert!(left.iter().all(|folder| folder.exists()), "{step}");
-        assert_eq!(store.all_events(&kept).unwrap().len(), 2);
+        assert_eq!(store.all_events(&kept).unwrap().len(), 3);
         host.load_session(&kept, None).await.unwrap();
         host.delete_session(&kept).await.unwrap();
         assert!(!left[0].exists() && !left[1].exists() && left[2].exists());
@@ -672,7 +677,7 @@ async fn a_delete_that_still_runs_is_not_taken_over() {
     assert_eq!(other.store().unfinished_deletes().unwrap().len(), 2);
     assert!(host.store().exists(&ids[0]).unwrap());
     for id in &ids {
-        assert_eq!(host.store().all_events(id).unwrap().len(), 1);
+        assert_eq!(host.store().all_events(id).unwrap().len(), 2);
         assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
     }
 }
@@ -715,6 +720,13 @@ impl SessionFactory for Refusing {
         }
         Ok(cwd.map(str::to_string))
     }
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        // a folder with `refused` in it is one the policy does not have
+        match std::path::Path::new(path).join("refused").exists() {
+            true => Err(UiError::invalid_argument(format!("'{path}' is refused"))),
+            false => Ok(()),
+        }
+    }
     fn end_jobs_on_close(&self) -> bool {
         false
     }
@@ -742,6 +754,56 @@ impl JobHost for Stubborn {
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
         recorded.to_vec()
     }
+}
+
+/// The folders added to a session are checked at each load, as its working folder is, unless the load names others.
+#[tokio::test]
+async fn a_load_checks_the_stored_folders_again() {
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(Refusing(AtomicBool::new(false))),
+        jobs: Arc::new(NoJobs),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let there = std::fs::canonicalize(dir.path()).unwrap();
+    let there = there.to_str().unwrap().to_owned();
+    let refused = tempfile::tempdir().unwrap();
+    let refused = std::fs::canonicalize(refused.path())
+        .map(|path| (path, refused))
+        .unwrap();
+    let folders = |path: &str| SettingsChange {
+        additional_folders: Some(vec![path.into()]),
+        ..SettingsChange::default()
+    };
+    let options = SessionOptions {
+        settings: folders(&there),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    std::fs::write(refused.0.join("refused"), "").unwrap();
+    let gone = refused.0.to_str().unwrap().to_owned();
+    session.state.lock().folders.push("/no/such/folder".into());
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    session.state.lock().folders.push(gone.clone());
+    session.close().await;
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::InvalidArgument);
+    assert!(error.message.contains(&gone) && error.message.contains("additional_folders"));
+    assert_eq!(host.store().holder(&id).unwrap(), None);
+    let options = LoadOptions {
+        settings: folders(&there),
+        ..LoadOptions::default()
+    };
+    host.load_session_with(&id, options).await.unwrap();
+    host.session(&id).unwrap().close().await;
+    host.load_session(&id, None).await.unwrap();
+    host.delete_session(&id).await.unwrap();
 }
 
 #[tokio::test]

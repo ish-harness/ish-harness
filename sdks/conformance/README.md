@@ -382,6 +382,7 @@ same job another way (a Job Object instead of a process group), the Windows coun
 one as JSON, so a case writes its reply once. An entry with `match` answers the requests that contain its text; with
 `times` it answers that many of them, and the next one goes to the entries after it. `trace_subsequence` lists operations that must appear, in that order, in the operation trace
 Rust wrote (`ISH_ABI_TRACE_FILE`): it asserts what Rust itself saw (eager construction), not what the SDK says it did. In an
+`operation_sequence` step, `payload_on.<system>` holds the payload members that differ on that system (a command for `cmd.exe`). In an
 `operation_sequence` answer, a `latency_ms` member that is a non-negative number is compared as `"<non-negative number>"`; a missing, null or
 negative one still fails. `tool_error_code` asserts the catalogue type of a tool error through its error code.
 

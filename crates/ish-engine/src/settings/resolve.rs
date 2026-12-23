@@ -27,6 +27,7 @@ use crate::settings::{ContentHash, PROJECT_FILE};
 use ish_caps::command_rule::shown;
 use ish_caps::hook_command::{is_plain_name, resolve_program};
 use ish_caps::workspace::{Folder, FolderSet};
+use ish_data_plane::events::NameValue;
 use ish_data_plane::events::{
     AskedFile, AskedHook, AskedMcpServer, AskedSandbox, FolderTrust, McpServerSpec,
     McpTransportKind, Mode, SandboxMode, TrustAsks, TrustState,
@@ -285,6 +286,8 @@ pub enum Server {
         /// The files it is started from: a project's as they were when the user trusted them, and of a server of the
         /// user's those in the session's folders, as they were when the session began. `Err`: why it is not started.
         files: Result<Vec<ProgramFile>, &'static str>,
+        /// Whether the session's commands are confined, which decides where it may start from.
+        confinement: Confinement,
     },
 }
 
@@ -320,6 +323,7 @@ impl Server {
             entry,
             origin,
             files,
+            confinement,
         } = self
         else {
             let Server::Client(spec) = self else {
@@ -360,11 +364,16 @@ impl Server {
             start.argv0 = Some(command.clone());
             canonicalize(base.join(&*command)).map_err(|error| format!("'{command}': {error}"))
         };
+        let program = program.map_err(failed)?;
+        writable_start(*confinement, &named, files, folders).map_err(failed)?;
         *command = program
-            .map_err(failed)?
             .into_os_string()
             .into_string()
             .map_err(|_| failed("its path is not Unicode".into()))?;
+        // where commands are confined, an interpreter is not looked for where they write
+        if matches!(confinement, Confinement::On { .. }) {
+            keep_path_outside(&mut start.spec.env, &env, folders);
+        }
         Ok(start)
     }
 
@@ -384,6 +393,67 @@ impl Server {
             }),
         }
     }
+}
+
+/// Whether a command of the session could change what is started here. A server whose program and arguments lie where
+/// no command writes starts as named. One that names a file in a folder of the session starts in place where the sandbox
+/// keeps that file and the answer about trust covers its bytes; else it is held back.
+///
+/// What the program loads by itself from a folder of the session is not looked at.
+fn writable_start(
+    confinement: Confinement,
+    named: &[NamedFile],
+    files: &[ProgramFile],
+    folders: &FolderSet,
+) -> Result<(), String> {
+    let Confinement::On { protects_files } = confinement else {
+        return Ok(());
+    };
+    let inside = |path: &PathBuf| folders.holds(path);
+    let kept = |name: &Path| {
+        protects_files
+            && files
+                .iter()
+                .any(|file| file.name == name && file.content.is_some())
+    };
+    let open = named
+        .iter()
+        .find(|file| file.decided_by().iter().any(inside) && !kept(&file.name));
+    match open {
+        None => Ok(()),
+        Some(file) => Err(format!(
+            "not started: it is started from '{}', which a command of this session could change, and the sandbox \
+             cannot keep that file here. Move it out of the workspace, or turn the sandbox off",
+            file.name.display()
+        )),
+    }
+}
+
+/// `PATH` without its relative entries and those in folders of the session, where a command could put a program. A
+/// `PATH` that leads nowhere else is the system's own.
+pub(crate) fn path_outside(path: &str, folders: &FolderSet) -> String {
+    let outside =
+        std::env::split_paths(path).filter(|entry| entry.is_absolute() && !folders.holds(entry));
+    let kept = std::env::join_paths(outside).ok();
+    kept.and_then(|kept| kept.into_string().ok())
+        .filter(|kept| !kept.is_empty())
+        .unwrap_or_else(|| "/usr/bin:/bin".to_string())
+}
+
+/// Sets the `PATH` of a server, its own or else ish's, to [`path_outside`].
+fn keep_path_outside(
+    vars: &mut Vec<NameValue>,
+    env: &dyn Fn(&str) -> Option<String>,
+    folders: &FolderSet,
+) {
+    let own = vars.iter().find(|var| var.name == "PATH");
+    let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
+    let value = path_outside(&path.unwrap_or_default(), folders);
+    vars.retain(|var| var.name != "PATH");
+    vars.push(NameValue {
+        name: "PATH".into(),
+        value,
+    });
 }
 
 fn sandbox_mode(sandbox: Sandbox) -> SandboxMode {
@@ -571,18 +641,13 @@ pub fn resolve(
             servers.push(server);
         }
     };
-    // Where a command of the session could change what they start, the user's own do not start either. A hook stays, so
-    // that the calls it checks do not run unchecked.
-    let mut own = user.clone();
+    // Where a command of the session could change what a hook starts, it does not start; a server is looked at as it
+    // is started. A hook stays, so that the calls it checks do not run unchecked.
     let in_workspace = |words: &[String]| layers.in_workspace.iter().find(|own| own.words == words);
     if writable && !layers.in_workspace.is_empty() {
         limits = vec![HOOK_PROGRAMS_WRITABLE];
-        own.mcp_servers.retain(|server| {
-            let command = server.command.iter().chain(&server.args);
-            in_workspace(&command.cloned().collect::<Vec<_>>()).is_none()
-        });
     }
-    hooks.extend(own.hooks.iter().cloned().map(|entry| {
+    hooks.extend(user.hooks.iter().cloned().map(|entry| {
         let (start, files) = match in_workspace(&entry.command) {
             None => (HookStart::InPlace, Vec::new()),
             Some(_) if writable => (HookStart::Never(UNPROTECTED), Vec::new()),
@@ -639,18 +704,15 @@ pub fn resolve(
                 });
             }
             secret_env_names.extend(file.secret_env_names());
-            if writable && !file.mcp_servers.is_empty() {
-                limits = vec![HOOK_PROGRAMS_WRITABLE];
-            } else {
-                let origin = Origin::Project(project.folder.clone());
-                for entry in &file.mcp_servers {
-                    let server = Server::File {
-                        entry: entry.clone(),
-                        origin: origin.clone(),
-                        files: Ok(state.programs.clone()),
-                    };
-                    add_server(&mut servers, server);
-                }
+            let origin = Origin::Project(project.folder.clone());
+            for entry in &file.mcp_servers {
+                let server = Server::File {
+                    entry: entry.clone(),
+                    origin: origin.clone(),
+                    files: Ok(state.programs.clone()),
+                    confinement,
+                };
+                add_server(&mut servers, server);
             }
         } else {
             let restricting = file.rules.iter().filter(|r| r.effect != Effect::Allow);
@@ -676,12 +738,13 @@ pub fn resolve(
             }
         }
     }
-    for entry in own.mcp_servers {
+    for entry in user.mcp_servers.iter().cloned() {
         let command: Vec<String> = entry.command.iter().chain(&entry.args).cloned().collect();
         let server = Server::File {
             files: in_workspace(&command).map_or(Ok(Vec::new()), |own| own.files.clone()),
             entry,
             origin: Origin::User,
+            confinement,
         };
         add_server(&mut servers, server);
     }
@@ -1110,20 +1173,18 @@ mod tests {
         setup.answer("main", true);
         setup.user(&json!({"hooks": [{"event": "turn_end", "command": ["notify"]}]}));
         let layers = setup.read().unwrap();
-        for (confinement, runs, start) in [
-            (Confinement::Off, true, HookStart::Copy),
+        for (confinement, start) in [
+            (Confinement::Off, HookStart::Copy),
             (
                 Confinement::On {
                     protects_files: true,
                 },
-                true,
                 HookStart::InPlace,
             ),
             (
                 Confinement::On {
                     protects_files: false,
                 },
-                false,
                 HookStart::Copy,
             ),
         ] {
@@ -1131,8 +1192,9 @@ mod tests {
             // The hook of the project stays, from a copy where its files can be changed.
             let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
             assert_eq!(starts, [HookStart::InPlace, start]);
-            assert_eq!(effective.mcp_servers.len(), usize::from(runs));
-            assert_eq!(effective.limits.contains(&HOOK_PROGRAMS_WRITABLE), !runs);
+            // Each server is looked at as it is started.
+            assert_eq!(effective.mcp_servers.len(), 1);
+            assert!(effective.limits.is_empty());
             // The rest of its settings needs no program.
             assert!(effective.planner);
         }
@@ -1304,6 +1366,74 @@ mod tests {
     }
 
     /// The user's own hook that runs a script of the project.
+    /// Where a command could change the file a server is started from, it starts only if the sandbox keeps the file,
+    /// and only with the bytes that were trusted.
+    #[test]
+    fn a_server_from_the_workspace_starts_as_the_sandbox_and_the_answer_allow() {
+        let setup = setup();
+        std::fs::write(setup.root.join("main/serve.py"), "one").unwrap();
+        std::fs::write(setup.root.join("data/own.py"), "one").unwrap();
+        setup.write(
+            "main",
+            &json!({"mcp_servers": [
+                {"name": "inside", "command": "sh", "args": ["serve.py"]},
+                {"name": "outside", "command": "sh", "args": [setup.root.join("data/own.py")]}
+            ]}),
+        );
+        setup.answer("main", true);
+        let layers = setup.read().unwrap();
+        let env = |name: &str| std::env::var(name).ok();
+        let start = |confinement, name: &str| {
+            let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
+            let server = effective.mcp_servers.iter().find(|s| s.name() == name);
+            server.unwrap().start(&env, &setup.folders).map(|_| ())
+        };
+        let kept = Confinement::On {
+            protects_files: true,
+        };
+        let open = Confinement::On {
+            protects_files: false,
+        };
+        assert_eq!(start(Confinement::Off, "inside"), Ok(()));
+        assert_eq!(start(kept, "inside"), Ok(()));
+        assert_eq!(start(open, "outside"), Ok(()));
+        let why = start(open, "inside").unwrap_err();
+        assert!(
+            why.contains("'inside'") && why.contains("turn the sandbox off"),
+            "{why}"
+        );
+        std::fs::write(setup.root.join("main/serve.py"), "two").unwrap();
+        let why = start(kept, "inside").unwrap_err();
+        assert!(why.contains("changed since"), "{why}");
+        assert_eq!(setup.states()[0], TrustState::Untrusted);
+    }
+
+    /// An interpreter of a script is not looked for where commands write.
+    #[test]
+    fn a_server_looks_for_programs_outside_the_workspace_where_commands_are_confined() {
+        let setup = setup();
+        setup.write(
+            "main",
+            &json!({"mcp_servers": [{"name": "s", "command": "sh"}]}),
+        );
+        setup.answer("main", true);
+        let layers = setup.read().unwrap();
+        let inside = setup.root.join("main/bin");
+        let path = format!("relative::{}:/usr/bin:/bin", inside.display());
+        let env = |name: &str| (name == "PATH").then(|| path.clone());
+        let found = |confinement| {
+            let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
+            let start = effective.mcp_servers[0].start(&env, &setup.folders);
+            let vars = start.unwrap().spec.env;
+            vars.into_iter().find(|v| v.name == "PATH").map(|v| v.value)
+        };
+        let confined = Confinement::On {
+            protects_files: true,
+        };
+        assert_eq!(found(confined).as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(found(Confinement::Off), None);
+    }
+
     #[test]
     fn the_users_programs_in_the_workspace_do_not_run_where_nothing_protects_them() {
         let setup = setup();
@@ -1319,14 +1449,14 @@ mod tests {
             ]
         }));
         let layers = setup.read().unwrap();
-        for (protects_files, stopped, servers) in [(true, 0, 2), (false, 2, 1)] {
+        for (protects_files, stopped) in [(true, 0), (false, 2)] {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
             let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
             let mut wanted = vec![HookStart::Never(UNPROTECTED); stopped];
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
-            assert_eq!(effective.mcp_servers.len(), servers);
+            assert_eq!(effective.mcp_servers.len(), 2);
             assert_eq!(effective.limits.is_empty(), protects_files);
             assert_eq!(effective.programs, [at("main/check.sh")]);
         }

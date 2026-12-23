@@ -235,6 +235,7 @@ The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved 
 
 Security limits:
 
+- A process that a command leaves in the background ends when the sandbox is closed (not with `isolated`); one that cannot be ended is named in the close warnings.
 - Shell children do not directly inherit arbitrary application variables; they receive a small environment allowlist.
 - ish removes its own credentials (the model providers' keys, `ISH_ADMIN_API_KEY`, the tracing exporters' secrets), the variables `secret_env_vars` names, and every variable whose value holds one of them (shorter secrets than 16 characters only as a whole value, and only those of `secret_env_vars`). A sandbox with `isolated` passes on every other variable. ish leaves the environment of the host process as it is, and a command may be able to read it: other secrets are the host's to remove.
 - This reduces ambient credential exposure, but it is not a complete secret boundary, because host-shell execution can inspect other host resources.

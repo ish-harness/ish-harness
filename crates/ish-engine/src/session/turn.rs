@@ -43,20 +43,24 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 /// The current turn's session, captured so a spawned task can keep forwarding child events:
 /// `let scope = current_scope(); tokio::spawn(async move { match scope { Some(s) => s.run(work).await, None => work.await } })`.
 #[derive(Clone)]
-pub struct SessionScope(Arc<Session>);
+pub struct SessionScope {
+    session: Arc<Session>,
+    /// The call the work is part of ([`ish_caps::jobs::JobOwner::call`]).
+    call: Vec<String>,
+}
 
 impl SessionScope {
     pub(crate) fn session(&self) -> &Arc<Session> {
-        &self.0
+        &self.session
     }
 
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
-        let owner = Some(self.0.id.clone());
-        let access = Some(super::plan::access(&self.0));
+        let owner = Some(self.session.job_owner(self.call.clone()));
+        let access = Some(super::plan::access(&self.session));
         CURRENT_SESSION
             .scope(
-                self.0.clone(),
-                self.0.reaching(ish_caps::jobs::with_job_owner(
+                self.session.clone(),
+                self.session.reaching(ish_caps::jobs::with_job_owner(
                     owner,
                     crate::access::within(access, future),
                 )),
@@ -67,7 +71,10 @@ impl SessionScope {
 
 pub fn current_scope() -> Option<SessionScope> {
     CURRENT_SESSION
-        .try_with(|session| SessionScope(session.clone()))
+        .try_with(|session| SessionScope {
+            session: session.clone(),
+            call: ish_caps::jobs::current_job_owner().map_or_else(Vec::new, |owner| owner.call),
+        })
         .ok()
 }
 
@@ -1033,14 +1040,18 @@ impl Session {
                         unfinished: false,
                     });
                 }
-                vec![(
-                    kind::TOOL_START.to_string(),
-                    json!({
-                        "id": id, "name": name, "kind": tool_kind.as_str(),
-                        "title": tool_title(&name, &arguments),
-                        "arguments": arguments, "locations": locations,
-                    }),
-                )]
+                let confinement = track
+                    .then(|| self.call_confinement(&id, &name, &arguments))
+                    .flatten();
+                let mut started = json!({
+                    "id": id, "name": name, "kind": tool_kind.as_str(),
+                    "title": tool_title(&name, &arguments),
+                    "arguments": arguments, "locations": locations,
+                });
+                if let Some(confinement) = confinement {
+                    started["confinement"] = json!(confinement);
+                }
+                vec![(kind::TOOL_START.to_string(), started)]
             }
             "tool_end" => {
                 let name = data
@@ -1055,6 +1066,7 @@ impl Session {
                     .to_string();
                 let result = data.get("result").cloned().unwrap_or(Value::Null);
                 let call = if track {
+                    self.call_confinement_ends(&id);
                     let mut calls = self.in_flight.lock();
                     calls
                         .iter()
@@ -1287,7 +1299,12 @@ impl Session {
     /// `future` as part of a turn of this session: its events, background jobs (listed, ended and
     /// found again after a restart by the session's job host) and tool access are the session's.
     async fn scoped<F: std::future::Future>(self: &Arc<Self>, future: F) -> F::Output {
-        SessionScope(self.clone()).run(future).await
+        SessionScope {
+            session: self.clone(),
+            call: Vec::new(),
+        }
+        .run(future)
+        .await
     }
 
     async fn turn(self: &Arc<Self>, slot: &Slot, message: Message, begun: &Mutex<Option<String>>) {
@@ -1540,6 +1557,7 @@ impl Session {
             agent,
         } = started;
         *self.settings.turn_id.lock() = Some(turn_id.clone());
+        self.sandbox_turn_starts(settings.cwd.clone(), settings.folders.clone());
         Box::pin(self.prompt_hooks(&slot.cancel)).await;
         let mut agent = built(agent);
         let conversation = stored
@@ -1558,6 +1576,8 @@ impl Session {
             .await;
             return;
         }
+        // What a folder holds may have changed since the last look.
+        self.sandbox_look();
         // The first run gets the message as its prompt, a later one goes on from the conversation.
         let mut prompted = true;
         let origin = self.turn_owner.lock().origin.clone();
@@ -1712,6 +1732,7 @@ impl Session {
                 tools.push(asking);
             }
         }
+        self.turn_has_tools(&tools);
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
         let servers: BTreeMap<_, _> = {
@@ -1876,6 +1897,7 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
+        self.sandbox_turn_ended();
         let files = self.files_changed(turn_id).await;
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
