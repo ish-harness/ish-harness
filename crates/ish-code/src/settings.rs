@@ -116,7 +116,8 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
         },
         Entry {
             name: "base_url",
-            value: json!(s.base_url),
+            // As the model layer shows a URL: no user, password, query or fragment.
+            value: json!(ish_data_plane::http_wire::redact_url(&s.base_url)),
             places: own(CODE_CONFIG, "ish-setting: base_url"),
         },
         Entry {
@@ -161,7 +162,7 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
         },
         Entry {
             name: "network",
-            value: json!({"model_endpoint": s.base_url, "telemetry": false, "update_check": false, "catalog_fetch": false, "web_tools": false, "shell_commands": "follow the host's network policy"}),
+            value: json!({"model_endpoint": ish_data_plane::http_wire::redact_url(&s.base_url), "telemetry": false, "update_check": false, "catalog_fetch": false, "web_tools": false, "shell_commands": "follow the host's network policy"}),
             places: own(CODE_HEADLESS, "ish-setting: network"),
         },
         Entry {
@@ -181,7 +182,7 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
         },
         Entry {
             name: "exit_status",
-            value: json!({"0": "finished, any stop reason", "2": "bad configuration or usage", "3": "provider failure after retries", "4": "context_overflow", "130": "interrupted by a signal"}),
+            value: json!({"0": "finished, any stop reason", "1": "the run failed for another reason: a tool, the --db store, a budget or guardrail stop", "2": "bad configuration or usage", "3": "provider failure after retries", "4": "context_overflow", "130": "interrupted by a signal"}),
             places: own(CODE_HEADLESS, "ish-setting: exit_status"),
         },
         Entry {

@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any
 
-from ish import Cancellation, Context, Metrics, _kernel
+from ish import Agent, Cancellation, Context, Metrics, Sandbox, _kernel
 from ish.errors import IshError
 
 import python_host
@@ -231,6 +231,28 @@ def storage_directory(spec: dict) -> dict:
         without_storage.close()
 
 
+def close_warnings(spec: dict) -> dict:
+    """`close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close."""
+    sandbox = Sandbox(root_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+    before = sandbox.close_warnings()
+    sandbox.close()
+    after = sandbox.close_warnings()
+    sandbox.close()
+    return {"before": before is None, "after": after is None, "closed_twice": sandbox.close_warnings() is None}
+
+
+def failing_model_stream(spec: dict) -> dict:
+    """`failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure."""
+    def fail(*_args: Any) -> Any:
+        raise RuntimeError("the model is down")
+
+    stream = Agent(model_handler=fail).stream("go")
+    loop_code = _code_of(lambda: [None for _ in stream])
+    result_code = _code_of(stream.result)
+    stream.close()
+    return {"loop_code": loop_code, "result_code": result_code}
+
+
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
          "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close,
-         "storage_directory": storage_directory}
+         "storage_directory": storage_directory, "close_warnings": close_warnings, "failing_model_stream": failing_model_stream}

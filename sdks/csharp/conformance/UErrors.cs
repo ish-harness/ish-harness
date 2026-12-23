@@ -121,7 +121,8 @@ internal static class UErrors
         return Js.Obj(
             ("reason", details.Reason),
             ("snapshot_id_present", !string.IsNullOrEmpty(details.SnapshotId)),
-            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))));
+            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))),
+            ("spent", details.Spent is null ? null : Js.Obj(("turns", details.Spent.Turns), ("tool_calls", details.Spent.ToolCalls))));
     }
 
     /// <summary>`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
@@ -383,6 +384,7 @@ internal static class UErrors
             ("stream_handler_failed", "stream", "", "host refused"),
             ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
             ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+            ("policy_callback", "policy", "ambiguity", "host refused"),
         ];
         var results = new JsonObject();
         foreach (var (name, via, code, message) in scenarios)
@@ -395,10 +397,44 @@ internal static class UErrors
                 "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "stream" => handlers with { Stream = Host.FailingStreamHandler(() => new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
+                // the policy is asked about the tool call's literal argument before the tool runs
+                "policy" => handlers with { PolicyDecision = Host.PolicyHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 _ => handlers,
             };
+            if (via == "policy") request!["sanitize_literal_arguments"] = true;
             var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));
             results[name] = Js.Obj(("code", Js.At(envelope, "code")), ("error_type", ErrorType(EnvelopeCode(envelope))));
+        }
+        // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+        (string Code, object Details)[] typed =
+        [
+            ("auth_required", new { variables = new[] { "OPENAI_API_KEY", "AZURE_AI_KEY" } }),
+            ("interrupted", new { stop_reason = "interrupted" }),
+            ("job_not_ended", new { job_id = "job-7" }),
+        ];
+        foreach (var (code, members) in typed)
+        {
+            var details = JsonSerializer.SerializeToElement(members).EnumerateObject().ToDictionary(member => member.Name, member => member.Value);
+            var request = Js.Clone(ToolRequest("lookup"));
+            var handlers = ProbeHandlers(new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException("host refused", code, details, null)), request);
+            handlers = handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException("host refused", code, details, null)) };
+            IshException? raised = null;
+            try
+            {
+                Host.RunAgent(request, handlers, null);
+            }
+            catch (IshException error)
+            {
+                raised = error;
+            }
+            JsonNode? read = raised switch
+            {
+                AuthRequiredError error => Js.Obj(("variables", Js.FromEl(JsonSerializer.SerializeToElement(error.Details?.Variables)))),
+                InterruptedError error => Js.Obj(("stop_reason", error.Details?.StopReason)),
+                JobNotEndedError error => Js.Obj(("job_id", error.Details?.JobId)),
+                _ => null,
+            };
+            results[code] = Js.Obj(("code", raised?.Code), ("error_type", ErrorType(raised?.Code)), ("typed_details", read));
         }
         return results;
     }

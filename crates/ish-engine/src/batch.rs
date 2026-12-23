@@ -29,10 +29,16 @@ pub(crate) enum ToolCallCompletion {
 /// A tool call's completion with the result as typed parts (images stay).
 pub(crate) enum ToolPartsCompletion {
     Completed(Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>),
-    Cancelled,
+    /// The run was cancelled before the call finished; `started` is false when nothing of the
+    /// call ran (the token had fired before it began), so it has no output to finish.
+    Cancelled {
+        started: bool,
+    },
 }
 
-fn read_only_batching_disabled(config: &RunnerConfig) -> bool {
+/// Settings whose checks only the ordered path applies (masking with policy, data-plane access
+/// control, lifecycle hooks): with any of them a reply's calls run one after another.
+fn batching_disabled(config: &RunnerConfig) -> bool {
     config.secret_masker.is_some()
         || config.data_plane_policy.is_some()
         || config.data_plane_access_control.is_some()
@@ -59,17 +65,97 @@ pub(crate) async fn call_tool_with_cancellation(
     )
     .await
     {
-        ToolPartsCompletion::Cancelled => ToolCallCompletion::Cancelled,
+        ToolPartsCompletion::Cancelled { .. } => ToolCallCompletion::Cancelled,
         ToolPartsCompletion::Completed(result) => ToolCallCompletion::Completed(
             result.map(|output| crate::types::parts_text(&output.parts)),
         ),
     }
 }
 
+/// How long a cancelled run still waits for a host call it awaits through the cancel (a tool that
+/// can change state, a host persistence hook, a fleet job): the call has its `__ish_cancel` notice, and
+/// when it has not returned within this time the run stops waiting, the call fails with
+/// [`did_not_return_after_cancellation`] and the run ends cancelled. A shorter handler timeout still wins.
+/// One value for every kind of host request. A host persistence hook given up on this way is a write
+/// with an unknown outcome: Rust treats it as failed (as any failed hook), does not retry it, and
+/// ignores the completion if it comes later, so the host's store may or may not hold that record.
+pub const CANCELLED_CALL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The words every "did not return after cancellation" failure carries.
+pub(crate) const DID_NOT_RETURN_AFTER_CANCELLATION: &str = "did not return after cancellation";
+
+/// The failure of a host call the run stopped waiting for ([`CANCELLED_CALL_GRACE`]); `what` names it.
+pub fn did_not_return_after_cancellation(what: &str) -> String {
+    format!(
+        "{what} {DID_NOT_RETURN_AFTER_CANCELLATION} within {} s: the run stopped waiting for it and ignores its result",
+        CANCELLED_CALL_GRACE.as_secs()
+    )
+}
+
+/// A call awaited through a cancel: its result, or `None` when it had not returned
+/// [`CANCELLED_CALL_GRACE`] after the token fired.
+async fn await_through_cancel<T>(
+    call: impl std::future::Future<Output = T>,
+    cancellation: Option<&CancellationToken>,
+) -> Option<T> {
+    let Some(cancellation) = cancellation else {
+        return Some(call.await);
+    };
+    tokio::pin!(call);
+    tokio::select! {
+        biased;
+        result = &mut call => return Some(result),
+        () = cancellation.cancelled() => {}
+    }
+    tokio::time::timeout(CANCELLED_CALL_GRACE, call).await.ok()
+}
+
+/// The completion of a call awaited through a cancel once the token fired: a call that did not
+/// return in time (here or in its host request) is a failure recorded on the tool call; any other
+/// result of a cancelled call is a cancellation.
+fn after_cancel(
+    tool: &dyn ToolBackend,
+    result: Option<Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>>,
+) -> Option<ToolPartsCompletion> {
+    let abandoned = match &result {
+        None => true,
+        Some(Err(
+            ToolCallError::Recoverable(text)
+            | ToolCallError::RecoverableObservation(text)
+            | ToolCallError::Fatal(text),
+        )) => text.contains(DID_NOT_RETURN_AFTER_CANCELLATION),
+        Some(Ok(_)) => false,
+    };
+    abandoned.then(|| {
+        ToolPartsCompletion::Completed(Err(ToolCallError::Recoverable(
+            did_not_return_after_cancellation(&format!("tool '{}'", tool.name())),
+        )))
+    })
+}
+
 fn text_parts(text: String) -> ish_data_plane::tool_backend::ToolOutput {
     ish_data_plane::tool_backend::ToolOutput::text(text)
 }
 
+/// The completion of a call whose run was cancelled while it ran: a call that returned a result
+/// keeps it (its effects happened, so the model is told), a call that failed after the cancel was
+/// cancelled, and a call that never returned within the grace is a failure on the call.
+fn finished_through_cancel(
+    tool: &dyn ToolBackend,
+    result: Option<Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>>,
+) -> ToolPartsCompletion {
+    match result {
+        Some(Ok(output)) => ToolPartsCompletion::Completed(Ok(output)),
+        result => {
+            after_cancel(tool, result).unwrap_or(ToolPartsCompletion::Cancelled { started: true })
+        }
+    }
+}
+
+/// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
+/// goes through here: a call does not start once the token fired, an interruptible call is dropped
+/// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
+/// call is discarded when it does not finish.
 pub(crate) async fn call_tool_parts_with_cancellation(
     tool: Arc<dyn ToolBackend>,
     arguments: serde_json::Value,
@@ -78,17 +164,18 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     trace_id: Option<&str>,
     parent_span_id: Option<&str>,
 ) -> ToolPartsCompletion {
-    if cancellation.is_some_and(CancellationToken::is_cancelled) {
-        return ToolPartsCompletion::Cancelled;
+    let cancelled = || cancellation.is_some_and(CancellationToken::is_cancelled);
+    if cancelled() {
+        return ToolPartsCompletion::Cancelled { started: false };
     }
     if tool.uses_staged_invocation() {
         let invocation = match tool.prepare_invocation(arguments).await {
             Ok(invocation) => invocation,
             Err(error) => return ToolPartsCompletion::Completed(Err(error)),
         };
-        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        if cancelled() {
             tool.discard_invocation(&invocation).await;
-            return ToolPartsCompletion::Cancelled;
+            return ToolPartsCompletion::Cancelled { started: true };
         }
         let call = async {
             if let Err(error) = tool.normalize_invocation(&invocation).await {
@@ -124,18 +211,40 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                     biased;
                     _ = cancellation.cancelled() => {
                         tool.discard_invocation(&invocation).await;
-                        ToolPartsCompletion::Cancelled
+                        ToolPartsCompletion::Cancelled { started: true }
                     }
-                    result = call => ToolPartsCompletion::Completed(result.map(text_parts)),
+                    result = call => match result {
+                        // The cancel came while the call ended in the same poll: a failure is
+                        // the cancel's.
+                        Err(_) if cancellation.is_cancelled() => {
+                            ToolPartsCompletion::Cancelled { started: true }
+                        }
+                        result => ToolPartsCompletion::Completed(result.map(text_parts)),
+                    },
                 };
             }
         }
-        let result = call.await;
-        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        let result = await_through_cancel(call, cancellation)
+            .await
+            .map(|result| result.map(text_parts));
+        if cancelled() {
+            let result = match result {
+                // It finished: its effects happened, so its result is kept, like that of a call
+                // without stages.
+                Some(Ok(output)) => return ToolPartsCompletion::Completed(Ok(output)),
+                result => result,
+            };
+            if let Some(abandoned) = after_cancel(tool.as_ref(), result) {
+                // The host never returned: no stage of it is called again.
+                return abandoned;
+            }
             tool.discard_invocation(&invocation).await;
-            ToolPartsCompletion::Cancelled
+            ToolPartsCompletion::Cancelled { started: true }
         } else {
-            ToolPartsCompletion::Completed(result.map(text_parts))
+            match result {
+                Some(result) => ToolPartsCompletion::Completed(result),
+                None => ToolPartsCompletion::Cancelled { started: true },
+            }
         }
     } else {
         let call = async {
@@ -154,18 +263,26 @@ pub(crate) async fn call_tool_parts_with_cancellation(
             if let Some(cancellation) = cancellation {
                 tokio::select! {
                     biased;
-                    _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled,
-                    result = call => ToolPartsCompletion::Completed(result),
+                    _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled { started: true },
+                    result = call => if cancellation.is_cancelled() {
+                        // The cancel came while the call ended in the same poll.
+                        finished_through_cancel(tool.as_ref(), Some(result))
+                    } else {
+                        ToolPartsCompletion::Completed(result)
+                    },
                 }
             } else {
                 ToolPartsCompletion::Completed(call.await)
             }
         } else {
-            let result = call.await;
-            if cancellation.is_some_and(CancellationToken::is_cancelled) {
-                ToolPartsCompletion::Cancelled
+            let result = await_through_cancel(call, cancellation).await;
+            if cancelled() {
+                finished_through_cancel(tool.as_ref(), result)
             } else {
-                ToolPartsCompletion::Completed(result)
+                match result {
+                    Some(result) => ToolPartsCompletion::Completed(result),
+                    None => ToolPartsCompletion::Cancelled { started: true },
+                }
             }
         }
     }
@@ -241,7 +358,13 @@ impl CoreRunner {
         }
         let mut arguments = call.arguments.clone();
         if let Some(schema) = schema.as_ref() {
-            arguments = crate::tool_args::normalize_arguments(schema, arguments);
+            use ish_data_plane::tool_arguments::{COMMON_SPELLINGS, OWN_SPELLINGS};
+            let spellings = if tool.own_tool() {
+                OWN_SPELLINGS
+            } else {
+                COMMON_SPELLINGS
+            };
+            arguments = crate::tool_args::normalize_arguments(schema, arguments, spellings);
             let checked = if tool.is_unfoldable() {
                 crate::tool_args::unfolded_arguments(schema, &arguments)
             } else {
@@ -267,9 +390,9 @@ impl CoreRunner {
     pub(crate) fn prepare_batch(
         &self,
         calls: &[ToolCall],
-    ) -> Result<Option<PreparedBatch>, String> {
+    ) -> Result<Option<PreparedBatch>, CoreRunnerError> {
         use crate::schedule::CallClass;
-        if calls.len() < 2 || read_only_batching_disabled(&self.config) {
+        if calls.len() < 2 || batching_disabled(&self.config) {
             return Ok(None);
         }
         let mut prepared = Vec::with_capacity(calls.len());
@@ -291,7 +414,9 @@ impl CoreRunner {
                 } => {
                     if tool.raw_handles()
                         || tool.is_unfoldable()
-                        || tool.requires_approval()?
+                        || tool
+                            .requires_approval()
+                            .map_err(CoreRunnerError::ToolExecution)?
                         || tool.return_direct()
                     {
                         return Ok(None);
@@ -302,7 +427,10 @@ impl CoreRunner {
                     if serialized.contains('$') || serialized.contains("[SECRET:") {
                         return Ok(None);
                     }
-                    self.config.guardrails.check("tool_input", &serialized)?;
+                    self.config
+                        .guardrails
+                        .check_typed("tool_input", &serialized)
+                        .map_err(CoreRunnerError::GuardrailViolation)?;
                     let path = arguments
                         .get("path")
                         .and_then(serde_json::Value::as_str)
@@ -331,7 +459,7 @@ impl CoreRunner {
     }
 }
 
-pub(crate) struct ReadOnlyBatchContext<'a, 'b> {
+pub(crate) struct BatchContext<'a, 'b> {
     pub history: &'a mut Vec<ChatMessage>,
     pub source_data: &'a mut HashMap<String, String>,
     pub total_tool_calls: &'a mut usize,
@@ -339,6 +467,16 @@ pub(crate) struct ReadOnlyBatchContext<'a, 'b> {
     pub on_event: &'a mut Option<&'b mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     pub cancellation: Option<&'a CancellationToken>,
     pub stuck: Option<&'a mut crate::stuck::StuckGuard>,
+    /// The run's trace and span: each call (a subagent's run) is recorded under them.
+    pub trace_id: &'a str,
+    pub run_span_id: &'a str,
+}
+
+/// How a batch ended: every call recorded, or the run was cancelled (the calls that finished are
+/// recorded; the others get their result when the cancelled result is built).
+pub(crate) enum BatchEnd {
+    Done,
+    Cancelled,
 }
 
 /// Split a tool result into its text and its prepared images. An image that
@@ -367,42 +505,137 @@ pub(crate) fn split_tool_parts(
     (text, images)
 }
 
-/// The `tool_end` event data: the result the model sees, and for a tool that kept the full output
-/// in a file, that file and its contents (the uncapped result).
-pub(crate) fn tool_end_data(
-    name: &str,
-    result: &str,
-    id: &str,
-    output: &RawOutput,
-) -> serde_json::Value {
-    let mut data = serde_json::json!({"name": name, "result": result, "id": id});
-    if let Some(path) = &output.path {
-        data["raw_output_path"] = serde_json::json!(path.to_string_lossy());
-        if let Ok(full) = std::fs::read_to_string(path) {
-            data["full_result"] = serde_json::json!(full);
+impl CoreRunner {
+    /// The `tool_end` event data: the result the model sees, and for a tool that kept the full
+    /// output in a file, that file and its contents (the uncapped result). Everything an event
+    /// carries out of the core passes the same checks as the model-visible text: the full result
+    /// is masked with the run's secret masker and must pass the `tool_output` guardrail, else it
+    /// is left out (the path stays, for a host that reads the file itself); with a lifecycle
+    /// observer, which can rewrite the result, it is left out too.
+    pub(crate) async fn tool_end_data(
+        &self,
+        name: &str,
+        result: &str,
+        id: &str,
+        output: &RawOutput,
+    ) -> serde_json::Value {
+        let mut data = serde_json::json!({"name": name, "result": result, "id": id});
+        if output.failed {
+            data["failed"] = serde_json::json!(true);
         }
+        if let Some(path) = &output.path {
+            data["raw_output_path"] = serde_json::json!(path.to_string_lossy());
+            if !self.config.full_tool_results || self.config.lifecycle_observer.is_some() {
+                return data;
+            }
+            if let Some(full) = read_full_result(path, MAX_FULL_RESULT_BYTES).await {
+                let full = match self.config.secret_masker.as_ref() {
+                    Some(masker) => masker.mask_with_provenance(&full, name),
+                    None => full,
+                };
+                if self
+                    .config
+                    .guardrails
+                    .check_typed("tool_output", &full)
+                    .is_ok()
+                {
+                    data["full_result"] = serde_json::json!(full);
+                }
+            }
+        }
+        data
     }
-    data
+}
+
+/// The largest stored output an event carries whole; above it the event has the inline result and
+/// the path.
+const MAX_FULL_RESULT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The stored output at `path`, when it is text of at most `limit` bytes.
+async fn read_full_result(path: &std::path::Path, limit: u64) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let file = tokio::fs::File::open(path).await.ok()?;
+    // One byte more than the limit tells a larger output apart, also one that is still growing.
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).await.ok()?;
+    if bytes.len() as u64 > limit {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// What a tool left on disk next to its result text (from `ToolOutput`).
 #[derive(Default)]
 pub(crate) struct RawOutput {
     pub(crate) path: Option<std::path::PathBuf>,
+    /// The call failed (the tool returned an error): its result is the error the model sees.
+    pub(crate) failed: bool,
 }
 
 enum Executed {
-    Called(Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>),
+    Called(ToolPartsCompletion),
     Rejected,
 }
 
 impl CoreRunner {
-    pub(crate) async fn execute_read_only_batch(
+    /// Whether a call's result may be stored in the run's registers: a call that names another
+    /// worker (`worker_id`) leaves them alone.
+    pub(crate) fn register_scope_matches(&self, arguments: &serde_json::Value) -> bool {
+        let arg_worker = arguments
+            .get("worker_id")
+            .and_then(serde_json::Value::as_i64);
+        match (self.config.worker_id, arg_worker) {
+            (Some(run_worker), Some(arg_worker)) => run_worker == arg_worker,
+            (Some(_), None) | (None, None) => true,
+            (None, Some(_)) => false,
+        }
+    }
+
+    /// Publish a call's masked result to the run's context store (both execution paths), after
+    /// its output guardrails and staged acceptance passed.
+    pub(crate) fn publish_tool_result(
+        &self,
+        tool_name: &str,
+        masked: &str,
+    ) -> Result<(), CoreRunnerError> {
+        if tool_name == "task"
+            || self
+                .config
+                .context_publish_excluded_tools
+                .iter()
+                .any(|name| name == tool_name)
+        {
+            return Ok(());
+        }
+        if let Some(context) = &self.config.context_store {
+            context
+                .set_with_occ(
+                    tool_name,
+                    serde_json::Value::String(masked.to_string()),
+                    &self.config.agent_name,
+                    "",
+                    None,
+                    None,
+                )
+                .map_err(|error| {
+                    CoreRunnerError::ToolExecution(format!(
+                        "ContextStore publication failed for tool '{tool_name}': {error}"
+                    ))
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Run the calls of one reply concurrently where their classes allow (plan A.6) and record
+    /// their results in the model's call order. Each call goes through
+    /// [`call_tool_parts_with_cancellation`] with the run's token, registers and trace, exactly as
+    /// a call of the ordered path: once the token fires no call starts, an interruptible call
+    /// stops, and a call that must not be interrupted gets its grace.
+    pub(crate) async fn execute_batch(
         &self,
         batch: PreparedBatch,
-        trace_id: &str,
-        mut ctx: ReadOnlyBatchContext<'_, '_>,
-    ) -> Result<(), String> {
+        mut ctx: BatchContext<'_, '_>,
+    ) -> Result<BatchEnd, CoreRunnerError> {
         let PreparedBatch { calls, classes } = batch;
         let image_policy =
             ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
@@ -418,7 +651,6 @@ impl CoreRunner {
                             "name": call.name,
                             "arguments": arguments,
                             "id": call.id,
-                            "history": ctx.history,
                         }),
                         ..Default::default()
                     });
@@ -426,13 +658,6 @@ impl CoreRunner {
             }
         }
 
-        let cleanup_tools = calls
-            .iter()
-            .filter_map(|item| match item {
-                PreparedCall::Run { tool, .. } => Some(tool.clone()),
-                PreparedCall::Reject { .. } => None,
-            })
-            .collect::<Vec<_>>();
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
@@ -442,61 +667,74 @@ impl CoreRunner {
                 PreparedCall::Reject { .. } => None,
             })
             .collect();
-        let scheduled = crate::schedule::run_scheduled(
+        // Every call of the batch sees the registers as they were before it.
+        let registers = ctx.source_data.clone();
+        let cancellation = ctx.cancellation;
+        let (trace_id, run_span_id) = (ctx.trace_id, ctx.run_span_id);
+        let results = crate::schedule::run_scheduled(
             &classes,
             |_| {},
             |_, _| {},
             |index| {
-                let call = &calls[index];
-                let work = match call {
+                let work = match &calls[index] {
                     PreparedCall::Run {
                         tool, arguments, ..
                     } => Some((tool.clone(), arguments.clone())),
                     PreparedCall::Reject { .. } => None,
                 };
                 let scope = scopes[index].clone();
+                let registers = &registers;
                 async move {
                     match (work, scope) {
                         (Some((tool, arguments)), Some(scope)) => Executed::Called(
                             crate::subagents::CURRENT_CALL
-                                .scope(scope, async move {
-                                    tool.call_parts(
+                                .scope(
+                                    scope,
+                                    call_tool_parts_with_cancellation(
+                                        tool,
                                         arguments,
-                                        ToolCallContext {
-                                            source_data: None,
-                                            cancellation: None,
-                                            trace_id: None,
-                                            parent_span_id: None,
-                                        },
-                                    )
-                                    .await
-                                })
+                                        Some(registers),
+                                        cancellation,
+                                        Some(trace_id),
+                                        Some(run_span_id),
+                                    ),
+                                )
                                 .await,
                         ),
                         _ => Executed::Rejected,
                     }
                 }
             },
-        );
-        let results = if let Some(cancellation) = ctx.cancellation {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => {
-                    for tool in &cleanup_tools {
-                        let _ = tool.finish_tool_output(false).await;
-                    }
-                    return Err("StreamCancelled: execution cancelled".to_string());
-                }
-                results = scheduled => results,
-            }
-        } else {
-            scheduled.await
-        };
+        )
+        .await;
 
         // Commit in the model's call order.
-        let mut cleaned = 0usize;
-        for (position, (item, result)) in calls.into_iter().zip(results).enumerate() {
-            *ctx.total_tool_calls += 1;
+        let mut items: Vec<(PreparedCall, Executed)> = calls.into_iter().zip(results).collect();
+        let mut cancelled = false;
+        for position in 0..items.len() {
+            // Counted like the calls that run one by one: a call the cancel kept from starting
+            // is not a call of the run.
+            let counts = match (&items[position].0, &items[position].1) {
+                (PreparedCall::Reject { .. }, _) => !cancelled,
+                (_, Executed::Called(ToolPartsCompletion::Cancelled { started })) => *started,
+                _ => true,
+            };
+            *ctx.total_tool_calls += usize::from(counts);
+            let (item, result) = {
+                let (item, result) = &mut items[position];
+                let placeholder = PreparedCall::Reject {
+                    call: ToolCall {
+                        id: String::new(),
+                        name: String::new(),
+                        arguments: serde_json::Value::Null,
+                    },
+                    message: String::new(),
+                };
+                (
+                    std::mem::replace(item, placeholder),
+                    std::mem::replace(result, Executed::Rejected),
+                )
+            };
             let (call, canonical_name, tool, arguments) = match item {
                 PreparedCall::Reject { call, message } => {
                     ctx.history
@@ -510,10 +748,18 @@ impl CoreRunner {
                     arguments,
                 } => (call, canonical_name, tool, arguments),
             };
-            cleaned += 1;
-            let Executed::Called(result) = result else {
-                continue;
+            let result = match result {
+                Executed::Called(ToolPartsCompletion::Completed(result)) => result,
+                Executed::Called(ToolPartsCompletion::Cancelled { started }) => {
+                    if started {
+                        let _ = tool.finish_tool_output(false).await;
+                    }
+                    cancelled = true;
+                    continue;
+                }
+                Executed::Rejected => continue,
             };
+            let rest = position + 1;
             let mut image_parts: Vec<MessagePart> = Vec::new();
             let mut raw_output = RawOutput::default();
             let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
@@ -529,16 +775,17 @@ impl CoreRunner {
                     text
                 }
                 Err(ToolCallError::Fatal(error)) => {
-                    for tool in cleanup_tools.iter().skip(cleaned - 1) {
-                        let _ = tool.finish_tool_output(false).await;
-                    }
-                    return Err(error);
+                    let _ = tool.finish_tool_output(false).await;
+                    finish_unrecorded(&items[rest..]).await;
+                    return Err(CoreRunnerError::ToolExecution(error));
                 }
                 Err(ToolCallError::Recoverable(error)) => {
+                    raw_output.failed = true;
                     self.log_tool_failure(trace_id, &call.name).await;
                     format!("Error executing tool '{}': {error}", call.name)
                 }
                 Err(ToolCallError::RecoverableObservation(observation)) => {
+                    raw_output.failed = true;
                     self.log_tool_failure(trace_id, &call.name).await;
                     observation
                 }
@@ -549,24 +796,27 @@ impl CoreRunner {
             } else {
                 raw_observation
             };
-            if let Err(error) = self
+            if let Err(details) = self
                 .config
                 .guardrails
-                .check("tool_output", &masked_observation)
+                .check_typed("tool_output", &masked_observation)
             {
-                for tool in cleanup_tools.iter().skip(cleaned - 1) {
-                    let _ = tool.finish_tool_output(false).await;
-                }
-                return Err(error);
+                let _ = tool.finish_tool_output(false).await;
+                finish_unrecorded(&items[rest..]).await;
+                return Err(CoreRunnerError::GuardrailViolation(details));
             }
             if let Err(error) = tool.finish_tool_output(true).await {
-                for tool in cleanup_tools.iter().skip(cleaned) {
-                    let _ = tool.finish_tool_output(false).await;
-                }
+                finish_unrecorded(&items[rest..]).await;
+                return Err(CoreRunnerError::ToolExecution(error));
+            }
+            if let Err(error) = self.publish_tool_result(&call.name, &masked_observation) {
+                finish_unrecorded(&items[rest..]).await;
                 return Err(error);
             }
-            ctx.source_data
-                .insert(call.name.clone(), masked_observation.clone());
+            if self.register_scope_matches(&arguments) {
+                ctx.source_data
+                    .insert(call.name.clone(), masked_observation.clone());
+            }
 
             let mut final_observation = masked_observation;
             if let Some(guard) = ctx.stuck.as_deref_mut() {
@@ -576,7 +826,7 @@ impl CoreRunner {
                     &final_observation,
                 )) {
                     final_observation.push_str("\n\n");
-                    final_observation.push_str(nudge);
+                    final_observation.push_str(&nudge);
                 }
             }
 
@@ -587,12 +837,17 @@ impl CoreRunner {
                     callback(event);
                 }
             }
-            if let Some(callback) = ctx.on_event.as_deref_mut() {
-                callback(crate::types::StreamEvent {
-                    event_type: "tool_end".to_string(),
-                    data: tool_end_data(&canonical_name, &final_observation, &call.id, &raw_output),
-                    ..Default::default()
-                });
+            if ctx.on_event.is_some() {
+                let data = self
+                    .tool_end_data(&canonical_name, &final_observation, &call.id, &raw_output)
+                    .await;
+                if let Some(callback) = ctx.on_event.as_deref_mut() {
+                    callback(crate::types::StreamEvent {
+                        event_type: "tool_end".to_string(),
+                        data,
+                        ..Default::default()
+                    });
+                }
             }
             if image_parts.is_empty() {
                 ctx.history.push(ChatMessage::tool(
@@ -608,7 +863,10 @@ impl CoreRunner {
             }
         }
 
-        Ok(())
+        if cancelled || cancellation.is_some_and(CancellationToken::is_cancelled) {
+            return Ok(BatchEnd::Cancelled);
+        }
+        Ok(BatchEnd::Done)
     }
 
     async fn log_tool_failure(&self, trace_id: &str, name: &str) {
@@ -621,6 +879,20 @@ impl CoreRunner {
                     .map_err(|error| error.to_string())
             })
             .await;
+        }
+    }
+}
+
+/// A batch that fails at one call: every later call that ran gets its output finished unpublished.
+async fn finish_unrecorded(rest: &[(PreparedCall, Executed)]) {
+    for (item, result) in rest {
+        let started = match result {
+            Executed::Called(ToolPartsCompletion::Completed(_)) => true,
+            Executed::Called(ToolPartsCompletion::Cancelled { started }) => *started,
+            Executed::Rejected => false,
+        };
+        if let (PreparedCall::Run { tool, .. }, true) = (item, started) {
+            let _ = tool.finish_tool_output(false).await;
         }
     }
 }
@@ -645,10 +917,374 @@ mod tests {
     }
 
     #[test]
-    fn async_policy_disables_read_only_batch_fast_path() {
+    fn async_policy_disables_batching() {
         let mut config = RunnerConfig::default();
-        assert!(!read_only_batching_disabled(&config));
+        assert!(!batching_disabled(&config));
         config.async_data_plane_access_control = Some(Arc::new(AsyncPolicy));
-        assert!(read_only_batching_disabled(&config));
+        assert!(batching_disabled(&config));
+    }
+
+    /// `tool_end.full_result` is the raw output kept on disk: it leaves the core only masked, and
+    /// only when the output guardrail lets it.
+    #[tokio::test]
+    async fn the_full_result_of_an_event_is_masked_and_guarded_like_the_models_text() {
+        use crate::permissions::SecretMasker;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.txt");
+        std::fs::write(&path, "head sk-very-private-value tail").unwrap();
+        let output = super::RawOutput {
+            path: Some(path),
+            ..Default::default()
+        };
+        let runner = |guardrails, full_tool_results| {
+            let model = crate::runner::turn_loop::usage_test_support::Script::new(Vec::new());
+            crate::CoreRunner::with_config(
+                std::sync::Arc::new(model),
+                Vec::new(),
+                1,
+                crate::barrier::ArtifactBarrierConfig::default(),
+                crate::RunnerConfig {
+                    secret_masker: Some(SecretMasker::new(vec!["sk-very-private-value".into()])),
+                    guardrails,
+                    full_tool_results,
+                    ..crate::RunnerConfig::default()
+                },
+            )
+        };
+        let data = runner(crate::config::GuardrailStages::default(), true)
+            .tool_end_data("bash", "short", "c1", &output)
+            .await;
+        let full = data["full_result"]
+            .as_str()
+            .expect("the full output is sent");
+        assert!(
+            full.starts_with("head ") && full.ends_with(" tail"),
+            "{full}"
+        );
+        assert!(!full.contains("sk-very-private-value"), "{full}");
+
+        let blocked = crate::config::GuardrailStages {
+            tool_output: vec![crate::interceptors::GuardrailChecker::new(
+                vec!["tail".into()],
+                vec![],
+            )],
+            ..Default::default()
+        };
+        let data = runner(blocked, true)
+            .tool_end_data("bash", "short", "c1", &output)
+            .await;
+        assert!(data.get("full_result").is_none(), "{data}");
+        assert_eq!(data["result"], "short");
+
+        // Nobody asked for it: the file is not read, the event names it.
+        let data = runner(crate::config::GuardrailStages::default(), false)
+            .tool_end_data("bash", "short", "c1", &output)
+            .await;
+        assert!(data.get("full_result").is_none(), "{data}");
+        assert!(data["raw_output_path"].is_string());
+        assert!(data.get("failed").is_none(), "{data}");
+
+        // A failed call says so, also when its stored output is only named.
+        let failed = super::RawOutput {
+            failed: true,
+            ..output
+        };
+        let data = runner(crate::config::GuardrailStages::default(), false)
+            .tool_end_data("bash", "short", "c1", &failed)
+            .await;
+        assert_eq!(data["failed"], true);
+        assert!(data["raw_output_path"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_stored_output_over_the_limit_is_not_read_into_an_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("output.txt");
+        std::fs::write(&path, "12345678").unwrap();
+        assert_eq!(super::read_full_result(&path, 7).await, None);
+        assert_eq!(
+            super::read_full_result(&path, 8).await.as_deref(),
+            Some("12345678")
+        );
+    }
+
+    mod batch_calls {
+        use crate::history_shape::{check_tool_pairing, UNFINISHED_CALL_RESULT};
+        use crate::runner::turn_loop::usage_test_support::{call, response, Script};
+        use crate::types::{AgentResult, StopReason};
+        use crate::{CoreRunner, RunnerConfig, ToolBackend, ToolCallContext, ToolCallError};
+        use ish_data_plane::tool_backend::{PreparedToolInvocation, ToolOutput};
+        use parking_lot::Mutex;
+        use serde_json::{json, Value};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio_util::sync::CancellationToken;
+
+        const BOUND: Duration = Duration::from_secs(30);
+
+        /// What a probe does once it runs.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Behaviour {
+            /// Records its context and returns at once.
+            Record,
+            /// Starts a "command" on a thread that ends only when it sees the run's token
+            /// through the call's context (as a sandbox command does).
+            Command,
+            /// Must not be interrupted: it finishes (with "written") once the run is cancelled.
+            FinishesAfterCancel,
+            /// The same, invoked in stages.
+            StagedFinishesAfterCancel,
+            /// A staged host call whose invocation never returns.
+            StagedHang,
+        }
+
+        /// The trace id, the parent span id and the seeded register a call got.
+        type SeenContext = (Option<String>, Option<String>, Option<String>);
+
+        struct Probe {
+            behaviour: Behaviour,
+            /// The run's token, which the probe cancels when it starts (all but `Record`).
+            run_token: CancellationToken,
+            log: Arc<Mutex<Vec<String>>>,
+            contexts: Arc<Mutex<Vec<SeenContext>>>,
+            command_ended: Arc<tokio::sync::Notify>,
+        }
+
+        impl Probe {
+            fn new(behaviour: Behaviour, run_token: &CancellationToken) -> Arc<Self> {
+                Arc::new(Self {
+                    behaviour,
+                    run_token: run_token.clone(),
+                    log: Arc::new(Mutex::new(Vec::new())),
+                    contexts: Arc::new(Mutex::new(Vec::new())),
+                    command_ended: Arc::new(tokio::sync::Notify::new()),
+                })
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl ToolBackend for Probe {
+            fn name(&self) -> &str {
+                "probe"
+            }
+            fn description(&self) -> &str {
+                "probe"
+            }
+            fn schema_json(&self) -> Option<Value> {
+                Some(json!({"type": "object", "properties": {}}))
+            }
+            async fn call(&self, _arguments: Value) -> Result<String, String> {
+                self.log.lock().push("call".into());
+                Ok("plain call".into())
+            }
+            fn cancellation_interrupts_in_flight(&self) -> bool {
+                !matches!(
+                    self.behaviour,
+                    Behaviour::FinishesAfterCancel | Behaviour::StagedFinishesAfterCancel
+                )
+            }
+            fn uses_staged_invocation(&self) -> bool {
+                matches!(
+                    self.behaviour,
+                    Behaviour::StagedHang | Behaviour::StagedFinishesAfterCancel
+                )
+            }
+            async fn call_parts(
+                &self,
+                _arguments: Value,
+                context: ToolCallContext<'_>,
+            ) -> Result<ToolOutput, ToolCallError> {
+                self.log.lock().push("start".into());
+                self.contexts.lock().push((
+                    context.trace_id.map(str::to_string),
+                    context.parent_span_id.map(str::to_string),
+                    context
+                        .source_data
+                        .and_then(|data| data.get("seed").cloned()),
+                ));
+                match self.behaviour {
+                    Behaviour::Record
+                    | Behaviour::StagedHang
+                    | Behaviour::StagedFinishesAfterCancel => Ok(ToolOutput::text("recorded")),
+                    Behaviour::Command => {
+                        let token = context.cancellation.cloned();
+                        let ended = self.command_ended.clone();
+                        let (done, wait) = tokio::sync::oneshot::channel();
+                        std::thread::spawn(move || {
+                            // The command runs until the token it was given fires (a command
+                            // given no token runs to its own end, well after the test's bound).
+                            let deadline = std::time::Instant::now() + 2 * BOUND;
+                            while std::time::Instant::now() < deadline {
+                                if token.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                                    ended.notify_one();
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            let _ = done.send(());
+                        });
+                        self.run_token.cancel();
+                        let _ = wait.await;
+                        Ok(ToolOutput::text("command output"))
+                    }
+                    Behaviour::FinishesAfterCancel => {
+                        self.run_token.cancel();
+                        // The host gets the cancel notice and returns what it did.
+                        self.run_token.cancelled().await;
+                        self.log.lock().push("returned".into());
+                        Ok(ToolOutput::text("written"))
+                    }
+                }
+            }
+            async fn prepare_invocation(
+                &self,
+                arguments: Value,
+            ) -> Result<PreparedToolInvocation, ToolCallError> {
+                self.log.lock().push("prepare".into());
+                Ok(PreparedToolInvocation {
+                    arguments,
+                    adapter_token: None,
+                })
+            }
+            async fn invoke_prepared(
+                &self,
+                _invocation: &PreparedToolInvocation,
+            ) -> Result<String, ToolCallError> {
+                self.log.lock().push("invoke".into());
+                self.run_token.cancel();
+                if self.behaviour == Behaviour::StagedFinishesAfterCancel {
+                    self.run_token.cancelled().await;
+                    return Ok("written in stages".into());
+                }
+                std::future::pending::<()>().await;
+                unreachable!()
+            }
+            async fn discard_invocation(&self, _invocation: &PreparedToolInvocation) {
+                self.log.lock().push("discard".into());
+            }
+            async fn finish_tool_output(&self, publish: bool) -> Result<(), String> {
+                self.log.lock().push(format!("finish {publish}"));
+                Ok(())
+            }
+        }
+
+        async fn run_two_calls(probe: Arc<Probe>, token: CancellationToken) -> AgentResult {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(
+                    None,
+                    vec![
+                        call("c1", "probe", json!({})),
+                        call("c2", "probe", json!({})),
+                    ],
+                    1,
+                    1,
+                    0,
+                )),
+                Ok(response(Some("done"), Vec::new(), 1, 1, 0)),
+            ]));
+            let core = CoreRunner::with_config(
+                script,
+                vec![probe as Arc<dyn ToolBackend>],
+                5,
+                crate::barrier::ArtifactBarrierConfig::default(),
+                RunnerConfig::default(),
+            );
+            let mut registers = HashMap::new();
+            registers.insert("seed".to_string(), "parent data".to_string());
+            tokio::time::timeout(
+                BOUND,
+                core.run_with_source_data_cancellable(
+                    "trace-batch".into(),
+                    None,
+                    "go".into(),
+                    registers,
+                    Some(token),
+                ),
+            )
+            .await
+            .expect("the run ended within the bound")
+            .unwrap()
+        }
+
+        fn result_of(result: &AgentResult, id: &str) -> String {
+            check_tool_pairing(&result.history).unwrap();
+            result
+                .history
+                .iter()
+                .find(|message| message.tool_call_id.as_deref() == Some(id))
+                .map(|message| message.text())
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_cancel_during_two_commands_ends_the_running_one_and_starts_no_other() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::Command, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            // The command was handed the run's token and ends at the cancel.
+            tokio::time::timeout(BOUND, probe.command_ended.notified())
+                .await
+                .expect("the running command saw the cancel");
+            assert_eq!(*probe.log.lock(), vec!["start", "finish false"]);
+            assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        #[tokio::test]
+        async fn a_staged_call_cancelled_in_a_batch_is_discarded_and_the_next_never_starts() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::StagedHang, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            assert_eq!(
+                *probe.log.lock(),
+                vec!["prepare", "invoke", "discard", "finish false"]
+            );
+            assert_eq!(result_of(&result, "c1"), UNFINISHED_CALL_RESULT);
+            assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        #[tokio::test]
+        async fn a_call_that_must_not_be_interrupted_gets_its_grace_in_a_batch() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::FinishesAfterCancel, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            assert_eq!(*probe.log.lock(), vec!["start", "returned", "finish true"]);
+            assert_eq!(result_of(&result, "c1"), "written");
+            assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+            assert_eq!(
+                result.tool_calls_count, 1,
+                "the call that never started is not counted"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_staged_call_that_finishes_after_the_cancel_keeps_its_result() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::StagedFinishesAfterCancel, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            assert_eq!(*probe.log.lock(), vec!["prepare", "invoke", "finish true"]);
+            assert_eq!(result_of(&result, "c1"), "written in stages");
+            assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        #[tokio::test]
+        async fn batch_calls_get_the_runs_trace_span_and_registers() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::Record, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_eq!(result.stop_reason, StopReason::EndTurn);
+            let contexts = probe.contexts.lock().clone();
+            assert_eq!(contexts.len(), 2);
+            for (trace_id, parent_span_id, seed) in contexts {
+                assert_eq!(trace_id.as_deref(), Some("trace-batch"));
+                assert!(parent_span_id.is_some_and(|span| !span.is_empty()));
+                assert_eq!(seed.as_deref(), Some("parent data"));
+            }
+            assert_eq!(result_of(&result, "c1"), "recorded");
+        }
     }
 }

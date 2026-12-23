@@ -28,6 +28,15 @@ pub(super) fn db_path_of(handle: &str) -> Option<std::path::PathBuf> {
     db_paths().get(handle).map(|path| path.clone())
 }
 
+/// The text parts of a stored message joined, as `persistence.session.get_messages` returns `content`;
+/// `None` when it has no text part.
+fn text_of(parts: &[ish_data_plane::types::MessagePart]) -> Option<String> {
+    parts
+        .iter()
+        .any(|part| matches!(part, ish_data_plane::types::MessagePart::Text { .. }))
+        .then(|| ish_data_plane::types::parts_text(parts))
+}
+
 /// Forget the file of a released persistence handle.
 pub(super) fn forget_db_path(handle: &str) {
     db_paths().remove(handle);
@@ -72,6 +81,7 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
     if let Some(path) = &db_path {
         db_paths().insert(id.clone(), path.clone());
     }
+    let warnings = json!(logger.warnings());
     reg.persistence.insert(id.clone(), logger);
     Ok(json!({
         "handle": id,
@@ -79,6 +89,7 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         "db_path": db_path.map(|path| path.to_string_lossy().into_owned()),
         "sqlite_synchronous": sqlite.map(|(synchronous, _)| synchronous),
         "sqlite_busy_timeout_ms": sqlite.map(|(_, busy_timeout)| busy_timeout),
+        "warnings": warnings,
     }))
 }
 
@@ -153,6 +164,7 @@ pub(super) fn dispatch(
                     "memory": mode == crate::persistence::WalMode::Memory,
                     "wal_mode": mode,
                     "db_path": Value::Null,
+                    "warnings": logger.warnings(),
                 }));
             }
             // None opens the default (in-memory) SQLite store; a path or DSN opens that file,
@@ -349,13 +361,17 @@ pub(super) fn dispatch(
                 .persistence
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
-            let content = args.get("content").and_then(Value::as_str);
+            let content: Vec<_> = args
+                .get("content")
+                .and_then(Value::as_str)
+                .map(|text| vec![ish_data_plane::types::MessagePart::text(text)])
+                .unwrap_or_default();
             let calls = super::json_or_text_field(args, "tool_calls")?;
             logger
                 .save_session_message(
                     args.get("session_id").and_then(Value::as_str).unwrap_or(""),
                     args.get("role").and_then(Value::as_str).unwrap_or("user"),
-                    content,
+                    &content,
                     calls.as_deref(),
                     args.get("tool_call_id").and_then(Value::as_str),
                     args.get("name").and_then(Value::as_str),
@@ -373,7 +389,7 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
-            let messages = logger.get_session_messages(session_id).map_err(|e| e.to_string())?.into_iter().map(|(role, content, calls, tool_call_id, name)| json!({"role": role, "content": content, "tool_calls": calls.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()), "tool_calls_text": calls, "tool_call_id": tool_call_id, "name": name})).collect::<Vec<_>>();
+            let messages = logger.get_session_messages(session_id).map_err(|e| e.to_string())?.into_iter().map(|(role, parts, calls, tool_call_id, name)| json!({"role": role, "content": text_of(&parts), "tool_calls": calls.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()), "tool_calls_text": calls, "tool_call_id": tool_call_id, "name": name})).collect::<Vec<_>>();
             Ok(json!({"messages": messages}))
         }
         "persistence.flush" => {

@@ -15,18 +15,76 @@ There is no client: the native library is loaded on first use. No line of the SD
 from __future__ import annotations
 
 import json
+import re
 
 import sys
 from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, method_ident, pascal, setter
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+
+_PIN_METHOD = re.compile(r"^  (?:public |private |protected )?(?:static )?(?:final )?(?:<[^>]+> )?(?:[\w.<>\[\], ?]+ )?(?P<name>\w+)\((?P<args>.*)\)(?: throws [\w., ]+)? \{$")
+_PIN_TRIGGERS = ("Ish.call", "Calls.", "Ish.library", "Wire.handle")
+
+
+_PIN_SKIP = {"String", "int", "long", "boolean", "double", "float", "short", "byte", "char", "Integer", "Long", "Boolean", "Double", "Float"}
+
+
+def _pin_params(args: str) -> list[str]:
+    """The names of the parameters of a method that are objects (a handle object, an options value, a list of them): what the call keeps reachable besides its receiver."""
+    depth, current, parts = 0, "", []
+    for ch in args:
+        depth += ch in "<(["
+        depth -= ch in ">)]"
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    names = []
+    for part in parts:
+        words = part.replace("final ", "").split()
+        if len(words) >= 2 and re.fullmatch(r"\w+", words[-1]) and words[0] not in _PIN_SKIP:
+            names.append(words[-1])
+    return names
+
+
+def pinned(text: str) -> str:
+    """Keeps the receiver and the object parameters of every method of the emitted classes that calls into Rust reachable until it returns: they are held by a local
+    and fenced in a finally block (the runtime may treat an object as dead after its last use, which would let the cleaner release a handle Rust is using).
+    That is the whole of it: an object a call returns remembers nothing, what Rust still uses after the call it keeps itself."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        m = _PIN_METHOD.match(line)
+        if m and m.group("name") != "handleId" and not re.search(r"\b(class|interface|record|enum|new|return|else|if|for|while|switch|try|catch)\b", line.split("(")[0]):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] == "  }"), None)
+            body = lines[i + 1:end] if end is not None else []
+            if end is not None and any(t in "\n".join(body) for t in _PIN_TRIGGERS):
+                static = re.match(r"^  (?:public |private |protected )?static ", line) is not None
+                held = ([] if static else ["this"]) + _pin_params(m.group("args"))
+                out.append(line)
+                out.append(f"    Object[] pins_ = {{{', '.join(held)}}};")
+                out.append("    try {")
+                for b in body:
+                    out.append(("  " + b) if b else b)
+                out.append("    } finally {")
+                out.append("      java.lang.ref.Reference.reachabilityFence(pins_);")
+                out.append("    }")
+                out.append("  }")
+                i = end + 1
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
 # The runtime files and the package each is emitted into ("" is the root package, whose classes stay package-private).
 RUNTIME_FILES = {"Cancellation": "", "Session": "", "Calls": "", "HandleCell": "", "ModelChunks": "", "Ish": "", "Wire": "internal", "Kernel": "internal", "HandleOwner": "internal"}
 
@@ -36,8 +94,13 @@ def _library_lookup(text: str) -> str:
     bundled = {f"{s}-{a}": native_library.bundled_relative(s, a) for s, a in native_library.PLATFORMS}
     tables = (f"  private static final Map<String, String> FILES = Map.of({quoted(native_library.FILES)});\n"
               f"  private static final Map<String, String> BUNDLED = Map.of(\n      {quoted(bundled)});\n"
-              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});")
-    return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables)
+              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});\n"
+              f"  /** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters ({{@code strip()}} would\n"
+              f"   * also remove U+001C to U+001F, which the other SDKs keep). */\n"
+              f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};\n"
+              f"  /** The folder below the base that is the loader's alone. */\n"
+              f"  private static final String EXTRACTION_FOLDER = {json.dumps(native_library.EXTRACTION_FOLDER)};")
+    return text.replace("%%WINDOWS_SEARCH%%", f"{native_library.WINDOWS_SEARCH:#x}").replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables).replace("%%SYSTEM_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_SYSTEM_ACCOUNTS))
 
 
 class Emitter(ClassesMixin):
@@ -119,6 +182,8 @@ class Emitter(ClassesMixin):
         h = f.get("handle")
         if h:
             return "Wire.listOf(Wire::handle)" if h["list"] else "Wire::handle"
+        if f.get("empty_unset"):
+            return "Wire::plain"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return self.enc(f["type"])
 
     def dec(self, t: dict) -> str:
@@ -229,7 +294,7 @@ class Emitter(ClassesMixin):
         cdefs = [(ty, name, f["doc"] if f else "Members this SDK version does not know, kept as given.", "null") for f, ty, name in members]
         implements = f" implements {', '.join(self.variant_of[n])}" if n in self.variant_of else ""
         nn = frozenset(name for f, ty, name in members if f and f.get('render') == 'required')
-        body = [constructors(n, cdefs, enums=frozenset(k for k, v in self.T.items() if v['kind'] == 'enum'), nonnull=nn, aside=True) + "\n"]
+        body = [constructors(n, cdefs, enums=frozenset(k for k, v in self.T.items() if v['kind'] == 'enum'), nonnull=nn, aside=True, secret=frozenset(name for f, _, name in members if f and f.get("secret"))) + "\n"]
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"
@@ -256,7 +321,7 @@ class Emitter(ClassesMixin):
                 continue
             if f.get("host"):
                 continue
-            puts.append(f"    Wire.put(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
+            puts.append(f"    Wire.{'putSent' if f.get('null_sent') else 'put'}(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
             if f.get("handle"):
                 h = f["handle"]
                 one = f"Wire.borrow({h['class']}.class)"
@@ -294,15 +359,18 @@ class Emitter(ClassesMixin):
             "    return build(message, envelope.path(\"code\").asText(), details);\n  }\n\n"
             "  static IshError build(String message, String answered, Map<String, JsonNode> details) {\n"
             "    return Optional.ofNullable(MAKERS.get(answered)).map(maker -> maker.make(message, answered, details)).orElseThrow(() -> HostErrors.raise(\"envelope_malformed\", Map.of(), null));\n  }\n\n"
-            "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
-            "  public static JsonNode report(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
+            "  /**\n   * The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. An error whose own\n"
+            "   * text cannot be read (its getMessage throws) is reported by its class name: the request is always answered.\n   */\n"
+            "  public static JsonNode report(Throwable error) {\n    try {\n      return described(error);\n    } catch (RuntimeException unreadable) {\n"
+            "      ObjectNode report = Wire.object();\n      report.put(\"type\", \"HostError\");\n      report.put(\"message\", error.getClass().getSimpleName());\n      return report;\n    }\n  }\n\n"
+            "  private static JsonNode described(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
             "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")
-        loader = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")  # raised before the library is loaded (or at the C-string boundary): the only codes the SDK words itself
+        loader = native_library.PRELOAD_CODES  # the only codes the SDK words itself: the lookup's (no library is loaded yet, or the C-string boundary) and the two a library cannot word about itself
         rows = "".join(f"      {{{lit(code)}, {lit(e['host'][code]['message'])}}},\n" for code in loader)
         files["internal/HostErrors.java"] = (
-            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the three loader codes raised before the library is loaded.")
+            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the codes worded here from the catalogue's message without asking the library: the lookup's, raised before the library is loaded, and native_null and envelope_malformed, which a library cannot word about itself.")
             + "public final class HostErrors {\n"
             f"  private static final String[][] LOADER = {{\n{rows}  }};\n\n"
             "  private HostErrors() {}\n\n"
@@ -371,6 +439,39 @@ class Emitter(ClassesMixin):
                 + "}\n")
         return files
 
+    # ---- the lifetime of the objects an operation hands to Rust ----
+    def check_holds(self, classes: dict[str, str]) -> None:
+        """Fails generation when an object an operation returns (the description's `result.kind == "object"`) or creates does not keep what it was given reachable:
+        the receiver and every object parameter of the generated method are in its `pins_` (the options value carries every handle given in the request) and fenced until the native call returned. Nothing outlives the call: what Rust still
+        uses afterwards it keeps itself (`handle.release`). A class with handle members keeps each in a field of its own."""
+        problems = []
+        for c in self.classes.values():
+            text = classes.get(f"{c['name']}.java")
+            if text is None:
+                continue
+            for m in c.get("methods", []):
+                if m.get("internal") or m["result"]["kind"] != "object":
+                    continue
+                static = bool(m["static"])
+                body = _impl_of(text, method_ident(m["name"]), static)
+                where = f"{c['name']}.{m['name']}"
+                pins = re.search(r"Object\[\] pins_ = \{(.*)\};", body or "")
+                if body is None or pins is None or "reachabilityFence(pins_)" not in body:
+                    problems.append(f"{where} does not pin its receiver and arguments")
+                    continue
+                held = [x.strip() for x in pins.group(1).split(",") if x.strip()]
+                has_options = bool(m["options"]["host"] or m["options"]["members"])
+                expected = ([] if static else ["this"]) + (["options"] if has_options else [])
+                expected += [ident(p["name"]) for p in m["params"] if p["kind"] == "member" and (p.get("handle") or p["type"]["k"] not in ("string", "integer", "number", "boolean"))]
+                problems += [f"{where}: {x} is not in its pins_" for x in expected if x not in held]
+            for p in c["members"]:
+                if p.get("handle") and c.get("constructible", True) and not c.get("internal"):
+                    field = ident(p["name"])
+                    if not re.search(rf"^  private (?:final )?[\w.<>\[\], ?]+ {field};", text, re.M) or f"this.{field} = " not in text:
+                        problems.append(f"{c['name']} does not keep its {p['name']} handle member in a field")
+        if problems:
+            raise SystemExit("Java: an object does not keep what it was given reachable:\n  " + "\n  ".join(problems))
+
     # ---- the files ----
     def runtime_files(self) -> dict[str, str]:
         files = {}
@@ -378,6 +479,10 @@ class Emitter(ClassesMixin):
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
             if name == "Session":
                 text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
+            if name == "Cancellation":
+                text = text.replace("%%WAIT%%", method_ident("wait"))
+            if name == "Ish":
+                text = text.replace("%%HANDLE_RELEASE_OPERATION%%", self.d["runtime"]["finalizers"]["operation"])
             if name == "Kernel":
                 text = _library_lookup(text)
             files[(f"{pkg}/" if pkg else "") + f"{name}.java"] = BANNER + text
@@ -389,7 +494,9 @@ class Emitter(ClassesMixin):
         files.update(self.errors_files())
         files.update(self.runtime_files())
         files["internal/Native.java"] = native_java(self.d, self.header)
-        files.update(self.class_files())
+        classes = {path: pinned(text) for path, text in self.class_files().items()}
+        self.check_holds(classes)
+        files.update(classes)
         out = {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
         # every retained-session entry point a generated file opens is bound by Native (its one table): a name that is not is a generation error
         import re as _re
@@ -399,6 +506,25 @@ class Emitter(ClassesMixin):
                 if name not in bound and path != "internal/Native.java":
                     raise SystemExit(f"{path} names {name}, which Native does not bind")
         return out
+
+
+def _body(text: str, start: int) -> str:
+    """The text of the method whose signature line starts at `start`: up to its closing brace line."""
+    end = text.index("\n  }\n", start)
+    return text[start:end]
+
+
+def _impl_of(text: str, name: str, static: bool) -> str | None:
+    """The body of the private implementation behind the public method `name` (the public forms only call it), or the public method itself when it is the implementation."""
+    m = re.search(rf"^  public {'static ' if static else ''}[\w.<>\[\], ?]+ {re.escape(name)}\(", text, re.M)
+    if not m:
+        return None
+    body = _body(text, m.start())
+    call = re.search(r"return (\w+)\(", body)
+    if "pins_" in body or not call:
+        return body
+    impl = re.search(rf"^  private (?:static )?[\w.<>\[\], ?]+ {call.group(1)}\(", text, re.M)
+    return _body(text, impl.start()) if impl else None
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:

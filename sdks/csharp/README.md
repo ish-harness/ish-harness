@@ -122,13 +122,14 @@ Console.WriteLine(new ControlPlaneServer(port: 8787).Status());
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
 2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.
 
-The library is loaded once, on first use, and stays loaded for the process.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+
+The library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.
 
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
@@ -143,7 +144,7 @@ The operating system is `windows`, `macos` or else `linux`. The architecture is 
 
 The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
 
-The first call fails when the library's ABI major is not 4.
+The first call fails when the library's ABI major is not 6 or its minor is below 6.0.
 
 ## Building from source
 

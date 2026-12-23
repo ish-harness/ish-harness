@@ -78,8 +78,6 @@ papers/
 *.dll
 *.node
 bin/
-!/crates/ish-harness/src/bin/
-!/crates/ish-harness/src/bin/*.rs
 obj/
 .local/
 # `go build ./cmd/conformance` run in sdks/go leaves the runner binary here
@@ -113,6 +111,7 @@ generated/conformance/results*.json
 /sdks/conformance/rust/src/dispatch.rs
 /crates/ish-harness/src/*.rs
 /crates/ish-harness/tests/generated_*.rs
+/crates/ish-harness/src/tests/generated_*.rs
 /sdks/csharp/Ish.Harness.csproj
 /sdks/csharp/ish/*.cs
 /sdks/csharp/native/*.cs

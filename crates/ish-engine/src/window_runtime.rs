@@ -93,25 +93,41 @@ impl WindowRuntime {
 
     pub fn set_tools_bytes(&mut self, bytes: i64) {
         self.tools_bytes = bytes;
+        self.ledger.set_tools_bytes(bytes);
+    }
+
+    /// Whether there is anything to compact: a message besides the system prompt and the task,
+    /// either caller history before the task or turns after it. A history of only the
+    /// mandatory part has nothing a summary or an archive could remove.
+    pub(crate) fn has_compactable(&self, history: &[ChatMessage]) -> bool {
+        match self.layout {
+            Some(layout) => history.len() > layout.system_len + 1,
+            None => false,
+        }
     }
 
     /// Locate the mandatory part and raise the start-of-run warnings
     /// (`small_window`, `ceiling_unattainable`).
-    pub fn start(&mut self, history: &[ChatMessage], user_prompt: &str) -> Vec<Warning> {
+    pub fn start(
+        &mut self,
+        history: &[ChatMessage],
+        user_prompt: &[crate::types::MessagePart],
+    ) -> Vec<Warning> {
         let mut warnings = Vec::new();
         if self.started {
             return warnings;
         }
         self.started = true;
         let system_len = usize::from(history.first().is_some_and(|m| m.role == "system"));
-        let task_index = if user_prompt.is_empty() {
-            history.iter().rposition(|m| m.role == "user")
-        } else {
-            history
-                .iter()
-                .rposition(|m| m.role == "user" && m.text() == user_prompt)
-                .or_else(|| history.iter().rposition(|m| m.role == "user"))
-        };
+        let task_index = (!user_prompt.is_empty())
+            .then(|| {
+                history
+                    .iter()
+                    .rposition(|m| m.role == "user" && m.content == user_prompt)
+            })
+            .flatten()
+            .or_else(|| compaction::last_user_message(history))
+            .or_else(|| history.iter().rposition(|m| m.role == "user"));
         self.layout = task_index
             .filter(|i| *i >= system_len)
             .map(|task_index| Layout {
@@ -152,12 +168,20 @@ impl WindowRuntime {
         self.ledger.current_with_tools(history, self.tools_bytes)
     }
 
-    /// The trigger check: not on the first request of a run (nothing to
-    /// compact; a mandatory part larger than the window fails at the provider).
+    /// The trigger check. The first request of a run has no provider count yet, only bytes (an
+    /// upper bound three to four times the tokens): it is compacted when even a low estimate of
+    /// it, four bytes a token, reaches the trigger, and only when there is caller history to
+    /// compact (a mandatory part larger than the window fails at the provider).
     pub fn due(&self, history: &[ChatMessage]) -> bool {
-        if self.layout.is_none() || !self.ledger.has_reported() && self.ledger.entries().is_empty()
-        {
+        let Some(layout) = self.layout else {
             return false;
+        };
+        if !self.ledger.has_reported() && self.ledger.entries().is_empty() {
+            let has_caller_history = layout.task_index > layout.system_len;
+            return has_caller_history
+                && self
+                    .trigger()
+                    .is_some_and(|t| self.count(history).tokens / 4 >= t);
         }
         // Images: more than 20, or more than 20 MB of image data, compact as a
         // trigger of their own (no image is ever replaced in place, A.7).
@@ -288,9 +312,12 @@ impl WindowRuntime {
             .history
             .get(outcome.layout.task_index + 1)
             .map_or(0, crate::counting::message_text_bytes);
+        let p = self
+            .ledger
+            .mandatory_or_bound(&outcome.history, outcome.layout);
         let c = self
             .ledger
-            .rebuild_after_compaction(outcome.history.len(), kept, summary_bytes);
+            .rebuild_after_compaction(outcome.history.len(), p, kept, summary_bytes);
         self.layout = Some(outcome.layout);
         self.after_compaction = true;
         self.compactions += 1;
@@ -321,8 +348,9 @@ impl WindowRuntime {
             .get(layout.task_index + 1)
             .map_or(0, crate::counting::message_text_bytes);
         let _ = framing;
+        let p = self.ledger.mandatory_or_bound(history, layout);
         self.ledger
-            .rebuild_after_compaction(history.len(), kept, summary_bytes);
+            .rebuild_after_compaction(history.len(), p, kept, summary_bytes);
         self.after_compaction = true;
         true
     }
@@ -348,6 +376,7 @@ mod tests {
             SummaryReply {
                 text: Ok("sum".into()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }
         }
     }
@@ -378,7 +407,7 @@ mod tests {
         let cfg = config(32_768, 1_024, None);
         let mut w = WindowRuntime::new(&cfg);
         let mut h = vec![m("system", "S"), m("user", "task")];
-        assert!(w.start(&h, "task").is_empty());
+        assert!(w.start(&h, &crate::prompt_parts("task")).is_empty());
         assert!(!w.due(&h)); // first request
         assert_eq!(w.request_kind(), RequestKind::First);
         w.observe(&h, 7_500);
@@ -394,11 +423,60 @@ mod tests {
     }
 
     #[test]
+    fn a_first_request_with_a_history_far_over_the_trigger_is_compacted_first() {
+        let cfg = config(32_768, 1_024, None);
+        let start = |history: &[ChatMessage]| {
+            let mut runtime = WindowRuntime::new(&cfg);
+            runtime.start(history, &crate::prompt_parts("task"));
+            runtime
+        };
+        let with_caller = |bytes: usize| {
+            vec![
+                m("system", "sys"),
+                m("user", "old"),
+                m("assistant", &"x".repeat(bytes)),
+                m("user", "task"),
+            ]
+        };
+        // 200,000 bytes are about 50,000 tokens: over the window.
+        let large = with_caller(200_000);
+        assert!(start(&large).due(&large));
+        // 60,000 bytes are about 15,000 tokens: their byte count alone does not compact them.
+        let fits = with_caller(60_000);
+        assert!(!start(&fits).due(&fits));
+        // Nothing but a large mandatory part: there is nothing to compact.
+        let mandatory = vec![m("system", &"s".repeat(200_000)), m("user", "task")];
+        assert!(!start(&mandatory).due(&mandatory));
+    }
+
+    #[test]
+    fn only_a_history_beyond_the_system_prompt_and_the_task_can_be_compacted() {
+        let config = RunnerConfig::default();
+        let mut runtime = WindowRuntime::new(&config);
+        let mandatory = vec![m("system", "sys"), m("user", "task")];
+        runtime.start(&mandatory, &crate::prompt_parts("task"));
+        assert!(!runtime.has_compactable(&mandatory));
+        let mut with_turn = mandatory.clone();
+        with_turn.push(m("assistant", "a"));
+        assert!(runtime.has_compactable(&with_turn));
+        // caller history before the task
+        let mut runtime = WindowRuntime::new(&config);
+        let with_caller = vec![m("system", "sys"), m("user", "old"), m("user", "task")];
+        runtime.start(&with_caller, &crate::prompt_parts("task"));
+        assert!(runtime.has_compactable(&with_caller));
+        // no system prompt
+        let mut runtime = WindowRuntime::new(&config);
+        let task_only = vec![m("user", "task")];
+        runtime.start(&task_only, &crate::prompt_parts("task"));
+        assert!(!runtime.has_compactable(&task_only));
+    }
+
+    #[test]
     fn small_window_warns_and_never_triggers() {
         let cfg = config(8_192, 1_024, None);
         let mut w = WindowRuntime::new(&cfg);
         let h = vec![m("system", "S"), m("user", "task")];
-        let warnings = w.start(&h, "task");
+        let warnings = w.start(&h, &crate::prompt_parts("task"));
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].code, "small_window");
         assert_eq!(w.trigger(), None);
@@ -411,7 +489,7 @@ mod tests {
         let cfg = config(1_048_576, 8_192, Some(1_000));
         let mut w = WindowRuntime::new(&cfg);
         let h = vec![m("system", &"s".repeat(5_000)), m("user", "task")];
-        let warnings = w.start(&h, "task");
+        let warnings = w.start(&h, &crate::prompt_parts("task"));
         assert_eq!(
             warnings
                 .iter()
@@ -428,7 +506,7 @@ mod tests {
         let cfg = config(32_768, 1_024, None);
         let mut w = WindowRuntime::new(&cfg);
         let mut h = vec![m("system", "S"), m("user", "task")];
-        w.start(&h, "task");
+        w.start(&h, &crate::prompt_parts("task"));
         w.observe(&h, 1_000);
         let mut total = 1_000;
         for i in 0..27 {
@@ -456,11 +534,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_compaction_before_any_reported_count_still_counts_the_mandatory_part() {
+        // The first request failed, so the provider never counted the system prompt, the
+        // tools and the task: after the compaction they are counted by their bytes, as the
+        // compaction itself counted them.
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        w.set_tools_bytes(2_000);
+        let mut h = vec![m("system", &"s".repeat(6_000)), m("user", "task")];
+        w.start(&h, &crate::prompt_parts("task"));
+        for i in 0..6 {
+            h.push(m("assistant", &format!("a{i}")));
+            h.push(m("tool", &"z".repeat(4_000)));
+        }
+        let failed = w.count(&h).tokens;
+        let (new_h, outcome, _) = w
+            .compact(h.clone(), &Ok1, Some(failed), false)
+            .await
+            .unwrap();
+        let c = w.count(&new_h).tokens;
+        assert_eq!(c, outcome.first_request_count);
+        assert!(c > 6_000 + 2_000, "{c}");
+    }
+
+    #[tokio::test]
     async fn dropping_recent_turns_until_the_reply_limit_fits() {
         let cfg = config(32_768, 1_024, None);
         let mut w = WindowRuntime::new(&cfg);
         let mut h = vec![m("system", "S"), m("user", "task")];
-        w.start(&h, "task");
+        w.start(&h, &crate::prompt_parts("task"));
         w.observe(&h, 1_000);
         let mut total = 1_000;
         for i in 0..24 {

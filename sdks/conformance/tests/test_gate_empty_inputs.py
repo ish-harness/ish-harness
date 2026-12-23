@@ -133,3 +133,23 @@ def test_api_lock_rejects_empty_extraction(tmp_path, monkeypatch):
     monkeypatch.setattr(gate, "extract", lambda lang: [])
     with pytest.raises(ValueError, match="no public declarations"):
         gate.main(["--lang", "python"])
+
+
+def test_rust_inventory_rejects_an_empty_rustdoc_folder(tmp_path, monkeypatch):
+    gate = load("rust_public_api_inventory")
+    written = []
+    monkeypatch.setattr(gate, "DOCS", tmp_path)
+    monkeypatch.setattr(gate, "write_outputs", lambda *args, **kwargs: written.append(args))
+    with pytest.raises(ValueError, match="no public Rust declarations"):
+        gate.generate()
+    assert written == []
+
+
+def test_rust_inventory_check_rejects_an_empty_surface(tmp_path, monkeypatch):
+    gate = load("rust_public_api_inventory")
+    surface = tmp_path / "rust-public-api-surface.json"
+    surface.write_text('{"items": [], "surface_fingerprint": ""}')
+    monkeypatch.setattr(gate, "OUTPUT", surface)
+    monkeypatch.setattr(gate, "context", lambda: ({}, {}, set(), set()))
+    with pytest.raises(ValueError, match="lists no public Rust declarations"):
+        gate.check()

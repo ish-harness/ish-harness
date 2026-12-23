@@ -6,14 +6,28 @@
 //! status of [`UiErrorCode::http_status`]; a failure after the stream opened (a model failure, a
 //! context overflow, an interrupted turn) is already an `error` core event followed by `turn_end`
 //! inside the stream, never an HTTP status.
+//!
+//! [`guard_request`] is the browser guard a listener runs on each request head before reading the
+//! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
-use crate::session::SessionHost;
+use crate::session::{AddressGuard, ClientOrigin, Session, SessionHost, SessionState};
 use crate::sse::SseStream;
-use ish_data_plane::events::{history_view, ContentPart, McpServerSpec, SessionOptions, UiError};
+use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, UiError};
+use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
+mod guard;
+#[cfg(test)]
+mod limits_tests;
 #[cfg(test)]
 mod tests;
+
+pub use guard::{guard_request, GuardRefusal};
 
 /// A parsed HTTP request.
 #[derive(Debug, Clone, Default)]
@@ -72,10 +86,233 @@ pub struct ApiPolicy {
     pub legacy_session_routes: bool,
 }
 
+/// How long a request waits for the name of a client's MCP server to be looked up.
+const NAME_LOOKUP_WAIT: Duration = Duration::from_secs(5);
+
+/// Live sessions one server may hold at once by default ([`ClientLimits::max_sessions`]).
+pub const DEFAULT_MAX_SESSIONS: usize = 64;
+/// How long a server's session may stay idle by default before it is closed
+/// ([`ClientLimits::idle_timeout`]).
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How long [`SessionApi::close_sessions`] waits for the sessions to close: the wait of a close
+/// for its turn ([`CLOSE_TURN_WAIT`](crate::session::CLOSE_TURN_WAIT)) and time to end jobs and
+/// stop MCP servers.
+pub const SESSION_CLOSE_DEADLINE: Duration =
+    Duration::from_secs(crate::session::CLOSE_TURN_WAIT.as_secs() + 8);
+
+/// MCP servers a client may name for one session ([`SessionOptions::mcp_servers`], the
+/// `mcp_servers` of a load): each is a connection (or, where allowed, a process) the server starts
+/// and has to stop.
+pub const MAX_SESSION_MCP_SERVERS: usize = 16;
+
+/// What the clients of one server may do with sessions, and how many it keeps.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientLimits {
+    /// Sessions this server started or loaded that may be live at once; one more create or load
+    /// is answered 503. A session that is closing counts until its close has finished.
+    pub max_sessions: usize,
+    /// A session this server started or loaded is closed (reason `idle`) once no turn runs, no
+    /// event stream is open, no SDK handle holds it and no request named it for this long.
+    /// `None`: never.
+    pub idle_timeout: Option<Duration>,
+    /// Session options and loads may name MCP servers with the `stdio` transport (a command the
+    /// server starts). Refused with 403 otherwise.
+    pub allow_stdio_mcp_servers: bool,
+    /// Session options and loads may name HTTP MCP servers whose URL is, or resolves to, an
+    /// address that is not public (loopback, private, link-local, ...). Refused with 403 otherwise.
+    pub allow_private_mcp_servers: bool,
+    /// Session options may set `cwd`. Refused with 403 otherwise.
+    pub allow_cwd: bool,
+}
+
+impl ClientLimits {
+    /// The limits of a server whose clients may not start processes, reach private addresses or
+    /// pick a working directory through session options (`serve_http` unless its host opts in).
+    pub fn untrusted_clients() -> Self {
+        Self {
+            allow_stdio_mcp_servers: false,
+            allow_private_mcp_servers: false,
+            allow_cwd: false,
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for ClientLimits {
+    fn default() -> Self {
+        Self {
+            max_sessions: DEFAULT_MAX_SESSIONS,
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            allow_stdio_mcp_servers: true,
+            allow_private_mcp_servers: true,
+            allow_cwd: true,
+        }
+    }
+}
+
+/// The sessions one server started or loaded (made live), which it closes when it closes or when
+/// they are idle.
+#[derive(Default)]
+struct Owned {
+    state: Mutex<OwnedState>,
+    reaper: AtomicBool,
+    stop: CancellationToken,
+}
+
+#[derive(Default)]
+struct OwnedState {
+    sessions: HashMap<String, Arc<Session>>,
+    /// Creates and loads in progress that hold a slot.
+    reserved: usize,
+    /// The server closed: no new session.
+    closed: bool,
+    /// Keeps every reservation alive, in place of a create or load task that has not ended.
+    #[cfg(test)]
+    lingering: Option<Vec<Arc<Reservation>>>,
+}
+
+/// A slot for one session a create or load is making live.
+struct Reservation {
+    owned: Arc<Owned>,
+    released: AtomicBool,
+}
+
+impl Reservation {
+    /// Give the slot back (once: the session now holds it, or there is none).
+    fn release(&self) {
+        if !self.released.swap(true, Ordering::SeqCst) {
+            self.owned.state.lock().reserved -= 1;
+        }
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 #[derive(Clone)]
 pub struct SessionApi {
     host: SessionHost,
     policy: ApiPolicy,
+    limits: ClientLimits,
+    owned: Arc<Owned>,
+    /// In place of [`ish_data_plane::net::public_addresses`] (tests: no name is resolved).
+    public_addresses: Option<AddressGuard>,
+}
+
+/// What a client asked for (in a request, or when a session was stored), with the names its
+/// members go by in a refusal.
+struct ClientAsk<'a> {
+    servers: &'a [McpServerSpec],
+    servers_field: &'a str,
+    cwd: Option<&'a str>,
+    cwd_field: &'a str,
+    /// The members are a stored session's, not this request's.
+    stored: bool,
+}
+
+/// A server's rule on what its clients may ask for: at most [`MAX_SESSION_MCP_SERVERS`] MCP
+/// servers (400), no stdio MCP server (a command on the host), no HTTP MCP server at an address
+/// `guard` refuses, no working directory (403). `Some(reply)`: the refusal (`invalid_request`),
+/// naming the member (`field`) and, for a 403, the server option that would allow it.
+async fn refuse_client_options(
+    limits: ClientLimits,
+    guard: Option<AddressGuard>,
+    asked: ClientAsk<'_>,
+) -> Option<ApiReply> {
+    let whose = if asked.stored {
+        "the stored session's "
+    } else {
+        ""
+    };
+    let forbidden = |field: &str, why: String, option: &str| {
+        Some(json_reply(
+            403,
+            bad(format!(
+                "{whose}'{field}' is refused: {why}; the host of this server allows it with the \
+                 server option {option}"
+            ))
+            .with_details(json!({ "field": field, "option": option, "stored": asked.stored }))
+            .to_body(),
+        ))
+    };
+    if asked.servers.len() > MAX_SESSION_MCP_SERVERS {
+        let field = asked.servers_field;
+        return Some(json_reply(
+            400,
+            bad(format!(
+                "{whose}'{field}' names {} MCP servers: a session of this server has at most \
+                 {MAX_SESSION_MCP_SERVERS}",
+                asked.servers.len()
+            ))
+            .with_details(
+                json!({ "field": field, "max_mcp_servers": MAX_SESSION_MCP_SERVERS,
+                                  "stored": asked.stored }),
+            )
+            .to_body(),
+        ));
+    }
+    // a spec that is not one is a malformed request, not a refused one
+    if let Some(error) = asked
+        .servers
+        .iter()
+        .find_map(|server| server.validate().err())
+    {
+        return Some(error_reply(error));
+    }
+    for server in asked.servers {
+        match (server.transport.as_str(), &guard) {
+            ("stdio", _) if !limits.allow_stdio_mcp_servers => {
+                return forbidden(
+                    asked.servers_field,
+                    format!(
+                        "MCP server '{}' uses the stdio transport, which runs a command on \
+                         this server's host",
+                        server.name
+                    ),
+                    "allow_stdio_mcp_servers",
+                );
+            }
+            ("http", Some(guard)) => {
+                // The same question the connection asks each time it is made (the session's MCP
+                // client is given this guard), so a name that passes here and resolves elsewhere
+                // later is refused then.
+                let host = ish_data_plane::net::url_host(server.url.as_deref().unwrap_or(""));
+                let checked = match host {
+                    Ok(host) => {
+                        let guard = guard.clone();
+                        let lookup = tokio::task::spawn_blocking(move || guard(&host));
+                        match tokio::time::timeout(NAME_LOOKUP_WAIT, lookup).await {
+                            Ok(joined) => joined.unwrap_or_else(|error| Err(error.to_string())),
+                            Err(_) => Err("its name was not looked up within 5 s".to_string()),
+                        }
+                    }
+                    Err(error) => Err(error),
+                };
+                if let Err(refusal) = checked {
+                    return forbidden(
+                        asked.servers_field,
+                        format!(
+                            "MCP server '{}' must be at a public address ({refusal})",
+                            server.name
+                        ),
+                        "allow_private_mcp_servers",
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    if !limits.allow_cwd && asked.cwd.is_some() {
+        return forbidden(
+            asked.cwd_field,
+            "the clients of this server do not choose a session's working directory".into(),
+            "allow_session_cwd",
+        );
+    }
+    None
 }
 
 fn json_reply(status: u16, body: Value) -> ApiReply {
@@ -113,8 +350,10 @@ fn percent_decode(text: &str, plus_is_space: bool) -> Result<String, UiError> {
     while index < bytes.len() {
         match bytes[index] {
             b'%' => {
+                // two hex digits exactly: `from_str_radix` alone would take a sign (`%+f`)
                 let hex = bytes
                     .get(index + 1..index + 3)
+                    .filter(|pair| pair.iter().all(u8::is_ascii_hexdigit))
                     .and_then(|pair| std::str::from_utf8(pair).ok())
                     .and_then(|pair| u8::from_str_radix(pair, 16).ok())
                     .ok_or_else(|| bad("malformed percent-encoding"))?;
@@ -190,9 +429,226 @@ fn mcp_servers_member(map: &Map<String, Value>) -> Result<Option<Vec<McpServerSp
     }
 }
 
+/// The percent-decoded segments after `/api/sessions`; `None` for an empty segment (no route).
+fn route_segments(rest: &str) -> Result<Option<Vec<String>>, UiError> {
+    let mut segments = Vec::new();
+    if !rest.is_empty() {
+        if !rest.starts_with('/') {
+            return Ok(None);
+        }
+        for raw in rest[1..].split('/') {
+            if raw.is_empty() {
+                return Ok(None);
+            }
+            segments.push(percent_decode(raw, false)?);
+        }
+    }
+    Ok(Some(segments))
+}
+
 impl SessionApi {
-    pub fn new(host: SessionHost, policy: ApiPolicy) -> Self {
-        Self { host, policy }
+    /// The session API of one server. Its limits are the caller's to state: no server gets a cap
+    /// or an idle close it did not name.
+    pub fn new(host: SessionHost, policy: ApiPolicy, limits: ClientLimits) -> Self {
+        Self {
+            host,
+            policy,
+            limits,
+            owned: Arc::default(),
+            public_addresses: None,
+        }
+    }
+
+    /// The same API with `guard` deciding which addresses are public.
+    #[cfg(test)]
+    pub(crate) fn with_public_addresses(mut self, guard: AddressGuard) -> Self {
+        self.public_addresses = Some(guard);
+        self
+    }
+
+    /// What decides the addresses of a client's HTTP MCP servers: `None` when the server lets its
+    /// clients name any address.
+    fn mcp_guard(&self) -> Option<AddressGuard> {
+        if self.limits.allow_private_mcp_servers {
+            return None;
+        }
+        Some(
+            self.public_addresses.clone().unwrap_or_else(|| {
+                Arc::new(|host: &str| ish_data_plane::net::public_addresses(host))
+            }),
+        )
+    }
+
+    /// The server's rules as a session open applies them: the client's HTTP MCP servers connect
+    /// only where [`Self::mcp_guard`] allows, and what a client chose for a stored session is
+    /// refused at its load as it would be in a create. The refusal's reply is left in `refused`.
+    fn client_origin(&self, refused: &Arc<Mutex<Option<ApiReply>>>) -> ClientOrigin {
+        let (limits, guard) = (self.limits, self.mcp_guard());
+        let refused = refused.clone();
+        ClientOrigin {
+            keep: None,
+            mcp_guard: guard.clone(),
+            admit: Arc::new(move |state: SessionState| {
+                let (guard, refused) = (guard.clone(), refused.clone());
+                Box::pin(async move {
+                    let servers: &[McpServerSpec] = if state.client_set.mcp_servers {
+                        &state.mcp_servers
+                    } else {
+                        &[]
+                    };
+                    let cwd = state.cwd.as_deref().filter(|_| state.client_set.cwd);
+                    let asked = ClientAsk {
+                        servers,
+                        servers_field: "mcp_servers",
+                        cwd,
+                        cwd_field: "cwd",
+                        stored: true,
+                    };
+                    match refuse_client_options(limits, guard, asked).await {
+                        None => Ok(()),
+                        Some(reply) => {
+                            *refused.lock() = Some(reply);
+                            Err(bad("the stored session is refused by this server"))
+                        }
+                    }
+                })
+            }),
+        }
+    }
+
+    pub fn limits(&self) -> ClientLimits {
+        self.limits
+    }
+
+    /// The ids of the live sessions this server started or loaded.
+    pub fn owned_sessions(&self) -> Vec<String> {
+        let mut state = self.owned.state.lock();
+        state
+            .sessions
+            .retain(|_, session| !session.close_finished());
+        state
+            .sessions
+            .values()
+            .filter(|session| !session.is_closed())
+            .map(|session| session.id().to_string())
+            .collect()
+    }
+
+    /// Close the server's sessions (reason `server_closed`): the ones it started or loaded that no
+    /// SDK handle holds; their turns are cancelled, jobs ended and MCP servers stopped, as a
+    /// `DELETE` does. Waits for them at most `deadline` (each close still runs to its end).
+    /// Afterwards the API starts and loads no session.
+    pub async fn close_sessions(&self, deadline: Duration) {
+        let sessions: Vec<Arc<Session>> = {
+            let mut state = self.owned.state.lock();
+            state.closed = true;
+            state.sessions.drain().map(|(_, session)| session).collect()
+        };
+        self.owned.stop.cancel();
+        let closes = sessions
+            .into_iter()
+            .filter(|session| !session.is_held())
+            .map(|session| async move { session.close_with("server_closed").await });
+        let _ = tokio::time::timeout(deadline, futures::future::join_all(closes)).await;
+    }
+
+    /// A slot for one more live session, or the 503 refusal.
+    fn reserve(&self) -> Result<Reservation, ApiReply> {
+        let mut state = self.owned.state.lock();
+        if state.closed {
+            return Err(json_reply(
+                503,
+                bad("this server is closing: it starts and loads no session").to_body(),
+            ));
+        }
+        // A session that is closing holds its slot until the close has finished: its turn, jobs
+        // and MCP servers are still being wound down.
+        state
+            .sessions
+            .retain(|_, session| !session.close_finished());
+        let max = self.limits.max_sessions;
+        if state.sessions.len() + state.reserved >= max {
+            return Err(json_reply(
+                503,
+                bad(format!(
+                    "this server already holds its limit of {max} live sessions: close one \
+                     (DELETE /api/sessions/{{id}}) or try again later"
+                ))
+                .with_details(json!({ "max_sessions": max }))
+                .to_body(),
+            ));
+        }
+        state.reserved += 1;
+        Ok(Reservation {
+            owned: self.owned.clone(),
+            released: AtomicBool::new(false),
+        })
+    }
+
+    #[cfg(test)]
+    fn linger(&self, reservation: &Arc<Reservation>) {
+        if let Some(kept) = &mut self.owned.state.lock().lingering {
+            kept.push(reservation.clone());
+        }
+    }
+
+    /// Record a session this server made live; it holds the slot of `reservation` from now on.
+    fn adopt(&self, reservation: &Reservation, session: &Arc<Session>) {
+        let closed = {
+            let mut state = self.owned.state.lock();
+            if !state.closed {
+                state
+                    .sessions
+                    .insert(session.id().to_string(), session.clone());
+            }
+            state.closed
+        };
+        reservation.release();
+        if closed {
+            let session = session.clone();
+            tokio::spawn(async move { session.close_with("server_closed").await });
+            return;
+        }
+        if let Some(idle) = self.limits.idle_timeout {
+            self.start_reaper(idle);
+        }
+    }
+
+    /// Close the server's sessions that stayed idle for `idle`, checking a few times per period.
+    fn start_reaper(&self, idle: Duration) {
+        if self.owned.reaper.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let owned = Arc::downgrade(&self.owned);
+        let stop = self.owned.stop.clone();
+        let period = (idle / 4).clamp(Duration::from_millis(10), Duration::from_secs(30));
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    () = tokio::time::sleep(period) => {}
+                }
+                let Some(owned) = owned.upgrade() else {
+                    return;
+                };
+                let expired: Vec<Arc<Session>> = {
+                    let mut state = owned.state.lock();
+                    state
+                        .sessions
+                        .retain(|_, session| !session.close_finished());
+                    state
+                        .sessions
+                        .values()
+                        .filter(|session| !session.is_closed() && session.is_idle_for(idle))
+                        .cloned()
+                        .collect()
+                };
+                drop(owned);
+                for session in expired {
+                    tokio::spawn(async move { session.close_if_idle(idle).await });
+                }
+            }
+        });
     }
 
     pub fn host(&self) -> &SessionHost {
@@ -217,19 +673,34 @@ impl SessionApi {
         }
     }
 
+    /// Whether `request` would open an event stream (`GET …/events`, `POST …/prompt`): decided
+    /// with the same path decoding as routing, so a listener can reserve a stream slot before the
+    /// request runs, whatever spelling of the path reached it.
+    pub fn opens_stream(&self, request: &ApiRequest) -> bool {
+        let Some(rest) = request.path.strip_prefix("/api/sessions") else {
+            return false;
+        };
+        let Ok(Some(segments)) = route_segments(rest) else {
+            return false;
+        };
+        let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
+        matches!(
+            (parts.as_slice(), request.method.as_str()),
+            ([_, "events"], "GET") | ([_, "prompt"], "POST")
+        )
+    }
+
     async fn route(&self, request: &ApiRequest, rest: &str) -> Result<ApiReply, UiError> {
-        let mut segments = Vec::new();
-        if !rest.is_empty() {
-            for raw in rest[1..].split('/') {
-                if raw.is_empty() {
-                    return Ok(not_found_route(format!("no route {}", request.path)));
-                }
-                segments.push(percent_decode(raw, false)?);
-            }
-        }
+        let Some(segments) = route_segments(rest)? else {
+            return Ok(not_found_route(format!("no route {}", request.path)));
+        };
         let method = request.method.as_str();
         let legacy = self.policy.legacy_session_routes;
         let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
+        // a request that names a live session is client activity (idle expiry)
+        if let Some(Ok(session)) = parts.first().map(|id| self.host.session(id)) {
+            session.touch();
+        }
         match (parts.as_slice(), method) {
             ([], "POST") => self.create(request).await,
             ([], "GET") if legacy => self.list(),
@@ -258,7 +729,7 @@ impl SessionApi {
                 Ok(ok(json!({ "jobs": jobs })))
             }
             ([id, "jobs", job_id], "DELETE") => {
-                let end = self.host.session(id)?.end_job(job_id)?;
+                let end = self.host.session(id)?.end_job(job_id).await?;
                 Ok(ok(json!({
                     "job_id": end.job_id,
                     "exit_code": end.exit_code,
@@ -301,7 +772,31 @@ impl SessionApi {
             }
             Some(_) => return Err(bad("'options' must be an object")),
         };
-        let session = self.host.start_session(options).await?;
+        let asked = ClientAsk {
+            servers: &options.mcp_servers,
+            servers_field: "options.mcp_servers",
+            cwd: options.cwd.as_deref(),
+            cwd_field: "options.cwd",
+            stored: false,
+        };
+        if let Some(refused) = refuse_client_options(self.limits, self.mcp_guard(), asked).await {
+            return Ok(refused);
+        }
+        let reservation = match self.reserve() {
+            Ok(reservation) => Arc::new(reservation),
+            Err(refused) => return Ok(refused),
+        };
+        let mut origin = self.client_origin(&Arc::default());
+        origin.keep = Some(reservation.clone());
+        #[cfg(test)]
+        self.linger(&reservation);
+        let session = self
+            .host
+            .start_session_for_client(options, origin)
+            .await
+            // no session holds the slot: given back before the reply
+            .inspect_err(|_| reservation.release())?;
+        self.adopt(&reservation, &session);
         Ok(ok(json!({ "session_id": session.id() })))
     }
 
@@ -323,7 +818,68 @@ impl SessionApi {
     async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let body = object_body(request, &["mcp_servers"], true)?;
         let servers = mcp_servers_member(&body)?;
-        let loaded = self.host.load_session(id, servers).await?;
+        let asked = ClientAsk {
+            servers: servers.as_deref().unwrap_or_default(),
+            servers_field: "mcp_servers",
+            cwd: None,
+            cwd_field: "cwd",
+            stored: false,
+        };
+        if let Some(refused) = refuse_client_options(self.limits, self.mcp_guard(), asked).await {
+            return Ok(refused);
+        }
+        // A load that makes a session live takes a slot; one of a live session does not. The slot
+        // is taken first; with none left, only a load of a session that is live and open goes on.
+        let reservation = match self.reserve() {
+            Ok(reservation) => Some(Arc::new(reservation)),
+            // (a live session that is closing holds its slot until the close ends: a load of it
+            // waits behind that close and then asks for the slot again)
+            Err(refused) => match self.host.session(id) {
+                Ok(_) => None,
+                Err(_) => return Ok(refused),
+            },
+        };
+        // What a client chose when the session was stored (its servers, its working directory) is
+        // held to this server's rules of now, before anything of the session is started.
+        let refused = Arc::default();
+        let mut origin = self.client_origin(&refused);
+        origin.keep = reservation.clone().map(|slot| slot as _);
+        #[cfg(test)]
+        if let Some(reservation) = &reservation {
+            self.linger(reservation);
+        }
+        // a slot no session will hold is given back before the reply
+        let release = || {
+            if let Some(reservation) = &reservation {
+                reservation.release();
+            }
+        };
+        let loaded = match self.host.load_session_for_client(id, servers, origin).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                release();
+                return match refused.lock().take() {
+                    Some(reply) => Ok(reply),
+                    None => Err(error),
+                };
+            }
+        };
+        if loaded.newly_live {
+            // without a slot: the live session this load counted on closed meanwhile
+            match reservation
+                .clone()
+                .map_or_else(|| self.reserve().map(Arc::new), Ok)
+            {
+                Ok(reservation) => self.adopt(&reservation, &loaded.session),
+                Err(refused) => {
+                    loaded.session.close_with("closed").await;
+                    return Ok(refused);
+                }
+            }
+        }
+        if !loaded.newly_live {
+            release();
+        }
         Ok(ok(json!({
             "session_id": loaded.session.id(),
             "last_sequence": loaded.last_sequence,
@@ -347,8 +903,8 @@ impl SessionApi {
             Ok(session) => Ok(ApiReply::Sse(SseStream::from_cursor(session.events(after)))),
             Err(_) => {
                 // not live in this process: the stored log, then the end of the stream
-                let events = self.host.stored_events(id, after.unwrap_or(0))?;
-                Ok(ApiReply::Sse(SseStream::from_events(events)))
+                let events = self.host.stored_reader(id, after.unwrap_or(0))?;
+                Ok(ApiReply::Sse(SseStream::from_stored(events)))
             }
         }
     }
@@ -398,9 +954,14 @@ impl SessionApi {
 
     fn show(&self, id: &str) -> Result<ApiReply, UiError> {
         let summary = self.host.summary(id)?;
-        let events = history_view(&self.host.stored_events(id, 0)?);
+        // The reply is one JSON document; it is filled a part of the history at a time, so the
+        // log is not held a second time beside it.
+        let mut events = Vec::new();
+        self.host.each_history_page(id, |page| {
+            events.extend(page.into_iter().map(|event| json!(event)));
+        })?;
         let mut body = serde_json::to_value(&summary).unwrap_or(Value::Null);
-        body["events"] = json!(events);
+        body["events"] = Value::Array(events);
         Ok(ok(body))
     }
 }

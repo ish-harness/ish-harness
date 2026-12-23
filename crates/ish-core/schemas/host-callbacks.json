@@ -359,12 +359,35 @@
         "title": "ish_ffi_persistence_open_connector response data",
         "type": "object",
         "required": [
-          "handle"
+          "handle",
+          "warnings"
         ],
         "properties": {
           "handle": {
             "type": "string",
             "minLength": 1
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
+            },
+            "description": "What opening the store could not do to keep its files readable by their owner only (code `store_not_private`); an empty array when nothing went wrong."
           }
         },
         "additionalProperties": false
@@ -903,7 +926,8 @@
         "type": "object",
         "required": [
           "handle",
-          "store_handle"
+          "store_handle",
+          "warnings"
         ],
         "properties": {
           "handle": {
@@ -922,6 +946,28 @@
               "null"
             ],
             "description": "Effective handler concurrency bound; null means unbounded."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
+            },
+            "description": "What opening the store could not do to keep its files readable by their owner only (code `store_not_private`); an empty array when nothing went wrong."
           }
         },
         "additionalProperties": false
@@ -1040,6 +1086,14 @@
                 "description": "Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.",
                 "minimum": 0,
                 "default": 1048576
+              },
+              "max_connections": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+                "minimum": 2
               },
               "request_timeout_seconds": {
                 "type": [
@@ -1670,6 +1724,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
               }
             },
             "description": "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.",
@@ -1688,7 +1746,8 @@
         "type": "object",
         "required": [
           "job_id",
-          "prompt"
+          "prompt",
+          "delegation"
         ],
         "properties": {
           "job_id": {
@@ -1697,6 +1756,36 @@
           "prompt": {
             "type": "string",
             "description": "The job's prompt as launched."
+          },
+          "delegation": {
+            "type": "object",
+            "required": [
+              "depth",
+              "chain"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
+              }
+            },
+            "title": "DelegationState",
+            "description": "The job's usage scope and its place in the delegation chain. Pass it unchanged as `delegation` on the handler's nested agent run: that run's usage is then the job's (`AsyncJob.usage`) and, while the launching run lasts, in that run's totals and budgets. A job launched by a run is that run's child: the same depth limit (`subagent_depth_exceeded`) and cycle guard (`subagent_cycle`; such a launch is refused before a job exists) apply as to a subagent. A job launched outside any run starts at depth 0 with an empty chain."
           }
         },
         "additionalProperties": false

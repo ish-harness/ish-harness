@@ -5,6 +5,22 @@ import os
 import sys
 
 
+def call_tool(params):
+    """`echo` is the listed tool; the other names, which no listing offers, are results a client has to bound or rewrite."""
+    name = params.get("name")
+    if name == "structured":
+        return {"result": {"content": [{"type": "text", "text": "3 rows"}], "structuredContent": {"rows": [1, 2, 3]}}}
+    if name == "fail_long":
+        return {"error": {"code": -32000, "message": "h" * 25000 + "t" * 25000}}
+    if name == "fail_env":
+        return {"error": {"code": -32000, "message": f"cannot sign in with {os.environ.get('ISH_CONFORMANCE_STUB_TOKEN')}"}}
+    if name == "long":
+        text = "h" * 5000 + "m" * 1000 + "t" * 7000
+    else:
+        text = f"transport:{params.get('arguments', {}).get('value')}"
+    return {"result": {"content": [{"type": "text", "text": text}], "isError": False}}
+
+
 def respond(message):
     method = message.get("method")
     request_id = message.get("id")
@@ -53,13 +69,7 @@ def respond(message):
             }
         }
     elif method == "tools/call":
-        value = message.get("params", {}).get("arguments", {}).get("value")
-        response = {
-            "result": {
-                "content": [{"type": "text", "text": f"transport:{value}"}],
-                "isError": False,
-            }
-        }
+        response = call_tool(message.get("params", {}))
     elif method == "resources/list":
         response = {"result": {"resources": [{"uri": "memo://greeting", "name": "greeting", "mimeType": "text/plain"}]}}
     elif method == "resources/read":

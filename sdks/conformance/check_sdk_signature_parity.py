@@ -707,13 +707,14 @@ def wraps_root(sdk: str, k: str, t, rust_variants: set) -> bool:
     return t.name.removesuffix("Error") in rust_variants or t.name in rust_variants
 
 
-def check_construction(models: dict, f: Findings) -> None:
+def check_construction(models: dict, f: Findings, python_options: dict | None = None) -> None:
     """Eager construction (0.2.1, plan D.3): a handle a caller constructs directly is built by its constructor, which runs the creator and can fail.
     Required members are positional and first, in api.json order, in every SDK; then the optional members as ONE options value, spelled by the SDK's
     host-ergonomics row: Python `**options`, C# optional named parameters, and in TypeScript (optional parameter), Go, Rust and Java (always passed) the
     `<Type>Options` value (`<Type>OptionsInit` where `<Type>Options` is already a schema type). That options type is declared by TypeScript, Go, Rust
     and Java only, with one field per optional member; Python and C# declare none. A handle with no optional member has no options value and no
-    options type. The Java handle has no `with<Member>` setter (the setters live on its options class)."""
+    options type. The Java handle has no `with<Member>` setter (the setters live on its options class). Each member is taken as the same type in
+    every SDK: a parameter's type, or the type of its field in the options type (Python: the `**options` TypedDict)."""
     for tkey, cls in EAGER.items():
         cname = cls["name"]
         members = cls.get("members", [])
@@ -721,6 +722,7 @@ def check_construction(models: dict, f: Findings) -> None:
         optional = [key(m["name"]) for m in members if not m.get("positional")]
         opt = key(options_name(cname))
         feature = f"{cname}.new (ctor)"
+        member_types: dict[str, dict[str, str]] = collections.defaultdict(dict)  # member -> {sdk: the type the SDK's constructor takes it as}
         for sdk, model in models.items():
             t = model.types.get(tkey)
             if t is None:
@@ -764,6 +766,33 @@ def check_construction(models: dict, f: Findings) -> None:
                          + (" (an optional parameter)" if sdk == "typescript" else " (always passed)")) if optional else "the required members only"
             if bad:
                 f.add("construction", feature, f"{sdk}: the constructor must take {shape}; takes ({', '.join(f'{p[0]}: {p[1]}' for p in params)})", [sdk])
+                continue
+            # the type of each member as this SDK takes it: a required member is a parameter; an optional one is a parameter in C#, a field of
+            # the `**options` TypedDict in Python, and a field of the options type elsewhere
+            for k, p in zip(required, params):
+                member_types[k][sdk] = p[1]
+            if sdk == "csharp":
+                for k, p in zip(optional, params[len(required):]):
+                    member_types[k][sdk] = p[1]
+            elif optional:
+                holder = declares
+                if sdk == "python":
+                    unpacked = re.search(r"\*\*\w+: Unpack\[(?:types\.)?(\w+)\]", ctor.sigs[0].raw or "")
+                    holder = (model.types.get(key(unpacked.group(1))) or (python_options or {}).get(key(unpacked.group(1)))) if unpacked else None
+                    if holder is None:
+                        f.add("construction", feature, f"{sdk}: the type of `**options` is not a declared TypedDict ({ctor.sigs[0].raw})", [sdk])
+                        continue
+                for k in optional:
+                    field = holder.members.get(("field", False, k)) if holder is not None else None
+                    if field is not None:
+                        member_types[k][sdk] = field.sigs[0].ret
+        # the constructor takes each member as the same type in every SDK (the type normalisation of the method comparison)
+        for k, per_sdk in sorted(member_types.items()):
+            groups = groups_of(per_sdk, lambda a, b: None if eq_cat(a, b) else f"{a} vs {b}")
+            if len(groups) > 1:
+                groups.sort(key=len, reverse=True)  # the SDKs outside the largest group are the ones that differ
+                described = ", ".join(f"{'/'.join(g)}: {per_sdk[g[0]]}" for g in groups)
+                f.add("construction", feature, f"member {k} is taken as different types ({described})", [s for g in groups[1:] for s in g])
 
 
 def check_errors(models: dict, f: Findings, locks: Path | None = None) -> None:
@@ -820,10 +849,13 @@ def run(locks: Path | None = None) -> Findings:
     holder_move(models)
     py_lock = (locks or sm.LOCKS) / "python.txt"
     private_problems: list[str] = []
+    python_options: dict = {}
     if py_lock.is_file():
         ok, private_problems = sm.verified_private_options(py_lock.read_text(encoding="utf-8"), DESCRIPTION)
         for k in [k for k, t in models["python"].types.items() if t.name in ok]:
-            models["python"].types.pop(k)  # Python's private `_<Request>Options`, verified to be a method's options (keys equal api.json), not a type
+            # Python's private `_<Request>Options`, verified to be a method's options (keys equal api.json), not a type; kept for the member
+            # types of the eager constructors that take it as `**options`
+            python_options[k] = models["python"].types.pop(k)
     for m in models.values():
         for k in NATIVE_TYPES:
             m.types.pop(k, None)
@@ -851,7 +883,7 @@ def run(locks: Path | None = None) -> Findings:
             f.add("construction", p, "construction does not match the getters of the class", [sdk])
     check_types(models, f)
     check_members(models, f)
-    check_construction(models, f)
+    check_construction(models, f, python_options)
     check_async_forms(models, f)
     check_request_shape(models, f)
     check_implicit_client(models, f)

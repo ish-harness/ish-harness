@@ -1,5 +1,5 @@
 {
-  "abi_version": "5.0",
+  "abi_version": "6.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "partial",
   "covered_operation_count": 74,
@@ -237,6 +237,74 @@
           "step_index": {
             "type": "integer",
             "minimum": 1
+          },
+          "spent": {
+            "type": "object",
+            "required": [
+              "turns",
+              "tool_calls",
+              "prompt_tokens",
+              "completion_tokens",
+              "reasoning_tokens",
+              "cost_usd",
+              "cost_estimate_complete",
+              "duration_ms"
+            ],
+            "properties": {
+              "turns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Model turns taken, the one that asked for the paused call included."
+              },
+              "tool_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tool calls made, the paused one included."
+              },
+              "prompt_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completion_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reasoning_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cost_usd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cost_estimate_complete": {
+                "type": "boolean",
+                "description": "False when some call had no known price, so cost_usd leaves it out."
+              },
+              "duration_ms": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Time the run took, without the time it waited for the approval."
+              },
+              "max_turns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The run's turn cap; absent when it had none."
+              },
+              "max_total_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The run's token cap; absent when it had none."
+              },
+              "max_cost_usd": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The run's cost cap in USD; absent when it had none."
+              }
+            },
+            "additionalProperties": false,
+            "title": "RunSpent",
+            "description": "What the paused run had used of its budgets; pass it unchanged as the resumed run's `spent`. Absent when the snapshot does not say."
           }
         },
         "additionalProperties": false,
@@ -579,6 +647,78 @@
               "additionalProperties": false,
               "title": "ChatMessage"
             },
+            "x-ish-per-run": true
+          },
+          "spent": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "turns",
+              "tool_calls",
+              "prompt_tokens",
+              "completion_tokens",
+              "reasoning_tokens",
+              "cost_usd",
+              "cost_estimate_complete",
+              "duration_ms"
+            ],
+            "properties": {
+              "turns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Model turns taken, the one that asked for the paused call included."
+              },
+              "tool_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tool calls made, the paused one included."
+              },
+              "prompt_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completion_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reasoning_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cost_usd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cost_estimate_complete": {
+                "type": "boolean",
+                "description": "False when some call had no known price, so cost_usd leaves it out."
+              },
+              "duration_ms": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Time the run took, without the time it waited for the approval."
+              },
+              "max_turns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The run's turn cap; absent when it had none."
+              },
+              "max_total_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The run's token cap; absent when it had none."
+              },
+              "max_cost_usd": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The run's cost cap in USD; absent when it had none."
+              }
+            },
+            "additionalProperties": false,
+            "title": "RunSpent",
+            "description": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
             "x-ish-per-run": true
           },
           "approved_actions": {
@@ -1149,6 +1289,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
               }
             },
             "description": "Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.",
@@ -1570,7 +1714,8 @@
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
               },
               "extra_body": {
                 "type": [
@@ -1648,6 +1793,13 @@
                         "null"
                       ],
                       "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+                    },
+                    "reasoning_display": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "How the model's reasoning comes back: `summarized` (the default) returns readable summaries, `omitted` returns none, so the reply's text starts sooner; billing and signatures are the same either way. Sent only when `reasoning_effort` is set and turns thinking on: to Anthropic as `thinking.display` (adaptive or a budget) and to Gemini as `includeThoughts`; no effect on OpenAI Chat Completions and Responses requests."
                     },
                     "images": {
                       "type": [
@@ -1749,6 +1901,13 @@
                 ],
                 "description": "Provider reasoning effort. Chat Completions and Responses pass any string through; Gemini and Anthropic accept none, off, default, minimal, low, medium, high, xhigh and max, and any other value is a configuration error."
               },
+              "reasoning_display": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "How the model's reasoning comes back: `summarized` (the default) returns readable summaries, `omitted` returns none, so the reply's text starts sooner; billing and signatures are the same either way. Sent only when `reasoning_effort` is set and turns thinking on: to Anthropic as `thinking.display` (adaptive or a budget) and to Gemini as `includeThoughts`; no effect on OpenAI Chat Completions and Responses requests."
+              },
               "timeout": {
                 "type": [
                   "number",
@@ -1783,7 +1942,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -1880,6 +2039,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -2347,10 +2513,10 @@
                 },
                 "signal": {
                   "type": [
-                    "integer",
+                    "string",
                     "null"
                   ],
-                  "description": "The signal ish sent, if any."
+                  "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
                 },
                 "tracking": {
                   "type": "string",
@@ -2711,7 +2877,8 @@
         "title": "ISH async_jobs.create response data",
         "type": "object",
         "required": [
-          "handle"
+          "handle",
+          "warnings"
         ],
         "properties": {
           "sqlite_synchronous": {
@@ -2723,6 +2890,28 @@
           },
           "handle": {
             "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
+            },
+            "description": "What opening the store could not do to keep its files readable by their owner only (code `store_not_private`); an empty array when nothing went wrong."
           }
         },
         "additionalProperties": false
@@ -2864,6 +3053,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -3122,7 +3401,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -3207,6 +3486,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -7609,7 +7895,8 @@
         "type": "object",
         "required": [
           "handle",
-          "quota"
+          "quota",
+          "warnings"
         ],
         "properties": {
           "handle": {
@@ -7651,6 +7938,28 @@
               "null"
             ],
             "description": "SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
+            },
+            "description": "What opening the store could not do to keep its files readable by their owner only (code `store_not_private`); an empty array when nothing went wrong."
           }
         },
         "additionalProperties": false

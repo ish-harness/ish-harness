@@ -155,15 +155,20 @@ impl StopReason {
     }
 }
 
-/// The ten stable control and turn error codes of F's table.
+/// The stable control and turn error codes of F's table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiErrorCode {
     SessionNotFound,
     JobNotFound,
+    /// A known job whose processes could not be ended (not permitted, or still running after the
+    /// last signal). The job stays listed.
+    JobNotEnded,
     UnknownOption,
     InvalidOptionValue,
     UnknownPermissionOption,
+    /// A value in a request that cannot be used, such as an image of a prompt.
+    InvalidArgument,
     InvalidRequest,
     AuthRequired,
     ContextOverflow,
@@ -172,12 +177,14 @@ pub enum UiErrorCode {
 }
 
 impl UiErrorCode {
-    pub const ALL: [UiErrorCode; 10] = [
+    pub const ALL: [UiErrorCode; 12] = [
         UiErrorCode::SessionNotFound,
         UiErrorCode::JobNotFound,
+        UiErrorCode::JobNotEnded,
         UiErrorCode::UnknownOption,
         UiErrorCode::InvalidOptionValue,
         UiErrorCode::UnknownPermissionOption,
+        UiErrorCode::InvalidArgument,
         UiErrorCode::InvalidRequest,
         UiErrorCode::AuthRequired,
         UiErrorCode::ContextOverflow,
@@ -189,9 +196,11 @@ impl UiErrorCode {
         match self {
             UiErrorCode::SessionNotFound => "session_not_found",
             UiErrorCode::JobNotFound => "job_not_found",
+            UiErrorCode::JobNotEnded => "job_not_ended",
             UiErrorCode::UnknownOption => "unknown_option",
             UiErrorCode::InvalidOptionValue => "invalid_option_value",
             UiErrorCode::UnknownPermissionOption => "unknown_permission_option",
+            UiErrorCode::InvalidArgument => "invalid_argument",
             UiErrorCode::InvalidRequest => "invalid_request",
             UiErrorCode::AuthRequired => "auth_required",
             UiErrorCode::ContextOverflow => "context_overflow",
@@ -207,16 +216,19 @@ impl UiErrorCode {
     /// JSON-RPC error code (F's table).
     pub fn jsonrpc(self) -> i64 {
         match self {
-            UiErrorCode::SessionNotFound
-            | UiErrorCode::JobNotFound
+            // ACP's "resource not found"
+            UiErrorCode::SessionNotFound => -32002,
+            UiErrorCode::JobNotFound
             | UiErrorCode::UnknownOption
             | UiErrorCode::InvalidOptionValue
-            | UiErrorCode::UnknownPermissionOption => -32602,
+            | UiErrorCode::UnknownPermissionOption
+            | UiErrorCode::InvalidArgument => -32602,
             UiErrorCode::InvalidRequest => -32600,
             UiErrorCode::AuthRequired => -32000,
-            UiErrorCode::ContextOverflow | UiErrorCode::Interrupted | UiErrorCode::ModelFailure => {
-                -32603
-            }
+            UiErrorCode::JobNotEnded
+            | UiErrorCode::ContextOverflow
+            | UiErrorCode::Interrupted
+            | UiErrorCode::ModelFailure => -32603,
         }
     }
 
@@ -227,10 +239,11 @@ impl UiErrorCode {
             UiErrorCode::UnknownOption
             | UiErrorCode::InvalidOptionValue
             | UiErrorCode::UnknownPermissionOption
+            | UiErrorCode::InvalidArgument
             | UiErrorCode::InvalidRequest => 400,
             UiErrorCode::AuthRequired => 401,
             UiErrorCode::ContextOverflow => 422,
-            UiErrorCode::Interrupted => 409,
+            UiErrorCode::JobNotEnded | UiErrorCode::Interrupted => 409,
             UiErrorCode::ModelFailure => 502,
         }
     }
@@ -494,15 +507,26 @@ pub fn permission_options() -> Value {
 }
 
 /// A name/value pair (environment variable or HTTP header) of an MCP server definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `Debug` shows the name alone, as the value is where credentials are; so does every type that
+/// holds one ([`McpServerSpec`], [`SessionOptions`]).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NameValue {
     pub name: String,
     pub value: String,
 }
 
+impl std::fmt::Debug for NameValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NameValue")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
 /// An MCP server a session starts and owns: the same members ACP's `session/new` carries.
-/// `transport` is `stdio` (`command`, `args`, `env`), `http` or `sse` (`url`, `headers`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `transport` is `stdio` (`command`, `args`, `env`) or `http` (Streamable HTTP: `url`,
+/// `headers`); the legacy `sse` transport is refused by [`McpServerSpec::validate`].
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct McpServerSpec {
     pub name: String,
     pub transport: String,
@@ -516,14 +540,92 @@ pub struct McpServerSpec {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<NameValue>,
+    /// Seconds each request to the server may take: starting it, listing its tools and every
+    /// tool call; at most [`MCP_MAX_TIMEOUT_SECS`]. When absent, starting and listing get 30
+    /// seconds and a tool call 300.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<f64>,
 }
+
+/// The query that stands for the user information and query cut from a saved URL.
+pub const MCP_URL_CUT: &str = "?ish-not-saved";
+
+/// `url` without its user information and query (and the fragment behind it), marked with
+/// [`MCP_URL_CUT`]: how a server's URL is saved and shown, as either part can hold a
+/// credential. `None` when it has neither (an empty query is none) or is cut already.
+pub fn mcp_url_cut(url: &str) -> Option<String> {
+    let start = url.find("://").map_or(0, |at| at + 3);
+    let authority_end = url[start..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |at| start + at);
+    let user = url[start..authority_end].rfind('@');
+    let rest = user.map_or(start, |at| start + at + 1);
+    let tail = url[rest..]
+        .find(['?', '#'])
+        .map_or(url.len(), |at| rest + at);
+    let query = url[tail..]
+        .strip_prefix('?')
+        .is_some_and(|query| !query.is_empty() && !query.starts_with('#'))
+        && url[tail..] != *MCP_URL_CUT;
+    (user.is_some() || query).then(|| format!("{}{}{MCP_URL_CUT}", &url[..start], &url[rest..tail]))
+}
+
+impl std::fmt::Debug for McpServerSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let url = self
+            .url
+            .as_deref()
+            .map(|url| mcp_url_cut(url).unwrap_or_else(|| url.to_string()));
+        f.debug_struct("McpServerSpec")
+            .field("name", &self.name)
+            .field("transport", &self.transport)
+            .field("command", &self.command)
+            .field("args", &self.args)
+            .field("env", &self.env)
+            .field("url", &url)
+            .field("headers", &self.headers)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+/// The longest request timeout an MCP server spec may give, in seconds (one day).
+pub const MCP_MAX_TIMEOUT_SECS: f64 = 86_400.0;
+
+/// Why an MCP server spec with transport `sse` is refused, wherever a spec is accepted.
+pub const MCP_SSE_TRANSPORT_UNSUPPORTED: &str = "the legacy MCP `sse` transport (HTTP+SSE, protocol 2024-11-05) is not supported; use `http` (Streamable HTTP)";
 
 impl McpServerSpec {
     pub fn validate(&self) -> Result<(), UiError> {
+        if let Some(timeout) = self.timeout {
+            if !(timeout.is_finite() && timeout > 0.0 && timeout <= MCP_MAX_TIMEOUT_SECS) {
+                return Err(UiError::invalid_request(format!(
+                    "MCP server '{}': timeout must be a number of seconds above 0 and at most \
+                     {MCP_MAX_TIMEOUT_SECS}",
+                    self.name
+                )));
+            }
+        }
+        let marked = self.url.as_deref().is_some_and(|url| {
+            url.split('#')
+                .next()
+                .is_some_and(|url| url.ends_with(MCP_URL_CUT))
+        });
+        if marked {
+            return Err(UiError::invalid_request(format!(
+                "MCP server '{}': the url's query stands for parts that were not saved; give the \
+                 whole url",
+                self.name
+            )));
+        }
         match self.transport.as_str() {
+            "sse" => Err(UiError::invalid_request(format!(
+                "MCP server '{}': {MCP_SSE_TRANSPORT_UNSUPPORTED}",
+                self.name
+            ))),
             "stdio" if self.command.as_deref().is_some_and(|c| !c.is_empty()) => Ok(()),
-            "http" | "sse" if self.url.as_deref().is_some_and(|u| !u.is_empty()) => Ok(()),
-            "stdio" | "http" | "sse" => Err(UiError::invalid_request(format!(
+            "http" if self.url.as_deref().is_some_and(|u| !u.is_empty()) => Ok(()),
+            "stdio" | "http" => Err(UiError::invalid_request(format!(
                 "MCP server '{}' lacks its {}",
                 self.name,
                 if self.transport == "stdio" {
@@ -606,59 +708,157 @@ pub struct JobInfo {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i64>,
-    /// `process_group` (tracked by group) or `supervisor` (tracked by the per-call supervisor).
+    /// How the job's processes are followed: `subreaper` (Linux supervisor), `session` (macOS supervisor),
+    /// `job_object` (Windows supervisor) or `process_group` (no supervisor).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracking: Option<String>,
+    /// The job's background log, where its output written after its call returned goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_path: Option<String>,
 }
 
 /// The **history view** of a raw event log: the log without the chunks a later `stream_retry`
 /// superseded. A `stream_retry {attempt: n}` supersedes the run of `token` / `thought` chunks
-/// right before it whose `attempt` is below `n` (chunks of the retried model call). The raw log
+/// right before it whose `attempt` is below `n` (chunks of the retried model call), looking only
+/// at the events of the same agent: subagents and their parent stream at the same time. The raw log
 /// itself (the **event replay**) keeps them, so its `sequence` has no gaps.
 pub fn history_view(events: &[CoreEvent]) -> Vec<CoreEvent> {
-    let mut keep = vec![true; events.len()];
-    for (index, event) in events.iter().enumerate() {
-        if event.kind != kind::STREAM_RETRY {
-            continue;
+    let mut view = HistoryView::default();
+    for event in events {
+        view.push(event.clone());
+    }
+    view.finish()
+}
+
+/// Builds the [`history_view`] of a log from its events in order, a part at a time, so the raw log
+/// need not be held whole: beside the view built so far it keeps only the chunks a `stream_retry`
+/// could still supersede.
+///
+/// Each agent (the session's own, and each subagent by the tool call that runs it) streams on its
+/// own: a retry supersedes only the chunks of the agent that retried.
+#[derive(Default)]
+pub struct HistoryView {
+    view: Vec<CoreEvent>,
+    /// The events since the oldest run still open began, and whether each is kept.
+    run: Vec<(CoreEvent, bool)>,
+    /// Where in `run` each agent's open run begins: the events since its last one a
+    /// `stream_retry` does not look past.
+    open: std::collections::HashMap<Option<String>, usize>,
+}
+
+impl HistoryView {
+    pub fn push(&mut self, event: CoreEvent) {
+        let agent = event.parent_tool_call_id.clone();
+        match event.kind.as_str() {
+            kind::TOKEN | kind::THOUGHT | kind::WARNING | kind::USAGE => {
+                self.open.entry(agent).or_insert(self.run.len());
+            }
+            kind::STREAM_RETRY => {
+                let attempt = Self::attempt(&event);
+                let from = *self.open.entry(agent).or_insert(self.run.len());
+                for (earlier, keep) in self.run[from..].iter_mut().rev() {
+                    if earlier.parent_tool_call_id != event.parent_tool_call_id {
+                        continue;
+                    }
+                    if matches!(earlier.kind.as_str(), kind::TOKEN | kind::THOUGHT) {
+                        if Self::attempt(earlier) < attempt {
+                            *keep = false;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            other => {
+                self.open.remove(&agent);
+                // a subagent says nothing more once its call ended, and nobody after the turn did
+                if other == kind::TOOL_END {
+                    let ran = event.payload.get("id").and_then(Value::as_str);
+                    if let Some(ran) = ran {
+                        self.open.remove(&Some(ran.to_string()));
+                    }
+                } else if other == kind::TURN_END {
+                    self.open.clear();
+                }
+            }
         }
-        let attempt = event
+        self.run.push((event, true));
+        self.flush();
+    }
+
+    fn attempt(event: &CoreEvent) -> u64 {
+        event
             .payload
             .get("attempt")
             .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let mut back = index;
-        while back > 0 {
-            back -= 1;
-            let earlier = &events[back];
-            match earlier.kind.as_str() {
-                kind::TOKEN | kind::THOUGHT => {
-                    let chunk_attempt = earlier
-                        .payload
-                        .get("attempt")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0);
-                    if chunk_attempt < attempt {
-                        keep[back] = false;
-                    } else {
-                        break;
-                    }
-                }
-                kind::STREAM_RETRY | kind::WARNING | kind::USAGE => continue,
-                _ => break,
-            }
+            .unwrap_or(0)
+    }
+
+    /// Move to the view what lies before every open run: no retry can change it.
+    fn flush(&mut self) {
+        let settled = self.open.values().copied().min().unwrap_or(self.run.len());
+        self.view.extend(
+            self.run
+                .drain(..settled)
+                .filter(|(_, keep)| *keep)
+                .map(|(event, _)| event),
+        );
+        for start in self.open.values_mut() {
+            *start -= settled;
         }
     }
-    events
-        .iter()
-        .zip(keep)
-        .filter(|(_, keep)| *keep)
-        .map(|(event, _)| event.clone())
-        .collect()
+
+    /// The part of the view that no later event can change, taken out: the caller holds it from
+    /// now on and the builder keeps only what a `stream_retry` could still supersede.
+    pub fn take_settled(&mut self) -> Vec<CoreEvent> {
+        std::mem::take(&mut self.view)
+    }
+
+    /// The view of everything pushed (and not yet taken).
+    pub fn finish(mut self) -> Vec<CoreEvent> {
+        self.open.clear();
+        self.flush();
+        self.view
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_of_a_server_definition_shows_the_names_of_env_and_headers_alone() {
+        let spec = McpServerSpec {
+            name: "docs".into(),
+            transport: "stdio".into(),
+            command: Some("docs-server".into()),
+            args: Vec::new(),
+            env: vec![NameValue {
+                name: "DOCS_TOKEN".into(),
+                value: "env-4f9a61c07d2e".into(),
+            }],
+            url: None,
+            headers: vec![NameValue {
+                name: "Authorization".into(),
+                value: "Bearer 9c2e77aa01".into(),
+            }],
+            timeout: None,
+        };
+        let options = SessionOptions {
+            mcp_servers: vec![spec.clone()],
+            ..Default::default()
+        };
+        for shown in [
+            format!("{spec:?}"),
+            format!("{spec:#?}"),
+            format!("{options:?}"),
+        ] {
+            assert!(shown.contains("DOCS_TOKEN"), "{shown}");
+            assert!(shown.contains("Authorization"), "{shown}");
+            assert!(!shown.contains("4f9a61c07d2e"), "{shown}");
+            assert!(!shown.contains("9c2e77aa01"), "{shown}");
+        }
+    }
 
     #[test]
     fn stop_reasons_map_to_acp() {
@@ -681,11 +881,13 @@ mod tests {
     #[test]
     fn error_table_matches_the_plan() {
         let table = [
-            (UiErrorCode::SessionNotFound, -32602, 404),
+            (UiErrorCode::SessionNotFound, -32002, 404),
             (UiErrorCode::JobNotFound, -32602, 404),
+            (UiErrorCode::JobNotEnded, -32603, 409),
             (UiErrorCode::UnknownOption, -32602, 400),
             (UiErrorCode::InvalidOptionValue, -32602, 400),
             (UiErrorCode::UnknownPermissionOption, -32602, 400),
+            (UiErrorCode::InvalidArgument, -32602, 400),
             (UiErrorCode::InvalidRequest, -32600, 400),
             (UiErrorCode::AuthRequired, -32000, 401),
             (UiErrorCode::ContextOverflow, -32603, 422),
@@ -775,6 +977,54 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_supersedes_only_the_chunks_of_the_agent_that_retried() {
+        let event = |sequence: u64, kind: &str, parent: Option<&str>, attempt: u64| CoreEvent {
+            event_id: CoreEvent::event_id_for("s", sequence),
+            session_id: "s".into(),
+            sequence,
+            kind: kind.into(),
+            payload: json!({"text": "x", "attempt": attempt}),
+            time_ms: 0,
+            parent_tool_call_id: parent.map(str::to_string),
+            child_sequence: None,
+        };
+        // the parent and two subagents stream at once; subagent "a" retries, then the parent
+        let log = vec![
+            event(1, kind::TOKEN, None, 1),
+            event(2, kind::TOKEN, Some("a"), 1),
+            event(3, kind::TOKEN, Some("b"), 1),
+            event(4, kind::STREAM_RETRY, Some("a"), 2),
+            event(5, kind::TOKEN, Some("a"), 2),
+            event(6, kind::STREAM_RETRY, None, 2),
+        ];
+        let view: Vec<u64> = history_view(&log).iter().map(|e| e.sequence).collect();
+        assert_eq!(view, vec![3, 4, 5, 6]);
+        // the same read a page at a time, and with the parent running a tool while "a" streams
+        let tool = |sequence: u64, kind: &str| CoreEvent {
+            payload: json!({"id": "c1"}),
+            ..event(sequence, kind, None, 1)
+        };
+        let interleaved = vec![
+            event(1, kind::TOKEN, Some("a"), 1),
+            tool(2, kind::TOOL_START),
+            event(3, kind::STREAM_RETRY, Some("a"), 2),
+            event(4, kind::TOKEN, Some("a"), 2),
+            tool(5, kind::TOOL_END),
+        ];
+        for (log, expected) in [(log, vec![3, 4, 5, 6]), (interleaved, vec![2, 3, 4, 5])] {
+            let mut view = HistoryView::default();
+            let mut paged = Vec::new();
+            for event in &log {
+                view.push(event.clone());
+                paged.extend(view.take_settled());
+            }
+            paged.extend(view.finish());
+            let paged: Vec<u64> = paged.iter().map(|e| e.sequence).collect();
+            assert_eq!(paged, expected);
+        }
+    }
+
+    #[test]
     fn config_option_validation() {
         let option = ConfigOption {
             key: "effort".into(),
@@ -788,6 +1038,33 @@ mod tests {
         assert_eq!(
             option.validate(&json!("max")).unwrap_err().code,
             UiErrorCode::InvalidOptionValue
+        );
+    }
+
+    /// A URL that carries the mark of a cut one would be saved as it is and refused at every
+    /// load, so it is refused at once; `Debug` shows a URL without what saving would cut.
+    #[test]
+    fn a_spec_refuses_the_mark_of_a_cut_url_and_debug_shows_no_credential_of_one() {
+        let spec = |url: &str| McpServerSpec {
+            name: "s".into(),
+            transport: "http".into(),
+            command: None,
+            args: Vec::new(),
+            env: Vec::new(),
+            url: Some(url.into()),
+            headers: Vec::new(),
+            timeout: None,
+        };
+        let refused = spec("https://host.example/mcp?ish-not-saved").validate();
+        assert!(refused.is_err());
+        let shown = format!(
+            "{:?}",
+            spec("https://me:pw-7d1e@host.example/mcp?key=q-93ab")
+        );
+        assert!(shown.contains("host.example/mcp"), "{shown}");
+        assert!(
+            !shown.contains("pw-7d1e") && !shown.contains("q-93ab"),
+            "{shown}"
         );
     }
 }

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from java_calls import CallsMixin
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
 
 def java_literal(value) -> str:
     """A constant of the description (a string, boolean or number) as a Java expression."""
@@ -118,7 +118,7 @@ class ClassesMixin(CallsMixin):
                         for s in c.get("shadowed_properties", []) for m in c["members"] if m["name"] == s["name"]}
             eager = self.eager(c)
             body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered,
-                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c)) + "\n")
+                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c), secret=frozenset(ident(m["name"]) for m in c["members"] if m.get("secret"))) + "\n")
         body.append(self.class_extras(c))
         if kind != "static":
             body.append(self.wire_method(c))
@@ -129,6 +129,8 @@ class ClassesMixin(CallsMixin):
                         "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return CompletableFuture.completedFuture(null);\n  }\n\n")
         for p in c.get("properties", []):
             body.append(self.property_java(p))
+        for p in c.get("close_properties", []):
+            body.append(self.close_property_java(p))
         for m in c.get("methods", []):
             body.append(self.method_java(c, m))
         return (head(self.package_of(n)) + ALL_IMPORTS + javadoc(c["doc"] or f"The {n} class.")
@@ -146,7 +148,7 @@ class ClassesMixin(CallsMixin):
             if m.get("wire_parent"):
                 puts.append(f"    Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
             else:
-                puts.append(f"    Wire.put(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
+                puts.append(f"    Wire.{'putSent' if m.get('null_sent') else 'put'}(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
         return ("  /** The members as the wire carries them (host functions are never sent). */\n  ObjectNode wire() {\n    ObjectNode object = Wire.object();\n" + "".join(puts)
                 + "    return object;\n  }\n\n")
 
@@ -209,6 +211,11 @@ class ClassesMixin(CallsMixin):
                 + f"  public {ty} {ident(p['name'])}() {{\n    cell.id();\n    JsonNode data = created;\n"
                 f"    return data == null ? null : Wire.get(data, {lit(p['field'])}, {self.dec(p['type'])});\n  }}\n\n")
 
+    def close_property_java(self, p: dict) -> str:
+        return (javadoc(f"The `{p['field']}` of Rust's answer to the close; null before it, and when it holds none.", "  ")
+                + f"  public {self.jty(p['type'])} {ident(p['name'])}() {{\n    JsonNode data = cell.closeAnswer();\n"
+                f"    return data == null ? null : Wire.get(data, {lit(p['field'])}, {self.dec(p['type'])});\n  }}\n\n")
+
     # ---- methods ----
     def method_java(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
@@ -236,7 +243,8 @@ class ClassesMixin(CallsMixin):
             cls = r["class"]
             made = f"Wire.get(data, {lit(r.get('handle_field') or 'handle')}, Wire::asString)"
             c = self.classes[cls]
-            return cls, f"{cls}.attach({made}, data)" if c.get("properties") and not c.get("constructible", True) else f"{cls}.attach({made})", cls
+            attached = f"{cls}.attach({made}, data)" if c.get("properties") and not c.get("constructible", True) else f"{cls}.attach({made})"
+            return cls, attached, cls
         raise SystemExit(f"unknown result {r}")
 
     def request_body(self, c: dict, m: dict, has_options: bool) -> list[str]:
@@ -256,7 +264,7 @@ class ClassesMixin(CallsMixin):
             lines.append("    ObjectNode body = Wire.object();\n")
         for p in m["params"]:
             if p["kind"] == "member":
-                lines.append(f"    Wire.put(body, {lit(p['key'])}, {ident(p['name'])}, {self.member_enc(p)});\n")
+                lines.append(f"    Wire.{'putSent' if p.get('null_sent') else 'put'}(body, {lit(p['key'])}, {ident(p['name'])}, {self.member_enc(p)});\n")
             elif p["kind"] == "graph":
                 lines.append(f"    body.put(\"graph_handle\", {ident(p['name'])}.handleId());\n")
         pinned = []
@@ -329,7 +337,7 @@ class ClassesMixin(CallsMixin):
 
     def call_method(self, c: dict, m: dict) -> str:
         m = self.prepare(m)
-        name = ident(m["name"])
+        name = method_ident(m["name"])
         call = m["call"]
         kind = call["kind"]
         params = m["params"]
@@ -431,7 +439,7 @@ class ClassesMixin(CallsMixin):
     def operations_java(self) -> str:
         parts = []
         for m in self.d["operation_methods"]:
-            name, rq, rs = ident(m["name"]), m["request"], m["response"]
+            name, rq, rs = method_ident(m["name"]), m["request"], m["response"]
             body = self.encode_call({"k": "type", "name": rq}, "request") if rq else "null"
             call = f"Ish.call({lit(m['op'])}, {body})"
             if rs:

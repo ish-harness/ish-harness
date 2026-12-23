@@ -90,7 +90,7 @@ func main() {
 
 ## Streams
 
-`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event := range stream.Events()`), `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
+`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event, err := range stream.Events()`): each event comes with a nil error, and an error from a pull comes once and closes the stream. `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
 
 ```go
 package main
@@ -109,7 +109,10 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	result, err := stream.Result()
@@ -216,13 +219,23 @@ func main() {
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
-2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
+2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading: see Extraction).
 
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.
 
-The library is loaded once, on first use, and stays loaded for the process.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+
+The library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.
+
+#### Extraction
+
+- The bundled copy is extracted to `<base>/native/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.
+- `<base>` is the cache base: the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR` that is set, with `ish` added (the folder the core's job supervisor caches under). A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: `<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).
+- Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.
+- The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group.
+- The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.
+- The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place.
 
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
@@ -239,7 +252,7 @@ The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x
 
 ### ABI version check
 
-The first call rejects a library whose ABI major differs from 5 or whose minor is below 5.0.
+The first call rejects a library whose ABI major differs from 6 or whose minor is below 6.0.
 
 ## Building from source
 

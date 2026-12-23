@@ -40,6 +40,7 @@ pub const CAP_TAIL_CHARS: usize = 8_000;
 pub fn summary_instruction(text_budget_tokens: i64) -> String {
     let mut s = String::from(
         "Summarise the conversation so far so that work can continue from your summary alone. \
+Reply with the summary text only and call no tool. \
 Use exactly these sections, in this order, as Markdown headings:\n",
     );
     for (i, section) in SUMMARY_SECTIONS.iter().enumerate() {
@@ -124,11 +125,26 @@ pub struct SummaryCall {
     pub text_budget: i64,
     /// `b`: thinking budget in tokens (0 = none).
     pub thinking_budget: i64,
-    /// `Rs = S + b`: the reply limit sent, exempt from A.1's clamp.
+    /// `Rs = S + b`: the reply limit sent, exempt from A.1's clamp (and already bounded by
+    /// `W - C` of this request when the window is known).
     pub limit: i64,
+    /// `W`: the context window the request was sized for (`None`: unknown).
+    pub window: Option<i64>,
+    /// `C`: an upper bound of this request's prompt (its bytes), so the model layer bounds the
+    /// reply by `W - C` as the engine did.
+    pub prompt_tokens: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The fewest bytes of transcript a chunk must hold: below this a chunked summary costs more
+/// calls than it saves, and the compaction is deterministic instead.
+pub(crate) const MIN_CHUNK_BYTES: i64 = 2_048;
+/// The most chunks one compaction summarises; a transcript that needs more is compacted
+/// deterministically (no summary calls are spent on it).
+pub(crate) const MAX_CHUNKS: usize = 16;
+/// The smallest text budget of a chunk's summary, in tokens.
+const MIN_PART_TOKENS: i64 = 512;
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum SummaryFailure {
     /// No summary text (empty reply or reasoning only).
     Empty,
@@ -137,7 +153,7 @@ pub enum SummaryFailure {
     /// The compaction request itself overflowed the window.
     Overflow,
     /// A provider failure that is not a window problem.
-    Error(String),
+    Error(crate::models::ModelError),
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +161,9 @@ pub struct SummaryReply {
     pub text: Result<String, SummaryFailure>,
     /// Usage of the call (with its own cache-read and cache-write tokens).
     pub usage: Option<ModelUsage>,
+    /// Attempts of the call that failed and were billed (retries, broken streams), also when the
+    /// call itself failed in the end.
+    pub failed_attempts: Vec<crate::models::AttemptUsage>,
 }
 
 #[async_trait]
@@ -198,12 +217,12 @@ pub struct CompactionOutcome {
     pub summary_calls: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum CompactionError {
     /// The mandatory part cannot fit: the run ends `context_overflow`.
     ContextOverflow(String),
     /// A provider failure from the summary call.
-    Model(String),
+    Model(crate::models::ModelError),
 }
 
 fn render_message(m: &ChatMessage) -> String {
@@ -328,25 +347,51 @@ fn choose_kept(
     first
 }
 
+const SUMMARY_HEAD: &str = "[Summary of earlier work]\n";
+const POINTER_HEAD: &str = "[Earlier turns were removed to fit the context window";
+
+/// The `name` of the message a compaction puts in place of the turns it removed: it is known by
+/// this mark, not by its text, which a user can paste. No provider is sent it.
+const COMPACTION_MESSAGE_NAME: &str = "ish_compaction";
+
+/// Whether a message is what a compaction put in place of the turns it removed.
+pub(crate) fn is_compaction_message(message: &ChatMessage) -> bool {
+    message.role == "user" && message.name.as_deref() == Some(COMPACTION_MESSAGE_NAME)
+}
+
+fn compaction_message(body: String) -> ChatMessage {
+    ChatMessage {
+        name: Some(COMPACTION_MESSAGE_NAME.into()),
+        ..ChatMessage::user(body)
+    }
+}
+
+/// The last message of the user in `history`, a compaction's own message aside.
+pub(crate) fn last_user_message(history: &[ChatMessage]) -> Option<usize> {
+    history
+        .iter()
+        .rposition(|message| message.role == "user" && !is_compaction_message(message))
+}
+
 fn summary_message(text: &str, archive_key: Option<&str>, removed: usize) -> ChatMessage {
-    let mut body = format!("[Summary of earlier work]\n{}", text.trim());
+    let mut body = format!("{SUMMARY_HEAD}{}", text.trim());
     if let Some(key) = archive_key {
         body.push_str(&format!(
             "\n\n[{removed} earlier messages are archived under `$SOURCE_DATA:{key}`; to read them call `{CONTEXT_ARCHIVE_TOOL_NAME}` with `archive_id` set to that handle and page with `offset`.]"
         ));
     }
-    ChatMessage::user(body)
+    compaction_message(body)
 }
 
 fn pointer_message(archive_key: Option<&str>, removed: usize) -> ChatMessage {
-    let mut body = String::from("[Earlier turns were removed to fit the context window");
+    let mut body = String::from(POINTER_HEAD);
     if let Some(key) = archive_key {
         body.push_str(&format!(
             "; {removed} messages are archived under `$SOURCE_DATA:{key}`. To read them call `{CONTEXT_ARCHIVE_TOOL_NAME}` with `archive_id` set to that handle and page with `offset`"
         ));
     }
     body.push_str(".]");
-    ChatMessage::user(body)
+    compaction_message(body)
 }
 
 /// Compact the history. See the module docs for the shape of the result.
@@ -360,9 +405,12 @@ pub async fn compact(
     let layout = input.layout;
     let system: Vec<ChatMessage> = history[..layout.system_len].to_vec();
     let task = history[layout.task_index].clone();
+    // P counts the tool schemas too (the request carries them); a ledger without a count
+    // yet (the first request failed) adds their bytes to the system prompt and the task.
     let p = ledger.mandatory().unwrap_or_else(|| {
         crate::counting::messages_upper_bound(&system, &framing)
             + message_upper_bound(&task, &framing)
+            + input.tools_bytes.max(0)
     });
     let mut warnings = Vec::new();
 
@@ -408,10 +456,11 @@ pub async fn compact(
     if !input.deterministic_only {
         let instruction = summary_instruction(sizes.text);
         let instruction_tokens = instruction.len() as i64 + framing.per_message;
-        let capacity = input
-            .window
-            .window
-            .map(|w| w - window::compaction_request_reserve(reserve, sizes.limit));
+        // With no known window, a request that overflowed bounds it: the summary request after
+        // it must be smaller than the request that was refused.
+        let window_bound = input.window.window.or(input.failed_count);
+        let capacity =
+            window_bound.map(|w| w - window::compaction_request_reserve(reserve, sizes.limit));
         let request_count = input.current_count + instruction_tokens;
         let fits = capacity.is_none_or(|cap| request_count < cap);
         let mut failure: Option<SummaryFailure> = None;
@@ -425,6 +474,8 @@ pub async fn compact(
                     text_budget: sizes.text,
                     thinking_budget: sizes.thinking,
                     limit: sizes.limit,
+                    window: input.window.window,
+                    prompt_tokens: request_count,
                 })
                 .await;
             summary_calls += 1;
@@ -435,85 +486,135 @@ pub async fn compact(
                 Err(f) => failure = Some(f),
             }
         } else {
-            kind = CompactionKind::Chunked;
-            let cap = capacity.unwrap_or(i64::MAX / 4);
+            // Each chunk and the join are new requests: they get the full `S + b`, and their
+            // room is sized from it (not from the overflowing request's `W - C`).
+            let chunk_limit = sizes.text + sizes.thinking;
+            let cap = window_bound
+                .map(|w| w - window::compaction_request_reserve(reserve, chunk_limit))
+                .unwrap_or(i64::MAX / 4);
             let base = p.saturating_sub(message_upper_bound(&task, &framing))
-                + input.tools_bytes
                 + instruction_tokens
                 + framing.per_message * 2;
             let pieces: Vec<String> = history[layout.system_len..]
                 .iter()
                 .map(render_message)
                 .collect();
-            let chunks = plan_chunks(&pieces, base, cap, &framing);
-            let of = chunks.len();
-            let mut parts = Vec::new();
-            for (n, chunk) in chunks.into_iter().enumerate() {
-                let mut messages = system.clone();
-                messages.push(ChatMessage::user(format!(
-                    "Part {} of {of} of an earlier conversation:\n\n{chunk}\n\n{}",
-                    n + 1,
-                    summary_instruction(sizes.text)
-                )));
-                let reply = summarizer
-                    .summarize(SummaryCall {
-                        role: SummaryRole::Chunk { n: n + 1, of },
-                        messages,
-                        text_budget: sizes.text,
-                        thinking_budget: sizes.thinking,
-                        limit: sizes.limit,
-                    })
-                    .await;
-                summary_calls += 1;
-                usages.extend(reply.usage);
-                match reply.text {
-                    Ok(text) if !text.trim().is_empty() => parts.push(text),
-                    Ok(_) => {
-                        failure = Some(SummaryFailure::Empty);
-                        break;
-                    }
-                    Err(f) => {
-                        failure = Some(f);
-                        break;
-                    }
-                }
-            }
-            if failure.is_none() {
-                if parts.len() == 1 {
-                    summary_text = parts.pop();
-                } else {
+            let system_count = crate::counting::messages_upper_bound(&system, &framing);
+            let join_overhead =
+                system_count + join_instruction(sizes.text).len() as i64 + framing.per_message * 2;
+            let chunks = (cap - base - framing.per_message * 2 >= MIN_CHUNK_BYTES)
+                .then(|| plan_chunks(&pieces, base, cap, &framing))
+                // Too many calls: no summary call is made, the compaction is deterministic.
+                .filter(|chunks| chunks.len() <= MAX_CHUNKS);
+            // Each part's text is at most `S`, and small enough that all parts fit the join
+            // request with the room each reply has for thinking (a reply can use it for text).
+            // Parts below the smallest useful summary: deterministic too.
+            let part_text = match chunks.as_ref().map_or(0, |chunks| chunks.len() as i64) {
+                0 | 1 => sizes.text,
+                of => sizes
+                    .text
+                    .min((cap - 1 - join_overhead) / of - framing.per_message - sizes.thinking),
+            };
+            let chunks = chunks.filter(|_| part_text >= sizes.text.min(MIN_PART_TOKENS));
+            // A request's own limit: its text budget plus `b`, bounded by `W - C` of that request.
+            let limit_for = |text: i64, count: i64| {
+                let limit = text + sizes.thinking;
+                input
+                    .window
+                    .window
+                    .map_or(limit, |w| limit.min((w - count).max(1)))
+            };
+            if let Some(chunks) = chunks {
+                kind = CompactionKind::Chunked;
+                let of = chunks.len();
+                let mut parts = Vec::new();
+                for (n, chunk) in chunks.into_iter().enumerate() {
                     let mut messages = system.clone();
-                    let joined = parts
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| format!("Part {}:\n{}", i + 1, p.trim()))
-                        .collect::<Vec<_>>()
-                        .join("\n\n");
                     messages.push(ChatMessage::user(format!(
-                        "{joined}\n\n{}",
-                        join_instruction(sizes.text)
+                        "Part {} of {of} of an earlier conversation:\n\n{chunk}\n\n{}",
+                        n + 1,
+                        summary_instruction(part_text)
                     )));
+                    let count = crate::counting::messages_upper_bound(&messages, &framing);
                     let reply = summarizer
                         .summarize(SummaryCall {
-                            role: SummaryRole::Join,
+                            role: SummaryRole::Chunk { n: n + 1, of },
                             messages,
-                            text_budget: sizes.text,
+                            text_budget: part_text,
                             thinking_budget: sizes.thinking,
-                            limit: sizes.limit,
+                            limit: limit_for(part_text, count),
+                            window: input.window.window,
+                            prompt_tokens: count,
                         })
                         .await;
                     summary_calls += 1;
                     usages.extend(reply.usage);
                     match reply.text {
-                        Ok(text) if !text.trim().is_empty() => summary_text = Some(text),
-                        Ok(_) => failure = Some(SummaryFailure::Empty),
-                        Err(f) => failure = Some(f),
+                        Ok(text) if !text.trim().is_empty() => parts.push(text),
+                        Ok(_) => {
+                            failure = Some(SummaryFailure::Empty);
+                            break;
+                        }
+                        Err(f) => {
+                            failure = Some(f);
+                            break;
+                        }
+                    }
+                }
+                if failure.is_none() {
+                    if parts.len() == 1 {
+                        summary_text = parts.pop();
+                    } else {
+                        let mut messages = system.clone();
+                        let joined = parts
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| format!("Part {}:\n{}", i + 1, p.trim()))
+                            .collect::<Vec<_>>()
+                            .join("\n\n");
+                        messages.push(ChatMessage::user(format!(
+                            "{joined}\n\n{}",
+                            join_instruction(sizes.text)
+                        )));
+                        // Each part's tokens are at most its bytes and at most `S + b` (its reply
+                        // limit): a bound of the join request's prompt. It is checked against the
+                        // window like any request.
+                        let count = join_overhead
+                            + parts
+                                .iter()
+                                .map(|part| {
+                                    (part.len() as i64).min(part_text + sizes.thinking)
+                                        + framing.per_message
+                                })
+                                .sum::<i64>();
+                        if count < cap {
+                            let reply = summarizer
+                                .summarize(SummaryCall {
+                                    role: SummaryRole::Join,
+                                    messages,
+                                    text_budget: sizes.text,
+                                    thinking_budget: sizes.thinking,
+                                    limit: limit_for(sizes.text, count),
+                                    window: input.window.window,
+                                    prompt_tokens: count,
+                                })
+                                .await;
+                            summary_calls += 1;
+                            usages.extend(reply.usage);
+                            match reply.text {
+                                Ok(text) if !text.trim().is_empty() => summary_text = Some(text),
+                                Ok(_) => failure = Some(SummaryFailure::Empty),
+                                Err(f) => failure = Some(f),
+                            }
+                        } else {
+                            failure = Some(SummaryFailure::Overflow);
+                        }
                     }
                 }
             }
         }
-        if let Some(SummaryFailure::Error(message)) = failure.clone() {
-            return Err(CompactionError::Model(message));
+        if let Some(SummaryFailure::Error(error)) = failure.clone() {
+            return Err(CompactionError::Model(error));
         }
     }
 
@@ -638,6 +739,7 @@ mod tests {
             Self::with(vec![SummaryReply {
                 text: Ok(text.into()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }])
         }
         fn with(replies: Vec<SummaryReply>) -> Self {
@@ -797,6 +899,7 @@ mod tests {
             let fake = Fake::with(vec![SummaryReply {
                 text: Err(failure.clone()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }]);
             let out = compact(input(&h, lay, window, l.current(&h).tokens), &l, &fake)
                 .await
@@ -813,14 +916,20 @@ mod tests {
         // a provider error is an error, not a silent fallback
         let (h, l, lay) = conversation(30, 4_000);
         let fake = Fake::with(vec![SummaryReply {
-            text: Err(SummaryFailure::Error("boom".into())),
+            text: Err(SummaryFailure::Error(crate::models::ModelError::Other(
+                "boom".into(),
+            ))),
             usage: None,
+            failed_attempts: Vec::new(),
         }]);
         let window = WindowParams::new(Some(32_768), Some(1_024), None);
         let err = compact(input(&h, lay, window, 1), &l, &fake)
             .await
             .unwrap_err();
-        assert_eq!(err, CompactionError::Model("boom".into()));
+        assert_eq!(
+            err,
+            CompactionError::Model(crate::models::ModelError::Other("boom".into()))
+        );
     }
 
     #[tokio::test]
@@ -883,6 +992,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn p_counts_the_tools_when_the_ledger_has_no_count_yet() {
+        // The first request failed: the ledger saw no reply, so P is the bytes of the system
+        // prompt, the tools and the task, and the first request after the compaction starts
+        // from that.
+        let (h, _, lay) = conversation(6, 400);
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let fresh = || TokenLedger::new(Framing::verified(4, 1_600));
+        let run = |tools_bytes: i64| {
+            let h = &h;
+            let ledger = fresh();
+            async move {
+                let mut inp = input(h, lay, window, 20_000);
+                inp.tools_bytes = tools_bytes;
+                inp.failed_count = Some(20_000);
+                inp.deterministic_only = true;
+                compact(inp, &ledger, &Fake::ok("x")).await.unwrap()
+            }
+        };
+        let without = run(0).await;
+        let with = run(6_000).await;
+        assert_eq!(
+            with.first_request_count - without.first_request_count,
+            6_000,
+            "the request carries the tool schemas"
+        );
+    }
+
+    #[tokio::test]
     async fn unknown_window_deterministic_uses_half_the_failed_count() {
         let (h, l, lay) = conversation(40, 4_000);
         let window = WindowParams::new(None, None, None);
@@ -903,8 +1040,8 @@ mod tests {
 
     #[tokio::test]
     async fn too_large_history_is_summarised_in_chunks_each_below_the_limit() {
-        // 1,200 turns of 4 KB each is far above a 32k window.
-        let (h, l, lay) = conversation(120, 20_000);
+        // 12 turns of 20 KB each is far above a 32k window.
+        let (h, l, lay) = conversation(12, 20_000);
         let window = WindowParams::new(Some(32_768), Some(1_024), None);
         let current = l.current(&h).tokens;
         assert!(current > 32_768);
@@ -917,8 +1054,15 @@ mod tests {
         assert!(calls.len() >= 3, "{} calls", calls.len());
         assert!(matches!(calls.last().unwrap().role, SummaryRole::Join));
         let (r, _) = window.reserve_and_margin(true).unwrap();
-        let cap = 32_768 - window::compaction_request_reserve(r, calls[0].limit);
+        let cap = 32_768
+            - window::compaction_request_reserve(
+                r,
+                calls[0].text_budget + calls[0].thinking_budget,
+            );
         for c in calls.iter() {
+            // The model layer gets the window and the request's count, and the limit fits both.
+            assert_eq!(c.window, Some(32_768));
+            assert!(c.prompt_tokens + c.limit <= 32_768);
             let bytes: i64 = c
                 .messages
                 .iter()
@@ -938,6 +1082,77 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn chunk_calls_of_a_thinking_model_are_made_only_when_their_join_fits() {
+        // Replies longer than their text budget in bytes, within their limit in tokens.
+        for (turns, chunked) in [(4, true), (10, false)] {
+            let (h, l, lay) = conversation(turns, 20_000);
+            let window = WindowParams::new(Some(32_768), Some(1_024), None);
+            let fake = Fake::ok(&"word ".repeat(900));
+            let mut request = input(&h, lay, window, 40_000);
+            request.thinking_budget = 4_096;
+            let out = compact(request, &l, &fake).await.unwrap();
+            let calls = fake.calls.lock().unwrap();
+            if chunked {
+                assert_eq!(out.kind, CompactionKind::Chunked);
+                assert!(matches!(calls.last().unwrap().role, SummaryRole::Join));
+            } else {
+                assert_eq!(out.kind, CompactionKind::Deterministic);
+                assert_eq!(calls.len(), 0, "no call is billed for nothing");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_transcript_needing_too_many_chunks_is_compacted_without_summary_calls() {
+        let (h, l, lay) = conversation(120, 20_000);
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let current = l.current(&h).tokens;
+        let fake = Fake::ok("part summary");
+        let out = compact(input(&h, lay, window, current), &l, &fake)
+            .await
+            .unwrap();
+        assert_eq!(out.kind, CompactionKind::Deterministic);
+        assert_eq!(
+            fake.calls.lock().unwrap().len(),
+            0,
+            "no call is billed for nothing"
+        );
+        assert_eq!(out.summary_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn a_small_window_overflow_is_compacted_without_summary_calls() {
+        // An 8k window (a local model): a chunk would hold almost no transcript.
+        let (h, l, lay) = conversation(6, 4_000);
+        let window = WindowParams::new(Some(8_192), Some(1_024), None);
+        let current = l.current(&h).tokens;
+        let fake = Fake::ok("part summary");
+        let mut overflow = input(&h, lay, window, current.max(9_000));
+        overflow.failed_count = Some(current.max(9_000));
+        let out = compact(overflow, &l, &fake).await.unwrap();
+        assert_eq!(out.kind, CompactionKind::Deterministic);
+        assert_eq!(fake.calls.lock().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_overflow_with_an_unknown_window_sends_a_smaller_summary_request() {
+        let (h, l, lay) = conversation(12, 20_000);
+        let window = WindowParams::new(None, Some(1_024), None);
+        let current = l.current(&h).tokens;
+        let fake = Fake::ok("part summary");
+        let mut overflow = input(&h, lay, window, current);
+        overflow.trigger = None;
+        overflow.failed_count = Some(current);
+        compact(overflow, &l, &fake).await.unwrap();
+        let calls = fake.calls.lock().unwrap();
+        assert!(!calls.is_empty());
+        assert!(
+            calls.iter().all(|c| c.prompt_tokens < current),
+            "every summary request is smaller than the one that overflowed"
+        );
     }
 
     #[tokio::test]

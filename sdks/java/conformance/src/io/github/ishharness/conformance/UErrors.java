@@ -125,7 +125,7 @@ public final class UErrors {
     return probeHandlers(probe, request, "", null);
   }
 
-  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`. */
+  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`; "policy" adds a failing policy, asked about the tool call's literal argument. */
   static AgentHandlers probeHandlers(Probe probe, ObjectNode request, String via, java.util.function.Supplier<RuntimeException> failing) {
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode(probe.tool.apply(arguments, cancel)));
     ModelHandler model = "model".equals(via) ? Host.modelHandler(ignored -> {
@@ -140,7 +140,13 @@ public final class UErrors {
     StreamHandler stream = "stream".equals(via) ? StreamHandler.blocking((event, cancel) -> {
       throw failing.get();
     }) : null;
-    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
+    PolicyDecisionHandler policy = "policy".equals(via) ? Host.policyHandler(ignored -> {
+      throw failing.get();
+    }) : null;
+    if (policy != null) {
+      request.put("sanitize_literal_arguments", true);
+    }
+    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, policy), new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
   /** Run `request` with the probe's model and tool; the SDK error of a failed run is raised. */
@@ -176,6 +182,12 @@ public final class UErrors {
             shown.put("name", action.getName());
             shown.set("id", Optional.ofNullable(action.getId()).<JsonNode>map(Host.F::textNode).orElse(Host.F.nullNode()));
             shown.set("arguments", action.getArguments());
+            return shown;
+          }).orElse(Host.F.nullNode()));
+          out.set("spent", Optional.ofNullable(details.getSpent()).<JsonNode>map(spent -> {
+            ObjectNode shown = obj();
+            shown.put("turns", spent.getTurns());
+            shown.put("tool_calls", spent.getToolCalls());
             return shown;
           }).orElse(Host.F.nullNode()));
           return out;
@@ -421,6 +433,7 @@ public final class UErrors {
       {"stream_handler_failed", "stream", "", "host refused"},
       {"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
       {"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+      {"policy_callback", "policy", "ambiguity", "host refused"},
     };
     ObjectNode results = obj();
     for (String[] scenario : scenarios) {
@@ -438,7 +451,58 @@ public final class UErrors {
       result.put("error_type", errorType(envelopeCode(envelope)));
       results.set(scenario[0], result);
     }
+    // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+    ObjectNode auth = obj();
+    auth.putArray("variables").add("OPENAI_API_KEY").add("AZURE_AI_KEY");
+    Map<String, ObjectNode> typed = new LinkedHashMap<>();
+    typed.put("auth_required", auth);
+    typed.put("interrupted", obj().put("stop_reason", "interrupted"));
+    typed.put("job_not_ended", obj().put("job_id", "job-7"));
+    for (Map.Entry<String, ObjectNode> entry : typed.entrySet()) {
+      Map<String, JsonNode> details = new LinkedHashMap<>();
+      entry.getValue().fields().forEachRemaining(member -> details.put(member.getKey(), member.getValue()));
+      IshError[] raised = {null};
+      Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
+        throw new IshError("host refused", Optional.of(entry.getKey()), details, null);
+      });
+      ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
+      AgentHandlers handlers = probeHandlers(probe, request, "model", () -> new IshError("host refused", Optional.of(entry.getKey()), details, null));
+      ObjectNode envelope = Host.envelope(() -> {
+        try {
+          return Host.runAgent(request, handlers, null);
+        } catch (IshError error) {
+          raised[0] = error;
+          throw error;
+        }
+      });
+      ObjectNode result = obj();
+      result.set("code", at(envelope, "code"));
+      result.put("error_type", errorType(envelopeCode(envelope)));
+      result.set("typed_details", typedFailureDetails(raised[0]));
+      results.set(entry.getKey(), result);
+    }
     return results;
+  }
+
+  /** The documented member of an auth_required, interrupted or job_not_ended error, read from the typed details of its own class;
+   * null for any other error. */
+  private static JsonNode typedFailureDetails(IshError error) {
+    ObjectNode out = obj();
+    if (error instanceof AuthRequiredError) {
+      ArrayNode variables = out.putArray("variables");
+      List<JsonNode> names = ((AuthRequiredError) error).getDetails().getVariables();
+      if (names != null) {
+        variables.addAll(names);
+      }
+      return out;
+    }
+    if (error instanceof InterruptedError) {
+      return out.put("stop_reason", ((InterruptedError) error).getDetails().getStopReason());
+    }
+    if (error instanceof JobNotEndedError) {
+      return out.put("job_id", ((JobNotEndedError) error).getDetails().getJobId());
+    }
+    return NullNode.getInstance();
   }
 
   /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
@@ -507,7 +571,7 @@ public final class UErrors {
   }
 
   /**
-   * `cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
+   * `cancellation_wait`: `Cancellation.await(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
    * timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that many seconds in, so a
    * wait that would last days ends at once.
    */
@@ -528,7 +592,7 @@ public final class UErrors {
       }
       ObjectNode outcome = obj();
       try {
-        boolean cancelled = cancellation.wait(timeout);
+        boolean cancelled = cancellation.await(timeout);
         outcome.put("cancelled", cancelled);
         outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
         outcome.putNull("code");

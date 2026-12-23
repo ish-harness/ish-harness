@@ -3,6 +3,7 @@
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,7 +25,7 @@ def tree(root: Path) -> None:
     w("sdks/conformance/cases.json", {"cases": [{"id": "a", "level": "sdk", "items": ["A.1"], "expected": {"error": True, "code": "boom"}}]})
     w("sdks/conformance/release-items.json", {"items": [{"id": "A.1", "title": "reasoning"}]})
     w("crates/ish-core/schemas/error-codes.json", {"codes": {"boom": {"type": "Boom"}}})
-    w("sdks/conformance/capabilities.json", {"feature_inventory": [{"id": "f", "differential_status": "covered", "cases": ["a"]}]})
+    w("sdks/conformance/capabilities.json", {"feature_inventory": [{"id": "f", "scope": "portable", "differential_status": "covered", "cases": ["a"]}]})
     w("sdks/conformance/operation_exposure.json", {"rust_internal": {"x.internal": "internal: r"}, "exceptions": {}, "untested": {}})
     w("sdks/conformance/operation-conformance.json", {"operations": {"op.one": HOSTS, "x.internal": []}})
     w("sdks/conformance/operation-differential.json", {})
@@ -64,10 +65,18 @@ class CoverageGateTests(unittest.TestCase):
         self.assertTrue(any("declares no level" in p for p in problems))
 
     def test_a_rust_level_case_lists_only_rust_and_is_accepted(self):
-        self.assertEqual(self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", sdks=["rust"]))), [])
+        # a rust_tests case is level rust; it is checked by its own rules (here: it names no suites), never for its scope or level
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", kind="rust_tests", sdks=["rust"])))
+        self.assertFalse(any("must list" in p or "only a `rust_tests` case" in p for p in problems), problems)
         # negative: a rust case without the one-SDK scope, or with more SDKs, fails
         self.assertTrue(any("must list" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust")))))
         self.assertTrue(any("must list" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", sdks=["rust", "go"])))))
+
+    def test_only_a_rust_tests_case_may_be_level_rust(self):
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", kind="basic", sdks=["rust"])))
+        self.assertIn("case a is level `rust` but is a `basic` case: only a `rust_tests` case runs in Rust alone", problems)
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", sdks=["rust"])))
+        self.assertTrue(any("only a `rust_tests` case runs in Rust alone" in p for p in problems), problems)
 
     def test_an_sdk_level_case_listing_sdks_lists_all_six(self):
         self.assertEqual(self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(sdks=list(HOSTS)))), [])
@@ -87,15 +96,42 @@ class CoverageGateTests(unittest.TestCase):
 
     def test_every_error_code_must_be_asserted(self):
         problems = self.check(self.edit("crates/ish-core/schemas/error-codes.json", lambda d: d["codes"].update(other={"type": "Other"})))
-        self.assertEqual([p for p in problems if "not asserted" in p], ["error code 'other' is not asserted by any case (no `code` value in a case's expected)"])
+        self.assertEqual([p for p in problems if "not asserted" in p], ["error code 'other' is not asserted by any `sdk` level case (no `code` value in the expected of a case the six SDKs run)"])
+
+    def test_an_error_code_named_only_by_a_rust_tests_case_is_not_asserted(self):
+        rust_case = {"id": "r", "level": "rust", "kind": "rust_tests", "sdks": ["rust"], "suites": [], "expected": {"passed": [], "codes": ["other"]}}
+
+        def add(d):
+            d["cases"].append(rust_case)
+        problems = self.check(lambda root: (self.edit("crates/ish-core/schemas/error-codes.json", lambda d: d["codes"].update(other={"type": "Other"}))(root),
+                                            self.edit("sdks/conformance/cases.json", add)(root)))
+        self.assertTrue(any(p.startswith("error code 'other' is not asserted") for p in problems), problems)
+        # the same code in the expected of a case the six SDKs run is asserted
+        problems = self.check(lambda root: (self.edit("crates/ish-core/schemas/error-codes.json", lambda d: d["codes"].update(other={"type": "Other"}))(root),
+                                            self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0]["expected"].update(error_code="other"))(root)))
+        self.assertFalse(any("not asserted" in p for p in problems), problems)
 
     def test_a_covered_family_must_name_existing_cases(self):
         self.assertTrue(any("names no cases" in p for p in self.check(self.edit("sdks/conformance/capabilities.json", lambda d: d["feature_inventory"][0].update(cases=[])))))
         self.assertTrue(any("unknown case" in p for p in self.check(self.edit("sdks/conformance/capabilities.json", lambda d: d["feature_inventory"][0].update(cases=["zz"])))))
 
+    def test_a_family_must_declare_its_scope_and_status(self):
+        problems = self.check(self.edit("sdks/conformance/capabilities.json", lambda d: d["feature_inventory"][0].pop("scope")))
+        self.assertTrue(any("feature family 'f' declares no scope" in p for p in problems), problems)
+        problems = self.check(self.edit("sdks/conformance/capabilities.json", lambda d: d["feature_inventory"][0].update(scope="everywhere")))
+        self.assertTrue(any("feature family 'f' declares no scope" in p for p in problems), problems)
+        problems = self.check(self.edit("sdks/conformance/capabilities.json", lambda d: d["feature_inventory"][0].pop("differential_status")))
+        self.assertTrue(any("feature family 'f' declares no `differential_status`" in p for p in problems), problems)
+
     def test_operations_must_be_reached_by_all_five_and_have_no_exceptions(self):
         self.assertTrue(any("reached only by" in p for p in self.check(self.edit("sdks/conformance/operation-conformance.json", lambda d: d["operations"].update({"op.one": ["go"]})))))
         self.assertTrue(any("exceptions.go" in p for p in self.check(self.edit("sdks/conformance/operation_exposure.json", lambda d: d.update(exceptions={"go": {"op.one": "not_applicable: x"}})))))
+
+    def test_an_internal_operation_reason_names_a_function_not_a_line(self):
+        problems = self.check(self.edit("sdks/conformance/operation_exposure.json", lambda d: d["rust_internal"].update({"x.internal": "internal: called by ffi.rs:3627"})))
+        self.assertTrue(any("rust_internal.x.internal cites a source line" in p for p in problems), problems)
+        problems = self.check(self.edit("sdks/conformance/operation_exposure.json", lambda d: d["rust_internal"].update({"x.internal": "internal: called by `plan_agent_request` in ffi/agent_request.rs"})))
+        self.assertEqual(problems, [])
 
     def test_differing_requests_fail(self):
         self.assertTrue(any("different requests" in p for p in self.check(self.edit("sdks/conformance/operation-differential.json", lambda d: d.update({"c": {"o": {}}})))))
@@ -186,6 +222,17 @@ class OperationReachTests(unittest.TestCase):
 
 
 class HardCapTests(unittest.TestCase):
+    def test_the_generation_gate_runs_the_surface_checks_and_fails_with_them(self):
+        import check_generated
+        ran = []
+
+        def run(argv):
+            ran.append(Path(argv[-1]).name)
+            return subprocess.CompletedProcess(argv, 1 if argv[-1].endswith("check_rust_features.py") else 0)
+
+        self.assertEqual(check_generated.surface_problems(run), ["sdks/generator/check_rust_features.py failed"])
+        self.assertEqual(ran, ["check_member_optionality.py", "check_rust_features.py"])
+
     def test_the_hand_written_cap_is_one_constant_for_every_sdk(self):
         import check_generated
         self.assertLessEqual(check_generated.HAND_WRITTEN_CAP, 150)

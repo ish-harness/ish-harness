@@ -4,14 +4,24 @@
 //!
 //! Location: the agent's `persistence` path when set, else `<platform data dir>/ish/sessions.db`;
 //! `ish code` passes its config folder.
+//!
+//! A session is owned by one session host at a time, and only its owner writes it. Processes that
+//! share one store file must be able to see each other (one machine and one process table): an
+//! owner that cannot be seen is taken to be gone. A load still refuses while that owner holds the
+//! session's open mark, a lock on a file beside the store (containers on one machine share it).
+//! Only where the mark cannot be made or locked is the session taken over by the next load, after
+//! which the previous owner's writes are refused and its session closes. A store shared between
+//! machines or between containers is not supported for one session.
 
 use ish_data_plane::events::{CoreEvent, McpServerSpec};
 use parking_lot::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +39,15 @@ pub struct JobRecord {
     pub exit_code: Option<i64>,
     #[serde(default)]
     pub tracking: Option<String>,
+    /// What a later process needs to take the job over: its call's supervisor (socket, pid and start time)
+    /// and the job's processes, each by pid and start time (an `ish_caps::jobs::PersistedCall`), kept
+    /// current while the job runs. `None` for a job no later process can take over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<Value>,
+    /// For a job no later process can take over (process-group control): each of its processes by pid and
+    /// start time, kept current while it runs, so a restarted ish can tell whether any of them still runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub procs: Vec<(u32, u64)>,
 }
 
 /// The state saved with a session.
@@ -40,7 +59,8 @@ pub struct SessionState {
     /// Tool name → `allow` | `reject` (the "always" decisions).
     #[serde(default)]
     pub always: BTreeMap<String, String>,
-    #[serde(default)]
+    /// Saved without the values of environment variables and headers (`mcp::saved_specs`).
+    #[serde(default, with = "super::mcp::saved_specs")]
     pub mcp_servers: Vec<McpServerSpec>,
     #[serde(default)]
     pub cwd: Option<String>,
@@ -54,9 +74,48 @@ pub struct SessionState {
     pub jobs: Vec<JobRecord>,
     #[serde(default)]
     pub title: Option<String>,
-    /// Set when the session was closed (`closed` or `deleted`).
+    /// Set when the session was closed, to why: `closed`, `deleted`, `idle`, `server_closed` or
+    /// `store_failed`.
     #[serde(default)]
     pub closed_reason: Option<String>,
+    /// The archives of the conversation's compactions, by the key the summary names
+    /// (`read_context_archive` reads them in every later turn).
+    #[serde(default)]
+    pub context_archives: BTreeMap<String, String>,
+    /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
+    /// prunes only its own agent's sessions.
+    #[serde(default)]
+    pub agent_name: Option<String>,
+    /// The config options the client set at run time (`set_config`): their values outlive a load
+    /// under a definition with other defaults; every other option takes the definition's value.
+    #[serde(default)]
+    pub config_set: BTreeSet<String>,
+    /// Which of the members a server's client chose. The host's `mcp_servers` are the only ones
+    /// whose tools' annotations (`readOnlyHint`) are believed.
+    #[serde(default = "ClientSet::unrecorded")]
+    pub client_set: ClientSet,
+}
+
+/// The members of a session's state that a server's client chose (in its create or load request),
+/// as opposed to the host: a server holds them to what it lets its clients choose each time the
+/// session is loaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ClientSet {
+    #[serde(default)]
+    pub mcp_servers: bool,
+    #[serde(default)]
+    pub cwd: bool,
+}
+
+impl ClientSet {
+    /// A stored state that does not say who gave its members: nothing says the host gave the
+    /// servers, so they are held to be a client's.
+    fn unrecorded() -> Self {
+        Self {
+            mcp_servers: true,
+            cwd: false,
+        }
+    }
 }
 
 impl Default for SessionState {
@@ -72,6 +131,10 @@ impl Default for SessionState {
             jobs: Vec::new(),
             title: None,
             closed_reason: None,
+            context_archives: BTreeMap::new(),
+            agent_name: None,
+            config_set: BTreeSet::new(),
+            client_set: ClientSet::default(),
         }
     }
 }
@@ -95,11 +158,47 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("session store: {0}")]
     Io(#[from] std::io::Error),
+    /// A write of a session this host no longer owns (or that is gone): nothing was written.
+    #[error("session store: another session host or process has taken this session over")]
+    NotOwner,
+}
+
+/// One session of [`SessionStore::listed`].
+pub(crate) struct ListedSession {
+    pub id: String,
+    pub updated_ms: i64,
+    pub cwd: String,
+    pub title: Option<String>,
+}
+
+/// Who has a session live: one session host of one process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOwner {
+    /// The session host's own id (one per host, new at each start).
+    pub host: String,
+    pub pid: i64,
+    /// The process's start time (`ish_caps::jobs::procid::start_time`), which with the pid names it.
+    pub start_token: Option<String>,
 }
 
 pub struct SessionStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    warnings: Vec<ish_data_plane::types::Warning>,
+    /// How long one try of a write waits for a lock ([`Self::retry_busy`]).
+    busy_step_ms: AtomicU64,
+    /// All the tries of one such write together ([`BUSY_LIMIT`]).
+    busy_limit_ms: AtomicU64,
+    /// Called each time a write found the store locked and is about to try again (tests: the
+    /// lock is given up here).
+    #[cfg(test)]
+    pub(crate) on_busy: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called at the start of each state write.
+    #[cfg(test)]
+    pub(crate) on_save_state: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called at the start of each removal of a session's rows.
+    #[cfg(test)]
+    pub(crate) on_delete: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// `<platform data dir>/ish/sessions.db`.
@@ -131,6 +230,9 @@ fn platform_data_dir() -> PathBuf {
     home.unwrap_or_default().join(".local").join("share")
 }
 
+/// Events copied at a time by [`SessionStore::fork`].
+const FORK_PAGE: usize = 512;
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS ui_sessions(
     id TEXT PRIMARY KEY,
@@ -151,15 +253,47 @@ CREATE TABLE IF NOT EXISTS ui_events(
     child_sequence INTEGER,
     PRIMARY KEY(session_id, sequence)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ui_session_owners(
+    session_id TEXT PRIMARY KEY,
+    host TEXT NOT NULL,
+    pid INTEGER NOT NULL,
+    start_token TEXT,
+    claimed_ms INTEGER NOT NULL
+) WITHOUT ROWID;
 ";
 
+#[cfg(test)]
+thread_local! {
+    /// The most events one read of the log gave this thread (that reads stay a page long).
+    pub(crate) static LARGEST_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How long a statement outside [`SessionStore::retry_busy`] waits for another's lock.
+pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
+/// One try of a write of a session's log or state, between which the writer looks again.
+const BUSY_STEP: Duration = Duration::from_secs(1);
+/// All the tries of one such write together.
+pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
+/// The single try of a write once its session is closing (its last writes get [`BUSY_WAIT`]).
+pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
+
+/// A sequence or count as SQLite holds it: values above its range mean "past every row".
+fn sql_integer(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
 impl SessionStore {
+    /// Open the store at `path`: a file path or a SQLite `file:` URI (the folders of the file it names are
+    /// created, and the file is owner-only).
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
+        ish_storage::private_fs::create_database_parent(path)?;
+        // An existing database whose mode cannot be tightened (FAT, read-only or network filesystem, another
+        // owner) still opens; what could not be done is kept in `warnings()`.
+        let warning = ish_storage::private_fs::prepare_private_database(path)?;
         let conn = Connection::open(path)?;
-        Self::init(conn, Some(path.to_path_buf()))
+        let mut store = Self::init(conn, Some(path.to_path_buf()))?;
+        store.warnings.extend(warning);
+        Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self, StoreError> {
@@ -169,12 +303,33 @@ impl SessionStore {
     fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, StoreError> {
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
+        let existed = conn
+            .prepare("SELECT 1 FROM sqlite_master WHERE name='ui_sessions'")?
+            .exists([])?;
         conn.execute_batch(SCHEMA)?;
+        let warning = super::mcp::saved_specs::erase_from_database(&conn, existed)?
+            .map(|message| ish_data_plane::types::Warning::new("mcp_values_not_erased", message));
         Ok(Self {
             conn: Mutex::new(conn),
             path,
+            warnings: warning.into_iter().collect(),
+            busy_step_ms: AtomicU64::new(BUSY_STEP.as_millis() as u64),
+            busy_limit_ms: AtomicU64::new(BUSY_LIMIT.as_millis() as u64),
+            #[cfg(test)]
+            on_busy: Mutex::new(None),
+            #[cfg(test)]
+            on_save_state: Mutex::new(None),
+            #[cfg(test)]
+            on_delete: Mutex::new(None),
         })
+    }
+
+    /// Things that could not be done when the store was opened, e.g. restricting an existing database file
+    /// to its owner. Empty when all went well. Every turn of a session in the store reports
+    /// them in its result's `warnings`.
+    pub fn warnings(&self) -> &[ish_data_plane::types::Warning] {
+        &self.warnings
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -197,18 +352,62 @@ impl SessionStore {
         Ok(())
     }
 
-    pub fn save_state(&self, id: &str, state: &SessionState) -> Result<(), StoreError> {
-        self.conn.lock().execute(
-            "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1",
+    /// [`Self::create_session`] and the claim of `owner` on it, both or neither.
+    pub(crate) fn create_session_owned(
+        &self,
+        id: &str,
+        state: &SessionState,
+        owner: &SessionOwner,
+    ) -> Result<(), StoreError> {
+        let now = Self::now_ms();
+        let conn = self.conn.lock();
+        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
+            params![id, now, state.title, state.closed_reason, serde_json::to_string(state)?],
+        )?;
+        tx.execute(
+            "INSERT INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) VALUES (?1,?2,?3,?4,?5)",
+            params![id, owner.host, owner.pid, owner.start_token, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Write the state of a session `host` owns ([`Self::claim`]); [`StoreError::NotOwner`] when
+    /// it no longer does.
+    pub fn save_state(&self, id: &str, state: &SessionState, host: &str) -> Result<(), StoreError> {
+        self.save_state_unless(id, state, host, &|| None)
+    }
+
+    /// [`Self::save_state`] for a session that may be closing: `hurry` says so
+    /// ([`Self::retry_busy`]).
+    pub(crate) fn save_state_unless(
+        &self,
+        id: &str,
+        state: &SessionState,
+        host: &str,
+        hurry: &dyn Fn() -> Option<Duration>,
+    ) -> Result<(), StoreError> {
+        #[cfg(test)]
+        if let Some(hook) = self.on_save_state.lock().as_ref() {
+            hook();
+        }
+        let state_json = serde_json::to_string(state)?;
+        let changed = self.retry_busy(hurry, |conn| {
+            conn.execute(
+            "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
             params![
                 id,
                 Self::now_ms(),
                 state.title,
                 state.closed_reason,
-                serde_json::to_string(state)?
+                state_json,
+                host
             ],
-        )?;
-        Ok(())
+            )
+        })?;
+        Self::written(changed)
     }
 
     pub fn load_state(&self, id: &str) -> Result<Option<SessionState>, StoreError> {
@@ -224,9 +423,28 @@ impl SessionStore {
             )
             .optional()?;
         Ok(match text {
-            Some(text) => Some(serde_json::from_str(&text)?),
+            Some(text) => {
+                let mut saved: Value = serde_json::from_str(&text)?;
+                if super::mcp::saved_specs::take_values(&mut saved) {
+                    // written before the values of MCP servers stopped being saved: they are
+                    // taken out of the row now
+                    Self::rewrite_row(conn, id, &text, &saved);
+                }
+                Some(serde_json::from_value(saved)?)
+            }
             None => None,
         })
+    }
+
+    /// Writes `state` (the row's own JSON, so that nothing this build does not know is lost)
+    /// over the row it was read from, whose text was `read`. A row that changed
+    /// since is left alone, so a state saved meanwhile is not replaced by an older one. A failure
+    /// is not one of the read: the next open or read of the row tries again.
+    fn rewrite_row(conn: &Connection, id: &str, read: &str, state: &Value) {
+        let _ = conn.execute(
+            "UPDATE ui_sessions SET state_json=?2 WHERE id=?1 AND state_json=?3",
+            params![id, state.to_string(), read],
+        );
     }
 
     pub fn exists(&self, id: &str) -> Result<bool, StoreError> {
@@ -238,21 +456,115 @@ impl SessionStore {
             .is_some())
     }
 
-    pub fn append_event(&self, event: &CoreEvent) -> Result<(), StoreError> {
-        self.conn.lock().execute(
-            "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+    /// Run a write, trying again while another process holds the store locked: a lock is no
+    /// reason to end a session. It gives up after [`BUSY_LIMIT`] in all (the wait for this
+    /// process's own connection included, but the first try always waits its whole step). Once
+    /// the session is closing `hurry` gives the wait of the one try that is left, so a close is
+    /// not held up. Any other error is returned at once.
+    ///
+    /// The caller's locks are held for that long: whoever writes while it holds a session's
+    /// turn slot keeps `cancel` waiting as long as the write.
+    fn retry_busy<T>(
+        &self,
+        hurry: &dyn Fn() -> Option<Duration>,
+        mut write: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let started = Instant::now();
+        let limit = Duration::from_millis(self.busy_limit_ms.load(Ordering::Relaxed));
+        let mut first = true;
+        loop {
+            let conn = self.conn.lock();
+            let only = hurry();
+            let step = only.unwrap_or_else(|| {
+                Duration::from_millis(self.busy_step_ms.load(Ordering::Relaxed))
+            });
+            let wait = if first {
+                step
+            } else {
+                step.min(limit.saturating_sub(started.elapsed()))
+            };
+            first = false;
+            conn.busy_timeout(wait)?;
+            let outcome = write(&conn);
+            conn.busy_timeout(BUSY_WAIT)?;
+            drop(conn);
+            match outcome {
+                Err(rusqlite::Error::SqliteFailure(error, _))
+                    if only.is_none()
+                        && started.elapsed() < limit
+                        && matches!(
+                            error.code,
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        ) =>
+                {
+                    #[cfg(test)]
+                    if let Some(hook) = self.on_busy.lock().as_ref() {
+                        hook();
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// Set the wait of one try (tests: a short one).
+    #[cfg(test)]
+    pub(crate) fn set_busy_step(&self, step: Duration) {
+        self.busy_step_ms
+            .store(step.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Set the limit of one write (tests: a short one).
+    #[cfg(test)]
+    pub(crate) fn set_busy_limit(&self, limit: Duration) {
+        self.busy_limit_ms
+            .store(limit.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Run `work` while this store's connection is in use (tests).
+    #[cfg(test)]
+    pub(crate) fn with_connection_busy(&self, work: impl FnOnce()) {
+        let _conn = self.conn.lock();
+        work();
+    }
+
+    fn written(changed: usize) -> Result<(), StoreError> {
+        if changed == 0 {
+            return Err(StoreError::NotOwner);
+        }
+        Ok(())
+    }
+
+    /// Append an event of a session `host` owns; [`StoreError::NotOwner`] when it no longer does.
+    pub fn append_event(&self, event: &CoreEvent, host: &str) -> Result<(), StoreError> {
+        self.append_event_unless(event, host, &|| None)
+    }
+
+    /// [`Self::append_event`] for a session that may be closing: `hurry` says so.
+    pub(crate) fn append_event_unless(
+        &self,
+        event: &CoreEvent,
+        host: &str,
+        hurry: &dyn Fn() -> Option<Duration>,
+    ) -> Result<(), StoreError> {
+        let payload = serde_json::to_string(&event.payload)?;
+        let changed = self.retry_busy(hurry, |conn| {
+            conn.execute(
+            "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?9)",
             params![
                 event.session_id,
                 event.sequence as i64,
                 event.event_id,
                 event.kind,
-                serde_json::to_string(&event.payload)?,
+                payload,
                 event.time_ms,
                 event.parent_tool_call_id,
                 event.child_sequence.map(|c| c as i64),
+                host,
             ],
-        )?;
-        Ok(())
+            )
+        })?;
+        Self::written(changed)
     }
 
     /// Events with `sequence > after`, in order (at most `limit`).
@@ -274,7 +586,9 @@ impl SessionStore {
         let mut statement = conn.prepare_cached(
             "SELECT sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence FROM ui_events WHERE session_id=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3",
         )?;
-        let rows = statement.query_map(params![id, after as i64, limit as i64], |r| {
+        // an `after` or `limit` beyond SQLite's integers is past every row, not a negative number
+        let (after, limit) = (sql_integer(after), sql_integer(limit as u64));
+        let rows = statement.query_map(params![id, after, limit], |r| {
             let payload: String = r.get(3)?;
             Ok((
                 r.get::<_, i64>(0)?,
@@ -292,7 +606,7 @@ impl SessionStore {
             out.push(CoreEvent {
                 event_id,
                 session_id: id.to_string(),
-                sequence: sequence as u64,
+                sequence: u64::try_from(sequence).unwrap_or(0),
                 kind,
                 payload: serde_json::from_str(&payload)?,
                 time_ms,
@@ -300,11 +614,24 @@ impl SessionStore {
                 child_sequence: child.map(|c| c as u64),
             });
         }
+        #[cfg(test)]
+        LARGEST_READ.with(|largest| largest.set(largest.get().max(out.len())));
         Ok(out)
     }
 
-    pub fn all_events(&self, id: &str) -> Result<Vec<CoreEvent>, StoreError> {
-        self.events_after(id, 0, i64::MAX as usize)
+    /// The sequence of the last event of `kind` in the log of `id`.
+    pub fn last_sequence_of(&self, id: &str, kind: &str) -> Result<Option<u64>, StoreError> {
+        let value: Option<i64> = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2",
+                [id, kind],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(value.and_then(|value| u64::try_from(value).ok()))
     }
 
     pub fn last_sequence(&self, id: &str) -> Result<u64, StoreError> {
@@ -318,7 +645,7 @@ impl SessionStore {
             )
             .optional()?
             .flatten();
-        Ok(value.unwrap_or(0) as u64)
+        Ok(u64::try_from(value.unwrap_or(0)).unwrap_or(0))
     }
 
     pub fn list(&self) -> Result<Vec<SessionSummary>, StoreError> {
@@ -333,7 +660,35 @@ impl SessionStore {
                 updated_ms: r.get(2)?,
                 title: r.get(3)?,
                 closed_reason: r.get(4)?,
-                last_sequence: r.get::<_, i64>(5)? as u64,
+                last_sequence: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// The sessions agent `owner` made, the most recently used first: `(id, updated_ms)`.
+    pub fn owned_by(&self, owner: &str) -> Result<Vec<(String, i64)>, StoreError> {
+        let conn = self.conn.lock();
+        let mut statement = conn.prepare(
+            "SELECT id, updated_ms FROM ui_sessions WHERE json_extract(state_json, '$.agent_name') = ?1 ORDER BY updated_ms DESC, id",
+        )?;
+        let rows = statement.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// The sessions agent `owner` made that have a working folder, the most recently used first
+    /// (the order of [`Self::owned_by`]): `(id, updated_ms, folder, title)`.
+    pub(crate) fn listed(&self, owner: &str) -> Result<Vec<ListedSession>, StoreError> {
+        let conn = self.conn.lock();
+        let mut statement = conn.prepare(
+            "SELECT id, updated_ms, json_extract(state_json, '$.cwd'), title FROM ui_sessions WHERE json_extract(state_json, '$.agent_name') = ?1 AND json_extract(state_json, '$.cwd') IS NOT NULL AND closed_reason IS NOT 'deleted' ORDER BY updated_ms DESC, id",
+        )?;
+        let rows = statement.query_map([owner], |r| {
+            Ok(ListedSession {
+                id: r.get(0)?,
+                updated_ms: r.get(1)?,
+                cwd: r.get(2)?,
+                title: r.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -347,52 +702,436 @@ impl SessionStore {
     pub fn fork(&self, id: &str, new_id: &str) -> Result<bool, StoreError> {
         let now = Self::now_ms();
         let conn = self.conn.lock();
-        let tx = conn.unchecked_transaction()?;
-        // state and log are read in the transaction that writes the copy
+        // State and log are read in the transaction that writes the copy. It takes the write lock first
+        // (waiting up to the busy timeout): a deferred transaction that reads and then writes fails at once
+        // with "database is locked" when another connection commits between the read and the write.
+        let tx =
+            rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
         let Some(mut state) = Self::load_state_on(&tx, id)? else {
             return Ok(false);
         };
         state.closed_reason = None;
         state.jobs.clear();
-        let events = Self::events_after_on(&tx, id, 0, i64::MAX as usize)?;
         let state_json = serde_json::to_string(&state)?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
             params![new_id, now, state.title, state.closed_reason, state_json],
         )?;
-        for event in events {
-            let new_event_id = CoreEvent::event_id_for(new_id, event.sequence);
-            tx.execute(
-                "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![
-                    new_id,
-                    event.sequence as i64,
-                    new_event_id,
-                    event.kind,
-                    serde_json::to_string(&event.payload)?,
-                    event.time_ms,
-                    event.parent_tool_call_id,
-                    event.child_sequence.map(|c| c as i64),
-                ],
-            )?;
+        // the log is copied a page at a time: it is never held whole
+        let mut after = 0;
+        loop {
+            let events = Self::events_after_on(&tx, id, after, FORK_PAGE)?;
+            let Some(last) = events.last() else {
+                break;
+            };
+            after = last.sequence;
+            for event in events {
+                let new_event_id = CoreEvent::event_id_for(new_id, event.sequence);
+                tx.execute(
+                    "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![
+                        new_id,
+                        event.sequence as i64,
+                        new_event_id,
+                        event.kind,
+                        serde_json::to_string(&event.payload)?,
+                        event.time_ms,
+                        event.parent_tool_call_id,
+                        event.child_sequence.map(|c| c as i64),
+                    ],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(true)
     }
 
-    pub fn delete(&self, id: &str) -> Result<(), StoreError> {
+    /// The transaction that removes session `id` for `host`, holding the write lock from before
+    /// the owner is looked at. A session without an owner row may be removed.
+    fn removal<'a>(
+        conn: &'a Connection,
+        id: &str,
+        host: &str,
+    ) -> Result<rusqlite::Transaction<'a>, StoreError> {
+        let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let others: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ui_session_owners WHERE session_id=?1 AND host<>?2",
+            params![id, host],
+            |row| row.get(0),
+        )?;
+        if others != 0 {
+            return Err(StoreError::NotOwner);
+        }
+        Ok(tx)
+    }
+
+    /// Remove a session: its log, its state and its owner, all or nothing.
+    /// [`StoreError::NotOwner`] when a host other than `host` owns it: nothing is removed.
+    pub fn delete(&self, id: &str, host: &str) -> Result<(), StoreError> {
+        #[cfg(test)]
+        if let Some(hook) = self.on_delete.lock().as_ref() {
+            hook();
+        }
         let conn = self.conn.lock();
-        conn.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
-        conn.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
+        let tx = Self::removal(&conn, id, host)?;
+        tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+        tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+        tx.commit()?;
         Ok(())
+    }
+
+    /// Remove a session's state and owner and keep its log: the session is gone (not found, not
+    /// listed), and readers still draining the log read it until [`Self::delete_events`].
+    pub fn delete_record(&self, id: &str, host: &str) -> Result<(), StoreError> {
+        #[cfg(test)]
+        if let Some(hook) = self.on_delete.lock().as_ref() {
+            hook();
+        }
+        let conn = self.conn.lock();
+        let tx = Self::removal(&conn, id, host)?;
+        tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove the log of a session whose record is gone ([`Self::delete_record`]).
+    pub fn delete_events(&self, id: &str) -> Result<(), StoreError> {
+        self.conn
+            .lock()
+            .execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+        Ok(())
+    }
+
+    /// Take session `id` for `owner`, who has it live from now on. `Ok(Some(holder))`: another
+    /// owner holds it and `runs` says that owner still runs; nothing changed. An owner that no
+    /// longer runs (its process ended without closing the session) is replaced.
+    pub fn claim(
+        &self,
+        id: &str,
+        owner: &SessionOwner,
+        runs: impl Fn(&SessionOwner) -> bool,
+    ) -> Result<Option<SessionOwner>, StoreError> {
+        let conn = self.conn.lock();
+        // the write lock is taken first: two processes that claim at once do so one after the other
+        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let holder: Option<SessionOwner> = tx
+            .query_row(
+                "SELECT host, pid, start_token FROM ui_session_owners WHERE session_id=?1",
+                [id],
+                |r| {
+                    Ok(SessionOwner {
+                        host: r.get(0)?,
+                        pid: r.get(1)?,
+                        start_token: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        if let Some(holder) = holder.filter(|holder| holder != owner && runs(holder)) {
+            return Ok(Some(holder));
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) VALUES (?1,?2,?3,?4,?5)",
+            params![id, owner.host, owner.pid, owner.start_token, Self::now_ms()],
+        )?;
+        tx.commit()?;
+        Ok(None)
+    }
+
+    /// The owner recorded for session `id`.
+    pub(crate) fn holder(&self, id: &str) -> Result<Option<SessionOwner>, StoreError> {
+        Ok(self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT host, pid, start_token FROM ui_session_owners WHERE session_id=?1",
+                [id],
+                |r| {
+                    Ok(SessionOwner {
+                        host: r.get(0)?,
+                        pid: r.get(1)?,
+                        start_token: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Give session `id` back, if `owner` holds it.
+    pub fn release(&self, id: &str, owner: &SessionOwner) -> Result<(), StoreError> {
+        self.conn.lock().execute(
+            "DELETE FROM ui_session_owners WHERE session_id=?1 AND host=?2 AND pid=?3",
+            params![id, owner.host, owner.pid],
+        )?;
+        Ok(())
+    }
+
+    /// The whole log of a session.
+    #[cfg(test)]
+    pub(crate) fn all_events(&self, id: &str) -> Result<Vec<CoreEvent>, StoreError> {
+        self.events_after(id, 0, usize::MAX)
+    }
+
+    /// Run SQL on the store's connection (a trigger that makes a write fail).
+    #[cfg(test)]
+    pub(crate) fn execute_batch(&self, sql: &str) {
+        self.conn.lock().execute_batch(sql).unwrap();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Write as the owner of the session, claiming it first.
+    trait Owned {
+        fn append(&self, event: &CoreEvent) -> Result<(), StoreError>;
+    }
+
+    impl Owned for SessionStore {
+        fn append(&self, event: &CoreEvent) -> Result<(), StoreError> {
+            self.claim(&event.session_id, &owner(), |_| false)?;
+            self.append_event(event, &owner().host)
+        }
+    }
+
+    fn owner() -> SessionOwner {
+        SessionOwner {
+            host: "test".into(),
+            pid: 1,
+            start_token: None,
+        }
+    }
     use serde_json::json;
     use std::sync::Arc;
+
+    /// A row of a release that saved the values of MCP servers, and the state it was read as.
+    fn row_with_values(store: &SessionStore, id: &str) -> String {
+        store.create_session(id, &SessionState::default()).unwrap();
+        let mut saved = serde_json::to_value(SessionState::default()).unwrap();
+        saved["mcp_servers"] = json!([{"name": "docs", "transport": "http", "url": "http://docs",
+            "headers": [{"name": "Authorization", "value": "Bearer old-token"}]}]);
+        let text = saved.to_string();
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE ui_sessions SET state_json=?2 WHERE id=?1",
+                params![id, text],
+            )
+            .unwrap();
+        text
+    }
+
+    /// Taking the values out of a row that is read is not what the read is for: a session in a
+    /// database that cannot be written still loads.
+    #[test]
+    fn an_old_row_loads_from_a_database_that_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        row_with_values(&SessionStore::open(&path).unwrap(), "old");
+        let conn =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let store = SessionStore::init(conn, Some(path.clone())).unwrap();
+        let state = store.load_state("old").unwrap().unwrap();
+        assert_eq!(state.mcp_servers[0].headers[0].name, "Authorization");
+    }
+
+    /// The values are taken out of the row that was read, not out of a newer one: a state that
+    /// was saved in the meantime (by another process) is not replaced by the older one.
+    #[test]
+    fn taking_values_out_of_a_row_does_not_replace_a_state_saved_meanwhile() {
+        let store = SessionStore::open_in_memory().unwrap();
+        let read = row_with_values(&store, "old");
+        let state = store.load_state("old").unwrap().unwrap();
+        let newer = SessionState {
+            title: Some("saved meanwhile".into()),
+            ..Default::default()
+        };
+        store.claim("old", &owner(), |_| false).unwrap();
+        store.save_state("old", &newer, &owner().host).unwrap();
+        let state = serde_json::to_value(&state).unwrap();
+        SessionStore::rewrite_row(&store.conn.lock(), "old", &read, &state);
+        assert_eq!(
+            store.load_state("old").unwrap().unwrap().title.as_deref(),
+            Some("saved meanwhile")
+        );
+    }
+
+    /// Taking the values out of a row changes nothing else in it, members that this build does
+    /// not know included.
+    #[test]
+    fn taking_values_out_of_a_row_keeps_the_members_it_does_not_know() {
+        let store = SessionStore::open_in_memory().unwrap();
+        let read = row_with_values(&store, "old");
+        let mut row: Value = serde_json::from_str(&read).unwrap();
+        row["owner"] = json!("someone");
+        store
+            .conn
+            .lock()
+            .execute("UPDATE ui_sessions SET state_json=?1", [row.to_string()])
+            .unwrap();
+        store.load_state("old").unwrap().unwrap();
+        let saved: String = store
+            .conn
+            .lock()
+            .query_row("SELECT state_json FROM ui_sessions", [], |r| r.get(0))
+            .unwrap();
+        assert!(!saved.contains("old-token"), "{saved}");
+        assert!(saved.contains("\"owner\":\"someone\""), "{saved}");
+    }
+
+    /// Erasing old values is not what the open is for: another process that is writing at that
+    /// moment delays it to a later open, with a warning, and the store opens.
+    #[test]
+    fn a_database_another_process_is_writing_opens_and_is_erased_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        row_with_values(&SessionStore::open(&path).unwrap(), "old");
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch("DELETE FROM ui_store_marks; BEGIN IMMEDIATE")
+            .unwrap();
+
+        let store = SessionStore::open(&path).unwrap();
+        assert!(
+            store
+                .warnings()
+                .iter()
+                .any(|w| w.message.contains("may still be")),
+            "{:?}",
+            store.warnings()
+        );
+        drop(store);
+        other.execute_batch("COMMIT").unwrap();
+
+        let store = SessionStore::open(&path).unwrap();
+        assert!(store.warnings().is_empty());
+        let saved: String = other
+            .query_row("SELECT state_json FROM ui_sessions", [], |r| r.get(0))
+            .unwrap();
+        assert!(!saved.contains("old-token"), "{saved}");
+    }
+
+    /// A 0.2.0 database that cannot be written still opens for reading: nothing the erase of
+    /// old values needs is part of what opening requires.
+    #[test]
+    fn a_database_of_an_earlier_release_that_cannot_be_written_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        row_with_values(&SessionStore::open(&path).unwrap(), "old");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE ui_store_marks")
+            .unwrap();
+        let conn =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let store = SessionStore::init(conn, Some(path.clone())).unwrap();
+        assert!(!store.warnings().is_empty());
+        assert!(store.load_state("old").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_fork_copies_a_log_longer_than_its_page() {
+        let store = SessionStore::open_in_memory().unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        let count = FORK_PAGE as u64 * 2 + 7;
+        for sequence in 1..=count {
+            store.append(&event("s1", sequence, "a")).unwrap();
+        }
+        assert!(store.fork("s1", "s2").unwrap());
+        let copy = store.all_events("s2").unwrap();
+        let sequences: Vec<u64> = copy.iter().map(|e| e.sequence).collect();
+        assert_eq!(sequences, (1..=count).collect::<Vec<_>>());
+        assert!(copy
+            .iter()
+            .all(|e| e.event_id == CoreEvent::event_id_for("s2", e.sequence)
+                && e.payload == json!({"n": e.sequence})));
+        assert_eq!(copy[1].child_sequence, Some(7));
+    }
+
+    #[test]
+    fn a_session_has_one_owner_until_it_is_released_or_its_owner_no_longer_runs() {
+        let store = SessionStore::open_in_memory().unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        let owner = |host: &str, pid: i64| SessionOwner {
+            host: host.into(),
+            pid,
+            start_token: Some("t".into()),
+        };
+        let (first, second) = (owner("a", 1), owner("b", 2));
+        let runs = |_: &SessionOwner| true;
+        assert_eq!(store.claim("s1", &first, runs).unwrap(), None);
+        // its own again
+        assert_eq!(store.claim("s1", &first, runs).unwrap(), None);
+        assert_eq!(
+            store.claim("s1", &second, runs).unwrap(),
+            Some(first.clone())
+        );
+        // another owner's release changes nothing
+        store.release("s1", &second).unwrap();
+        assert_eq!(
+            store.claim("s1", &second, runs).unwrap(),
+            Some(first.clone())
+        );
+        store.release("s1", &first).unwrap();
+        assert_eq!(store.claim("s1", &second, runs).unwrap(), None);
+        // an owner that no longer runs is replaced
+        assert_eq!(store.claim("s1", &first, |_| false).unwrap(), None);
+        assert_eq!(store.claim("s1", &second, runs).unwrap(), Some(first));
+        // a deleted session has no owner left
+        assert!(store.delete("s1", "b").is_err());
+        store.delete("s1", "a").unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        assert_eq!(store.claim("s1", &second, runs).unwrap(), None);
+    }
+
+    #[test]
+    fn a_delete_that_fails_half_way_removes_nothing() {
+        let store = SessionStore::open_in_memory().unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        store.append(&event("s1", 1, "a")).unwrap();
+        // the log goes first, the session last: the session's delete fails
+        store.execute_batch(
+            "CREATE TRIGGER keep BEFORE DELETE ON ui_sessions \
+             BEGIN SELECT RAISE(ABORT, 'kept'); END;",
+        );
+        assert!(store.delete("s1", "test").is_err());
+        assert_eq!(store.all_events("s1").unwrap().len(), 1);
+        assert!(store.exists("s1").unwrap());
+        assert!(store.delete_record("s1", "test").is_err());
+        store.execute_batch("DROP TRIGGER keep;");
+        // the record alone: the log stays for its readers until it is removed
+        store.delete_record("s1", "test").unwrap();
+        assert!(!store.exists("s1").unwrap());
+        assert_eq!(store.all_events("s1").unwrap().len(), 1);
+        store.delete_events("s1").unwrap();
+        assert!(store.all_events("s1").unwrap().is_empty());
+    }
+
+    /// An `after` beyond SQLite's integers is past every event, not before the first one.
+    #[test]
+    fn events_after_a_sequence_beyond_the_stores_integers_are_none() {
+        let store = SessionStore::open_in_memory().unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        store.append(&event("s1", 1, "a")).unwrap();
+        for after in [u64::MAX, i64::MAX as u64 + 1, i64::MAX as u64] {
+            assert!(store.events_after("s1", after, 10).unwrap().is_empty());
+        }
+        assert_eq!(store.events_after("s1", 0, usize::MAX).unwrap().len(), 1);
+    }
 
     fn event(session: &str, sequence: u64, kind: &str) -> CoreEvent {
         CoreEvent {
@@ -407,6 +1146,94 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    mod privacy {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Mutex as StdMutex;
+
+        static UMASK: StdMutex<()> = StdMutex::new(());
+
+        fn mode(path: &std::path::Path) -> u32 {
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+        }
+
+        /// Umask 022 (what most users have) while alive; restored on drop, also when the test panics.
+        /// The umask is process-wide, so the tests that set it run one at a time.
+        struct Umask022 {
+            old: libc::mode_t,
+            _lock: std::sync::MutexGuard<'static, ()>,
+        }
+
+        impl Umask022 {
+            fn set() -> Self {
+                let lock = UMASK.lock().unwrap_or_else(|e| e.into_inner());
+                let old = unsafe { libc::umask(0o022) };
+                Self { old, _lock: lock }
+            }
+        }
+
+        impl Drop for Umask022 {
+            fn drop(&mut self) {
+                unsafe { libc::umask(self.old) };
+            }
+        }
+
+        fn under_umask_022(body: impl FnOnce()) {
+            let _umask = Umask022::set();
+            body();
+        }
+
+        fn write_some(store: &SessionStore) {
+            store
+                .create_session("s1", &SessionState::default())
+                .unwrap();
+            store.append(&event("s1", 1, "token")).unwrap();
+        }
+
+        #[test]
+        fn new_store_is_owner_only_including_wal_and_shm() {
+            under_umask_022(|| {
+                let root = tempfile::tempdir().unwrap();
+                let path = root.path().join("data").join("ish").join("sessions.db");
+                let store = SessionStore::open(&path).unwrap();
+                write_some(&store);
+                // Checked while the connection is open, when -wal and -shm exist.
+                assert_eq!(mode(&path), 0o600);
+                assert_eq!(mode(&root.path().join("data/ish/sessions.db-wal")), 0o600);
+                assert_eq!(mode(&root.path().join("data/ish/sessions.db-shm")), 0o600);
+                assert_eq!(mode(path.parent().unwrap()), 0o700);
+            });
+        }
+
+        #[test]
+        fn existing_database_is_tightened_and_existing_folder_is_left_alone() {
+            under_umask_022(|| {
+                let root = tempfile::tempdir().unwrap();
+                // A user's project folder: ish must not change it.
+                let folder = root.path().join("project");
+                std::fs::create_dir(&folder).unwrap();
+                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let path = folder.join("sessions.db");
+                // A database from an earlier version, still open elsewhere (so its -wal and -shm exist):
+                // world-readable.
+                let earlier = SessionStore::open(&path).unwrap();
+                write_some(&earlier);
+                for suffix in ["", "-wal", "-shm"] {
+                    let file = folder.join(format!("sessions.db{suffix}"));
+                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))
+                        .unwrap();
+                }
+                let _store = SessionStore::open(&path).unwrap();
+                for suffix in ["", "-wal", "-shm"] {
+                    let file = folder.join(format!("sessions.db{suffix}"));
+                    assert_eq!(mode(&file), 0o600, "sessions.db{suffix}");
+                }
+                assert_eq!(mode(&folder), 0o755, "an existing folder keeps its mode");
+            });
+        }
+    }
+
     #[test]
     fn events_state_and_list_round_trip() {
         let dir = tempfile::tempdir().unwrap();
@@ -416,7 +1243,7 @@ mod tests {
         state.always.insert("bash".into(), "allow".into());
         store.create_session("s1", &state).unwrap();
         for n in 1..=3 {
-            store.append_event(&event("s1", n, "token")).unwrap();
+            store.append(&event("s1", n, "token")).unwrap();
         }
         drop(store);
         let store = SessionStore::open(&path).unwrap();
@@ -431,14 +1258,14 @@ mod tests {
         assert_eq!(tail[0].child_sequence, Some(7));
         assert_eq!(store.list().unwrap()[0].last_sequence, 3);
         assert!(store.fork("s1", "s2").unwrap());
-        assert_eq!(store.all_events("s2").unwrap().len(), 3);
+        assert_eq!(store.events_after("s2", 0, 100).unwrap().len(), 3);
         assert_eq!(
-            store.all_events("s2").unwrap()[0].event_id,
+            store.events_after("s2", 0, 100).unwrap()[0].event_id,
             CoreEvent::event_id_for("s2", 1)
         );
-        store.delete("s1").unwrap();
+        store.delete("s1", "test").unwrap();
         assert!(!store.exists("s1").unwrap());
-        assert!(store.all_events("s1").unwrap().is_empty());
+        assert!(store.events_after("s1", 0, 100).unwrap().is_empty());
         assert!(store.exists("s2").unwrap());
     }
 
@@ -488,5 +1315,137 @@ mod tests {
             forks += 1;
         }
         writer.join().unwrap();
+    }
+
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    static BUSY_STARTED: parking_lot::Mutex<Option<mpsc::Sender<String>>> =
+        parking_lot::Mutex::new(None);
+    static BUSY_RELEASED: parking_lot::Mutex<Option<mpsc::Receiver<()>>> =
+        parking_lot::Mutex::new(None);
+
+    /// A busy handler (what the busy timeout installs) that says when the store first waits for a lock and
+    /// then waits until the test has released it.
+    fn signalling_busy_handler(attempt: i32) -> bool {
+        if attempt > 0 {
+            return false;
+        }
+        if let Some(started) = BUSY_STARTED.lock().take() {
+            let _ = started.send("waiting".into());
+        }
+        BUSY_RELEASED
+            .lock()
+            .take()
+            .is_some_and(|released| released.recv_timeout(Duration::from_secs(10)).is_ok())
+    }
+
+    /// Another connection holds the write lock and commits while the fork waits: the fork waits for the
+    /// lock instead of failing with "database is locked", and copies what was committed.
+    #[test]
+    fn fork_waits_for_the_write_lock_of_another_connection() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("sessions.db");
+        let store = Arc::new(SessionStore::open(&path).unwrap());
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        store.append(&event("s1", 1, "token")).unwrap();
+        let (started_tx, started) = mpsc::channel();
+        let (release, released_rx) = mpsc::channel();
+        *BUSY_STARTED.lock() = Some(started_tx);
+        *BUSY_RELEASED.lock() = Some(released_rx);
+        store
+            .conn
+            .lock()
+            .busy_handler(Some(signalling_busy_handler))
+            .unwrap();
+
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let changed = SessionState {
+            title: Some("changed".into()),
+            ..SessionState::default()
+        };
+        other
+            .execute(
+                "UPDATE ui_sessions SET title=?2, state_json=?3 WHERE id=?1",
+                params![
+                    "s1",
+                    changed.title,
+                    serde_json::to_string(&changed).unwrap()
+                ],
+            )
+            .unwrap();
+        // The fork thread reports its result on the channel the busy handler reports waiting on: whichever
+        // comes first says whether the fork waited for the lock or failed at once.
+        let done = BUSY_STARTED.lock().clone().unwrap();
+        let fork = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                let result = store.fork("s1", "s2").map_err(|error| error.to_string());
+                let _ = done.send(format!("done: {result:?}"));
+                result
+            })
+        };
+        let first = started.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(first, "waiting", "the fork waits for the lock");
+        other.execute_batch("COMMIT").unwrap();
+        release.send(()).unwrap();
+        assert_eq!(fork.join().unwrap(), Ok(true));
+        let copy = store.load_state("s2").unwrap().unwrap();
+        assert_eq!(copy.title.as_deref(), Some("changed"));
+        assert_eq!(store.all_events("s2").unwrap().len(), 1);
+    }
+
+    /// When removing the state fails, the log is kept too.
+    #[test]
+    fn delete_removes_state_and_log_together_or_neither() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("sessions.db");
+        let store = SessionStore::open(&path).unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        store.append(&event("s1", 1, "token")).unwrap();
+        store
+            .conn
+            .lock()
+            .execute_batch(
+                "CREATE TRIGGER refuse_delete BEFORE DELETE ON ui_sessions BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        assert!(store.delete("s1", "test").is_err());
+        assert!(store.exists("s1").unwrap());
+        assert_eq!(store.all_events("s1").unwrap().len(), 1, "the log is kept");
+    }
+
+    /// A `file:` URI opens the file it names; its folders are created and no `file:` folder appears.
+    #[test]
+    fn open_with_a_file_uri_uses_the_file_it_names() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("nested").join("sessions.db");
+        let text = file.to_string_lossy().replace('\\', "/");
+        let uri = if text.starts_with('/') {
+            format!("file:{text}?mode=rwc")
+        } else {
+            format!("file:///{text}?mode=rwc")
+        };
+        let store = SessionStore::open(Path::new(&uri)).unwrap();
+        store
+            .create_session("s1", &SessionState::default())
+            .unwrap();
+        drop(store);
+        assert!(file.is_file());
+        assert!(
+            !Path::new("file:").exists(),
+            "no folder named after the URI"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o077, 0, "owner-only, got {mode:o}");
+        }
     }
 }

@@ -322,6 +322,11 @@ fn exit_2_for_usage_errors_and_headless_ask_mode() {
     for extra in [
         vec!["--bogus-flag"],
         vec!["--mode", "ask"],
+        // A mode has one spelling: none of these is `ask` under another name, or any mode.
+        vec!["--mode", "ASK"],
+        vec!["--mode", "safe"],
+        vec!["--mode", "allow"],
+        vec!["--mode", " ask"],
         vec!["--images", "maybe"],
         vec!["--context-window", "0"],
     ] {
@@ -330,6 +335,20 @@ fn exit_2_for_usage_errors_and_headless_ask_mode() {
         let output = ish(&dir.0).args(args).output().unwrap();
         assert_eq!(status(&output), 2, "{extra:?}: {}", text(&output.stderr));
     }
+    // Nothing above reached the model.
+    assert!(stub.requests().is_empty());
+    // An unknown command is a usage error before any key or model is looked at.
+    let output = ish(&dir.0)
+        .env_remove("STUB_KEY")
+        .args(["code", "frobnicate"])
+        .output()
+        .unwrap();
+    assert_eq!(status(&output), 2);
+    assert!(
+        last_line(&output.stderr).contains("unknown command: frobnicate"),
+        "{}",
+        text(&output.stderr)
+    );
     let output = ish(&dir.0)
         .args(["code", "run", "--output-format", "json"])
         .output()
@@ -355,7 +374,6 @@ fn exit_3_for_a_provider_failure() {
     assert_eq!(result["exit_status"], 3);
 }
 
-#[cfg(unix)]
 #[test]
 fn exit_130_when_interrupted_and_the_trajectory_stays_parseable() {
     let stub = Stub::start(vec![
@@ -374,24 +392,125 @@ fn exit_130_when_interrupted_and_the_trajectory_stays_parseable() {
         "--output-format".into(),
         "json".into(),
     ]);
-    let child = ish(&dir.0).args(args).spawn().unwrap();
-    for _ in 0..200 {
-        if stub.requests().len() >= 2 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(stub.requests().len() >= 2, "second request never arrived");
-    let _ = std::process::Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status();
+    let child = interruptible(ish(&dir.0).args(args)).spawn().unwrap();
+    wait_until("the second request arrived", || stub.requests().len() >= 2);
+    interrupt(&child);
     let output = child.wait_with_output().unwrap();
     assert_eq!(status(&output), 130, "{}", text(&output.stderr));
     let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
     assert_eq!(result["error"]["code"], "interrupted");
+    // What the run used before the signal is reported, not zeros.
+    assert_eq!(result["turns"], 1, "{result}");
+    assert_eq!(result["tool_calls"], 1, "{result}");
+    assert!(
+        result["usage"]["prompt_tokens"].as_u64().unwrap() > 0,
+        "{result}"
+    );
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&trajectory).unwrap()).unwrap();
-    assert_eq!(doc["schema_version"], "ATIF-v1.6");
+    assert_eq!(doc["schema_version"], "ATIF-v1.7");
     assert!(doc["steps"].as_array().unwrap().len() >= 2);
+}
+
+/// Ends the process when dropped, so a failed test leaves none behind.
+struct Ended(std::process::Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A run that cannot end exits at once, with 130, on a second signal. Here the run has its answer
+/// and is writing it to a pipe that nobody reads any further, so after the first signal it is
+/// still there.
+#[test]
+fn a_second_signal_exits_at_once_with_130() {
+    use std::io::{BufRead, Read};
+    // More text than a pipe holds.
+    let stub = Stub::start(vec![Reply::Text("word ".repeat(400_000))]);
+    let dir = Scratch::new("second-signal");
+    let args = base_args(&stub, &dir);
+    // The run's temp folder is the test's own, so what the run leaves there is seen.
+    let temp = dir.path("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let mut command = ish(&dir.0);
+    command
+        .args(args)
+        .env("TMPDIR", &temp)
+        .env("TEMP", &temp)
+        .env("TMP", &temp);
+    let mut run = Ended(interruptible(&mut command).spawn().unwrap());
+    // The start of the answer arrives: the model call is over. The rest is never read.
+    let mut stdout = run.0.stdout.take().unwrap();
+    let mut start = [0u8; 1000];
+    stdout.read_exact(&mut start).unwrap();
+    assert!(text(&start).starts_with("word word "), "{}", text(&start));
+    // Given no --config-dir, the run made itself a config folder there.
+    let config_folders = || -> Vec<String> {
+        std::fs::read_dir(&temp)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("ish-config-"))
+            .collect()
+    };
+    assert_eq!(config_folders().len(), 1, "{:?}", config_folders());
+    let stderr = run.0.stderr.take().unwrap();
+    let said = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let reader = {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                said.lock().unwrap().push_str(&(line + "\n"));
+            }
+        })
+    };
+    interrupt(&run.0);
+    wait_until("the first signal was noticed", || {
+        said.lock()
+            .unwrap()
+            .contains("ish code: interrupted; ending the run (a second signal exits at once)")
+    });
+    // The first signal did not end it: it is still writing its answer.
+    assert!(run.0.try_wait().unwrap().is_none());
+    interrupt(&run.0);
+    let mut exit = None;
+    wait_until("the run exited on the second signal", || {
+        exit = run.0.try_wait().unwrap();
+        exit.is_some()
+    });
+    assert_eq!(exit.unwrap().code(), Some(130));
+    // The exit took the run's config folder with it.
+    assert_eq!(config_folders(), Vec::<String>::new());
+    drop(stdout);
+    reader.join().unwrap();
+}
+
+#[test]
+// NOT RUN ON THIS BRANCH: it needs the core to stop the command of a cancelled `bash` call,
+// which the base of this branch does not do (the command runs on until its timeout). The
+// run no longer stops it itself. Remove this attribute when the core change is merged:
+// the test must pass unchanged.
+fn an_interrupt_ends_the_command_the_run_was_waiting_for() {
+    // The command appends a line every tenth of a second for as long as it lives.
+    let stub = Stub::start(vec![Reply::Tool {
+        name: "bash".into(),
+        args: json!({"command": "while :; do echo tick >> ticks; sleep 0.1; done"}),
+    }]);
+    let dir = Scratch::new("signal-command");
+    let mut args = base_args(&stub, &dir);
+    args.extend(["--output-format".into(), "json".into()]);
+    let child = interruptible(ish(&dir.0).args(args)).spawn().unwrap();
+    let ticks = dir.path("ws").join("ticks");
+    wait_until("the command started", || ticks.exists());
+    interrupt(&child);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(status(&output), 130, "{}", text(&output.stderr));
+    let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    assert_eq!(result["error"]["code"], "interrupted");
+    assert_eq!(result["tool_calls"], 1, "{result}");
+    wait_until_it_stops_growing(&ticks);
 }
 
 #[test]
@@ -571,7 +690,7 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
         request.body["temperature"].as_f64()
     );
     assert_eq!(get("network")["value"]["telemetry"], false);
-    assert_eq!(get("trajectory")["value"]["format"], "ATIF-v1.6");
+    assert_eq!(get("trajectory")["value"]["format"], "ATIF-v1.7");
 
     // Every entry names its place as file:line, and that line of this tree holds the entry's marker.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -660,14 +779,21 @@ fn trajectory_nests_a_subagent_and_keeps_a_one_megabyte_result_whole() {
     assert_eq!(status(&output), 0, "{}", text(&output.stderr));
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let steps = doc["steps"].as_array().unwrap();
-    // The subagent sits under the call that started it, with its own steps.
+    // The call that started the subagent refers to its trajectory, embedded with its own steps.
     let task_step = steps
         .iter()
         .find(|s| s["tool_calls"][0]["function_name"] == "task")
         .expect("the task call step");
-    let nested =
-        &task_step["observation"]["results"][0]["subagent_trajectory_ref"][0]["trajectory"];
-    assert_eq!(nested["schema_version"], "ATIF-v1.6", "{task_step}");
+    let id = task_step["observation"]["results"][0]["subagent_trajectory_ref"][0]["trajectory_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a trajectory_id reference: {task_step}"));
+    let nested = doc["subagent_trajectories"]
+        .as_array()
+        .expect("subagent_trajectories")
+        .iter()
+        .find(|t| t["trajectory_id"] == id)
+        .expect("the referenced trajectory is embedded");
+    assert_eq!(nested["schema_version"], "ATIF-v1.7", "{nested}");
     let child_steps = nested["steps"].as_array().unwrap();
     assert_eq!(child_steps[0]["source"], "user");
     assert!(child_steps[0]["message"]
@@ -782,4 +908,55 @@ fn serve_mcp_answers_one_request() {
     assert_eq!(reply["id"], 1);
     assert_eq!(reply["result"]["content"][0]["text"], "mcp answer");
     assert_eq!(stub.requests().len(), 1);
+}
+
+#[test]
+fn the_settings_record_never_shows_credentials_of_the_base_url() {
+    let dir = Scratch::new("settings-url");
+    let output = ish(&dir.0)
+        .args([
+            "code",
+            "settings",
+            "--format",
+            "json",
+            "--workspace",
+            &dir.path("ws").to_string_lossy(),
+            "--model",
+            "stub-model",
+            "--base-url",
+            "https://user:hunter2@models.example.invalid/v1?api-key=topsecret#frag",
+            "--api-key-env",
+            "STUB_KEY",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let record = text(&output.stdout);
+    for secret in ["hunter2", "topsecret", "user:", "frag"] {
+        assert!(!record.contains(secret), "{secret} in {record}");
+    }
+    assert!(
+        record.contains("https://models.example.invalid/v1"),
+        "{record}"
+    );
+}
+
+#[test]
+fn a_closed_stdout_does_not_crash_a_finished_run() {
+    let stub = Stub::start(vec![Reply::Text("all done".into())]);
+    let dir = Scratch::new("closed-stdout");
+    let mut args = base_args(&stub, &dir);
+    args.extend([
+        "--log-dir".into(),
+        dir.path("logs").to_string_lossy().into_owned(),
+    ]);
+    let mut child = ish(&dir.0).args(args).spawn().unwrap();
+    // The reader goes away before the answer is printed (`ish code run ... | head -0`).
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let result: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path("logs/result.json")).unwrap())
+            .unwrap();
+    assert_eq!(result["exit_status"], 0);
 }

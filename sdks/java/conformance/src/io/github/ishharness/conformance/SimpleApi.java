@@ -263,7 +263,16 @@ final class SimpleApi {
    * a host model function (the mock answers a streamed request with other content). */
   static JsonNode baseRun(JsonNode testCase, JsonNode modelConfig) {
     writeSkills(testCase);
-    AgentRunResponse response = agentOf(testCase, modelConfig, new AtomicInteger(), new ArrayList<>(), null).run(promptOf(testCase));
+    List<Context> held = new ArrayList<>();
+    AgentRunResponse response;
+    try {
+      response = agentOf(testCase, modelConfig, new AtomicInteger(), held, null).run(promptOf(testCase));
+    } finally {
+      // The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+      for (Context context : held) {
+        context.close();
+      }
+    }
     STREAMED.put("base_response", response);
     return Host.toJson(response);
   }
@@ -600,6 +609,36 @@ final class SimpleApi {
     }
   }
 
+  /** The codes of a store's warnings. */
+  private static ArrayNode warningCodes(List<Warning> warnings) {
+    ArrayNode codes = Host.MAPPER.createArrayNode();
+    if (warnings != null) {
+      warnings.forEach(warning -> codes.add(warning.getCode()));
+    }
+    return codes;
+  }
+
+  /** `store_warnings`: the codes warnings() answers on each class that opens a store file, for a file ish made private and
+   * for one it could not (a link, whose target ish leaves as it is). */
+  private static JsonNode storeWarnings(JsonNode testCase) {
+    String folder = storage(testCase);
+    ObjectNode out = obj();
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "private.db").toString()))) {
+      out.set("persistence_private", warningCodes(store.warnings()));
+    }
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "persistence.db").toString()))) {
+      out.set("persistence", warningCodes(store.warnings()));
+    }
+    try (Mailbox mailbox = new Mailbox(new MailboxOptions().withPath(Path.of(folder, "mailbox.db").toString()))) {
+      out.set("mailbox", warningCodes(mailbox.warnings()));
+    }
+    try (ControlPlaneServer server = new ControlPlaneServer(new ControlPlaneServerOptions().withPort(0L).withWorkspace(folder)
+        .withDatabasePath("control.sqlite3").withAdminApiKey("conformance-admin-key-0123456789abcdef"))) {
+      out.set("control_plane", warningCodes(server.warnings()));
+    }
+    return out;
+  }
+
   private static JsonNode mailboxPath(JsonNode testCase) {
     Path directory = Path.of(storage(testCase));
     try {
@@ -895,6 +934,11 @@ final class SimpleApi {
       Map.entry("agent_run_host_overrides", Coverage020::agentRunHostOverrides),
       Map.entry("fleet_registered_order", Coverage020::fleetRegisteredOrder),
       Map.entry("fleet_drains_to_completed", Coverage020::fleetDrain),
+      Map.entry("host_subagent_usage", Coverage021::hostSubagentUsage),
+      Map.entry("fleet_job_usage", Coverage021::fleetJobUsage),
+      Map.entry("stream_attempts", Coverage021::streamAttempts),
+      Map.entry("chunk_refused", Coverage021::chunkRefused),
+      Map.entry("pinned_close", Coverage021::pinnedClose),
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),
@@ -903,6 +947,7 @@ final class SimpleApi {
       Map.entry("facade_required_positional", SimpleApi::facadeRequiredPositional),
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),
+      Map.entry("store_warnings", SimpleApi::storeWarnings),
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),

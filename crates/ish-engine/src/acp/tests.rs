@@ -3,12 +3,13 @@
 
 use super::pump::answer_from_client;
 use super::test_support::*;
-use crate::session::tests::{call, response, text, FixedTool, WaitTool};
+use super::{serve_acp, AcpServerConfig};
+use crate::session::tests::{call, host_with, response, text, FixedTool, WaitTool};
 use crate::session::{ProcessJobs, SessionHost, SessionHostConfig, SessionStore};
 use crate::types::ModelResponse;
 use ish_data_plane::acp::mapping::{self, Mapper, Outbound};
 use ish_data_plane::events::{
-    ContentPart, JobInfo, McpServerSpec, NameValue, StopReason, UiErrorCode,
+    kind, ContentPart, JobInfo, McpServerSpec, NameValue, StopReason, UiError, UiErrorCode,
 };
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
@@ -18,6 +19,11 @@ use std::time::Duration;
 
 fn no_caps() -> Value {
     json!({})
+}
+
+/// An absolute path on every platform (`cwd` of `session/new` and `session/load`).
+fn tmp() -> String {
+    std::env::temp_dir().to_string_lossy().into_owned()
 }
 
 fn all_caps() -> Value {
@@ -244,7 +250,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
     s.client.initialize(no_caps()).await;
     let result = s
         .client
-        .request("session/new", json!({"cwd": "/tmp", "mcpServers": []}))
+        .request("session/new", json!({"cwd": tmp(), "mcpServers": []}))
         .await
         .unwrap();
     let id = result["sessionId"].as_str().unwrap().to_string();
@@ -282,16 +288,26 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-fn stdio_stub(name: &str, prefix: &str, pid_file: &std::path::Path) -> McpServerSpec {
+fn stdio_stub(
+    python: &[String],
+    name: &str,
+    prefix: &str,
+    pid_file: &std::path::Path,
+) -> McpServerSpec {
     McpServerSpec {
+        timeout: None,
         name: name.into(),
         transport: "stdio".into(),
-        command: Some("python3".into()),
-        args: vec![
-            STUB.into(),
-            prefix.into(),
-            pid_file.to_str().unwrap().into(),
-        ],
+        command: Some(python[0].clone()),
+        args: python[1..]
+            .iter()
+            .cloned()
+            .chain([
+                STUB.into(),
+                prefix.into(),
+                pid_file.to_str().unwrap().into(),
+            ])
+            .collect(),
         env: vec![],
         url: None,
         headers: vec![],
@@ -402,6 +418,11 @@ fn process_alive(pid: i32) -> bool {
 
 #[tokio::test]
 async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session",
+    ) else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let s = setup(
@@ -417,8 +438,9 @@ async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_t
     );
     s.client.initialize(no_caps()).await;
     let servers = mapping::mcp_servers_to_acp(&[
-        stdio_stub("stubfs", "stub", &pid_file),
+        stdio_stub(&python, "stubfs", "stub", &pid_file),
         McpServerSpec {
+            timeout: None,
             name: "broken".into(),
             transport: "stdio".into(),
             command: Some("/nonexistent/ish-mcp-stub".into()),
@@ -497,6 +519,7 @@ async fn mcp_servers_from_the_client_http_tools_are_scoped_to_their_session() {
     let with = s
         .client
         .new_session(mapping::mcp_servers_to_acp(&[McpServerSpec {
+            timeout: None,
             name: "web".into(),
             transport: "http".into(),
             command: None,
@@ -873,7 +896,7 @@ async fn a_dismissed_permission_request_cancels_the_turn() {
 }
 
 #[tokio::test]
-async fn an_unknown_permission_option_is_logged_and_the_request_stays_pending() {
+async fn an_unknown_permission_option_rejects_the_call() {
     let bash = FixedTool::new("bash", false, "ran");
     let model = crate::session::tests::ScriptModel::new(vec![
         response(None, vec![call("c1", "bash", json!({"command": "x"}))]),
@@ -897,28 +920,20 @@ async fn an_unknown_permission_option_is_logged_and_the_request_stays_pending() 
             break event.payload_str("request_id").unwrap().to_string();
         }
     };
-    // a client answer naming an option ish never offered: rejected, still pending
+    // an answer naming an option ish never offered: over the protocol the client cannot answer
+    // that request again, so the call is rejected
     answer_from_client(
         &session,
         &request_id,
         Ok(json!({"outcome": {"outcome": "selected", "optionId": "maybe"}})),
     );
-    assert_eq!(session.pending_permissions(), vec![request_id.clone()]);
-    assert_eq!(
-        session
-            .answer_permission(&request_id, "maybe")
-            .unwrap_err()
-            .code,
-        UiErrorCode::UnknownPermissionOption
-    );
-    answer_from_client(
-        &session,
-        &request_id,
-        Ok(json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}})),
-    );
-    let end = turn.finish().await.unwrap();
+    assert!(session.pending_permissions().is_empty());
+    let end = tokio::time::timeout(WAIT, turn.finish())
+        .await
+        .expect("the turn goes on without another answer")
+        .unwrap();
     assert_eq!(end.payload["stop_reason"], "end_turn");
-    assert_eq!(bash_calls(&bash), 1);
+    assert_eq!(bash_calls(&bash), 0);
 }
 
 // ----- mode, config -----
@@ -1021,6 +1036,7 @@ async fn events_between_turns_arrive_as_ish_session_events() {
             state: String::new(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     s.client
@@ -1031,7 +1047,7 @@ async fn events_between_turns_arrive_as_ish_session_events() {
                 .any(|e| e["kind"] == "background_job_started")
         })
         .await;
-    session.end_job("j1").unwrap();
+    session.end_job("j1").await.unwrap();
     s.client
         .wait_until("background_job_ended", |_| {
             s.client
@@ -1105,7 +1121,7 @@ async fn session_load_replays_the_history_view_and_never_asks_for_permission() {
     let loaded = second
         .request(
             "session/load",
-            json!({"sessionId": id, "cwd": "/tmp", "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -1214,7 +1230,7 @@ async fn session_load_of_a_session_stored_mid_turn_shows_it_interrupted() {
     client
         .request(
             "session/load",
-            json!({"sessionId": id, "cwd": "/tmp", "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -1394,9 +1410,34 @@ async fn a_failing_model_is_a_model_failure_error_and_the_session_survives() {
     client.finish().await;
 }
 
+/// A real provider client without a key: the turn fails before any request, and the error names the
+/// variables that would have supplied it.
+#[tokio::test]
+async fn a_turn_without_an_api_key_is_an_auth_required_error() {
+    let provider = crate::models::ProviderModel::new(
+        "openai_chat".into(),
+        "m".into(),
+        crate::models::config::default_base_url("openai_chat").into(),
+        String::new(),
+        None,
+    );
+    let (client, _host) = serve_model(Arc::new(provider));
+    client.initialize(no_caps()).await;
+    let id = client.new_session(json!([])).await;
+    let error = client.prompt(&id, "x").await.unwrap_err();
+    assert_eq!(error_code(&error), (-32000, "auth_required".to_string()));
+    assert_eq!(
+        error["data"]["details"]["variables"],
+        json!(["OPENAI_API_KEY", "AZURE_AI_KEY"])
+    );
+    client.finish().await;
+}
+
 #[tokio::test]
 async fn a_context_overflow_is_a_context_overflow_error() {
-    let (client, _host) = serve_model(Arc::new(FailingModel("the context window was exceeded")));
+    let (client, _host) = serve_model(Arc::new(FailsWith(
+        crate::models::ModelError::ContextOverflow("too long".into()),
+    )));
     client.initialize(no_caps()).await;
     let id = client.new_session(json!([])).await;
     let error = client.prompt(&id, "x").await.unwrap_err();
@@ -1425,16 +1466,18 @@ async fn unknown_sessions_answer_session_not_found_everywhere() {
         ),
         (
             "session/load",
-            json!({"sessionId": "nope", "cwd": "/tmp", "mcpServers": []}),
+            json!({"sessionId": "nope", "cwd": tmp(), "mcpServers": []}),
         ),
     ];
     for (method, params) in cases {
         let error = s.client.request(method, params).await.unwrap_err();
+        // ACP: resource not found, with the session id the request named
         assert_eq!(
             error_code(&error),
-            (-32602, "session_not_found".to_string()),
+            (-32002, "session_not_found".to_string()),
             "{method}"
         );
+        assert_eq!(error["data"]["sessionId"], "nope", "{method}: {error}");
     }
     s.client.finish().await;
 }
@@ -1483,7 +1526,8 @@ async fn unknown_option_and_invalid_option_value() {
 }
 
 #[tokio::test]
-async fn invalid_request_for_an_empty_prompt_an_unsupported_block_and_a_second_prompt() {
+async fn an_empty_prompt_and_an_unsupported_block_are_invalid_params_and_a_second_prompt_is_refused(
+) {
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let wait: Arc<dyn ToolBackend> = Arc::new(WaitTool {
@@ -1502,7 +1546,7 @@ async fn invalid_request_for_an_empty_prompt_an_unsupported_block_and_a_second_p
         .request("session/prompt", json!({"sessionId": id, "prompt": []}))
         .await
         .unwrap_err();
-    assert_eq!(error_code(&empty), (-32600, "invalid_request".to_string()));
+    assert_eq!(empty["code"], -32602, "{empty}");
     let audio = s
         .client
         .request(
@@ -1511,7 +1555,7 @@ async fn invalid_request_for_an_empty_prompt_an_unsupported_block_and_a_second_p
         )
         .await
         .unwrap_err();
-    assert_eq!(error_code(&audio), (-32600, "invalid_request".to_string()));
+    assert_eq!(audio["code"], -32602, "{audio}");
 
     let entered = started.notified();
     tokio::pin!(entered);
@@ -1579,6 +1623,21 @@ async fn protocol_level_errors_keep_json_rpc_codes() {
         ("initialize", json!({"protocolVersion": "1"})),
         ("session/new", json!({"cwd": 5, "mcpServers": []})),
         ("session/new", json!({"cwd": "/tmp"})),
+        // the folder the session would work in is there (ish does not make it)
+        (
+            "session/new",
+            json!({"cwd": std::env::temp_dir().join("ish-no-such-folder").to_string_lossy(), "mcpServers": []}),
+        ),
+        // ACP: `cwd` is an absolute path
+        (
+            "session/new",
+            json!({"cwd": "some/folder", "mcpServers": []}),
+        ),
+        ("session/new", json!({"cwd": "", "mcpServers": []})),
+        (
+            "session/load",
+            json!({"sessionId": "x", "cwd": "./here", "mcpServers": []}),
+        ),
         (
             "session/prompt",
             json!({"sessionId": "x", "prompt": "hello"}),
@@ -1742,11 +1801,24 @@ async fn terminal_delegation_creates_waits_reads_output_and_releases() {
     s.client.initialize(all_caps()).await;
     let id = s.client.new_session(json!([])).await;
     let backend = s.host.session(&id).unwrap().client_backend().unwrap();
-    let (output, code) = backend
-        .run_command(&id, "echo hi", Some("/work"), None)
+    let shown = parking_lot::Mutex::new(Vec::new());
+    let outcome = backend
+        .run_command(&id, "/bin/bash", "echo hi", Some("/work"), 300.0, &|t| {
+            shown.lock().push(t.to_string())
+        })
         .await
         .unwrap();
-    assert_eq!((output.as_str(), code), ("hi\n", Some(3)));
+    assert_eq!(
+        (
+            outcome.output.as_str(),
+            outcome.exit_code,
+            outcome.timed_out_after
+        ),
+        ("hi\n", Some(3), None)
+    );
+    assert_eq!(*shown.lock(), ["t1"]);
+    // the release is sent, not waited for
+    wait_for_methods(&s.client, &recorded, &["terminal/release"]).await;
     let calls = recorded.lock().clone();
     let methods: Vec<&str> = calls.iter().map(|(m, _)| m.as_str()).collect();
     assert_eq!(
@@ -1760,7 +1832,8 @@ async fn terminal_delegation_creates_waits_reads_output_and_releases() {
     );
     assert_eq!(
         calls[0].1,
-        json!({"sessionId": id, "command": "sh", "args": ["-c", "echo hi"], "cwd": "/work"})
+        json!({"sessionId": id, "command": "/bin/bash", "args": ["-c", "echo hi"], "cwd": "/work",
+               "outputByteLimit": super::client::OUTPUT_BYTE_LIMIT})
     );
     for (_, params) in &calls[1..] {
         assert_eq!(params, &json!({"sessionId": id, "terminalId": "t1"}));
@@ -1785,15 +1858,14 @@ async fn terminal_timeout_kills_the_command_and_still_releases() {
     s.client.initialize(all_caps()).await;
     let id = s.client.new_session(json!([])).await;
     let backend = s.host.session(&id).unwrap().client_backend().unwrap();
-    let (output, code) = backend
-        .run_command(&id, "sleep 100", None, Some(100))
+    let outcome = backend
+        .run_command(&id, "/bin/bash", "sleep 100", None, 0.1, &|_| {})
         .await
         .unwrap();
-    assert_eq!(code, None);
-    assert!(
-        output.starts_with("partial") && output.contains("stopped"),
-        "{output}"
-    );
+    assert_eq!(outcome.exit_code, None);
+    assert_eq!(outcome.timed_out_after, Some(0.1));
+    assert_eq!(outcome.output, "partial");
+    wait_for_methods(&s.client, &recorded, &["terminal/release"]).await;
     let methods: Vec<String> = recorded.lock().iter().map(|(m, _)| m.clone()).collect();
     assert_eq!(
         methods,
@@ -1905,7 +1977,7 @@ async fn end_to_end_new_prompt_with_tool_permission_cancel_and_load() {
     let loaded = second_client
         .request(
             "session/load",
-            json!({"sessionId": id, "cwd": "/tmp", "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -1927,5 +1999,2500 @@ async fn end_to_end_new_prompt_with_tool_permission_cancel_and_load() {
         .params_of("session/request_permission")
         .is_empty());
     second_client.finish().await;
+    s.client.finish().await;
+}
+
+// ----- the transport -----
+
+/// A writer whose every write fails, like stdout whose reader went away.
+struct BrokenWriter;
+
+impl tokio::io::AsyncWrite for BrokenWriter {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        _: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn the_server_ends_when_its_output_breaks_while_its_input_stays_open() {
+    use tokio::io::AsyncWriteExt;
+    let s = setup(vec![], vec![], defaults());
+    let config = super::AcpServerConfig::new(s.host.clone());
+    let (mut client, server_input) = tokio::io::duplex(64 * 1024);
+    client
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}\n",
+        )
+        .await
+        .unwrap();
+    // `client` stays open: the input never ends
+    let served = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::serve_acp(server_input, BrokenWriter, config),
+    )
+    .await
+    .expect("serve_acp returned once its output broke");
+    assert!(served.is_err(), "the broken output is the error");
+    drop(client);
+    s.client.finish().await;
+}
+
+// ----- delegation follows the tool's own rules; terminals; paths; subagents; images -----
+
+/// A folder of its own under the temp folder (a workspace `ws` in it), removed at the end.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "ish-acp-{name}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(path.join("ws")).unwrap();
+        Self(path)
+    }
+
+    /// The workspace, as the sandbox resolves it (symlinks such as macOS's `/var` followed).
+    fn ws(&self) -> std::path::PathBuf {
+        ish_data_plane::paths::canonicalize(self.0.join("ws")).unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// ish's own coding tools over `dir`'s workspace, their stored outputs in `dir/out`.
+fn coding_tools(dir: &Scratch, default_timeout: Option<f64>) -> Vec<Arc<dyn ToolBackend>> {
+    let sandbox = ish_caps::LocalSandbox::new(&dir.ws().to_string_lossy())
+        .with_output_dir(dir.0.join("out"))
+        .with_command_defaults(ish_caps::SandboxCommandDefaults {
+            default_timeout,
+            ..Default::default()
+        });
+    sandbox
+        .coding_tools(&ish_caps::ToolSelection::default())
+        .tools
+}
+
+/// Make `link` lead to the folder `target`: a symbolic link, or on Windows a junction (which,
+/// unlike a symbolic link there, any user may create).
+fn link_to_folder(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J failed: {made:?}");
+    }
+}
+
+async fn new_session_in(client: &MockClient, cwd: &std::path::Path) -> String {
+    let result = client
+        .request(
+            "session/new",
+            json!({"cwd": cwd.to_string_lossy(), "mcpServers": []}),
+        )
+        .await
+        .expect("session/new");
+    result["sessionId"].as_str().unwrap().to_string()
+}
+
+/// The `rawOutput` of the last update of tool call `id`.
+fn raw_output(client: &MockClient, session: &str, id: &str) -> String {
+    client
+        .updates(session)
+        .iter()
+        .rfind(|u| u["toolCallId"] == id && u.get("rawOutput").is_some())
+        .and_then(|u| u["rawOutput"].as_str().map(str::to_string))
+        .unwrap_or_else(|| panic!("no result for {id}"))
+}
+
+fn recorded_methods(recorded: &Recorded) -> Vec<String> {
+    recorded.lock().iter().map(|(m, _)| m.clone()).collect()
+}
+
+#[tokio::test]
+async fn delegated_file_calls_reach_the_client_only_for_paths_the_tools_accept() {
+    let dir = Scratch::new("fs-rule");
+    let ws = dir.ws();
+    std::fs::create_dir_all(dir.0.join("outside")).unwrap();
+    std::fs::write(dir.0.join("outside").join("secret.txt"), "TOP-SECRET-TEXT").unwrap();
+    let outside = ish_data_plane::paths::canonicalize(dir.0.join("outside")).unwrap();
+    std::fs::create_dir_all(dir.0.join("out")).unwrap();
+    let stored = dir.0.join("out").join("bash-1.out");
+    std::fs::write(&stored, "stored output").unwrap();
+    // a link in the workspace that leads out of it
+    link_to_folder(&dir.0.join("outside"), &ws.join("link"));
+    let secret = outside.join("secret.txt").to_string_lossy().into_owned();
+    let mut refused = vec![
+        ("up", "read", json!({"path": "../outside/secret.txt"})),
+        ("abs", "read", json!({"path": secret})),
+        (
+            "w-out",
+            "write",
+            json!({"path": outside.join("new.txt").to_string_lossy(), "content": "x"}),
+        ),
+        (
+            "e-out",
+            "edit",
+            json!({"path": secret, "old_string": "TOP", "new_string": "BOTTOM"}),
+        ),
+    ];
+    refused.push(("link", "read", json!({"path": "link/secret.txt"})));
+    refused.push((
+        "w-link",
+        "write",
+        json!({"path": "link/new.txt", "content": "x"}),
+    ));
+    let mut script = vec![response(
+        None,
+        vec![call("in", "read", json!({"path": "inside.txt"}))],
+    )];
+    script.extend(
+        refused
+            .iter()
+            .map(|(id, tool, arguments)| response(None, vec![call(id, tool, arguments.clone())])),
+    );
+    script.extend([
+        response(
+            None,
+            vec![call(
+                "w-in",
+                "write",
+                json!({"path": "made.txt", "content": "m"}),
+            )],
+        ),
+        // a stored full output lies in ish's own folder: the local tool reads it
+        response(
+            None,
+            vec![call(
+                "stored",
+                "read",
+                json!({"path": stored.to_string_lossy()}),
+            )],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let tools = coding_tools(&dir, None);
+    let options = Options {
+        max_turns: script.len(),
+        ..defaults()
+    };
+    let s = setup(script, tools.clone(), options);
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        |method, _| match method {
+            "fs/read_text_file" => Reply::Result(json!({"content": "from the editor"})),
+            "fs/write_text_file" => Reply::Result(json!({})),
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client
+        .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+        .await;
+    let id = new_session_in(&s.client, &ws).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    let paths: Vec<(String, String)> = recorded
+        .lock()
+        .iter()
+        .map(|(m, p)| (m.clone(), p["path"].as_str().unwrap_or("").to_string()))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            (
+                "fs/read_text_file".to_string(),
+                ws.join("inside.txt").to_string_lossy().into_owned()
+            ),
+            (
+                "fs/write_text_file".to_string(),
+                ws.join("made.txt").to_string_lossy().into_owned()
+            ),
+        ]
+    );
+    assert!(raw_output(&s.client, &id, "in").contains("from the editor"));
+    // each refusal is the local tool's own, word for word, and nothing of the file is shown
+    for (call_id, tool, arguments) in &refused {
+        let result = raw_output(&s.client, &id, call_id);
+        let local = tools
+            .iter()
+            .find(|candidate| candidate.name() == *tool)
+            .unwrap()
+            .call(arguments.clone())
+            .await
+            .expect_err("the local tool refuses the path");
+        // (the loop puts its "Error executing tool" in front of a tool's error)
+        assert_eq!(
+            result,
+            format!("Error executing tool '{tool}': {local}"),
+            "{call_id}"
+        );
+        assert!(result.contains("Access denied"), "{call_id}: {result}");
+        assert!(!result.contains("TOP-SECRET-TEXT"), "{call_id}: {result}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
+        "TOP-SECRET-TEXT"
+    );
+    assert!(!outside.join("new.txt").exists());
+    // nothing sent to the client holds the refused file's content
+    assert!(s
+        .client
+        .sent_by_agent()
+        .iter()
+        .all(|m| !m.to_string().contains("TOP-SECRET-TEXT")));
+    assert!(raw_output(&s.client, &id, "stored").contains("stored output"));
+    s.client.finish().await;
+}
+
+/// A client terminal whose command never exits: create, then a wait that is never answered.
+fn hanging_terminal(recorded: Recorded) -> impl FnMut(&str, &Value) -> Reply + Send + 'static {
+    recording_handler(recorded, |method, _| match method {
+        "terminal/create" => Reply::Result(json!({"terminalId": "t1"})),
+        "terminal/wait_for_exit" => Reply::Never,
+        "terminal/kill" | "terminal/release" => Reply::Result(json!({})),
+        "terminal/output" => Reply::Result(json!({"output": "", "truncated": false})),
+        other => Reply::Error(-32601, other.to_string()),
+    })
+}
+
+async fn wait_for_methods(client: &MockClient, recorded: &Recorded, wanted: &[&str]) {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let methods = recorded_methods(recorded);
+        if wanted.iter().all(|w| methods.iter().any(|m| m == w)) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {wanted:?}; the client got {methods:?}; the agent sent {:#?}",
+            client.sent_by_agent()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_or_closed_delegated_command_is_killed_and_its_terminal_released() {
+    let dir = Scratch::new("cancel-terminal");
+    let ws = dir.ws();
+    for stop in ["session/cancel", "session/close"] {
+        let s = setup(
+            vec![response(
+                None,
+                vec![call(
+                    "b1",
+                    "bash",
+                    json!({"command": "npm test -- --watch"}),
+                )],
+            )],
+            vec![crate::session::tests::FixedTool::new(
+                "bash", false, "LOCAL",
+            )],
+            defaults(),
+        );
+        let recorded: Recorded = Default::default();
+        s.client.set_handler(hanging_terminal(recorded.clone()));
+        s.client.initialize(json!({"terminal": true})).await;
+        let id = new_session_in(&s.client, &ws).await;
+        let turn = s.client.start_prompt(&id, "watch");
+        wait_for_methods(&s.client, &recorded, &["terminal/wait_for_exit"]).await;
+        // the command runs with the local `bash` tool's shell, and the call shows its terminal
+        let create = recorded.lock()[0].1.clone();
+        assert_eq!(
+            create["command"],
+            ish_caps::shell::resolve_shell().to_string_lossy().as_ref()
+        );
+        assert_eq!(create["args"], json!(["-c", "npm test -- --watch"]));
+        assert_eq!(create["cwd"], ws.to_string_lossy().as_ref());
+        let terminal = json!([{"type": "terminal", "terminalId": "t1"}]);
+        s.client
+            .wait_until("the call shows its terminal", |sent| {
+                sent.iter().any(|m| {
+                    m["params"]["update"]["toolCallId"] == "b1"
+                        && m["params"]["update"]["content"] == terminal
+                })
+            })
+            .await;
+        if stop == "session/cancel" {
+            s.client.notify(stop, json!({"sessionId": id}));
+        } else {
+            s.client
+                .request(stop, json!({"sessionId": id}))
+                .await
+                .unwrap();
+        }
+        let answer = turn.wait().await.unwrap();
+        assert_eq!(answer["stopReason"], "cancelled", "{stop}");
+        wait_for_methods(&s.client, &recorded, &["terminal/kill", "terminal/release"]).await;
+        let methods = recorded_methods(&recorded);
+        let kill = methods.iter().position(|m| m == "terminal/kill").unwrap();
+        let release = methods
+            .iter()
+            .position(|m| m == "terminal/release")
+            .unwrap();
+        assert!(kill < release, "{methods:?}");
+        for (_, params) in &recorded.lock()[1..] {
+            assert_eq!(params, &json!({"sessionId": id, "terminalId": "t1"}));
+        }
+        // the call's end no longer names the terminal, which is being released: it says in
+        // text how the call ended
+        let end = s
+            .client
+            .updates(&id)
+            .into_iter()
+            .rfind(|u| u["toolCallId"] == "b1")
+            .unwrap();
+        let content = end["content"].as_array().unwrap();
+        assert!(content.iter().all(|c| c["type"] != "terminal"), "{end}");
+        assert_eq!(
+            content[0]["content"]["text"],
+            "the call was cancelled before it finished"
+        );
+        s.client.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn a_delegated_command_has_the_local_tools_default_timeout_and_output_cap() {
+    let dir = Scratch::new("limits");
+    let ws = dir.ws();
+    let long: String = (0..2_000).map(|i| format!("line {i:05}\n")).collect();
+    let script = vec![
+        response(
+            None,
+            vec![call("long", "bash", json!({"command": "print"}))],
+        ),
+        response(None, vec![call("hang", "bash", json!({"command": "hang"}))]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, Some(0.3)), defaults());
+    let recorded: Recorded = Default::default();
+    let output = long.clone();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        move |method, params| match method {
+            "terminal/create" => {
+                let id = if params["args"][1] == "print" {
+                    "t-long"
+                } else {
+                    "t-hang"
+                };
+                Reply::Result(json!({"terminalId": id}))
+            }
+            "terminal/wait_for_exit" if params["terminalId"] == "t-long" => {
+                Reply::Result(json!({"exitCode": 0}))
+            }
+            "terminal/wait_for_exit" => Reply::Never,
+            "terminal/output" if params["terminalId"] == "t-long" => {
+                Reply::Result(json!({"output": output, "truncated": false}))
+            }
+            "terminal/output" => Reply::Result(json!({"output": "so far", "truncated": false})),
+            "terminal/kill" | "terminal/release" => Reply::Result(json!({})),
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = new_session_in(&s.client, &ws).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    let creates: Vec<Value> = recorded
+        .lock()
+        .iter()
+        .filter(|(m, _)| m == "terminal/create")
+        .map(|(_, p)| p.clone())
+        .collect();
+    assert_eq!(creates.len(), 2);
+    for create in &creates {
+        assert_eq!(create["outputByteLimit"], super::client::OUTPUT_BYTE_LIMIT);
+        assert_eq!(create["cwd"], ws.to_string_lossy().as_ref());
+    }
+    // over 12,000 characters: the head and tail, and the whole output stored where the local tool keeps it
+    let capped = raw_output(&s.client, &id, "long");
+    assert!(capped.chars().count() < long.chars().count(), "{capped}");
+    assert!(capped.starts_with("line 00000"), "{capped}");
+    assert!(capped.contains("line 01999"), "{capped}");
+    let path = capped
+        .split("full output: ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no stored output in {capped}"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), long);
+    // no timeout asked for: the sandbox's default stops it, and the terminal is still released
+    let stopped = raw_output(&s.client, &id, "hang");
+    assert!(stopped.starts_with("so far"), "{stopped}");
+    assert!(stopped.contains("timed out after 0.3 s"), "{stopped}");
+    let methods = recorded_methods(&recorded);
+    assert_eq!(
+        methods.iter().filter(|m| *m == "terminal/kill").count(),
+        1,
+        "{methods:?}"
+    );
+    assert_eq!(
+        methods.iter().filter(|m| *m == "terminal/release").count(),
+        2,
+        "{methods:?}"
+    );
+    s.client.finish().await;
+}
+
+#[tokio::test]
+async fn a_command_the_client_cannot_start_runs_with_the_local_tool() {
+    let dir = Scratch::new("no-terminal");
+    let ws = dir.ws();
+    let script = vec![
+        response(
+            None,
+            vec![call(
+                "c1",
+                "bash",
+                json!({"command": "echo local-ran > made.txt && echo printed"}),
+            )],
+        ),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        |method, _| match method {
+            "terminal/create" => Reply::Error(-32603, "spawn failed: no such program".into()),
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = new_session_in(&s.client, &ws).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    // the client was asked once, with the shell the local tool uses, and for nothing else
+    let calls = recorded.lock().clone();
+    assert_eq!(recorded_methods(&recorded), ["terminal/create"]);
+    let shell = ish_caps::shell::resolve_shell();
+    assert_eq!(calls[0].1["command"], shell.to_string_lossy().as_ref());
+    assert!(std::path::Path::new(calls[0].1["command"].as_str().unwrap()).is_absolute());
+    // the command ran here, once, and the call ends as a local call does
+    assert_eq!(
+        std::fs::read_to_string(ws.join("made.txt")).unwrap().trim(),
+        "local-ran"
+    );
+    assert!(raw_output(&s.client, &id, "c1").contains("printed"));
+    let end = s
+        .client
+        .updates(&id)
+        .into_iter()
+        .rfind(|u| u["toolCallId"] == "c1")
+        .unwrap();
+    assert_eq!(end["status"], "completed", "{end}");
+    assert!(
+        s.client
+            .updates(&id)
+            .iter()
+            .all(|u| !u.to_string().contains("\"terminal\"")),
+        "no terminal is shown for a command that ran locally"
+    );
+    // and the session says why it did not run in the client's terminal
+    let warnings: Vec<Value> = s
+        .host
+        .stored_events(&id, 0)
+        .unwrap()
+        .into_iter()
+        .filter(|event| event.kind == "warning")
+        .map(|event| event.payload)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0]["code"], "client_terminal_not_started");
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("spawn failed: no such program"),
+        "{warnings:?}"
+    );
+    s.client.finish().await;
+}
+
+#[tokio::test]
+async fn tool_call_locations_and_diff_paths_are_absolute() {
+    let dir = Scratch::new("paths");
+    let ws = dir.ws();
+    std::fs::create_dir_all(ws.join("src")).unwrap();
+    std::fs::write(ws.join("src").join("f.txt"), "before").unwrap();
+    let s = setup(
+        vec![
+            response(
+                None,
+                vec![call(
+                    "e",
+                    "edit",
+                    json!({"path": "src/./sub/../f.txt", "old_string": "before", "new_string": "after"}),
+                )],
+            ),
+            response(Some("done"), vec![]),
+        ],
+        coding_tools(&dir, None),
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = new_session_in(&s.client, &ws).await;
+    s.client.prompt(&id, "edit").await.unwrap();
+    let expected = ws.join("src").join("f.txt").to_string_lossy().into_owned();
+    let updates = s.client.updates(&id);
+    let start = updates
+        .iter()
+        .find(|u| u["sessionUpdate"] == "tool_call" && u["toolCallId"] == "e")
+        .unwrap();
+    assert_eq!(start["locations"][0]["path"], expected.as_str(), "{start}");
+    let end = updates.iter().rfind(|u| u["toolCallId"] == "e").unwrap();
+    assert_eq!(end["locations"][0]["path"], expected.as_str(), "{end}");
+    let diff = end["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "diff")
+        .unwrap_or_else(|| panic!("no diff in {end}"));
+    assert_eq!(diff["path"], expected.as_str());
+    assert_eq!(diff["newText"], "after");
+    s.client.finish().await;
+}
+
+/// A tool that forwards a subagent's thought and text into the session under its own call, as a
+/// child run does, giving way between chunks so two of them interleave.
+struct ChildTool;
+
+#[async_trait::async_trait]
+impl ToolBackend for ChildTool {
+    fn name(&self) -> &str {
+        "task"
+    }
+    fn description(&self) -> &str {
+        "runs a subagent"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        let call_id = crate::subagents::CURRENT_CALL
+            .try_with(|scope| scope.call_id.clone())
+            .map_err(|_| "no call id".to_string())?;
+        for (kind, text) in [
+            ("thought", format!("child {call_id} thinks")),
+            ("token", format!("child {call_id} says ")),
+            ("token", "hi".to_string()),
+        ] {
+            crate::session::forward_child_event(
+                &call_id,
+                crate::types::StreamEvent {
+                    event_type: kind.into(),
+                    data: json!(text),
+                    ..Default::default()
+                },
+            );
+            tokio::task::yield_now().await;
+        }
+        Ok(format!("the answer of {call_id}"))
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn a_subagents_text_is_content_of_its_tool_call_and_never_the_agents_own_message() {
+    let s = setup(
+        vec![
+            response(
+                None,
+                vec![
+                    call("sub-1", "task", json!({})),
+                    call("sub-2", "task", json!({})),
+                ],
+            ),
+            response(Some("parent reply"), vec![]),
+        ],
+        vec![Arc::new(ChildTool)],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    s.client.prompt(&id, "delegate").await.unwrap();
+    let texts = |update: &Value| -> Vec<String> {
+        update["content"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no content in {update}"))
+            .iter()
+            .map(|item| item["content"]["text"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    let check = |updates: &[Value]| {
+        let chunks: Vec<&Value> = updates
+            .iter()
+            .filter(|u| {
+                matches!(
+                    u["sessionUpdate"].as_str(),
+                    Some("agent_message_chunk" | "agent_thought_chunk")
+                )
+            })
+            .collect();
+        assert!(
+            chunks.iter().all(|c| !c["content"]["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("child")),
+            "{chunks:#?}"
+        );
+        assert_eq!(message_text(updates), "parent reply");
+        for call_id in ["sub-1", "sub-2"] {
+            // while it runs, the call shows what its own subagent thought and said so far ...
+            let running: Vec<&Value> = updates
+                .iter()
+                .filter(|u| {
+                    u["sessionUpdate"] == "tool_call_update"
+                        && u["toolCallId"] == call_id
+                        && u.get("status").is_none()
+                })
+                .collect();
+            assert_eq!(running.len(), 3, "{call_id}: {running:#?}");
+            assert_eq!(
+                texts(running[2]),
+                [
+                    format!("child {call_id} thinks"),
+                    format!("child {call_id} says hi")
+                ]
+            );
+            for update in &running {
+                assert_eq!(
+                    update["_meta"]["ish"]["event"]["parent_tool_call_id"], call_id,
+                    "{update}"
+                );
+            }
+            // ... and its end shows the result
+            let end = updates
+                .iter()
+                .rfind(|u| u["toolCallId"] == call_id)
+                .unwrap();
+            assert_eq!(end["status"], "completed", "{end}");
+            assert_eq!(texts(end), [format!("the answer of {call_id}")]);
+        }
+    };
+    check(&s.client.updates(&id));
+    // a replay shows them the same way
+    let replay = serve(&s.host, HashMap::new());
+    replay.initialize(no_caps()).await;
+    replay
+        .request(
+            "session/load",
+            json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    check(&replay.updates(&id));
+    replay.finish().await;
+    s.client.finish().await;
+}
+
+/// What [`SteppedChild`] does next.
+enum Step {
+    Token,
+    /// A subagent event with no standard ACP form: it waits to ride on the next update.
+    Warning,
+    End,
+}
+
+/// A subagent tool that forwards one event per step the test sends and counts them.
+struct SteppedChild {
+    steps: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Step>>,
+    emitted: tokio::sync::watch::Sender<u64>,
+}
+
+#[async_trait::async_trait]
+impl ToolBackend for SteppedChild {
+    fn name(&self) -> &str {
+        "task"
+    }
+    fn description(&self) -> &str {
+        "runs a subagent"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        let call_id = crate::subagents::CURRENT_CALL
+            .try_with(|scope| scope.call_id.clone())
+            .map_err(|_| "no call id".to_string())?;
+        let mut steps = self.steps.lock().await;
+        let mut count = 0;
+        while let Some(step) = steps.recv().await {
+            let (kind, data) = match step {
+                Step::Token => ("token", json!(format!("t{count} "))),
+                Step::Warning => ("warning", json!({"message": "a note"})),
+                Step::End => break,
+            };
+            crate::session::forward_child_event(
+                &call_id,
+                crate::types::StreamEvent {
+                    event_type: kind.into(),
+                    data,
+                    ..Default::default()
+                },
+            );
+            count += 1;
+            self.emitted.send_replace(count);
+        }
+        Ok("done".into())
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+}
+
+/// Wait until [`SteppedChild`] has forwarded `wanted` events.
+async fn forwarded(count: &mut tokio::sync::watch::Receiver<u64>, wanted: u64) {
+    tokio::time::timeout(WAIT, count.wait_for(|n| *n >= wanted))
+        .await
+        .expect("the tool did not forward its events")
+        .expect("the tool is gone");
+}
+
+/// The sequences of the core events one agent message carries, in the order it carries them.
+fn sequences_in(message: &Value) -> Vec<u64> {
+    let ish = match message["method"].as_str() {
+        Some("session/update") => &message["params"]["update"]["_meta"]["ish"],
+        Some("_ish/session_event") => {
+            return message["params"]["event"]["sequence"]
+                .as_u64()
+                .into_iter()
+                .collect()
+        }
+        _ => &message["result"]["_meta"]["ish"],
+    };
+    let mut out: Vec<u64> = ish["ext"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|event| event["sequence"].as_u64())
+        .collect();
+    out.extend(ish["event"]["sequence"].as_u64());
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_load_during_a_running_turn_replays_then_follows_with_every_event_once_and_in_order() {
+    let (steps, queue) = tokio::sync::mpsc::unbounded_channel();
+    let (emitted, mut count) = tokio::sync::watch::channel(0u64);
+    let s = setup(
+        vec![
+            response(None, vec![call("sub", "task", json!({}))]),
+            response(Some("parent reply"), vec![]),
+        ],
+        vec![Arc::new(SteppedChild {
+            steps: tokio::sync::Mutex::new(queue),
+            emitted,
+        })],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let prompt = s.client.start_prompt(&id, "delegate");
+    // the turn is running: three chunks are on the wire ...
+    for _ in 0..3 {
+        steps.send(Step::Token).ok();
+    }
+    forwarded(&mut count, 3).await;
+    s.client
+        .wait_until("three subagent chunks", |sent| {
+            sent.iter()
+                .filter(|m| m["params"]["update"]["toolCallId"] == "sub")
+                .filter(|m| m["params"]["update"].get("status").is_none())
+                .count()
+                == 3
+        })
+        .await;
+    // ... and one event is in the log with nothing on the wire for it yet
+    steps.send(Step::Warning).ok();
+    forwarded(&mut count, 4).await;
+    // the load, while the subagent keeps talking
+    let load = s.client.start_request(
+        "session/load",
+        json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+    );
+    for _ in 0..40 {
+        steps.send(Step::Token).ok();
+    }
+    let state = load.wait().await.unwrap();
+    assert_eq!(state["modes"]["currentModeId"], "auto");
+    for _ in 0..3 {
+        steps.send(Step::Token).ok();
+    }
+    forwarded(&mut count, 47).await;
+    steps.send(Step::End).ok();
+    let answer = prompt.wait().await.unwrap();
+    assert_eq!(answer["stopReason"], "end_turn");
+
+    // the wire: [live][replay][load response][live ... the prompt's response]. The replay starts
+    // at the log's first event again, somewhere after the load request (events the pump sent
+    // before the server took the request are still on the wire after it).
+    let stored: Vec<u64> = s
+        .host
+        .stored_events(&id, 0)
+        .unwrap()
+        .iter()
+        .map(|event| event.sequence)
+        .collect();
+    let log = s.client.log();
+    let asked = log
+        .iter()
+        .position(|entry| entry.from_client && entry.message["method"] == "session/load")
+        .unwrap();
+    let request = log[asked].message["id"].clone();
+    let answered = log
+        .iter()
+        .position(|entry| !entry.from_client && entry.message["id"] == request)
+        .unwrap();
+    let restart = (asked..answered)
+        .find(|at| {
+            !log[*at].from_client && sequences_in(&log[*at].message).first() == stored.first()
+        })
+        .expect("no replay between the load and its response");
+    let carried = |range: std::ops::Range<usize>| -> Vec<u64> {
+        log[range]
+            .iter()
+            .filter(|entry| !entry.from_client)
+            .flat_map(|entry| sequences_in(&entry.message))
+            .collect()
+    };
+    let (before, replayed, live) = (
+        carried(0..restart),
+        carried(restart..answered),
+        carried(answered..log.len()),
+    );
+    let end = *replayed.last().expect("the load replayed nothing");
+    // the replay is the log up to one event, each event once and in order ...
+    let (head, tail): (Vec<u64>, Vec<u64>) = stored.iter().partition(|sequence| **sequence <= end);
+    assert_eq!(replayed, head, "the replay is not the log up to {end}");
+    // ... it holds everything the client was sent before ...
+    assert!(before.iter().all(|sequence| *sequence <= end), "{before:?}");
+    // ... and the events after it follow the load's response, each once and in order, the turn's
+    // end last, in the prompt's response
+    assert_eq!(live, tail, "after the replay up to {end}");
+    assert_eq!(
+        answer["_meta"]["ish"]["event"]["sequence"].as_u64(),
+        stored.last().copied()
+    );
+    assert!(tail.len() > 3, "the turn went on after the load: {tail:?}");
+    // the call's content goes on from what the replay showed
+    let updates = s.client.updates(&id);
+    let last_running = updates
+        .iter()
+        .rfind(|u| u["toolCallId"] == "sub" && u.get("status").is_none())
+        .unwrap();
+    let said: String = (0..47)
+        .filter(|n| *n != 3)
+        .map(|n| format!("t{n} "))
+        .collect();
+    assert_eq!(last_running["content"][0]["content"]["text"], said.as_str());
+    s.client.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_prompt_sent_as_soon_as_the_last_one_answered_is_accepted() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    for round in 0..200 {
+        let answer = s.client.prompt(&id, "again").await;
+        assert!(answer.is_ok(), "round {round}: {answer:?}");
+    }
+    s.client.finish().await;
+}
+
+#[tokio::test]
+async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
+    use crate::session::InFlightCall;
+    use ish_data_plane::events::ToolKind;
+    let (client, host) = serve_model(Arc::new(FailingModel("unused")));
+    // the test answers the request itself
+    client.set_handler(|_, _| Reply::Never);
+    client.initialize(no_caps()).await;
+    let id = client.new_session(json!([])).await;
+    let session = host.session(&id).unwrap();
+    session.set_mode("ask").unwrap();
+    for call_id in ["c1", "c2"] {
+        session.in_flight.lock().push(InFlightCall {
+            id: call_id.into(),
+            name: "bash".into(),
+            path: None,
+            old_text: None,
+            kind: ToolKind::Execute,
+            locations: vec![],
+            gated: false,
+            rejected: false,
+            terminal_id: None,
+            signal: None,
+            unfinished: false,
+        });
+    }
+    // the second call reaches the gate first
+    let gate = {
+        let session = session.clone();
+        tokio::spawn(
+            crate::subagents::CURRENT_CALL
+                .scope(crate::subagents::CallScope::new("c2"), async move {
+                    session.gate_call("bash", &json!({}), false).await
+                }),
+        )
+    };
+    let deadline = tokio::time::Instant::now() + WAIT;
+    let requested = loop {
+        let events = host.stored_events(&id, 0).unwrap();
+        if let Some(event) = events.iter().find(|e| e.kind == "permission_requested") {
+            break event.payload.clone();
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no permission request"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(requested["tool_call_id"], "c2", "{requested}");
+    session
+        .answer_permission(requested["request_id"].as_str().unwrap(), "reject_once")
+        .unwrap();
+    assert!(gate.await.unwrap().is_err(), "the call was rejected");
+    let rejected: Vec<String> = session
+        .in_flight
+        .lock()
+        .iter()
+        .filter(|call| call.rejected)
+        .map(|call| call.id.clone())
+        .collect();
+    assert_eq!(rejected, ["c2"]);
+    client.finish().await;
+}
+
+#[tokio::test]
+async fn session_close_and_delete_are_advertised_and_answered() {
+    let s = setup(vec![], vec![], defaults());
+    let init = s.client.initialize(no_caps()).await;
+    assert_eq!(
+        init["agentCapabilities"]["sessionCapabilities"],
+        json!({"close": {}, "delete": {}, "list": {}})
+    );
+    let closed = s.client.new_session(json!([])).await;
+    s.client.prompt(&closed, "hi").await.unwrap();
+    assert_eq!(
+        s.client
+            .request("session/close", json!({"sessionId": closed}))
+            .await
+            .unwrap(),
+        json!({})
+    );
+    assert!(
+        s.host.session(&closed).is_err(),
+        "closed sessions are not live"
+    );
+    // closing again (or a stored session that is not open) frees nothing and succeeds
+    s.client
+        .request("session/close", json!({"sessionId": closed}))
+        .await
+        .unwrap();
+    let deleted = s.client.new_session(json!([])).await;
+    assert_eq!(
+        s.client
+            .request("session/delete", json!({"sessionId": deleted}))
+            .await
+            .unwrap(),
+        json!({})
+    );
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while s.host.stored_events(&deleted, 0).is_ok() {
+        assert!(tokio::time::Instant::now() < deadline, "the log stays");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // closing or deleting a session that is already closed or deleted, or never existed,
+    // succeeds silently (ACP: both are idempotent)
+    for (method, gone) in [
+        ("session/delete", deleted.as_str()),
+        ("session/delete", "no-such-session"),
+        ("session/close", closed.as_str()),
+        ("session/close", deleted.as_str()),
+        ("session/close", "no-such-session"),
+    ] {
+        assert_eq!(
+            s.client
+                .request(method, json!({"sessionId": gone}))
+                .await
+                .unwrap(),
+            json!({}),
+            "{method} {gone}"
+        );
+    }
+    // the closed one loads again
+    s.client
+        .request(
+            "session/load",
+            json!({"sessionId": closed, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    s.client.finish().await;
+}
+
+/// A one-pixel PNG.
+const PIXEL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+#[tokio::test]
+async fn an_image_block_is_checked_and_comes_back_in_a_replay() {
+    let s = setup(vec![response(Some("I see it"), vec![])], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    s.client
+        .request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [
+                {"type": "text", "text": "what is this?"},
+                {"type": "image", "mimeType": "image/png", "data": PIXEL_PNG},
+            ]}),
+        )
+        .await
+        .unwrap();
+    // an image block without data, with a media type that is not an image, or with bytes that are
+    // no image is an invalid parameter: which part and why are in the details
+    let stored = s.host.stored_events(&id, 0).unwrap().len();
+    for (bad, why) in [
+        (
+            json!({"type": "image", "mimeType": "image/png", "data": ""}),
+            "no data",
+        ),
+        (
+            json!({"type": "image", "mimeType": "text/plain", "data": PIXEL_PNG}),
+            "'text/plain' is not an image media type",
+        ),
+        (
+            json!({"type": "image", "mimeType": "image/png", "data": "bm90IGFuIGltYWdl"}),
+            "image could not be decoded",
+        ),
+    ] {
+        let part = ContentPart::Image {
+            data: bad["data"].as_str().unwrap().into(),
+            mime_type: bad["mimeType"].as_str().unwrap().into(),
+            uri: None,
+        };
+        let session = s.host.session(&id).unwrap();
+        let refused = session
+            .prompt(vec![text("look").remove(0), part])
+            .await
+            .err()
+            .unwrap();
+        let error = s
+            .client
+            .request_unchecked(
+                "session/prompt",
+                json!({"sessionId": id, "prompt": [{"type": "text", "text": "look"}, bad]}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error_code(&error),
+            (-32602, "invalid_argument".to_string()),
+            "{error}"
+        );
+        let details = &error["data"]["details"];
+        assert_eq!(details["kind"], "invalid_image", "{error}");
+        assert_eq!(details["index"], 1, "{error}");
+        let reason = details["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains(why), "{error}");
+        // the session host refuses it with the same code and details
+        assert_eq!(error["data"]["code"], refused.code.as_str(), "{error}");
+        assert_eq!(&refused.details, details, "{error}");
+    }
+    assert_eq!(s.host.stored_events(&id, 0).unwrap().len(), stored);
+    let replay = serve(&s.host, HashMap::new());
+    replay.initialize(no_caps()).await;
+    replay
+        .request(
+            "session/load",
+            json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    let user: Vec<Value> = replay
+        .updates(&id)
+        .into_iter()
+        .filter(|u| u["sessionUpdate"] == "user_message_chunk")
+        .map(|u| u["content"].clone())
+        .collect();
+    assert_eq!(
+        user,
+        [
+            json!({"type": "text", "text": "what is this?"}),
+            json!({"type": "image", "data": PIXEL_PNG, "mimeType": "image/png"}),
+        ]
+    );
+    replay.finish().await;
+    s.client.finish().await;
+}
+
+/// The user messages of the `request`th model request, as the model backend got them.
+fn user_messages(model: &crate::session::tests::ScriptModel, request: usize) -> Vec<Value> {
+    let history: Value = serde_json::from_str(&model.seen.lock()[request].history).unwrap();
+    history
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| message["content"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_image_block_reaches_the_model() {
+    let s = setup(
+        vec![
+            response(Some("I see it"), vec![]),
+            response(Some("again"), vec![]),
+            response(Some("yes"), vec![]),
+        ],
+        vec![],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let image = json!({"type": "image", "mimeType": "image/png", "data": PIXEL_PNG});
+    let sent_image = json!({"type": "image", "media_type": "image/png", "data": PIXEL_PNG});
+    // text, an image, then two more text-like parts: the model gets them in that order
+    s.client
+        .request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [
+                {"type": "text", "text": "what is this?"},
+                image,
+                {"type": "text", "text": "and this:"},
+                {"type": "resource_link", "uri": "file:///w/a.rs", "name": "a.rs"},
+            ]}),
+        )
+        .await
+        .unwrap();
+    let first = json!([
+        {"type": "text", "text": "what is this?"},
+        sent_image,
+        {"type": "text", "text": "and this:\n\n[Resource: a.rs](file:///w/a.rs)"},
+    ]);
+    assert_eq!(user_messages(&s.model, 0), std::slice::from_ref(&first));
+    // a prompt that is only an image is a message with only the image, after the first turn's
+    s.client
+        .request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [image]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        user_messages(&s.model, 1),
+        [first.clone(), json!([sent_image])]
+    );
+    // bytes that are no image: the prompt is refused as an invalid parameter before any turn
+    // starts; nothing of it is stored and no model is called
+    let stored = s.host.stored_events(&id, 0).unwrap().len();
+    let error = s
+        .client
+        .request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [
+                {"type": "text", "text": "and that?"},
+                {"type": "image", "mimeType": "image/png", "data": "bm90IGFuIGltYWdl"},
+            ]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error_code(&error),
+        (-32602, "invalid_argument".to_string()),
+        "{error}"
+    );
+    let details = &error["data"]["details"];
+    assert_eq!(details["kind"], "invalid_image", "{error}");
+    assert_eq!(details["index"], 1, "{error}");
+    let reason = details["reason"].as_str().unwrap_or_default();
+    assert!(reason.starts_with("image could not be decoded"), "{error}");
+    assert_eq!(s.host.stored_events(&id, 0).unwrap().len(), stored);
+    assert_eq!(s.model.seen.lock().len(), 2, "the model was called");
+    // the session takes the next prompt, whose request holds the two earlier messages only
+    s.client.prompt(&id, "still there?").await.unwrap();
+    assert_eq!(
+        user_messages(&s.model, 2),
+        [
+            first,
+            json!([sent_image]),
+            json!([{"type": "text", "text": "still there?"}])
+        ]
+    );
+    s.client.finish().await;
+}
+
+/// The race a client meets when it sends its next prompt the moment the last one is answered,
+/// at its narrowest: as soon as a turn's `turn_end` is in the log, a prompt is accepted.
+#[test]
+fn a_session_takes_a_prompt_as_soon_as_its_turn_end_is_logged() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let factory = crate::session::tests::TestFactory::new(
+        crate::session::tests::ScriptModel::new(vec![]),
+        vec![],
+    );
+    let (host, _jobs) = crate::session::tests::host_with(factory);
+    let session = runtime
+        .block_on(host.start_session(ish_data_plane::events::SessionOptions::default()))
+        .unwrap();
+    let last_turn_start = || {
+        host.stored_events(session.id(), 0)
+            .unwrap()
+            .into_iter()
+            .rfind(|e| e.kind == "turn_start")
+            .unwrap()
+            .sequence
+    };
+    let mut turn = runtime.block_on(session.prompt(text("go"))).unwrap();
+    // the `turn_start` of the turn that is running
+    let mut started = last_turn_start();
+    for round in 0..300 {
+        // try again and again while the turn runs, noting how far the log was before each try
+        let mut refused_at = Vec::new();
+        let deadline = std::time::Instant::now() + WAIT;
+        let next = loop {
+            let seen = session.last_sequence();
+            match runtime.block_on(session.prompt(text("again"))) {
+                Ok(next) => break next,
+                Err(_) => refused_at.push(seen),
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "round {round}: no turn end"
+            );
+        };
+        let ended = host
+            .stored_events(session.id(), started)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.kind == "turn_end")
+            .unwrap()
+            .sequence;
+        let late: Vec<u64> = refused_at.into_iter().filter(|s| *s >= ended).collect();
+        assert!(
+            late.is_empty(),
+            "round {round}: refused after turn_end ({ended}) was logged, at {late:?}"
+        );
+        drop(std::mem::replace(&mut turn, next));
+        started = last_turn_start();
+    }
+    drop(turn);
+    runtime.block_on(session.close());
+}
+
+/// ACP: a request other than `initialize` that arrives before initialization is refused with
+/// -32600, and nothing of it is carried out.
+#[tokio::test]
+async fn requests_before_initialize_are_refused() {
+    let s = setup(vec![], vec![], defaults());
+    for (method, params) in [
+        ("session/new", json!({"cwd": tmp(), "mcpServers": []})),
+        (
+            "session/load",
+            json!({"sessionId": "x", "cwd": tmp(), "mcpServers": []}),
+        ),
+        (
+            "session/prompt",
+            json!({"sessionId": "x", "prompt": [{"type": "text", "text": "hi"}]}),
+        ),
+        ("session/close", json!({"sessionId": "x"})),
+        ("session/delete", json!({"sessionId": "x"})),
+        ("authenticate", json!({"methodId": "env_var:X"})),
+    ] {
+        let error = s.client.request(method, params).await.unwrap_err();
+        assert_eq!(error["code"], -32600, "{method}: {error}");
+    }
+    assert!(s.host.list_sessions().unwrap().is_empty());
+    // a method the server does not have is refused the same way before initialization
+    let unknown = s
+        .client
+        .request_unchecked("no/such_method", json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown["code"], -32600, "{unknown}");
+    // once initialized, the same connection serves them
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    s.client.prompt(&id, "hi").await.unwrap();
+    s.client.finish().await;
+}
+
+/// `session/load` names the folder the session works in from now on: a session open here moves
+/// to it, and so does one that is loaded from the store.
+#[tokio::test]
+async fn a_loaded_session_works_in_the_folder_the_load_names() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let id = new_session_in(&s.client, dir.path()).await;
+    let cwd_of = |id: &str| {
+        s.host
+            .session(id)
+            .unwrap()
+            .cwd()
+            .map(std::path::PathBuf::from)
+    };
+    assert_eq!(cwd_of(&id).as_deref(), Some(dir.path()));
+    let load = |cwd: &std::path::Path| {
+        s.client.request(
+            "session/load",
+            json!({"sessionId": id, "cwd": cwd.to_string_lossy(), "mcpServers": []}),
+        )
+    };
+    // open here
+    load(&first).await.unwrap();
+    assert_eq!(cwd_of(&id).as_deref(), Some(first.as_path()));
+    // from the store
+    s.client
+        .request("session/close", json!({"sessionId": id}))
+        .await
+        .unwrap();
+    load(&second).await.unwrap();
+    assert_eq!(cwd_of(&id).as_deref(), Some(second.as_path()));
+    s.client.finish().await;
+}
+
+// ----- a command's signal; the terminal in a replay; a client that answers late or never -----
+
+/// A client terminal whose command prints `output` and ends as `exit` says (the answer to
+/// `terminal/wait_for_exit`); `status` is the `exitStatus` of `terminal/output`.
+fn ended_terminal(
+    recorded: Recorded,
+    output: &'static str,
+    exit: Value,
+    status: Value,
+) -> impl FnMut(&str, &Value) -> Reply + Send + 'static {
+    recording_handler(recorded, move |method, _| match method {
+        "terminal/create" => Reply::Result(json!({"terminalId": "t1"})),
+        "terminal/wait_for_exit" => Reply::Result(exit.clone()),
+        "terminal/output" => Reply::Result(
+            json!({"output": output, "truncated": false, "exitStatus": status.clone()}),
+        ),
+        "terminal/kill" | "terminal/release" => Reply::Result(json!({})),
+        other => Reply::Error(-32601, other.to_string()),
+    })
+}
+
+#[tokio::test]
+async fn a_delegated_command_ended_by_a_signal_says_so_to_the_model_and_in_its_end() {
+    // the signal as `terminal/wait_for_exit` gives it, and as only `terminal/output` has it
+    for (exit, status) in [
+        (
+            json!({"exitCode": null, "signal": "SIGKILL"}),
+            json!({"exitCode": null, "signal": "SIGKILL"}),
+        ),
+        (json!({}), json!({"exitCode": null, "signal": "SIGKILL"})),
+    ] {
+        let dir = Scratch::new("signal");
+        let script = vec![
+            response(None, vec![call("sig", "bash", json!({"command": "build"}))]),
+            response(Some("done"), vec![]),
+        ];
+        let s = setup(script, coding_tools(&dir, None), defaults());
+        let recorded: Recorded = Default::default();
+        s.client
+            .set_handler(ended_terminal(recorded.clone(), "half way\n", exit, status));
+        s.client.initialize(json!({"terminal": true})).await;
+        let id = new_session_in(&s.client, &dir.ws()).await;
+        s.client.prompt(&id, "go").await.unwrap();
+        // the model reads what the command printed and that a signal ended it
+        let result = raw_output(&s.client, &id, "sig");
+        assert!(result.starts_with("half way"), "{result}");
+        assert!(result.contains("[stopped by signal SIGKILL"), "{result}");
+        let history = s.model.seen.lock()[1].history.clone();
+        assert!(history.contains("[stopped by signal SIGKILL"), "{history}");
+        // and the call's end names the signal
+        let end = s
+            .host
+            .stored_events(&id, 0)
+            .unwrap()
+            .into_iter()
+            .find(|event| event.kind == kind::TOOL_END && event.payload["id"] == "sig")
+            .expect("the call's end");
+        assert_eq!(end.payload["signal"], "SIGKILL", "{}", end.payload);
+        assert_eq!(end.payload["status"], "failed", "{}", end.payload);
+        s.client.finish().await;
+    }
+}
+
+/// A command that ended with neither an exit code nor a signal says so, instead of reading as a
+/// command that succeeded.
+#[tokio::test]
+async fn a_delegated_command_with_no_exit_status_says_so() {
+    let dir = Scratch::new("no-status");
+    let script = vec![
+        response(None, vec![call("gone", "bash", json!({"command": "x"}))]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(ended_terminal(
+        recorded.clone(),
+        "some text\n",
+        json!({"exitCode": null, "signal": null}),
+        Value::Null,
+    ));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = new_session_in(&s.client, &dir.ws()).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    let result = raw_output(&s.client, &id, "gone");
+    assert!(
+        result.contains("[the terminal gave no exit code]"),
+        "{result}"
+    );
+    let end = s
+        .client
+        .updates(&id)
+        .into_iter()
+        .rfind(|u| u["toolCallId"] == "gone")
+        .unwrap();
+    assert_eq!(end["status"], "failed", "{end}");
+    s.client.finish().await;
+}
+
+/// The content entries of every update of call `id` (extensions left out).
+fn call_content(updates: &[Value], id: &str) -> Vec<Vec<Value>> {
+    updates
+        .iter()
+        .filter(|u| u["toolCallId"] == id)
+        .filter_map(|u| strip_meta(u)["content"].as_array().cloned())
+        .collect()
+}
+
+/// A terminal belongs to the connection that created it and is released when its command ended:
+/// only the live update of the running call names it. The call's end, and a replay for a client
+/// that never had the terminal, show the output as text.
+#[tokio::test]
+async fn only_the_running_call_names_its_terminal_its_end_and_a_replay_show_the_output_as_text() {
+    let dir = Scratch::new("replay-terminal");
+    let script = vec![
+        response(None, vec![call("b1", "bash", json!({"command": "make"}))]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(ended_terminal(
+        recorded.clone(),
+        "built 3 targets\n",
+        json!({"exitCode": 0}),
+        json!({"exitCode": 0}),
+    ));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = new_session_in(&s.client, &dir.ws()).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    let terminal = json!({"type": "terminal", "terminalId": "t1"});
+    let output =
+        json!({"type": "content", "content": {"type": "text", "text": "built 3 targets\n"}});
+    // live: the running call shows its terminal, its end shows what the command printed
+    let live = call_content(&s.client.updates(&id), "b1");
+    assert_eq!(
+        live,
+        [vec![terminal.clone()], vec![output.clone()]],
+        "{live:?}"
+    );
+    // a replay never names the terminal, and shows the same output
+    let replay = serve(&s.host, HashMap::new());
+    replay.initialize(json!({"terminal": true})).await;
+    replay
+        .request(
+            "session/load",
+            json!({"sessionId": id, "cwd": dir.ws().to_string_lossy(), "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    let replayed = call_content(&replay.updates(&id), "b1");
+    assert_eq!(replayed, [vec![output]], "{replayed:?}");
+    replay.finish().await;
+    s.client.finish().await;
+}
+
+/// The id of the agent's request named `method` (the first one).
+fn request_id(client: &MockClient, method: &str) -> Value {
+    client
+        .sent_by_agent()
+        .iter()
+        .find(|m| m["method"] == method && m.get("id").is_some())
+        .map(|m| m["id"].clone())
+        .unwrap_or_else(|| panic!("the agent sent no {method}"))
+}
+
+/// A turn cancelled while the client is still creating the terminal: when the client's answer
+/// comes after all, the terminal it names is stopped and released. An answer that comes twice
+/// changes nothing.
+#[tokio::test]
+async fn a_terminal_the_client_creates_after_the_cancel_is_killed_and_released() {
+    let s = setup(
+        vec![response(
+            None,
+            vec![call("b1", "bash", json!({"command": "npm start"}))],
+        )],
+        vec![FixedTool::new("bash", false, "LOCAL")],
+        defaults(),
+    );
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        |method, _| match method {
+            "terminal/create" => Reply::Never,
+            "terminal/kill" | "terminal/release" => Reply::Result(json!({})),
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = s.client.new_session(json!([])).await;
+    let turn = s.client.start_prompt(&id, "start");
+    wait_for_methods(&s.client, &recorded, &["terminal/create"]).await;
+    s.client.notify("session/cancel", json!({"sessionId": id}));
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "cancelled");
+    // the client's answer arrives now, twice
+    let create = request_id(&s.client, "terminal/create");
+    let answer = json!({"jsonrpc": "2.0", "id": create, "result": {"terminalId": "late"}});
+    s.client.send_raw(&answer.to_string());
+    s.client.send_raw(&answer.to_string());
+    wait_for_methods(&s.client, &recorded, &["terminal/kill", "terminal/release"]).await;
+    // the connection still serves: by the time this turn is answered the second answer was read
+    s.client.prompt(&id, "again").await.unwrap();
+    let late = json!({"sessionId": id, "terminalId": "late"});
+    let sent: Vec<(String, Value)> = recorded.lock()[1..].to_vec();
+    assert_eq!(
+        sent,
+        [
+            ("terminal/kill".to_string(), late.clone()),
+            ("terminal/release".to_string(), late)
+        ]
+    );
+    s.client.finish().await;
+}
+
+/// A client that answers nothing after it created the terminal.
+fn silent_terminal(recorded: Recorded) -> impl FnMut(&str, &Value) -> Reply + Send + 'static {
+    recording_handler(recorded, |method, _| match method {
+        "terminal/create" => Reply::Result(json!({"terminalId": "t1"})),
+        _ => Reply::Never,
+    })
+}
+
+/// Stopping a command needs no answer from the client: a cancelled call sends `terminal/kill` and
+/// `terminal/release` to a client that answers neither.
+#[tokio::test]
+async fn a_cancelled_command_is_killed_and_released_when_the_client_answers_neither() {
+    let s = setup(
+        vec![response(
+            None,
+            vec![call("b1", "bash", json!({"command": "npm start"}))],
+        )],
+        vec![FixedTool::new("bash", false, "LOCAL")],
+        defaults(),
+    );
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(silent_terminal(recorded.clone()));
+    s.client.initialize(json!({"terminal": true})).await;
+    let id = s.client.new_session(json!([])).await;
+    let turn = s.client.start_prompt(&id, "start");
+    wait_for_methods(&s.client, &recorded, &["terminal/wait_for_exit"]).await;
+    s.client.notify("session/cancel", json!({"sessionId": id}));
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "cancelled");
+    wait_for_methods(&s.client, &recorded, &["terminal/kill", "terminal/release"]).await;
+    assert_eq!(
+        recorded_methods(&recorded),
+        [
+            "terminal/create",
+            "terminal/wait_for_exit",
+            "terminal/kill",
+            "terminal/release"
+        ]
+    );
+    s.client.finish().await;
+}
+
+/// A command that timed out in a client that answers neither `terminal/kill` nor
+/// `terminal/output`: the call ends with an error after the answer wait, and the terminal is
+/// released all the same.
+#[tokio::test]
+async fn a_timed_out_command_does_not_wait_for_ever_for_a_client_that_stopped_answering() {
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.answer_wait = Duration::from_millis(50);
+    let client = MockClient::start(config);
+    let recorded: Recorded = Default::default();
+    client.set_handler(silent_terminal(recorded.clone()));
+    client.initialize(json!({"terminal": true})).await;
+    let id = client.new_session(json!([])).await;
+    let backend = s.host.session(&id).unwrap().client_backend().unwrap();
+    let outcome = tokio::time::timeout(
+        WAIT,
+        backend.run_command(&id, "/bin/bash", "sleep 100", None, 0.05, &|_| {}),
+    )
+    .await
+    .expect("the call ends although the client answers nothing");
+    assert_eq!(
+        outcome.unwrap_err(),
+        crate::session::CommandError::Failed(
+            "the client did not answer terminal/output within 0.05 s".into()
+        )
+    );
+    wait_for_methods(&client, &recorded, &["terminal/release"]).await;
+    assert_eq!(
+        recorded_methods(&recorded),
+        [
+            "terminal/create",
+            "terminal/wait_for_exit",
+            "terminal/kill",
+            "terminal/output",
+            "terminal/release"
+        ]
+    );
+    client.finish().await;
+    s.client.finish().await;
+}
+
+// ----- what a client can make the server hold -----
+
+#[tokio::test]
+async fn a_message_over_the_size_limit_is_skipped_and_refused_and_the_next_one_is_served() {
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.max_message_bytes = 512;
+    let client = MockClient::start(config);
+    client.initialize(no_caps()).await;
+    // a request that would start a session, in a line of 4 KiB
+    let long = json!({"jsonrpc": "2.0", "id": 77, "method": "session/new",
+                      "params": {"cwd": tmp(), "mcpServers": [], "_meta": {"pad": "x".repeat(4096)}}});
+    client.send_raw(&long.to_string());
+    client
+        .wait_until("the refusal", |sent| {
+            sent.iter()
+                .any(|m| m["id"].is_null() && m["error"]["code"] == -32600)
+        })
+        .await;
+    let refusal = client
+        .sent_by_agent()
+        .into_iter()
+        .find(|m| m["id"].is_null() && m.get("error").is_some())
+        .unwrap();
+    assert_eq!(
+        refusal["error"]["message"],
+        "a message of more than 512 bytes was skipped"
+    );
+    // the connection goes on, and the long request was never served
+    let id = client.new_session(json!([])).await;
+    assert_eq!(s.host.list_sessions().unwrap().len(), 1);
+    assert!(client.sent_by_agent().iter().all(|m| m["id"] != 77));
+    client.prompt(&id, "hi").await.unwrap();
+    client.finish().await;
+    s.client.finish().await;
+}
+
+#[tokio::test]
+async fn a_message_is_read_whole_up_to_the_limit_and_dropped_whole_above_it() {
+    use super::{read_message, Message};
+    // a reader that hands out three bytes at a time: every line spans several reads
+    let input = b"12345678\n123456789\n\nlast";
+    let mut reader = tokio::io::BufReader::with_capacity(3, &input[..]);
+    let mut buffer = Vec::new();
+    let mut read = Vec::new();
+    loop {
+        let message = read_message(&mut reader, &mut buffer, &mut Vec::new(), 8)
+            .await
+            .unwrap();
+        read.push((
+            format!("{message:?}"),
+            String::from_utf8(buffer.clone()).unwrap(),
+        ));
+        if message == Message::End {
+            break;
+        }
+    }
+    let expected = [
+        ("Line", "12345678"),
+        ("TooLong", ""),
+        ("Line", ""),
+        ("Line", "last"),
+        ("End", ""),
+    ];
+    assert_eq!(
+        read,
+        expected.map(|(kind, text)| (kind.to_string(), text.to_string()))
+    );
+}
+
+/// A read the client answers keeps the local tool's byte budget, however much text the client
+/// sends back; a single line over the whole budget is read by the local tool, in pieces.
+#[tokio::test]
+async fn a_delegated_read_keeps_the_local_tools_byte_budget() {
+    let dir = Scratch::new("read-budget");
+    let ws = dir.ws();
+    let budget = ish_caps::file_tools::READ_MAX_BYTES;
+    let lines = format!("{0}\n{0}\n{0}\n", "a".repeat(30_000));
+    let wide = "w".repeat(60_000);
+    std::fs::write(ws.join("lines.txt"), &lines).unwrap();
+    std::fs::write(ws.join("wide.txt"), &wide).unwrap();
+    let script = vec![
+        response(
+            None,
+            vec![call("lines", "read", json!({"path": "lines.txt"}))],
+        ),
+        response(
+            None,
+            vec![call("wide", "read", json!({"path": "wide.txt"}))],
+        ),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let recorded: Recorded = Default::default();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        move |method, params| match method {
+            "fs/read_text_file" => {
+                let path = params["path"].as_str().unwrap_or("");
+                let content = if path.ends_with("lines.txt") {
+                    &lines
+                } else {
+                    &wide
+                };
+                Reply::Result(json!({"content": content}))
+            }
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client
+        .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+        .await;
+    let id = new_session_in(&s.client, &ws).await;
+    s.client.prompt(&id, "go").await.unwrap();
+    // one line of 30,000 bytes fits; the second would pass the budget
+    let read = raw_output(&s.client, &id, "lines");
+    assert_eq!(
+        read,
+        format!("1: {}\n[continue with offset=2]", "a".repeat(30_000))
+    );
+    // a line over the whole budget: the local tool's piece of it
+    let piece = raw_output(&s.client, &id, "wide");
+    assert!(piece.len() <= budget + 100, "{} bytes", piece.len());
+    assert!(piece.starts_with("1: www"), "{}", &piece[..40]);
+    assert!(piece.contains("byte_offset="), "{} bytes", piece.len());
+    s.client.finish().await;
+}
+
+// ----- a prompt right after a turn's end (deterministic) -----
+
+/// A model made for one turn. Dropping the first one (when its turn's task ends) waits until the
+/// test lets it go, so the test acts while that task is still on its way out.
+struct HeldModel {
+    /// The first model's: sends when the drop began, then waits for the release.
+    hold: parking_lot::Mutex<
+        Option<(
+            tokio::sync::mpsc::UnboundedSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+    >,
+}
+
+impl HeldModel {
+    fn new(
+        hold: Option<(
+            tokio::sync::mpsc::UnboundedSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+    ) -> Self {
+        Self {
+            hold: parking_lot::Mutex::new(hold),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::ModelBackend for HeldModel {
+    async fn generate(
+        &self,
+        _history: &[crate::types::ChatMessage],
+    ) -> Result<ModelResponse, String> {
+        Ok(response(Some("done"), vec![]))
+    }
+}
+
+impl Drop for HeldModel {
+    fn drop(&mut self) {
+        if let Some((dropping, release)) = self.hold.get_mut().take() {
+            let _ = dropping.send(());
+            // the worker's other tasks move to another thread while this one waits
+            let _ = tokio::task::block_in_place(|| release.recv_timeout(WAIT));
+        }
+    }
+}
+
+/// Gives every turn a model of its own; the first turn's is the held one.
+struct HeldTurns {
+    first: parking_lot::Mutex<Option<HeldModel>>,
+}
+
+impl crate::session::SessionFactory for HeldTurns {
+    fn build_turn(
+        &self,
+        _build: &crate::session::TurnBuild<'_>,
+    ) -> Result<crate::session::TurnAgent, UiError> {
+        let model = self
+            .first
+            .lock()
+            .take()
+            .unwrap_or_else(|| HeldModel::new(None));
+        Ok(crate::session::TurnAgent {
+            model: Arc::new(model),
+            tools: vec![],
+            config: crate::RunnerConfig::default(),
+            system_prompt: None,
+        })
+    }
+}
+
+/// The turn's response is its `turn_end`; whatever its task still does after recording it (here:
+/// it is held while it lets go of the turn's model), the session takes the next prompt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_prompt_sent_while_the_ended_turns_task_is_still_finishing_is_accepted() {
+    let (dropping, mut began) = tokio::sync::mpsc::unbounded_channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let (host, _) = host_with(Arc::new(HeldTurns {
+        first: parking_lot::Mutex::new(Some(HeldModel::new(Some((dropping, held))))),
+    }));
+    let client = serve(&host, HashMap::new());
+    client.initialize(no_caps()).await;
+    let id = client.new_session(json!([])).await;
+    let first = client.prompt(&id, "one").await.unwrap();
+    assert_eq!(first["stopReason"], "end_turn");
+    // the first turn's task is now held on its way out, after its `turn_end`
+    tokio::time::timeout(WAIT, began.recv())
+        .await
+        .expect("the turn's model is dropped when its turn ended")
+        .unwrap();
+    let second = client.prompt(&id, "two").await;
+    release.send(()).unwrap();
+    assert_eq!(second.unwrap()["stopReason"], "end_turn");
+    client.finish().await;
+}
+
+/// A cancelled turn does not wait for a file or permission request the client never answered, and
+/// an answer that comes after the cancel (here twice) changes nothing.
+#[tokio::test]
+async fn a_cancel_ends_a_turn_waiting_for_a_request_the_client_never_answers() {
+    for (tool, ask, wanted) in [
+        ("read", false, "fs/read_text_file"),
+        ("write", false, "fs/write_text_file"),
+        ("write", true, "session/request_permission"),
+    ] {
+        let dir = Scratch::new("unanswered");
+        let ws = dir.ws();
+        std::fs::write(ws.join("a.txt"), "local").unwrap();
+        let script = vec![response(
+            None,
+            vec![call("c1", tool, json!({"path": "a.txt", "content": "new"}))],
+        )];
+        let s = setup(script, coding_tools(&dir, None), defaults());
+        let recorded: Recorded = Default::default();
+        s.client
+            .set_handler(recording_handler(recorded.clone(), |_, _| Reply::Never));
+        s.client
+            .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+            .await;
+        let id = new_session_in(&s.client, &ws).await;
+        if ask {
+            s.client
+                .request(
+                    "session/set_mode",
+                    json!({"sessionId": id, "modeId": "ask"}),
+                )
+                .await
+                .unwrap();
+        }
+        let turn = s.client.start_prompt(&id, "go");
+        wait_for_methods(&s.client, &recorded, &[wanted]).await;
+        s.client.notify("session/cancel", json!({"sessionId": id}));
+        assert_eq!(
+            turn.wait().await.unwrap()["stopReason"],
+            "cancelled",
+            "{wanted}"
+        );
+        let result = if ask {
+            json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}})
+        } else if tool == "read" {
+            json!({"content": "late"})
+        } else {
+            json!({})
+        };
+        let answer =
+            json!({"jsonrpc": "2.0", "id": request_id(&s.client, wanted), "result": result});
+        s.client.send_raw(&answer.to_string());
+        s.client.send_raw(&answer.to_string());
+        let next = s.client.prompt(&id, "again").await.unwrap();
+        assert_eq!(next["stopReason"], "end_turn", "{wanted}");
+        assert_eq!(recorded_methods(&recorded), [wanted]);
+        assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "local");
+        s.client.finish().await;
+    }
+}
+
+/// Preparing a prompt (here: checking its image, with the only blocking thread taken) holds up
+/// nothing else the client sends, and a cancel that arrives meanwhile cancels that prompt.
+#[test]
+fn the_server_reads_on_while_a_prompt_is_being_prepared_and_a_cancel_reaches_it() {
+    prompt_stopped_while_prepared("session/cancel");
+}
+
+/// A `session/close` sent after a prompt cancels it as if its turn already ran.
+#[test]
+fn a_close_sent_while_a_prompt_is_being_prepared_cancels_that_prompt() {
+    prompt_stopped_while_prepared("session/close");
+}
+
+fn prompt_stopped_while_prepared(stop: &'static str) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let s = setup(vec![], vec![], defaults());
+        s.client.initialize(no_caps()).await;
+        let id = s.client.new_session(json!([])).await;
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let _ = held.recv_timeout(WAIT);
+        });
+        let image = json!({"type": "image", "mimeType": "image/png", "data": PIXEL_PNG});
+        let prompt = s.client.start_request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [image]}),
+        );
+        let mode = tokio::time::timeout(
+            WAIT / 2,
+            s.client.request(
+                "session/set_mode",
+                json!({"sessionId": id, "modeId": "ask"}),
+            ),
+        )
+        .await
+        .expect("another request is answered while the prompt is prepared");
+        assert!(mode.is_ok(), "{mode:?}");
+        let close = if stop == "session/cancel" {
+            s.client.notify(stop, json!({"sessionId": id}));
+            None
+        } else {
+            Some(s.client.start_request(stop, json!({"sessionId": id})))
+        };
+        // the answer to a later request: the cancel has been read
+        s.client
+            .request(
+                "session/set_mode",
+                json!({"sessionId": id, "modeId": "auto"}),
+            )
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        blocker.await.unwrap();
+        assert_eq!(prompt.wait().await.unwrap()["stopReason"], "cancelled");
+        assert!(s.model.seen.lock().is_empty(), "the model was not called");
+        if let Some(close) = close {
+            assert_eq!(close.wait().await.unwrap(), json!({}));
+        }
+        s.client.finish().await;
+    });
+}
+
+/// A client that writes requests and reads nothing is not read either, so the answers it leaves
+/// unread stay few; once it reads, every request is answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_reads_nothing_is_not_read_until_it_does() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.max_queued_bytes = 4_096;
+    let (client_side, agent_side) = tokio::io::duplex(4_096);
+    let (agent_read, agent_write) = tokio::io::split(agent_side);
+    let server = tokio::spawn(serve_acp(agent_read, agent_write, config));
+    let (client_read, mut client_write) = tokio::io::split(client_side);
+    let mut writing = tokio::spawn(async move {
+        for n in 0..5_000 {
+            let line = format!("{{\"jsonrpc\":\"2.0\",\"id\":{n},\"method\":\"no/such\"}}\n");
+            client_write.write_all(line.as_bytes()).await.unwrap();
+        }
+        client_write
+    });
+    // the server takes no more than a few kilobytes of them
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), &mut writing)
+            .await
+            .is_err(),
+        "the server read every request although nothing was read back"
+    );
+    let mut answers = tokio::io::BufReader::new(client_read).lines();
+    for _ in 0..5_000 {
+        tokio::time::timeout(WAIT, answers.next_line())
+            .await
+            .expect("an answer for every request")
+            .unwrap()
+            .unwrap();
+    }
+    drop(writing.await.unwrap().shutdown().await);
+    tokio::time::timeout(WAIT, server)
+        .await
+        .expect("the server ends")
+        .unwrap()
+        .unwrap();
+    s.client.finish().await;
+}
+
+// ----- session/list -----
+
+/// `session/list` is what `session/delete` deletes from: the stored sessions with their folders,
+/// the most recently used first, in pages, optionally only those of one folder.
+#[tokio::test]
+async fn sessions_are_listed_in_pages_by_folder_and_leave_the_list_when_deleted() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let list = |params: Value| s.client.request("session/list", params);
+    assert_eq!(list(json!({})).await.unwrap(), json!({"sessions": []}));
+    let dir = tempfile::tempdir().unwrap();
+    let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+    std::fs::create_dir(&one).unwrap();
+    std::fs::create_dir(&two).unwrap();
+    let mut ids = Vec::new();
+    for n in 0..102 {
+        let cwd = if n == 0 { &two } else { &one };
+        ids.push(new_session_in(&s.client, cwd).await);
+    }
+    let of = |answer: &Value| -> Vec<Value> { answer["sessions"].as_array().unwrap().clone() };
+    let first = list(json!({})).await.unwrap();
+    assert_eq!(of(&first).len(), 100);
+    let rest = list(json!({"cursor": first["nextCursor"]})).await.unwrap();
+    assert_eq!(of(&rest).len(), 2);
+    assert!(rest.get("nextCursor").is_none(), "{rest}");
+    let mut listed: Vec<String> = of(&first)
+        .iter()
+        .chain(&of(&rest))
+        .map(|info| info["sessionId"].as_str().unwrap().to_string())
+        .collect();
+    listed.sort();
+    let mut all = ids.clone();
+    all.sort();
+    assert_eq!(listed, all, "every session once");
+    // only one folder's
+    let filtered = of(&list(json!({"cwd": two.to_string_lossy()})).await.unwrap());
+    assert_eq!(filtered.len(), 1, "{filtered:?}");
+    assert_eq!(filtered[0]["sessionId"], ids[0]);
+    assert_eq!(filtered[0]["cwd"], two.to_string_lossy().as_ref());
+    let updated = filtered[0]["updatedAt"].as_str().unwrap();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(updated).is_ok(),
+        "{updated}"
+    );
+    // a deleted session is no longer listed
+    s.client
+        .request("session/delete", json!({"sessionId": ids[0]}))
+        .await
+        .unwrap();
+    assert_eq!(
+        of(&list(json!({"cwd": two.to_string_lossy()})).await.unwrap()),
+        Vec::<Value>::new()
+    );
+    for params in [json!({"cursor": "nonsense"}), json!({"cwd": "relative"})] {
+        let error = list(params.clone()).await.unwrap_err();
+        assert_eq!(error["code"], -32602, "{params}: {error}");
+    }
+    s.client.finish().await;
+}
+
+/// A close during a turn answers its prompt `cancelled`, also while a tool of the turn has not
+/// returned yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_close_during_a_turn_answers_the_prompt_cancelled() {
+    let (tool, mut began, release) = crate::session::tests::HeldTool::new();
+    let s = setup(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![tool],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let session = s.host.session(&id).unwrap();
+    let prompt = s.client.start_prompt(&id, "go");
+    began.recv().await.unwrap();
+    let close = s
+        .client
+        .start_request("session/close", json!({"sessionId": id}));
+    while !session.is_closed() {
+        tokio::task::yield_now().await;
+    }
+    release.send(()).unwrap();
+    assert_eq!(
+        strip_meta(&prompt.wait().await.unwrap()),
+        json!({"stopReason": "cancelled"})
+    );
+    close.wait().await.unwrap();
+    s.client.finish().await;
+}
+
+/// A deleted session is gone at once: not listed and not loadable, even while a reader still
+/// holds its log and the row has not been removed yet.
+#[tokio::test]
+async fn a_deleted_session_is_neither_listed_nor_loaded_while_its_log_is_still_read() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let reader = s.host.session(&id).unwrap().events(None);
+    s.client
+        .request("session/delete", json!({"sessionId": id}))
+        .await
+        .unwrap();
+    let listed = s.client.request("session/list", json!({})).await.unwrap();
+    assert_eq!(listed, json!({"sessions": []}));
+    let error = s
+        .client
+        .request(
+            "session/load",
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error["code"], -32002, "{error}");
+    drop(reader);
+    s.client.finish().await;
+}
+
+/// A client that neither reads nor lets the server read (it may be blocked in a write of its own)
+/// does not hold the connection for ever.
+#[tokio::test]
+async fn a_client_that_stops_reading_for_good_ends_the_connection() {
+    use tokio::io::AsyncWriteExt;
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.max_queued_bytes = 4_096;
+    config.stall_limit = Duration::from_millis(300);
+    let (client_side, agent_side) = tokio::io::duplex(4_096);
+    let (agent_read, agent_write) = tokio::io::split(agent_side);
+    let server = tokio::spawn(serve_acp(agent_read, agent_write, config));
+    let (client_read, mut client_write) = tokio::io::split(client_side);
+    let writing = tokio::spawn(async move {
+        for n in 0..5_000 {
+            let line = format!("{{\"jsonrpc\":\"2.0\",\"id\":{n},\"method\":\"no/such\"}}\n");
+            if client_write.write_all(line.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+    });
+    let served = tokio::time::timeout(WAIT, server)
+        .await
+        .expect("the server gives up")
+        .unwrap();
+    assert!(served.is_err(), "{served:?}");
+    drop(client_read);
+    writing.await.unwrap();
+    s.client.finish().await;
+}
+
+/// A prompt that found its session and is then overtaken by a close answers what a prompt sent a
+/// moment later gets: the session is not found.
+#[test]
+fn a_prompt_overtaken_by_a_close_of_its_session_answers_session_not_found() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let s = setup(vec![], vec![], defaults());
+        s.client.initialize(no_caps()).await;
+        let id = s.client.new_session(json!([])).await;
+        let session = s.host.session(&id).unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let _ = held.recv_timeout(WAIT);
+        });
+        let image = json!({"type": "image", "mimeType": "image/png", "data": PIXEL_PNG});
+        let prompt = s.client.start_request(
+            "session/prompt",
+            json!({"sessionId": id, "prompt": [image]}),
+        );
+        // the answer to a later request: the prompt has found its session and is being prepared
+        s.client
+            .request(
+                "session/set_mode",
+                json!({"sessionId": id, "modeId": "ask"}),
+            )
+            .await
+            .unwrap();
+        let closing = tokio::spawn({
+            let session = session.clone();
+            async move { session.close().await }
+        });
+        while !session.is_closed() {
+            tokio::task::yield_now().await;
+        }
+        release.send(()).unwrap();
+        blocker.await.unwrap();
+        let error = prompt.wait().await.unwrap_err();
+        assert_eq!(error["code"], -32002, "{error}");
+        assert_eq!(error["data"]["sessionId"], id.as_str(), "{error}");
+        closing.await.unwrap();
+        s.client.finish().await;
+    });
+}
+
+/// A load whose history cannot be read because the session is gone names the session, as every
+/// request for an unknown session does.
+#[tokio::test]
+async fn a_load_that_loses_its_session_names_it_in_the_error() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let (out, mut lines) = tokio::sync::mpsc::unbounded_channel();
+    let answer = super::load_answer(
+        super::Link::new(out, 1_000_000),
+        json!(7),
+        json!({"sessionId": id}),
+        s.host.session(&id).unwrap(),
+    );
+    answer(Err(ish_data_plane::events::UiError::session_not_found(&id)));
+    let line: Value = serde_json::from_slice(&lines.try_recv().unwrap()).unwrap();
+    assert_eq!(line["error"]["code"], -32002, "{line}");
+    assert_eq!(line["error"]["data"]["sessionId"], id.as_str(), "{line}");
+    s.client.finish().await;
+}
+
+/// An answer too large to be read fails the request that waits for it, so its call ends.
+#[tokio::test]
+async fn an_answer_over_the_size_limit_fails_the_request_that_waits_for_it() {
+    let s = setup(
+        vec![
+            response(None, vec![call("c1", "read", json!({"path": "/w/big"}))]),
+            response(Some("on"), vec![]),
+        ],
+        vec![FixedTool::new("read", true, "local")],
+        defaults(),
+    );
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.max_message_bytes = 8_192;
+    let client = MockClient::start(config);
+    client.set_handler(|method, _| match method {
+        "fs/read_text_file" => Reply::Result(json!({"content": "x".repeat(20_000)})),
+        other => Reply::Error(-32601, other.to_string()),
+    });
+    client.initialize(all_caps()).await;
+    let id = client.new_session(json!([])).await;
+    let reply = client.prompt(&id, "go").await.unwrap();
+    assert_eq!(reply["stopReason"], "end_turn");
+    let result = raw_output(&client, &id, "c1");
+    assert!(result.contains("more than 8192 bytes"), "{result}");
+    client.finish().await;
+    s.client.finish().await;
+}
+
+#[test]
+fn the_start_of_a_skipped_message_shows_which_request_it_answers() {
+    use super::answered_id;
+    for (head, id) in [
+        (
+            r#"{"jsonrpc":"2.0","id":12,"result":{"content":"abc"#,
+            Some(12),
+        ),
+        (r#"{ "id" : 3 , "error" : {"message":"a \"id\": 9"#, Some(3)),
+        (r#"{"result":{"id":5},"id":6,"jsonrpc":"2.0"}"#, Some(6)),
+        // a request or a notification of the client's, not an answer
+        (
+            r#"{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"#,
+            None,
+        ),
+        // an id inside the result is not the message's; one cut off is not read
+        (r#"{"jsonrpc":"2.0","result":{"id":5,"content":"abc"#, None),
+        (r#"{"jsonrpc":"2.0","result":{},"id":1"#, None),
+        (r#"{"jsonrpc":"2.0","id":"text","result":{"#, None),
+        ("not json", None),
+    ] {
+        assert_eq!(answered_id(head.as_bytes()), id, "{head}");
+    }
+}
+
+/// One large message does not keep its memory for the rest of the connection.
+#[tokio::test]
+async fn the_read_buffer_is_given_back_after_a_large_message() {
+    use super::read_message;
+    let mut input = vec![b'x'; 1_000_000];
+    input.extend_from_slice(b"\nsmall\n");
+    let mut reader = tokio::io::BufReader::new(&input[..]);
+    let (mut buffer, mut head) = (Vec::new(), Vec::new());
+    for _ in 0..2 {
+        read_message(&mut reader, &mut buffer, &mut head, 2_000_000)
+            .await
+            .unwrap();
+    }
+    assert_eq!(buffer, b"small");
+    assert!(buffer.capacity() <= 64 * 1024, "{}", buffer.capacity());
+}
+
+/// A change to a session that is closing answers what it would a moment later: the session is
+/// not found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_to_a_closing_session_answers_session_not_found() {
+    let (tool, mut began, release) = crate::session::tests::HeldTool::new();
+    let s = setup(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![tool],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let session = s.host.session(&id).unwrap();
+    let prompt = s.client.start_prompt(&id, "go");
+    began.recv().await.unwrap();
+    let closing = tokio::spawn({
+        let session = session.clone();
+        async move { session.close().await }
+    });
+    while !session.is_closed() {
+        tokio::task::yield_now().await;
+    }
+    for (method, params) in [
+        (
+            "session/set_mode",
+            json!({"sessionId": id, "modeId": "ask"}),
+        ),
+        (
+            "session/set_config_option",
+            json!({"sessionId": id, "configId": "effort", "value": "low"}),
+        ),
+    ] {
+        let error = s.client.request(method, params).await.unwrap_err();
+        assert_eq!(error["code"], -32002, "{method}: {error}");
+        assert_eq!(error["data"]["sessionId"], id.as_str(), "{method}: {error}");
+    }
+    release.send(()).unwrap();
+    closing.await.unwrap();
+    prompt.wait().await.unwrap();
+    s.client.finish().await;
+}
+
+/// A load that names another folder for a session that is already open moves it there, and its
+/// MCP servers start again there, also when the load gives no server list.
+#[tokio::test]
+async fn a_load_into_another_folder_starts_the_live_sessions_mcp_servers_again() {
+    let Some(python) = crate::test_python::python_for(
+        "a_load_into_another_folder_starts_the_live_sessions_mcp_servers_again",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("stub.pid");
+    let (first, second) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let (host, _) = host_with(crate::session::tests::TestFactory::new(
+        crate::session::tests::ScriptModel::new(vec![]),
+        vec![],
+    ));
+    let session = host
+        .start_session(ish_data_plane::events::SessionOptions {
+            cwd: Some(first.to_string_lossy().into_owned()),
+            mcp_servers: vec![stdio_stub(&python, "stubfs", "stub", &pid_file)],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let pid = || std::fs::read_to_string(&pid_file).unwrap();
+    let before = pid();
+    let loaded = host
+        .load_session_in(
+            session.id(),
+            Some(second.to_string_lossy().into_owned()),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(!loaded.newly_live);
+    assert_ne!(pid(), before, "the server was not started again");
+    loaded.session.close().await;
+}
+
+/// A request refused because the store failed the session says so: "session not found" would hide
+/// what happened.
+#[tokio::test]
+async fn a_request_on_a_session_its_store_failed_names_the_store_failure() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let session = s.host.session(&id).unwrap();
+    s.host.store().execute_batch(
+        "CREATE TRIGGER refuse_events BEFORE INSERT ON ui_events WHEN NEW.kind='turn_start' \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    let error = s.client.prompt(&id, "go").await.expect_err("not stored");
+    assert!(
+        error["message"].as_str().unwrap().contains("disk full"),
+        "{error}"
+    );
+    tokio::time::timeout(WAIT, async {
+        while !session.is_closed() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the session closes");
+    let kept = super::lost_to_close(&session, UiError::invalid_request("session is closed"));
+    assert_eq!(kept.code, UiErrorCode::InvalidRequest);
+    s.client.finish().await;
+}
+
+/// The last messages have the same time limit as the ones before: a client that closes its input
+/// and never reads does not keep the server from returning.
+#[tokio::test]
+async fn a_client_that_leaves_without_reading_does_not_hold_up_the_end() {
+    use tokio::io::AsyncWriteExt;
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.stall_limit = Duration::from_millis(300);
+    let (client_side, agent_side) = tokio::io::duplex(4_096);
+    let (agent_read, agent_write) = tokio::io::split(agent_side);
+    let server = tokio::spawn(serve_acp(agent_read, agent_write, config));
+    let (client_read, mut client_write) = tokio::io::split(client_side);
+    for n in 0..200 {
+        let line = format!("{{\"jsonrpc\":\"2.0\",\"id\":{n},\"method\":\"no/such\"}}\n");
+        client_write.write_all(line.as_bytes()).await.unwrap();
+    }
+    client_write.shutdown().await.unwrap();
+    let served = tokio::time::timeout(WAIT, server)
+        .await
+        .expect("the server returns")
+        .unwrap();
+    assert!(served.is_err(), "{served:?}");
+    drop(client_read);
     s.client.finish().await;
 }

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_util import debug_field, BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
 
 SKIP = {
     "String": "String::is_empty",
@@ -323,7 +323,7 @@ class TypesMixin:
         if no_default:
             derives = derives.replace(", Default", "")  # a union value has no default: its required members are the caller's
         keeps = t["open"] and not t.get("union_member") and t.get("extra") == "keep"
-        hidden = keeps or any(f.get("render") == "filled" for f in t["fields"])
+        hidden = keeps or any(f.get("render") == "filled" or f.get("secret") for f in t["fields"])
         if hidden:
             derives = derives.replace("Debug, ", "")
         vis = "pub" if t.get("public", True) else "pub(crate)"
@@ -368,7 +368,7 @@ class TypesMixin:
                  f"        let mut value = {n}Wire::deserialize(raw.clone()).map_err(serde::de::Error::custom)?;\n        value.nulls = nulls;\n{unknown}        Ok(value)\n    }}\n}}\n\n")
         lines.append("}\n\n")
         if hidden:
-            shown = "".join(f"            .field({json.dumps(self.fident(f))}, &self.{self.fident(f)})\n" for f in t["fields"] if f.get("render") != "filled")
+            shown = "".join(debug_field(self.fident(f), f) for f in t["fields"] if f.get("render") != "filled")
             extra = "            .field(\"extra\", &self.extra)\n" if t["open"] and not t.get("union_member") and not keeps else ""
             lines.append(f"/// What the value holds, without the handles the class fills (they are never shown).\nimpl std::fmt::Debug for {n} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.debug_struct({json.dumps(n)})\n{shown}{extra}            .finish()\n    }}\n}}\n\n")
         lines.append("".join(mirror) + "}\n\n")

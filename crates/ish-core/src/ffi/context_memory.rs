@@ -1717,17 +1717,24 @@ fn dispatch_operation(
                     | "context.tool_action"
                     | "context.patch"
             ) {
-                if let (Some(context), Some(binding)) = (
-                    reg.contexts.get(handle),
-                    reg.context_persistence.get(handle),
-                ) {
+                // Taken out of their maps first: the store may call the host, and no guard of a
+                // map is held across that.
+                let context = reg.contexts.get(handle).map(|context| context.clone());
+                let binding = reg
+                    .context_persistence
+                    .get(handle)
+                    .map(|binding| binding.clone());
+                if let (Some(context), Some(binding)) = (context, binding) {
                     persist_context(&context, &binding)?;
                 }
             }
             if matches!(op, "memory.store" | "memory.clear") {
-                if let (Some(memory), Some(binding)) =
-                    (reg.memories.get(handle), reg.memory_persistence.get(handle))
-                {
+                let memory = reg.memories.get(handle).map(|memory| memory.clone());
+                let binding = reg
+                    .memory_persistence
+                    .get(handle)
+                    .map(|binding| binding.clone());
+                if let (Some(memory), Some(binding)) = (memory, binding) {
                     persist_memory(&binding, &memory)?;
                 }
             }

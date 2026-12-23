@@ -44,7 +44,11 @@ Sections 1–4 describe the main changes. Sections 5 and 6 map old classes and o
 INTRO_021 = f"""0.2.1 builds every handle a caller constructs directly when it is constructed, changes the construction call of Go, Rust and Java, makes
 `storage_directory()` a method in Python and TypeScript, replaces seven request options by `compaction` and `compaction_ceiling`, types the
 usage, message, warning and stop-reason fields of a run, returns a result (not an error) for a cancelled agent run, and replaces `AcpServer`
-by `Agent.serve_acp()`, `Agent.serve_http()` and `AgentSession`. There is no compatibility layer: every old name below is gone.
+by `Agent.serve_acp()`, `Agent.serve_http()` and `AgentSession`. It also makes `McpClient.call_tool` return a record (`text`, `parts`)
+instead of a string, counts compaction, failed attempts, subagents and background jobs in a run's usage and budgets (`AsyncJob.usage`,
+`DelegationState.usage_scope`), adds `StreamEvent.attempt` and the `stream_retry` event (attempts counted from 1), adds the error codes
+`job_not_ended` and `chunk_refused`, refuses HTTP requests from browser pages of other sites and the legacy MCP `sse` transport, and moves
+the bundled Linux libraries from OpenSSL to rustls. There is no compatibility layer: every old name below is gone.
 
 This guide maps the 0.2.0 Python API to the 0.2.1 surface. Python is shown; the other five SDKs
 (TypeScript, Go, C#, Java and the Rust crate) change identically, spelled per the

@@ -6,23 +6,24 @@ use crate::call::{
 };
 use crate::effort::{self, Room, Thinking};
 use crate::limits;
-use crate::proto::{BuildInput, Parsed, StreamFailure, StreamOut, StreamParser, Usage};
+use crate::proto::{usage_u64, BuildInput, Parsed, StreamFailure, StreamOut, StreamParser, Usage};
 use crate::reply_limit::{self, LimitInputs, ReplyLimit};
 use crate::sse::SseDecoder;
 use crate::transport::{
-    is_retryable_status, parse_gateway_headers, retry_delay_seconds, shared_http_client,
-    TransportOptions,
+    error_text, is_retryable_status, parse_gateway_headers, read_body_bounded, request_headers,
+    retry_delay_seconds, shared_http_client, RetryDelay, TransportOptions, MAX_ERROR_BODY_BYTES,
 };
 use crate::types::{ChatMessage, CostRateProvenance, ModelResponse};
 use crate::wire::{self, WireMessage};
 use crate::{config, ModelBackend, ModelError, ModelObserver, NEXT_MODEL_OBSERVER_CALL_ID};
 use async_trait::async_trait;
 use futures::StreamExt;
-use reqwest::header::HeaderMap;
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use reqwest::{Client, RequestBuilder};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Endpoint choices a run learns and keeps (plan A.4, A.5).
@@ -32,7 +33,24 @@ pub(crate) struct RunChoices {
     use_max_tokens: AtomicBool,
     /// A Chat endpoint rejected `stream_options`: stop sending it.
     no_stream_options: AtomicBool,
+    /// A Responses endpoint rejected `include: ["reasoning.encrypted_content"]`: stop sending it.
+    no_encrypted_include: AtomicBool,
+    /// An endpoint rejected `parallel_tool_calls`: stop sending it.
+    no_parallel_tool_calls: AtomicBool,
+    /// An Anthropic-compatible server rejected `thinking.display`: stop sending it.
+    no_thinking_display: AtomicBool,
+    /// Anthropic thinking blocks the API refused as bound to a different conversation: they stay
+    /// out of every later request (a block left out once must stay out).
+    dropped_thinking: Mutex<HashSet<u64>>,
+    /// What each Anthropic thinking block this model produced or sent is bound to: a hash of the
+    /// `system`, `tools` and messages before it. A block whose history was rewritten since
+    /// (compaction) is left out before the request goes, and joins `dropped_thinking`.
+    bound_thinking: Mutex<crate::proto_anthropic::Bindings>,
 }
+
+/// Most refused thinking blocks remembered; beyond it the oldest knowledge is dropped as a whole
+/// (the next request that carries one is refused once and the blocks are learned again).
+const MAX_DROPPED_THINKING: usize = 16_384;
 
 /// Provider protocol adapter used by language bindings. It keeps HTTP request
 /// and response semantics in Rust while bindings provide only configuration.
@@ -51,6 +69,9 @@ pub struct ProviderModel {
     pub retry_attempts: u32,
     /// Send `chat_template_kwargs: {"preserve_thinking": true}` (Chat Completions).
     pub preserve_thinking: bool,
+    /// Ask for the model's reasoning as readable summaries (`reasoning_display`; on unless set to
+    /// `omitted`).
+    pub show_reasoning: bool,
     /// Image input: `None` follows the model-limits table (off when unknown).
     pub images: Option<bool>,
     /// W: the caller's context window; the model-limits table applies when unset.
@@ -62,8 +83,11 @@ pub struct ProviderModel {
     anthropic_prompt_caching: bool,
     cost_rate_provenance: Option<CostRateProvenance>,
     cost_rate_config_error: Option<String>,
-    /// A total request deadline, only when the caller sets one.
+    /// One deadline for the whole call (every attempt and every wait between attempts), only
+    /// when the caller sets one.
     timeout: Option<Duration>,
+    /// A timeout that was set and is not a positive finite number: the call is refused.
+    invalid_timeout: bool,
     client: Client,
     transport: TransportOptions,
     observer: Option<Arc<dyn ModelObserver>>,
@@ -95,6 +119,7 @@ impl ProviderModel {
             max_output_tokens: None,
             retry_attempts: crate::transport::DEFAULT_RETRY_ATTEMPTS,
             preserve_thinking: false,
+            show_reasoning: true,
             images: None,
             context_window_tokens: None,
             prompt_cost_per_million_tokens: None,
@@ -105,6 +130,7 @@ impl ProviderModel {
             cost_rate_provenance: None,
             cost_rate_config_error: None,
             timeout: None,
+            invalid_timeout: false,
             client: shared_http_client(),
             transport: TransportOptions::default(),
             observer: None,
@@ -145,6 +171,12 @@ impl ProviderModel {
         self
     }
 
+    /// Whether the reasoning comes back as readable summaries.
+    pub fn with_reasoning_summaries(mut self, show: bool) -> Self {
+        self.show_reasoning = show;
+        self
+    }
+
     /// Image input on or off; `None` follows the model-limits table.
     pub fn with_images(mut self, images: Option<bool>) -> Self {
         self.images = images;
@@ -171,6 +203,11 @@ impl ProviderModel {
 
     /// Configure OpenAI-compatible gateway extensions. JSON values are validated
     /// here and retained as configuration; request construction remains in Rust.
+    ///
+    /// `extra_headers` cannot set the provider credential (`Authorization`, `x-api-key`,
+    /// `x-goog-api-key`), any `Proxy-*` header or the message framing: each is a configuration
+    /// error. The key goes in `api_key`, in the header the protocol takes it in, so a gateway that
+    /// wants `Authorization: Bearer` cannot be reached over the Anthropic or Gemini protocol.
     pub fn with_gateway_options(
         mut self,
         extra_headers: Option<&Value>,
@@ -256,12 +293,15 @@ impl ProviderModel {
         self
     }
 
-    /// A total request deadline. Unset by default: a streamed reply may run as long as chunks keep
-    /// arriving within the idle limit.
+    /// One deadline for the whole call: every attempt, every wait between attempts and the
+    /// streamed reply. A call that runs it out ends with `request exceeded the configured deadline
+    /// of N.N s` and is not retried. Unset by default: a streamed reply may run as long as chunks
+    /// keep arriving within the idle limit. Between 0.1 s and a day; a value that is not a
+    /// positive finite number makes the call fail with a configuration error.
     pub fn with_timeout_seconds(mut self, seconds: f64) -> Self {
-        self.timeout = seconds
-            .is_finite()
-            .then(|| Duration::from_secs_f64(seconds.clamp(0.1, 86_400.0)));
+        self.invalid_timeout = !(seconds.is_finite() && seconds > 0.0);
+        self.timeout =
+            (!self.invalid_timeout).then(|| Duration::from_secs_f64(seconds.clamp(0.1, 86_400.0)));
         self
     }
 
@@ -416,14 +456,28 @@ impl ProviderModel {
         if let Some(error) = &self.gateway_config_error {
             return Err(ModelError::Configuration(error.clone()));
         }
-        if let Some(error) =
+        if let Some(message) =
             config::missing_api_key_error(&self.provider, &self.base_url, &self.api_key)
         {
-            return Err(ModelError::Configuration(error));
+            return Err(ModelError::MissingCredential {
+                message,
+                variables: config::api_key_env_names(&self.provider)
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect(),
+            });
+        }
+        if let Some(error) = config::base_url_error(&self.base_url) {
+            return Err(ModelError::Configuration(error.into()));
         }
         if self.temperature.is_some_and(|value| !value.is_finite()) {
             return Err(ModelError::Configuration(
                 "temperature must be finite".into(),
+            ));
+        }
+        if self.invalid_timeout {
+            return Err(ModelError::Configuration(
+                "timeout must be a positive finite number".into(),
             ));
         }
         if self.max_output_tokens == Some(0) {
@@ -458,7 +512,10 @@ impl ProviderModel {
         let base = self.base_url.trim_end_matches('/');
         match self.provider.as_str() {
             "anthropic" => format!("{base}/messages"),
-            "gemini" => format!("{base}/models/{}:streamGenerateContent?alt=sse", self.model),
+            "gemini" => format!(
+                "{base}/models/{}:streamGenerateContent?alt=sse",
+                crate::config::gemini_model_id(&self.model)
+            ),
             "openai_responses" => format!("{base}/responses"),
             _ if self.base_url.ends_with("/chat/completions") => self.base_url.clone(),
             _ => format!("{base}/chat/completions"),
@@ -485,18 +542,55 @@ impl ProviderModel {
 
     fn http_request(&self, body: &Value) -> RequestBuilder {
         let url = self.endpoint();
-        let mut request = self.client.post(&url);
-        request = match self.provider.as_str() {
-            "anthropic" => request
-                .header("x-api-key", &self.api_key)
-                .header("anthropic-version", "2023-06-01"),
-            "gemini" => request.query(&[("key", &self.api_key)]),
-            _ => request.header("Authorization", format!("Bearer {}", self.api_key)),
-        };
-        if let Some(total) = self.timeout {
-            request = request.timeout(total);
+        let mut own = HeaderMap::new();
+        own.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let key = |value: String| HeaderValue::from_str(&value).ok();
+        if self.provider == "anthropic" {
+            own.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
         }
-        request.headers(self.extra_headers.clone()).json(body)
+        // the credential goes in the provider's header when there is one; a caller's header of
+        // the same name never replaces it
+        if !self.api_key.is_empty() {
+            let credential = match self.provider.as_str() {
+                "anthropic" => ("x-api-key", key(self.api_key.clone())),
+                "gemini" => ("x-goog-api-key", key(self.api_key.clone())),
+                _ => ("authorization", key(format!("Bearer {}", self.api_key))),
+            };
+            if let (name, Some(mut value)) = credential {
+                value.set_sensitive(true);
+                own.insert(name, value);
+            }
+        }
+        let body = serde_json::to_vec(body).unwrap_or_default();
+        // no client timeout here: `attempt` holds the one configured deadline, so a late request
+        // ends the same way whichever part of it was slow
+        self.client
+            .post(&url)
+            .headers(request_headers(&self.extra_headers, own))
+            .body(body)
+    }
+
+    /// The temperature a request carries: the caller's, except on an Anthropic model that accepts
+    /// none but 1 (see [`crate::limits::anthropic_takes_temperature`]), where another value is
+    /// left out and [`Self::temperature_warning`] says so. Such a request is refused by the
+    /// provider every time, so the configuration could never work as written.
+    fn sent_temperature(&self) -> Option<f64> {
+        self.temperature.filter(|temperature| {
+            self.provider != "anthropic"
+                || crate::limits::anthropic_takes_temperature(&self.model, *temperature)
+        })
+    }
+
+    /// The warning of a call whose configured temperature is not sent.
+    fn temperature_warning(&self) -> Option<ModelWarning> {
+        let temperature = self.temperature?;
+        self.sent_temperature().is_none().then(|| ModelWarning {
+            code: "temperature_dropped".into(),
+            message: format!(
+                "temperature {temperature} was not sent: {} accepts only temperature 1",
+                self.model
+            ),
+        })
     }
 
     /// Build the request body of one attempt (also used by tests and request inspection).
@@ -514,22 +608,116 @@ impl ProviderModel {
             .as_deref()
             .filter(|effort| *effort != "default")
             .filter(|_| matches!(self.provider.as_str(), "openai_chat" | "openai_responses"));
-        self.build_body(&BuildInput {
+        let mut body = self.build_body(&BuildInput {
             model: &self.model,
             messages,
             tools,
             schema,
-            temperature: self.temperature,
+            temperature: self.sent_temperature(),
             reply_limit,
             effort,
             thinking,
             preserve_thinking: self.preserve_thinking,
+            show_reasoning: self.show_reasoning,
+            send_display: !self.choices.no_thinking_display.load(Ordering::Relaxed),
             store: self.store,
             caching: self.anthropic_prompt_caching,
             use_max_tokens_field: self.choices.use_max_tokens.load(Ordering::Relaxed),
             include_usage: self.include_usage(),
+            include_encrypted_reasoning: !self.choices.no_encrypted_include.load(Ordering::Relaxed),
+            parallel_tool_calls: !self.choices.no_parallel_tool_calls.load(Ordering::Relaxed),
             extra_body: self.extra_body.as_ref(),
-        })
+        })?;
+        if self.provider == "anthropic" {
+            crate::proto_anthropic::remove_thinking(&mut body, &self.dropped_thinking());
+        }
+        Ok(body)
+    }
+
+    fn bound_thinking(&self) -> std::sync::MutexGuard<'_, crate::proto_anthropic::Bindings> {
+        self.choices
+            .bound_thinking
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Before an Anthropic request goes: leave out the thinking blocks that are no longer valid
+    /// in it. A thinking block is tied to the `system`, `tools` and messages it was produced
+    /// after; once that history is rewritten (compaction keeps the last turns under a new
+    /// summary) the API refuses the block or, on some models, takes the request and bills the
+    /// dead block on every later one. So a block whose prefix changed goes, with every thinking
+    /// block after it, and stays out. A summary request may be another conversation than the one
+    /// its messages come from (its own instructions, no tools): it keeps only the blocks known to
+    /// be bound to the prefix they have in it, as those of a request that repeats the run's own
+    /// prefix are (and so reads the run's cache). It binds no block it sees for the first time,
+    /// and what it leaves out stays valid in the run.
+    /// Returns how many stale blocks it left out (a summary's blocks are not counted).
+    fn leave_out_stale_thinking(
+        &self,
+        body: &mut Value,
+        messages: &[WireMessage],
+        summary: bool,
+    ) -> usize {
+        if !crate::proto_anthropic::has_thinking(body) {
+            return 0;
+        }
+        // hashed before the lock is taken: a long history is megabytes
+        let hashes = crate::proto_anthropic::prefix_hashes(body);
+        let stale = {
+            let mut bound = self.bound_thinking();
+            for (key, prefix) in crate::proto_anthropic::stored_bindings(messages) {
+                bound.bind(key, prefix);
+            }
+            if summary {
+                crate::proto_anthropic::unproven_thinking(body, &hashes, &bound)
+            } else {
+                crate::proto_anthropic::stale_thinking(body, &hashes, &mut bound)
+            }
+        };
+        let count = if summary { 0 } else { stale.len() };
+        // for this request only: the model object serves other histories in which the block holds
+        crate::proto_anthropic::remove_thinking_at(body, &stale);
+        count
+    }
+
+    /// After an Anthropic reply: its thinking blocks are bound to the request that produced them.
+    fn bind_reply_thinking(&self, sent: &Value, reasoning: &mut [crate::wire::ReasoningPart]) {
+        let keys: Vec<u64> = reasoning
+            .iter()
+            .filter_map(crate::proto_anthropic::reply_thinking_key)
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        let Some(prefix) = crate::proto_anthropic::prefix_hashes(sent).last().copied() else {
+            return;
+        };
+        crate::proto_anthropic::record_binding(reasoning, prefix);
+        let mut bound = self.bound_thinking();
+        for key in keys {
+            bound.bind(key, prefix);
+        }
+    }
+
+    fn dropped_thinking(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.choices
+            .dropped_thinking
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// After Anthropic refused `sent` because a thinking block is bound to a different
+    /// conversation: remember the blocks to leave out (the one the error names and every thinking
+    /// block after it). False when there is none to leave out.
+    fn drop_unbound_thinking(&self, sent: &Value, error: &str) -> bool {
+        let keys = crate::proto_anthropic::unbound_thinking(sent, error);
+        let mut dropped = self.dropped_thinking();
+        if dropped.len() + keys.len() > MAX_DROPPED_THINKING {
+            dropped.clear();
+        }
+        let before = dropped.len();
+        dropped.extend(keys);
+        dropped.len() > before
     }
 }
 
@@ -553,29 +741,60 @@ enum AttemptError {
     Http {
         status: u16,
         retry_after: Option<String>,
+        /// The reply body as read (at most 64 KiB), for classification.
         body: String,
+        /// The body as an error message repeats it (at most 4 KiB).
+        text: String,
     },
     /// Connect failure, headers timeout or a transport error before any reply.
     Network(String),
     /// The stream broke, went idle, or ended without its terminal event.
     Broken(String, Usage),
     Stream(StreamFailure, Usage),
-    Fatal(ModelError),
+    /// The call ends; the usage the attempt reported before it failed.
+    Fatal(ModelError, Usage),
 }
 
 /// What a 400 says.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BadRequest {
+    /// Anthropic: a thinking block in the history is bound to a different conversation (the
+    /// history before it was rewritten).
+    ThinkingUnbound,
     MaxCompletionTokensRejected,
     StreamOptionsRejected,
+    /// Responses: `include: ["reasoning.encrypted_content"]` refused (a model or a compatible
+    /// server without encrypted reasoning).
+    EncryptedIncludeRejected,
+    ParallelToolCallsRejected,
     Length,
     Context,
     Other,
 }
 
+/// How a server says it does not take a request field.
+const REJECTED_WORDS: &[&str] = &[
+    "unsupported parameter",
+    "unsupported_parameter",
+    "unrecognized",
+    "unknown parameter",
+    "unknown field",
+    // Google APIs behind a gateway: "Unknown name \"x\" at 'generation_config': Cannot find field."
+    "unknown name",
+    "not supported",
+    "extra inputs",
+    "additional properties",
+    "extra fields",
+];
+
 pub(crate) fn classify_bad_request(body: &str) -> BadRequest {
     let text = body.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
+    // Anthropic: "messages.3.content.0: Invalid `signature` in `thinking` block. The block is
+    // bound to a different conversation. ..."
+    if text.contains("bound to a different conversation") {
+        return BadRequest::ThinkingUnbound;
+    }
     if has(&[
         "context length",
         "context window",
@@ -591,20 +810,16 @@ pub(crate) fn classify_bad_request(body: &str) -> BadRequest {
         "input token count",
         "exceeds the maximum number of tokens",
         "request too large",
+        // llama.cpp: "request (N tokens) exceeds the available context size (M tokens)", type
+        // `exceed_context_size_error`
+        "context size",
+        "exceed_context_size",
+        // TGI: "`inputs` must have less than N tokens. Given: M"
+        "inputs` must have less than",
     ]) {
         return BadRequest::Context;
     }
-    let rejected_word = has(&[
-        "unsupported parameter",
-        "unsupported_parameter",
-        "unrecognized",
-        "unknown parameter",
-        "unknown field",
-        "not supported",
-        "extra inputs",
-        "additional properties",
-        "extra fields",
-    ]);
+    let rejected_word = has(REJECTED_WORDS);
     let too_large = has(&[
         "too large",
         "too high",
@@ -617,9 +832,17 @@ pub(crate) fn classify_bad_request(body: &str) -> BadRequest {
         "exceeds",
         "greater than the maximum",
         "> ",
+        // Vertex: "maxOutputTokens value of N but the supported range is from 1 to M"
+        "supported range",
     ]);
     if text.contains("stream_options") && rejected_word {
         return BadRequest::StreamOptionsRejected;
+    }
+    if text.contains("parallel_tool_calls") && rejected_word {
+        return BadRequest::ParallelToolCallsRejected;
+    }
+    if text.contains("encrypted") && (rejected_word || text.contains("invalid value")) {
+        return BadRequest::EncryptedIncludeRejected;
     }
     if text.contains("max_completion_tokens") && rejected_word && !too_large {
         return BadRequest::MaxCompletionTokensRejected;
@@ -629,6 +852,8 @@ pub(crate) fn classify_bad_request(body: &str) -> BadRequest {
         "max_completion_tokens",
         "max_output_tokens",
         "maxoutputtokens",
+        // TGI: "`inputs` tokens + `max_new_tokens` must be <= N"
+        "max_new_tokens",
         "max tokens",
         "output tokens",
         "completion tokens",
@@ -639,9 +864,74 @@ pub(crate) fn classify_bad_request(body: &str) -> BadRequest {
     BadRequest::Other
 }
 
+/// The usage a whole JSON reply (not an event stream) reports, read in its protocol's shape and
+/// counted as the stream parsers count: the prompt count includes cached and cache-write tokens,
+/// the completion count includes reasoning tokens.
+fn json_reply_usage(provider: &str, reply: &Value) -> Usage {
+    let get = |pointer: &str| usage_u64(reply, pointer);
+    let (prompt, cached, cache_write, completion, reasoning) = match provider {
+        "anthropic" => {
+            let cached = get("/usage/cache_read_input_tokens").unwrap_or(0);
+            let cache_write = get("/usage/cache_creation_input_tokens").unwrap_or(0);
+            (
+                get("/usage/input_tokens").map(|input| input + cached + cache_write),
+                cached,
+                cache_write,
+                get("/usage/output_tokens"),
+                get("/usage/output_tokens_details/thinking_tokens").unwrap_or(0),
+            )
+        }
+        "gemini" => {
+            let thoughts = get("/usageMetadata/thoughtsTokenCount").unwrap_or(0);
+            (
+                get("/usageMetadata/promptTokenCount"),
+                get("/usageMetadata/cachedContentTokenCount").unwrap_or(0),
+                0,
+                // a reply that only thought has no candidate count
+                Some(
+                    get("/usageMetadata/candidatesTokenCount")
+                        .map_or(thoughts, |count| count.saturating_add(thoughts)),
+                ),
+                thoughts,
+            )
+        }
+        "openai_responses" => (
+            get("/usage/input_tokens"),
+            get("/usage/input_tokens_details/cached_tokens").unwrap_or(0),
+            0,
+            get("/usage/output_tokens"),
+            get("/usage/output_tokens_details/reasoning_tokens").unwrap_or(0),
+        ),
+        _ => (
+            get("/usage/prompt_tokens"),
+            get("/usage/prompt_tokens_details/cached_tokens")
+                .or_else(|| get("/usage/prompt_cache_hit_tokens"))
+                .unwrap_or(0),
+            0,
+            get("/usage/completion_tokens"),
+            get("/usage/completion_tokens_details/reasoning_tokens").unwrap_or(0),
+        ),
+    };
+    let mut usage = Usage {
+        prompt: prompt.unwrap_or(0),
+        cached,
+        cache_write,
+        completion: completion.unwrap_or(0),
+        reasoning,
+        reported: prompt.is_some(),
+        cost: None,
+    };
+    if provider == "openai_chat" {
+        crate::proto_chat::count_reasoning(&mut usage, get("/usage/total_tokens"));
+    }
+    usage
+}
+
 impl ProviderModel {
-    /// Run one model call: every call is a streaming request with no total deadline, retried on
-    /// 429, 5xx and broken streams, with the reply limit, thinking and fallbacks of the plan.
+    /// Run one model call: every call is a streaming request, retried on 429, 5xx and broken
+    /// streams, with the reply limit, thinking and fallbacks of the plan. It has no total deadline
+    /// unless the caller set a `timeout`, which then bounds the whole call (every attempt and
+    /// every wait between attempts) and is not retried once it has run out.
     pub async fn call_wire(
         &self,
         messages: &[WireMessage],
@@ -650,8 +940,39 @@ impl ProviderModel {
         options: &ModelCallOptions,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<ModelReply, ModelError> {
+        self.call_attempts(messages, tools, schema, options, on_event, true)
+            .await
+    }
+
+    /// [`Self::call_wire`]. `repeat_after_text` is false for a caller that takes the reply's text
+    /// as plain chunks, which carry no attempt number and cannot be taken back: once text went
+    /// out, a stream that breaks ends the call where it would otherwise start again.
+    async fn call_attempts(
+        &self,
+        messages: &[WireMessage],
+        tools: &[Value],
+        schema: Option<&Value>,
+        options: &ModelCallOptions,
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        repeat_after_text: bool,
+    ) -> Result<ModelReply, ModelError> {
         self.validate()?;
+        let text_sent = AtomicBool::new(false);
+        let mut observed = |event: ModelEvent| {
+            if matches!(event, ModelEvent::Text { .. }) {
+                text_sent.store(true, Ordering::Relaxed);
+            }
+            on_event(event)
+        };
+        let on_event: &mut (dyn FnMut(ModelEvent) + Send) = &mut observed;
+        let kept_text = || {
+            (!repeat_after_text && text_sent.load(Ordering::Relaxed))
+                .then_some("not repeated: text of the reply had already gone to the chunk callback")
+        };
         let started = Instant::now();
+        // the caller's timeout is one deadline for the whole call: attempts and the waits between
+        // them
+        let deadline = self.timeout.map(|total| started + total);
         let resolved = self.resolved_limits();
         let prepared;
         let messages = if messages
@@ -703,9 +1024,15 @@ impl ProviderModel {
         let mut transport_retries: u32 = 0;
         let mut length_retry_used = false;
         let mut strict_retry_used = false;
+        let mut unbound_retry_used = false;
+        let mut dropped_fields: Vec<&'static str> = Vec::new();
         let mut limit_override: Option<Option<u32>> = None;
         let mut failed: Vec<AttemptUsage> = Vec::new();
         let mut warnings: Vec<ModelWarning> = Vec::new();
+        if let Some(warning) = self.temperature_warning() {
+            on_event(ModelEvent::Warning(warning.clone()));
+            warnings.push(warning);
+        }
         let clock = self.transport.clock();
 
         loop {
@@ -721,13 +1048,32 @@ impl ProviderModel {
                     warnings.push(warning);
                 }
             }
-            let body = self
-                .request_body(messages, tools, schema, limit_sent, &thinking)
-                .map_err(ModelError::Configuration)?;
-            let outcome = self.attempt(&body, attempt, on_event).await;
+            let mut body = match self.request_body(messages, tools, schema, limit_sent, &thinking) {
+                Ok(body) => body,
+                Err(error) => {
+                    return Err(ModelError::Configuration(error).after_billed_attempts(failed))
+                }
+            };
+            if self.provider == "anthropic" {
+                let stale = self.leave_out_stale_thinking(&mut body, messages, summary);
+                if stale > 0 && !warnings.iter().any(|w| w.code == "thinking_dropped") {
+                    let warning = ModelWarning {
+                        code: "thinking_dropped".into(),
+                        message: format!(
+                            "{stale} thinking block{} left out: the history before {} was rewritten",
+                            if stale == 1 { " was" } else { "s were" },
+                            if stale == 1 { "it" } else { "them" },
+                        ),
+                    };
+                    on_event(ModelEvent::Warning(warning.clone()));
+                    warnings.push(warning);
+                }
+            }
+            let outcome = self.attempt(&body, attempt, deadline, on_event).await;
+            let sent = body;
             let error = match outcome {
                 Ok((parsed, reported_cost)) => {
-                    return Ok(self.finish_reply(
+                    let mut reply = self.finish_reply(
                         parsed,
                         reported_cost,
                         tools,
@@ -736,83 +1082,130 @@ impl ProviderModel {
                         attempt,
                         limit_sent,
                         started,
-                    ));
+                    );
+                    if self.provider == "anthropic" && !summary {
+                        self.bind_reply_thinking(&sent, &mut reply.reasoning);
+                    }
+                    return Ok(reply);
                 }
                 Err(error) => error,
             };
-            let (reason, status, retry_after, usage) = match error {
-                AttemptError::Fatal(error) => return Err(error),
+            // `Ok`: retry for this reason; `Err`: the call ends with this error. Either way the
+            // attempt's usage is billed and recorded first.
+            let (next, usage) = match error {
+                AttemptError::Fatal(error, usage) => (Err(error), usage),
                 AttemptError::Http {
                     status,
                     retry_after,
                     body,
+                    text,
                 } => {
-                    if status == 400 {
+                    // 422 is how FastAPI-style servers (and TGI) refuse a request's fields
+                    if status == 400 || status == 422 {
                         let kind = classify_bad_request(&body);
-                        let handled = self.handle_bad_request(
-                            kind,
-                            &body,
-                            limit_sent,
-                            window,
-                            options,
-                            &mut length_retry_used,
-                            &mut strict_retry_used,
-                            &mut limit_override,
-                        )?;
+                        // a thinking block the history's rewriting unbound: once per call, the
+                        // blocks the API names go and the request is sent again
+                        let unbound = kind == BadRequest::ThinkingUnbound
+                            && self.provider == "anthropic"
+                            && !std::mem::replace(&mut unbound_retry_used, true)
+                            && self.drop_unbound_thinking(&sent, &body);
+                        let handled = if unbound {
+                            Ok(Some(
+                                "thinking blocks bound to an earlier conversation were refused: retrying without them"
+                                    .to_string(),
+                            ))
+                        } else {
+                            self.handle_bad_request(
+                                kind,
+                                &text,
+                                &sent,
+                                &mut dropped_fields,
+                                limit_sent,
+                                window,
+                                options,
+                                &mut length_retry_used,
+                                &mut strict_retry_used,
+                                &mut limit_override,
+                            )
+                        };
+                        let handled = match handled {
+                            Ok(handled) => handled,
+                            Err(error) => return Err(error.after_billed_attempts(failed)),
+                        };
                         if let Some(reason) = handled {
                             attempt += 1;
                             on_event(ModelEvent::Retry {
                                 attempt,
                                 reason,
-                                status: Some(400),
+                                status: Some(status),
                                 delay_ms: 0,
+                                // A refused request is not billed.
+                                usage: None,
                             });
                             continue;
                         }
                     }
-                    if !is_retryable_status(status) || transport_retries >= self.retry_attempts {
-                        return Err(ModelError::ProviderResponse {
+                    let next = if !is_retryable_status(status)
+                        || transport_retries >= self.retry_attempts
+                    {
+                        Err(ModelError::ProviderResponse {
                             status: Some(status),
-                            message: body,
-                        });
-                    }
-                    (
-                        format!("HTTP {status}"),
-                        Some(status),
-                        retry_after,
-                        Usage::default(),
-                    )
+                            message: text,
+                        })
+                    } else {
+                        Ok((format!("HTTP {status}"), Some(status), retry_after))
+                    };
+                    (next, Usage::default())
                 }
                 AttemptError::Network(message) => {
-                    if transport_retries >= self.retry_attempts {
-                        return Err(ModelError::RequestTransport(format!(
+                    let next = if transport_retries >= self.retry_attempts {
+                        Err(ModelError::RequestTransport(format!(
                             "for {}: {message}",
-                            self.endpoint()
-                        )));
-                    }
-                    (message, None, None, Usage::default())
+                            crate::transport::redact_url(&self.endpoint())
+                        )))
+                    } else {
+                        Ok((message, None, None))
+                    };
+                    (next, Usage::default())
                 }
                 AttemptError::Broken(message, usage) => {
-                    if transport_retries >= self.retry_attempts {
-                        return Err(ModelError::BrokenStream(message));
-                    }
-                    (message, None, None, usage)
+                    let next = if let Some(kept) = kept_text() {
+                        Err(ModelError::BrokenStream(format!("{message}; {kept}")))
+                    } else if transport_retries >= self.retry_attempts {
+                        Err(ModelError::BrokenStream(message))
+                    } else {
+                        Ok((message, None, None))
+                    };
+                    (next, usage)
                 }
-                AttemptError::Stream(failure, usage) => match failure {
-                    StreamFailure::Retryable(message)
-                        if transport_retries < self.retry_attempts =>
-                    {
-                        (message, None, None, usage)
-                    }
-                    StreamFailure::Retryable(message) | StreamFailure::Fatal(message) => {
-                        return Err(ModelError::ProviderResponse {
-                            status: None,
-                            message,
-                        })
-                    }
-                },
+                AttemptError::Stream(failure, usage) => {
+                    let next = match failure {
+                        StreamFailure::Retryable(message) if kept_text().is_some() => {
+                            Err(ModelError::ProviderResponse {
+                                status: None,
+                                message: format!("{message}; {}", kept_text().unwrap_or_default()),
+                            })
+                        }
+                        StreamFailure::Retryable(message)
+                            if transport_retries < self.retry_attempts =>
+                        {
+                            Ok((message, None, None))
+                        }
+                        StreamFailure::Retryable(message) | StreamFailure::Fatal(message) => {
+                            Err(ModelError::ProviderResponse {
+                                status: None,
+                                message,
+                            })
+                        }
+                    };
+                    (next, usage)
+                }
             };
-            if usage.reported || usage.completion > 0 {
+            let reason = match &next {
+                Ok((reason, _, _)) => reason.clone(),
+                Err(error) => error.to_string(),
+            };
+            if usage.reported || usage.completion > 0 || usage.cost.is_some() {
                 failed.push(AttemptUsage {
                     attempt,
                     prompt_tokens: usage.prompt,
@@ -828,18 +1221,68 @@ impl ProviderModel {
                             usage.completion,
                         )
                     }),
-                    reason: reason.clone(),
+                    reason,
                 });
             }
-            let delay =
-                retry_delay_seconds(retry_after.as_deref(), transport_retries, &self.transport);
+            let (reason, status, retry_after) = match next {
+                Ok(retry) => retry,
+                Err(error) => return Err(error.after_billed_attempts(failed)),
+            };
+            let asked = retry_after
+                .as_deref()
+                .and_then(|value| crate::transport::parse_retry_after(value, clock.now()));
+            let delay = match retry_delay_seconds(
+                retry_after.as_deref(),
+                transport_retries,
+                &self.transport,
+            ) {
+                RetryDelay::After(delay) => delay,
+                // a `Retry-After` above the backoff maximum: a call with a deadline waits for it
+                // when the deadline leaves the time (checked below); a call without one ends
+                RetryDelay::TooLong { delay, .. } if deadline.is_some() => delay,
+                RetryDelay::TooLong { asked, .. } => {
+                    return Err(ModelError::ProviderResponse {
+                        status,
+                        message: format!(
+                            "{reason}: the provider asked to wait {asked:.0} s before a retry, longer than retry_backoff_max ({:.0} s)",
+                            self.transport.backoff_max()
+                        ),
+                    }
+                    .after_billed_attempts(failed));
+                }
+            };
+            if let Some(deadline) = deadline {
+                let left = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f64();
+                if delay >= left {
+                    // the wait would end past the deadline: the call ends now, and says so when
+                    // it is the provider that asked for the wait
+                    let error = match asked {
+                        Some(asked) => ModelError::ProviderResponse {
+                            status,
+                            message: format!(
+                                "{reason}: the provider asked to wait {asked:.0} s before a retry; the wait of {delay:.1} s with jitter does not fit in the {left:.1} s left of the request deadline ({:.1} s)",
+                                self.timeout.unwrap_or_default().as_secs_f64()
+                            ),
+                        },
+                        None => self.deadline_error(),
+                    };
+                    return Err(error.after_billed_attempts(failed));
+                }
+            }
             transport_retries += 1;
+            let usage = failed
+                .last()
+                .filter(|last| last.attempt == attempt)
+                .cloned();
             attempt += 1;
             on_event(ModelEvent::Retry {
                 attempt,
                 reason,
                 status,
                 delay_ms: (delay * 1000.0) as u64,
+                usage,
             });
             clock.sleep(Duration::from_secs_f64(delay)).await;
         }
@@ -859,20 +1302,46 @@ impl ProviderModel {
         let Some(effort) = effort else {
             return Thinking::None;
         };
-        if summary {
-            return effort::plan_summary_thinking(&self.provider, &self.model, effort);
-        }
-        let room = match (limit_sent, window, options.prompt) {
-            (Some(limit), _, _) => Room::Limit(limit),
-            (None, Some(window), Some(prompt)) => Room::Computed(effort::room_without_limit(
-                window,
-                prompt.tokens,
-                options.first_request,
-            )),
-            (None, Some(window), None) => Room::Computed(window as i64 / 4),
-            (None, None, _) => Room::Unbounded,
+        let thinking = if summary {
+            effort::plan_summary_thinking(
+                &self.provider,
+                &self.model,
+                effort,
+                limit_sent,
+                options.summary_text_tokens,
+            )
+        } else {
+            let room =
+                match (limit_sent, window, options.prompt) {
+                    (Some(limit), _, _) => Room::Limit(limit),
+                    (None, Some(window), Some(prompt)) => Room::Computed(
+                        effort::room_without_limit(window, prompt.tokens, options.first_request),
+                    ),
+                    (None, Some(window), None) => Room::Computed(window as i64 / 4),
+                    (None, None, _) => Room::Unbounded,
+                };
+            effort::plan_turn_thinking(&self.provider, &self.model, effort, room)
         };
-        effort::plan_turn_thinking(&self.provider, &self.model, effort, room)
+        // Anthropic takes thinking only with temperature 1. A model that accepts another
+        // temperature without thinking keeps the caller's temperature and gets no thinking (the
+        // models from Claude 4.7 on accept no other temperature at all, so there it is the
+        // temperature that is not sent: `sent_temperature`).
+        if let (Thinking::Budget(_) | Thinking::Adaptive(_), Some(temperature)) =
+            (&thinking, self.sent_temperature())
+        {
+            if self.provider == "anthropic"
+                && temperature != 1.0
+                && crate::limits::anthropic_surface(&self.model).temperature_without_thinking
+            {
+                return Thinking::Skipped {
+                    reason: format!(
+                        "temperature {temperature} is set, and {} takes thinking only with temperature 1",
+                        self.model
+                    ),
+                };
+            }
+        }
+        thinking
     }
 
     /// A 400's recovery (plan A.4, A.5). `Ok(Some(reason))` retries; `Ok(None)` is not handled
@@ -882,6 +1351,8 @@ impl ProviderModel {
         &self,
         kind: BadRequest,
         body: &str,
+        sent: &Value,
+        dropped_fields: &mut Vec<&'static str>,
         limit_sent: Option<u32>,
         window: Option<u64>,
         options: &ModelCallOptions,
@@ -889,21 +1360,51 @@ impl ProviderModel {
         strict_retry_used: &mut bool,
         limit_override: &mut Option<Option<u32>>,
     ) -> Result<Option<String>, ModelError> {
+        // A field is dropped only when the refused request carried it (another call may have
+        // dropped it from later requests already), and once per call.
+        let text = body.to_ascii_lowercase();
+        let display = sent.pointer("/thinking/display").is_some()
+            && text.contains("display")
+            && REJECTED_WORDS.iter().any(|word| text.contains(word));
+        let refused = if display {
+            Some((
+                "/thinking/display",
+                &self.choices.no_thinking_display,
+                "thinking.display rejected: retrying without it",
+            ))
+        } else {
+            match kind {
+                BadRequest::MaxCompletionTokensRejected => Some((
+                    "/max_completion_tokens",
+                    &self.choices.use_max_tokens,
+                    "max_completion_tokens rejected: retrying with max_tokens",
+                )),
+                BadRequest::StreamOptionsRejected => Some((
+                    "/stream_options",
+                    &self.choices.no_stream_options,
+                    "stream_options rejected: retrying without it",
+                )),
+                BadRequest::EncryptedIncludeRejected => Some((
+                    "/include",
+                    &self.choices.no_encrypted_include,
+                    "include reasoning.encrypted_content rejected: retrying without it",
+                )),
+                BadRequest::ParallelToolCallsRejected => Some((
+                    "/parallel_tool_calls",
+                    &self.choices.no_parallel_tool_calls,
+                    "parallel_tool_calls rejected: retrying without it",
+                )),
+                _ => None,
+            }
+        };
+        if let Some((field, flag, reason)) = refused {
+            if sent.pointer(field).is_some() && !dropped_fields.contains(&field) {
+                dropped_fields.push(field);
+                flag.store(true, Ordering::Relaxed);
+                return Ok(Some(reason.into()));
+            }
+        }
         match kind {
-            BadRequest::MaxCompletionTokensRejected
-                if self.provider == "openai_chat"
-                    && !self.choices.use_max_tokens.swap(true, Ordering::Relaxed) =>
-            {
-                Ok(Some(
-                    "max_completion_tokens rejected: retrying with max_tokens".into(),
-                ))
-            }
-            BadRequest::StreamOptionsRejected
-                if self.include_usage()
-                    && !self.choices.no_stream_options.swap(true, Ordering::Relaxed) =>
-            {
-                Ok(Some("stream_options rejected: retrying without it".into()))
-            }
             BadRequest::Length => {
                 let Some(limit) = limit_sent else {
                     return Err(ModelError::LengthError(body.to_string()));
@@ -937,22 +1438,80 @@ impl ProviderModel {
         }
     }
 
+    /// The error of a call that ran out the caller's deadline.
+    fn deadline_error(&self) -> ModelError {
+        ModelError::RequestTransport(format!(
+            "request exceeded the configured deadline of {:.1} s",
+            self.timeout.unwrap_or_default().as_secs_f64()
+        ))
+    }
+
     async fn attempt(
         &self,
         body: &Value,
         attempt: u32,
+        deadline: Option<Instant>,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<(Parsed, Option<f64>), AttemptError> {
-        let run = self.attempt_inner(body, attempt, on_event);
-        match self.timeout {
-            // A total deadline applies only when the caller set one.
-            Some(total) => tokio::time::timeout(total, run).await.unwrap_or_else(|_| {
-                Err(AttemptError::Fatal(ModelError::RequestTransport(format!(
-                    "request exceeded the configured deadline of {:.1} s",
-                    total.as_secs_f64()
-                ))))
-            }),
-            None => run.await,
+        // A total deadline applies only when the caller set one.
+        let Some(deadline) = deadline else {
+            return self
+                .attempt_inner(body, attempt, on_event, &mut Usage::default())
+                .await
+                .map_err(|error| self.without_secrets(error));
+        };
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(AttemptError::Fatal(self.deadline_error(), Usage::default()));
+        }
+        // what the attempt reported before the deadline ended it: the provider bills it
+        let mut reported = Usage::default();
+        let run = self.attempt_inner(body, attempt, on_event, &mut reported);
+        match tokio::time::timeout(left, run).await {
+            Ok(result) => result.map_err(|error| self.without_secrets(error)),
+            Err(_) => Err(AttemptError::Fatal(self.deadline_error(), reported)),
+        }
+    }
+
+    /// An attempt's failure with the request's credentials taken out of every text that came
+    /// from the reply.
+    fn secrets(&self) -> Vec<String> {
+        crate::transport::request_secrets(&self.base_url, &self.api_key, &self.extra_headers)
+    }
+
+    fn without_secrets(&self, error: AttemptError) -> AttemptError {
+        let secrets = self.secrets();
+        let clean = |text: String| crate::transport::without_secrets(text, &secrets);
+        match error {
+            AttemptError::Http {
+                status,
+                retry_after,
+                body,
+                text,
+            } => AttemptError::Http {
+                status,
+                retry_after,
+                body: clean(body),
+                text: clean(text),
+            },
+            AttemptError::Network(message) => AttemptError::Network(clean(message)),
+            AttemptError::Broken(message, usage) => AttemptError::Broken(clean(message), usage),
+            AttemptError::Stream(StreamFailure::Retryable(message), usage) => {
+                AttemptError::Stream(StreamFailure::Retryable(clean(message)), usage)
+            }
+            AttemptError::Stream(StreamFailure::Fatal(message), usage) => {
+                AttemptError::Stream(StreamFailure::Fatal(clean(message)), usage)
+            }
+            AttemptError::Fatal(ModelError::ProviderResponse { status, message }, usage) => {
+                AttemptError::Fatal(
+                    ModelError::ProviderResponse {
+                        status,
+                        message: clean(message),
+                    },
+                    usage,
+                )
+            }
+            fatal @ AttemptError::Fatal(..) => fatal,
         }
     }
 
@@ -961,6 +1520,7 @@ impl ProviderModel {
         body: &Value,
         attempt: u32,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        reported: &mut Usage,
     ) -> Result<(Parsed, Option<f64>), AttemptError> {
         let request = self.http_request(body);
         let sent = tokio::time::timeout(self.transport.headers_timeout(), request.send()).await;
@@ -971,9 +1531,17 @@ impl ProviderModel {
                     self.transport.headers_timeout().as_secs_f64()
                 )))
             }
-            Ok(Err(error)) => return Err(AttemptError::Network(error.to_string())),
+            Ok(Err(error)) => {
+                // The call's error names the endpoint itself (see `AttemptError::Network`).
+                return Err(AttemptError::Network(
+                    crate::transport::transport_error_text(&error.without_url()),
+                ));
+            }
             Ok(Ok(response)) => response,
         };
+        if let Some(error) = crate::transport::redirect_refusal(&response) {
+            return Err(AttemptError::Fatal(error, Usage::default()));
+        }
         let status = response.status();
         if !status.is_success() {
             let retry_after = response
@@ -981,23 +1549,36 @@ impl ProviderModel {
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_string);
-            let text = response.text().await.unwrap_or_default();
+            // bounded in time and size: a proxy can stall an error body or send a huge one
+            let (bytes, complete) = read_body_bounded(
+                response,
+                MAX_ERROR_BODY_BYTES,
+                self.transport.idle_timeout(),
+            )
+            .await;
             return Err(AttemptError::Http {
                 status: status.as_u16(),
                 retry_after,
-                body: text,
+                body: crate::transport::error_body(&bytes, complete, &self.secrets()),
+                text: error_text(&bytes, complete, &self.secrets()),
             });
         }
         let mut reported_cost = crate::usage::provider_reported_cost(None, response.headers())
-            .map_err(AttemptError::Fatal)?;
+            .map_err(|error| AttemptError::Fatal(error, Usage::default()))?;
         let mut parser = self.new_parser();
         let mut decoder = SseDecoder::new(self.transport.sse_max_line_bytes());
         let mut stream = response.bytes_stream();
         let idle = self.transport.idle_timeout();
         let mut failure: Option<AttemptError> = None;
-        'read: loop {
+        // the body's first bytes while no event has been decoded: a server that ignores
+        // `stream: true` answers with one JSON body
+        let mut head: Option<Vec<u8>> = Some(Vec::new());
+        // Once the reply's terminal event was seen the reply is complete: a server that then holds
+        // the connection open, or drops it, does not make it broken.
+        while !parser.ended() {
             let next = tokio::time::timeout(idle, stream.next()).await;
             let events = match next {
+                Err(_) if parser.terminal() => break,
                 Err(_) => {
                     failure = Some(AttemptError::Broken(
                         format!("no data for {:.1} s (idle limit)", idle.as_secs_f64()),
@@ -1007,39 +1588,77 @@ impl ProviderModel {
                 }
                 Ok(None) => match decoder.finish() {
                     Ok(events) => {
+                        if !events.is_empty() {
+                            head = None;
+                        }
                         self.feed(&mut *parser, events, attempt, on_event, &mut reported_cost)
-                            .map_err(|error| match error {
-                                AttemptError::Broken(message, _) => {
-                                    AttemptError::Broken(message, parser.usage())
-                                }
-                                other => other,
-                            })?;
-                        break 'read;
+                            .map_err(|error| stamp_cost(error, reported_cost))?;
+                        break;
                     }
+                    Err(_) if parser.terminal() => break,
                     Err(message) => {
                         failure = Some(AttemptError::Broken(message, parser.usage()));
                         break;
                     }
                 },
+                Ok(Some(Err(_))) if parser.terminal() => break,
                 Ok(Some(Err(error))) => {
                     failure = Some(AttemptError::Broken(
-                        format!("Model stream error: {error}"),
+                        format!(
+                            "Model stream error: {}",
+                            crate::transport::transport_error_text(&error)
+                        ),
                         parser.usage(),
                     ));
                     break;
                 }
                 Ok(Some(Ok(chunk))) => match decoder.push(&chunk) {
-                    Ok(events) => events,
+                    Ok(events) => {
+                        if let Some(bytes) = head.as_mut() {
+                            if events.is_empty() && bytes.len() < MAX_ERROR_BODY_BYTES {
+                                let room = MAX_ERROR_BODY_BYTES - bytes.len();
+                                bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                            } else {
+                                head = None;
+                            }
+                        }
+                        events
+                    }
                     Err(message) => {
-                        return Err(AttemptError::Fatal(ModelError::Other(message)));
+                        let mut usage = parser.usage();
+                        usage.cost = reported_cost;
+                        return Err(AttemptError::Fatal(ModelError::Other(message), usage));
                     }
                 },
             };
             self.feed(&mut *parser, events, attempt, on_event, &mut reported_cost)
                 .map_err(|error| stamp_cost(error, reported_cost))?;
+            *reported = parser.usage();
+            reported.cost = reported_cost;
         }
         if let Some(error) = failure {
             return Err(stamp_cost(error, reported_cost));
+        }
+        if let Some(bytes) = head.filter(|bytes| !bytes.is_empty()) {
+            if let Some(reply) = serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .filter(Value::is_object)
+            {
+                // not an event stream: repeating the request would get the same answer. The reply
+                // was produced all the same, so the usage it reports is kept.
+                let mut usage = json_reply_usage(&self.provider, &reply);
+                usage.cost = reported_cost;
+                return Err(AttemptError::Fatal(
+                    ModelError::ProviderResponse {
+                        status: Some(status.as_u16()),
+                        message: format!(
+                            "the provider answered with one JSON body instead of an event stream (ish streams every call; the endpoint must honour \"stream\": true): {}",
+                            error_text(&bytes, true, &self.secrets())
+                        ),
+                    },
+                    usage,
+                ));
+            }
         }
         if !parser.terminal() {
             let mut usage = parser.usage();
@@ -1049,7 +1668,9 @@ impl ProviderModel {
                 usage,
             ));
         }
-        Ok((parser.finish(), reported_cost))
+        let mut parsed = parser.finish();
+        crate::proto::assign_call_ids(&mut parsed);
+        Ok((parsed, reported_cost))
     }
 
     fn feed(
@@ -1072,7 +1693,7 @@ impl ProviderModel {
             match crate::usage::provider_reported_cost(Some(&data), &HeaderMap::new()) {
                 Ok(Some(cost)) => *reported_cost = Some(cost),
                 Ok(None) => {}
-                Err(error) => return Err(AttemptError::Fatal(error)),
+                Err(error) => return Err(AttemptError::Fatal(error, parser.usage())),
             }
             let mut out = StreamOut::default();
             let result = parser.event(&event.event, &data, &mut out);
@@ -1189,6 +1810,7 @@ impl ProviderModel {
         schema: Option<&Value>,
         options: &ModelCallOptions,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        repeat_after_text: bool,
     ) -> Result<ModelReply, ModelError> {
         let observer_call_id = match &self.observer {
             Some(observer) => {
@@ -1199,7 +1821,14 @@ impl ProviderModel {
             None => None,
         };
         let result = self
-            .call_wire(messages, tools, schema, options, on_event)
+            .call_attempts(
+                messages,
+                tools,
+                schema,
+                options,
+                on_event,
+                repeat_after_text,
+            )
             .await;
         match (&result, &self.observer, observer_call_id) {
             (Ok(reply), Some(observer), Some(call_id)) => {
@@ -1260,10 +1889,19 @@ impl ModelBackend for ProviderModel {
         tools: &[Value],
         schema: Option<&Value>,
     ) -> Result<ModelResponse, ModelError> {
-        // Every call streams; a caller that wants no chunks simply ignores them.
-        let mut ignore = |_: String| {};
-        self.generate_stream_with_tools_and_schema_model_error(history, tools, schema, &mut ignore)
-            .await
+        // Every call streams; a caller that wants no chunks gets none.
+        let messages = wire::from_chat(history);
+        let reply = self
+            .observed_call(
+                &messages,
+                tools,
+                schema,
+                &ModelCallOptions::default(),
+                &mut |_| {},
+                true,
+            )
+            .await?;
+        Ok(reply.into_billed_response())
     }
 
     async fn generate_stream_with_tools(
@@ -1308,9 +1946,10 @@ impl ModelBackend for ProviderModel {
                 schema,
                 &ModelCallOptions::default(),
                 &mut forward,
+                false,
             )
             .await?;
-        Ok(reply.response)
+        Ok(reply.into_billed_response())
     }
 
     async fn call(
@@ -1322,7 +1961,7 @@ impl ModelBackend for ProviderModel {
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<ModelReply, ModelError> {
         let messages = wire::from_chat(history);
-        self.observed_call(&messages, tools, schema, options, on_event)
+        self.observed_call(&messages, tools, schema, options, on_event, true)
             .await
     }
 
@@ -1334,7 +1973,7 @@ impl ModelBackend for ProviderModel {
         options: &ModelCallOptions,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<ModelReply, ModelError> {
-        self.observed_call(messages, tools, schema, options, on_event)
+        self.observed_call(messages, tools, schema, options, on_event, true)
             .await
     }
 }

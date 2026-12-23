@@ -257,11 +257,12 @@ class AgentMixin:
         result = "types.AgentRunResponse" if name == "run" else "*AgentStream"
         impl = f"{name}Impl"
         docs = doc(m.get("doc") or f"{go} runs the agent on the prompt.")
+        keep = "\tdefer core.KeepAlive(a, options)\n"  # the agent and what it borrows stay reachable for the whole run
         if name == "run":
-            body = (f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn core.RunEntryAs[types.AgentRunResponse](options.Cancellation, {json.dumps(entry)}, payload, nil, routes, allowAsync, mask)\n")
         else:
-            body = (f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn openStream(payload, routes, mask, options.Cancellation, allowAsync, {json.dumps(self.agent_runtime()['run']['entry'])})\n")
         out = [f"func (a Agent) {impl}(prompt string, options types.AgentRunRequest, allowAsync bool) (result {result}, err error) {{\n{body}}}\n\n"]
         out.append(docs + f"func (a Agent) {go}(prompt string) (result {result}, err error) {{\n\treturn a.{impl}(prompt, types.AgentRunRequest{{}}, false)\n}}\n\n")
@@ -329,6 +330,7 @@ func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint
 
 // Next takes the next event; nil at the end (`agent.stream.advance`). The first call starts the run.
 func (s *AgentStream) Next() (*{ev}, error) {{
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return nil, err
@@ -345,28 +347,18 @@ func (s *AgentStream) NextAsync() *Future[*{ev}] {{
 	return core.Spawn(s.Next)
 }}
 
-// Events is the events of the stream, in order, until its end or its first error; Result then reports the run's error, if it had one.
-func (s *AgentStream) Events() iter.Seq[{ev}] {{
-	return func(yield func({ev}) bool) {{
-		for !s.ended.Load() {{
-			if !yielded(s.Next, yield) {{
-				return
-			}}
-		}}
+// Events is the events of the stream, in order, each with a nil error, until its end; Result then returns the run's response. An error from a pull
+// is yielded once, with the zero event, and closes the stream, after which Result fails with Rust's stream_closed. Leaving the loop early closes
+// the stream too (its run ends).
+func (s *AgentStream) Events() iter.Seq2[{ev}, error] {{
+	return func(yield func({ev}, error) bool) {{
+		core.Pull(&s.ended, s.Next, yield, s.Close)
 	}}
-}}
-
-// yielded is whether the next event was taken and the consumer wants more: false at the end, on an error or when the consumer stops.
-func yielded(next func() (*{ev}, error), yield func({ev}) bool) bool {{
-	event, err := next()
-	if err != nil || event == nil {{
-		return false
-	}}
-	return yield(*event)
 }}
 
 // Demand adds n to the outstanding demand (`agent.stream.demand`).
 func (s *AgentStream) Demand(n int) (types.AgentStreamDemandResponse, error) {{
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return types.AgentStreamDemandResponse{{}}, err
@@ -382,6 +374,7 @@ func (s *AgentStream) DemandAsync(n int) *Future[types.AgentStreamDemandResponse
 // Result waits for the run and returns its response (`agent.stream.result`); before the end of the stream it fails with Rust's stream_not_finished.
 func (s *AgentStream) Result() (types.AgentRunResponse, error) {{
 	var zero types.AgentRunResponse
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return zero, err
@@ -402,6 +395,7 @@ func (s *AgentStream) stop() error {{
 	if s.stream.IsClosed() {{
 		return nil
 	}}
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return err
@@ -458,6 +452,7 @@ func (s *AgentStream) CloseAsync() *Future[struct{{}}] {{
 
 // Next takes the next event; nil at the end (`{op}`): the stream ended, its session closed or the stream was closed.
 func (s *{n}) Next() (*{item}, error) {{
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return nil, err
@@ -474,14 +469,11 @@ func (s *{n}) NextAsync() *Future[*{item}] {{
 	return core.Spawn(s.Next)
 }}
 
-// Events is the events of the stream, in order, until its end or its first error.
-func (s *{n}) Events() iter.Seq[{item}] {{
-	return func(yield func({item}) bool) {{
-		for !s.ended.Load() {{
-			if !core.Pulled(s.Next, yield) {{
-				return
-			}}
-		}}
+// Events is the events of the stream, in order, each with a nil error, until its end. An error from a pull is yielded once, with the zero event,
+// and closes the stream. Leaving the loop early closes the stream too.
+func (s *{n}) Events() iter.Seq2[{item}, error] {{
+	return func(yield func({item}, error) bool) {{
+		core.Pull(&s.ended, s.Next, yield, s.Close)
 	}}
 }}
 

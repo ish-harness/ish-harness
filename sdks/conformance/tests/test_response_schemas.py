@@ -148,3 +148,17 @@ def test_stream_plan_otel_describe_and_execution_metadata_responses_validate():
     schema = CATALOG["mcp.transport.start"]["response_schema"]
     assert audit.validate(schema, {"handle": "mcp_client_1", "max_catalog_pages": 64, "transport": "stdio"}) == []
     assert audit.validate(schema, {"handle": "mcp_client_1", "transport": "stdio"})
+
+
+def test_a_line_that_is_not_a_row_fails_the_check(tmp_path, monkeypatch):
+    malformed = []
+    rows = audit.parse_rows('abi.version\t{"ok": true, "data": {}}\n\nabi.version\t{"ok": tr\nno tab here\n~nochange:x\t{}\n', malformed)
+    assert rows == [("abi.version", {"ok": True, "data": {}})]
+    assert [line.split(":")[0] for line in malformed] == ["line 3", "line 4"]
+    op = next(iter(CATALOG))
+    trace = tmp_path / "trace"
+    trace.write_text(f'{op}\t{{"ok": false, "error": {{}}}}\n{op}\t{{"ok": tru\n')
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace)])
+    assert audit.main() == 1
+    trace.write_text(f'{op}\t{{"ok": false, "error": {{}}}}\n')
+    assert audit.main() == 0

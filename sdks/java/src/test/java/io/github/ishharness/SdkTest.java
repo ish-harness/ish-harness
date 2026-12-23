@@ -86,11 +86,57 @@ class SdkTest {
 
   @Test
   void aHostFunctionsFailureIsAnErrorWithAKnownCode() {
-    Agent failing = new Agent().withModelHandler((request, chunks) -> {
-      throw new IllegalStateException("host model failed");
+    Tool boom = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
+      throw new IllegalStateException("host tool failed");
+    });
+    java.util.concurrent.atomic.AtomicInteger turns = new java.util.concurrent.atomic.AtomicInteger();
+    Agent failing = new Agent().withTools(List.of(boom)).withToolErrors(ToolErrorPolicy.RAISE).withModelHandler((request, chunks) -> {
+      if (turns.incrementAndGet() == 1) {
+        ObjectNode arguments = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("text", "hi");
+        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("echo").withArguments(arguments)));
+      }
+      return new ModelResponse().withContent("done");
     });
     IshError error = assertThrows(IshError.class, () -> failing.run("go"));
-    assertTrue(error.getMessage().length() > 0);
+    assertEquals("host_callback_failed", error.getCode(), error.getMessage());
+    assertTrue(error.getMessage().contains("host tool failed"), error.getMessage());
+    assertTrue(error.getCause() instanceof IllegalStateException, "the host's own error is the cause");
+  }
+
+  /** 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer. */
+  @Test
+  void anIntegerAbove2To53RoundTripsExactly() {
+    try (Context context = new Context(new ContextOptions())) {
+      context.set("n", 9007199254740993L);
+      assertEquals("9007199254740993", String.valueOf(context.get("n").getValue()));
+    }
+  }
+
+  private static String closedContext(List<java.lang.ref.WeakReference<Object>> watched) {
+    Context first = new Context(new ContextOptions());
+    String handle = first.handleId();
+    first.close();
+    assertEquals("handle_closed", assertThrows(IshError.class, () -> first.get("k")).getCode());
+    watched.add(new java.lang.ref.WeakReference<>(first));
+    return handle;
+  }
+
+  /** A release of a closed handle (the cleaner of an object closed before) answers closed=false, every time, and touches no other handle; the closed object stays closed. */
+  @Test
+  void releasingAHandleAfterItsCloseIsHarmless() {
+    List<java.lang.ref.WeakReference<Object>> watched = new ArrayList<>();
+    String handle = closedContext(watched);
+    try (Context second = new Context(new ContextOptions())) {
+      second.set("k", 1);
+      ObjectNode request = io.github.ishharness.internal.Wire.object();
+      request.put("handle", handle);
+      for (int i = 0; i < 2; i++) {
+        assertFalse(Ish.call("handle.release", request).get("closed").asBoolean(), "a release of the closed handle answered closed");
+      }
+      HandleLifetimeTest.requireCollected(watched);
+      assertEquals("1", String.valueOf(second.get("k").getValue()));
+      assertFalse(Ish.call("handle.release", request).get("closed").asBoolean(), "a release of the closed handle answered closed");
+    }
   }
 
   @Test
@@ -110,10 +156,11 @@ class SdkTest {
 
   @Test
   void aCarriedMemberSetOnTheRequestIsStillSentAsTheClassValue() {
+    // An error names a URL's host and port only, so the two differ by port.
     RemoteAgent remote = new RemoteAgent().withUrl("http://127.0.0.1:9/from-the-class");
-    IshError error = assertThrows(IshError.class, () -> remote.run("hi", new RemoteAgentRunRequest().withUrl("http://127.0.0.1:9/from-the-request")));
-    assertTrue(error.getMessage().contains("from-the-class"), error.getMessage());
-    assertFalse(error.getMessage().contains("from-the-request"));
+    IshError error = assertThrows(IshError.class, () -> remote.run("hi", new RemoteAgentRunRequest().withUrl("http://127.0.0.1:8/from-the-request")));
+    assertTrue(error.getMessage().contains("127.0.0.1:9/"), error.getMessage());
+    assertFalse(error.getMessage().contains("127.0.0.1:8/"), error.getMessage());
   }
 
   @Test

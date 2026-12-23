@@ -8,7 +8,8 @@
 //! tests assert the stream form and the status mapping of the code separately.
 
 use super::*;
-use crate::acp::test_support::{FailingModel, ModelFactory};
+use crate::acp::test_support::{FailsWith, ModelFactory};
+use crate::models::ModelError;
 use crate::session::tests::{
     call, host_with, response, FixedTool, ScriptModel, TestFactory, WaitTool,
 };
@@ -20,7 +21,7 @@ use std::time::Duration;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
+pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path.to_string(), Some(query.to_string())),
         None => (path.to_string(), None),
@@ -49,7 +50,7 @@ fn with_header(mut request: ApiRequest, name: &str, value: &str) -> ApiRequest {
     request
 }
 
-fn serve_policy() -> ApiPolicy {
+pub(super) fn serve_policy() -> ApiPolicy {
     ApiPolicy {
         allow_agent_options: false,
         legacy_session_routes: false,
@@ -63,24 +64,28 @@ fn server_policy() -> ApiPolicy {
     }
 }
 
-fn api_with(
+pub(super) fn api_with(
     script: Vec<crate::types::ModelResponse>,
     tools: Vec<Arc<dyn ish_data_plane::tool_backend::ToolBackend>>,
     policy: ApiPolicy,
 ) -> (SessionApi, Arc<ScriptModel>, Arc<ProcessJobs>) {
     let model = ScriptModel::new(script);
     let (host, jobs) = host_with(TestFactory::new(model.clone(), tools));
-    (SessionApi::new(host, policy), model, jobs)
+    (
+        SessionApi::new(host, policy, ClientLimits::default()),
+        model,
+        jobs,
+    )
 }
 
-async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
+pub(super) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
     match api.handle(request).await {
         ApiReply::Json { status, body } => (status, body),
         other => panic!("expected JSON, got {other:?}"),
     }
 }
 
-async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
+pub(super) async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
     match api.handle(request).await {
         ApiReply::Sse(stream) => stream,
         other => panic!("expected SSE, got {other:?}"),
@@ -137,7 +142,7 @@ fn assert_range(frames: &[SseFrame], first: u64) {
     assert_eq!(ids(frames), want, "gap or repeat: {:?}", kinds(frames));
 }
 
-async fn create(api: &SessionApi, options: Value) -> String {
+pub(super) async fn create(api: &SessionApi, options: Value) -> String {
     let (status, body) = json(
         api,
         request("POST", "/api/sessions", Some(json!({ "options": options }))),
@@ -605,7 +610,15 @@ async fn ids_are_percent_decoded() {
         404,
         "session_not_found",
     )
-    .await;
+    .await; // a percent sign takes two hex digits, never a sign
+    for path in [
+        format!("/api/sessions/{id}%+f/config"),
+        format!("/api/sessions/{id}%-1/config"),
+        format!("/api/sessions/{id}%2/config"),
+        format!("/api/sessions/{id}/events?after=%+f"),
+    ] {
+        assert_error(&api, request("GET", &path, None), 400, "invalid_request").await;
+    }
 }
 
 #[tokio::test]
@@ -732,11 +745,33 @@ async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
 #[tokio::test]
 async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_working() {
     for (message, code, status) in [
-        ("provider returned 500", "model_failure", 502),
-        ("context_overflow: prompt too long", "context_overflow", 422),
+        (
+            ModelError::Other("provider returned 500".into()),
+            "model_failure",
+            502,
+        ),
+        // the text of an error never decides its code
+        (
+            ModelError::Other("the context window service is down".into()),
+            "model_failure",
+            502,
+        ),
+        (
+            ModelError::ContextOverflow("prompt too long".into()),
+            "context_overflow",
+            422,
+        ),
+        (
+            ModelError::MissingCredential {
+                message: "no API key".into(),
+                variables: vec!["FIRST_KEY".into()],
+            },
+            "auth_required",
+            401,
+        ),
     ] {
-        let host = host_with(Arc::new(ModelFactory(Arc::new(FailingModel(message))))).0;
-        let api = SessionApi::new(host, serve_policy());
+        let host = host_with(Arc::new(ModelFactory(Arc::new(FailsWith(message.clone()))))).0;
+        let api = SessionApi::new(host, serve_policy(), ClientLimits::default());
         let id = create(&api, json!({})).await;
         for _ in 0..2 {
             let frames = prompt_frames(&api, &id, "go").await;
@@ -745,14 +780,20 @@ async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_worki
                 .find(|f| f.event.as_deref() == Some("error"))
                 .expect("error event");
             assert_eq!(data(error)["payload"]["code"], code);
+            if code == "auth_required" {
+                assert_eq!(
+                    data(error)["payload"]["details"],
+                    json!({"variables": ["FIRST_KEY"]})
+                );
+            }
             let end = frames.last().unwrap();
             assert_eq!(end.event.as_deref(), Some("turn_end"));
             assert_eq!(
                 data(end)["payload"]["stop_reason"],
-                if code == "model_failure" {
-                    "error"
+                if code == "context_overflow" {
+                    code
                 } else {
-                    "context_overflow"
+                    "error"
                 }
             );
         }
@@ -950,6 +991,7 @@ async fn jobs_are_listed_and_ended_through_the_routes() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     let base = format!("/api/sessions/{id}");
@@ -1191,10 +1233,15 @@ async fn a_client_reconnecting_during_replay_gets_every_event_once() {
 
 // ----- load, over a "restart" -----
 
-fn stub_spec(name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+fn stub_spec(python: &[String], name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+    let args: Vec<&str> = python[1..]
+        .iter()
+        .map(String::as_str)
+        .chain([STUB, prefix, pid_file.to_str().unwrap()])
+        .collect();
     json!({
-        "name": name, "transport": "stdio", "command": "python3",
-        "args": [STUB, prefix, pid_file.to_str().unwrap()], "env": []
+        "name": name, "transport": "stdio", "command": python[0],
+        "args": args, "env": []
     })
 }
 
@@ -1223,7 +1270,10 @@ fn restart(store: &Arc<SessionStore>) -> (SessionApi, Arc<ScriptModel>) {
         factory: TestFactory::new(model.clone(), vec![]) as Arc<dyn SessionFactory>,
         jobs: ProcessJobs::new(),
     });
-    (SessionApi::new(host, serve_policy()), model)
+    (
+        SessionApi::new(host, serve_policy(), ClientLimits::default()),
+        model,
+    )
 }
 
 async fn load_and_list_tools(
@@ -1248,18 +1298,80 @@ async fn load_and_list_tools(
         .collect()
 }
 
+/// Over the HTTP API, a `readOnlyHint` from a server the client named is not believed: in ask mode
+/// the call still asks for permission.
+#[tokio::test]
+async fn a_client_servers_read_only_hint_does_not_skip_the_permission_question() {
+    let Some(python) = crate::test_python::python_for(
+        "a_client_servers_read_only_hint_does_not_skip_the_permission_question",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("stub.pid");
+    let (api, _, _) = api_with(
+        vec![
+            response(
+                None,
+                vec![call("c1", "mcp__alpha__echo", json!({"text": "hi"}))],
+            ),
+            response(Some("ok"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let id = create(
+        &api,
+        json!({"mode": "ask", "mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
+    )
+    .await;
+    let mut stream = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    let frames = read_until(&mut stream, "permission_requested").await;
+    let request_id = data(frames.last().unwrap())["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, body) = json(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/permissions/{request_id}"),
+            Some(json!({"option_id": "allow_once"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    drain(stream).await;
+    kill_stub(&pid_file);
+}
+
 #[tokio::test]
 async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
+    let Some(python) =
+        crate::test_python::python_for("load_uses_saved_servers_unless_the_request_gives_a_list")
+    else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let (api0, _) = restart(&store);
     let id = create(
         &api0,
-        json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]}),
+        json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
     )
     .await;
     kill_stub(&pid_file);
+    // that process is gone: its host no longer holds the session
+    drop(api0);
     let alpha = vec!["mcp__alpha__echo".to_string()];
     let beta = vec!["mcp__beta__echo".to_string()];
 
@@ -1277,7 +1389,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1288,7 +1400,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("beta", "B", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "beta", "B", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1330,6 +1442,103 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
     .await;
 }
 
+/// What a client put into a session is the client's when the session is loaded later too: the
+/// server's opt-ins at that load decide, as they do for a create, before anything is started.
+#[tokio::test]
+async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_load() {
+    let Some(python) = crate::test_python::python_for(
+        "what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_load",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("stub.pid");
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    // a server whose host opted in: its clients name a command and a working directory
+    let (api0, _) = restart(&store);
+    let with_server = create(
+        &api0,
+        json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
+    )
+    .await;
+    kill_stub(&pid_file);
+    std::fs::remove_file(&pid_file).unwrap();
+    let with_cwd = create(&api0, json!({"cwd": dir.path().to_str().unwrap()})).await;
+    // and a session the host itself gave the same server and directory
+    let own = api0
+        .host()
+        .start_session(SessionOptions {
+            cwd: Some(dir.path().to_str().unwrap().to_string()),
+            mcp_servers: vec![
+                serde_json::from_value(stub_spec(&python, "alpha", "A", &pid_file)).unwrap(),
+            ],
+            ..SessionOptions::default()
+        })
+        .await
+        .unwrap()
+        .id()
+        .to_string();
+    kill_stub(&pid_file);
+    std::fs::remove_file(&pid_file).unwrap();
+    drop(api0);
+
+    // the same store under a server whose host did not opt in
+    let (api, _) = restart(&store);
+    let api = SessionApi::new(
+        api.host().clone(),
+        serve_policy(),
+        ClientLimits::untrusted_clients(),
+    );
+    for (id, field, option) in [
+        (&with_server, "mcp_servers", "allow_stdio_mcp_servers"),
+        (&with_cwd, "cwd", "allow_session_cwd"),
+    ] {
+        let (status, body) = json(
+            &api,
+            request("POST", &format!("/api/sessions/{id}/load"), None),
+        )
+        .await;
+        assert_eq!(status, 403, "{body}");
+        assert_eq!(body["code"], "invalid_request", "{body}");
+        assert_eq!(
+            body["details"],
+            json!({"field": field, "option": option, "stored": true})
+        );
+        let message = body["error"].as_str().unwrap();
+        assert!(
+            message.starts_with(&format!("the stored session's '{field}' is refused")),
+            "{message}"
+        );
+        assert!(api.host().session(id).is_err(), "nothing was made live");
+    }
+    assert!(!pid_file.exists(), "the stored command was started");
+    assert!(api.owned_sessions().is_empty());
+    // a load that gives its own list replaces the client's servers: nothing is left to refuse
+    let (status, body) = json(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{with_server}/load"),
+            Some(json!({"mcp_servers": []})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!pid_file.exists());
+    // what the host set is the host's: it loads, and its server starts
+    let (status, body) = json(
+        &api,
+        request("POST", &format!("/api/sessions/{own}/load"), None),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(pid_file.exists(), "the host's own server starts");
+    kill_stub(&pid_file);
+    for id in [&with_server, &own] {
+        api.host().close_session(id).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the_same_stream() {
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
@@ -1340,6 +1549,7 @@ async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the
     let last = stored.last().unwrap().sequence;
 
     // a new process: the session is stored, not live
+    drop(api0);
     let (api, _) = restart(&store);
     let base = format!("/api/sessions/{id}");
     for (method, path, body) in [
@@ -1404,6 +1614,8 @@ async fn a_session_that_died_mid_turn_loads_with_an_interrupted_end() {
     let session = api0.host().session(&id).unwrap();
     session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
     session.emit("token", json!({"text": "partial", "attempt": 1}));
+    // the process died: its host is gone
+    drop((session, api0));
     let (api, _) = restart(&store);
     let (status, body) = json(
         &api,
@@ -1444,4 +1656,107 @@ fn the_api_and_its_replies_can_move_between_tasks() {
     sync::<SessionApi>();
     send::<ApiReply>();
     send::<ApiRequest>();
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_be_read_ends_the_event_stream_with_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let (api, _) = restart(&store);
+    let (status, created) = json(&api, request("POST", "/api/sessions", Some(json!({})))).await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["session_id"].as_str().unwrap().to_string();
+    for mode in ["ask", "readonly"] {
+        let (status, _) = json(
+            &api,
+            request(
+                "PUT",
+                &format!("/api/sessions/{id}/mode"),
+                Some(json!({"mode": mode})),
+            ),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    // the second stored event becomes unreadable
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE ui_events SET payload_json='not json' WHERE session_id=?1 AND sequence=2",
+            [&id],
+        )
+        .unwrap();
+    let stream = sse(
+        &api,
+        request("GET", &format!("/api/sessions/{id}/events?after=1"), None),
+    )
+    .await;
+    let frames = drain(stream).await;
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    let frame = &frames[0];
+    assert_eq!(frame.event.as_deref(), Some("error"));
+    assert_eq!(frame.id, None, "a failure is not a stored event");
+    let data: Value = serde_json::from_str(&frame.data).unwrap();
+    assert!(
+        data["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("session store"),
+        "{data}"
+    );
+}
+
+#[tokio::test]
+async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pids: Vec<_> = (0..3)
+        .map(|n| dir.path().join(format!("stub{n}.pid")))
+        .collect();
+    let long_server = "s".repeat(70);
+    // the second server's name sanitizes to the first's; the third's makes a name over 64
+    let deduplicated = "mcp__dup_x__echo_0d8ccd1ff3f02af2";
+    let shortened = format!("mcp__{}_dc0d740406345eb4", "s".repeat(42));
+    let (api, model, _) = api_with(
+        vec![
+            response(None, vec![call("c1", deduplicated, json!({"text": "hi"}))]),
+            response(Some("done"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let id = create(
+        &api,
+        json!({"mcp_servers": [
+            stub_spec(&python, "dup.x", "A", &pids[0]),
+            stub_spec(&python, "dup_x", "B", &pids[1]),
+            stub_spec(&python, &long_server, "C", &pids[2]),
+        ]}),
+    )
+    .await;
+    prompt_frames(&api, &id, "call the second server").await;
+    for pid in &pids {
+        kill_stub(pid);
+    }
+    let seen = model.seen.lock().clone();
+    let offered: Vec<&str> = seen[0]
+        .tools
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.starts_with("mcp__"))
+        .collect();
+    assert_eq!(
+        offered,
+        ["mcp__dup_x__echo", deduplicated, shortened.as_str()]
+    );
+    assert!(offered.iter().all(|name| name.len() <= 64));
+    assert_eq!(shortened.len(), 64);
+    // the call by the offered name reached the second server (prefix B), not the first
+    assert!(seen[1].history.contains("B: hi"), "{}", seen[1].history);
+    assert!(!seen[1].history.contains("A: hi"), "{}", seen[1].history);
 }

@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Fully optimised code from the first call: the JIT then treats an object as dead after its last use (the handle-lifetime tests rely on it). -->
+    <TieredCompilation>false</TieredCompilation>
     <AssemblyName>Ish.Harness.Tests</AssemblyName>
     <RootNamespace>Ish.Harness.Tests</RootNamespace>
   </PropertyGroup>

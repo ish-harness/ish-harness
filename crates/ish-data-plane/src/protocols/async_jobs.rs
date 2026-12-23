@@ -1,9 +1,10 @@
 use super::now_seconds;
+use crate::private_fs;
+use crate::types::Warning;
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -114,6 +115,7 @@ fn process_is_alive(_pid: u32) -> bool {
 struct SqliteAsyncJobs {
     connection: Mutex<Connection>,
     owner_token: String,
+    warnings: Vec<Warning>,
 }
 
 impl Drop for SqliteAsyncJobs {
@@ -224,7 +226,7 @@ impl AsyncJobStore {
         path: impl AsRef<Path>,
         synchronous: Option<&str>,
     ) -> Result<Self, AsyncJobStoreError> {
-        let path = normalize_database_path(path.as_ref())?;
+        let (path, warnings) = prepare_database(path.as_ref(), std::env::home_dir())?;
         let owner_token = Uuid::new_v4().to_string();
         let mut connection = Connection::open(&path).map_err(AsyncJobStoreError::OpenDatabase)?;
         connection
@@ -267,8 +269,15 @@ impl AsyncJobStore {
             sqlite: Some(Arc::new(SqliteAsyncJobs {
                 connection: Mutex::new(connection),
                 owner_token,
+                warnings,
             })),
         })
+    }
+
+    /// What opening the store could not do to keep its files readable by their owner only (empty when
+    /// nothing went wrong).
+    pub fn warnings(&self) -> &[Warning] {
+        self.sqlite.as_ref().map_or(&[], |sqlite| &sqlite.warnings)
     }
 
     pub fn is_persistent(&self) -> bool {
@@ -1035,35 +1044,32 @@ fn load_async_job_typed(
     serde_json::from_str(&payload).map_err(AsyncJobStoreError::Deserialize)
 }
 
-fn normalize_database_path(path: &Path) -> Result<PathBuf, AsyncJobStoreError> {
-    if path.as_os_str().is_empty() || path == Path::new(":memory:") {
-        return Err(AsyncJobStoreError::InvalidPath(
-            "Durable async job storage requires a file-backed SQLite path".to_string(),
-        ));
-    }
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(AsyncJobStoreError::PathIo)?
-            .join(path)
-    };
-    let parent = absolute
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(AsyncJobStoreError::PathIo)?;
-    let parent = crate::paths::canonicalize(parent).map_err(AsyncJobStoreError::PathIo)?;
-    Ok(parent.join(absolute.file_name().ok_or_else(|| {
-        AsyncJobStoreError::InvalidPath(
-            "Durable async job database path must name a file".to_string(),
-        )
-    })?))
+/// The store path to open (a plain path with `~` expanded, or a `file:` URI as given, whose query SQLite
+/// reads), its missing folders created and its file readable by the owner only, and the warnings of doing so.
+fn prepare_database(
+    path: &Path,
+    home: Option<PathBuf>,
+) -> Result<(PathBuf, Vec<Warning>), AsyncJobStoreError> {
+    let path = private_fs::expand_home(path, home).map_err(AsyncJobStoreError::InvalidPath)?;
+    private_fs::database_file(&path)
+        .map_err(|error| AsyncJobStoreError::InvalidPath(error.to_string()))?
+        .ok_or_else(|| {
+            AsyncJobStoreError::InvalidPath(
+                "Durable async job storage requires a file-backed SQLite path".to_string(),
+            )
+        })?;
+    private_fs::create_database_parent(&path).map_err(AsyncJobStoreError::PathIo)?;
+    let warning =
+        private_fs::prepare_private_database(&path).map_err(AsyncJobStoreError::PathIo)?;
+    Ok((path, warning.into_iter().collect()))
 }
 
 #[cfg(test)]
 mod async_job_store_tests {
-    use super::{now_seconds, AsyncJobStore, AsyncJobStoreError};
+    use super::{now_seconds, prepare_database, AsyncJobStore, AsyncJobStoreError};
+    use crate::private_fs::test_support::file_uri;
+    #[cfg(unix)]
+    use crate::private_fs::test_support::Umask022;
     use rusqlite::params;
     use serde_json::{json, Value};
     use std::process::Command;
@@ -1088,6 +1094,107 @@ mod async_job_store_tests {
                 .expect("legacy constructor must reject in-memory path"),
             "Durable async job storage requires a file-backed SQLite path"
         );
+    }
+
+    /// A `file:` URI is the file it names (never a folder called `file:`), in the folders it needs, and
+    /// the store's files are readable by their owner only.
+    #[test]
+    fn a_file_uri_opens_the_owner_only_file_it_names() {
+        #[cfg(unix)]
+        let _umask = Umask022::set();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("nested").join("jobs.db");
+        let store = AsyncJobStore::open_sqlite(file_uri(&path, "mode=rwc")).unwrap();
+        let job = store.create("worker", "prompt").unwrap();
+        assert!(path.is_file());
+        assert!(!std::path::Path::new("file:").exists());
+        assert!(store.warnings().is_empty());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |name: &str| {
+                let file = root.path().join("nested").join(name);
+                std::fs::metadata(file).unwrap().permissions().mode() & 0o777
+            };
+            for name in ["jobs.db", "jobs.db-wal", "jobs.db-shm"] {
+                assert_eq!(mode(name), 0o600, "{name}");
+            }
+            assert_eq!(mode(""), 0o700);
+        }
+        drop(store);
+        let id = job["job_id"].as_str().unwrap();
+        assert_eq!(
+            AsyncJobStore::open_sqlite(&path)
+                .unwrap()
+                .get(id)
+                .unwrap()
+                .unwrap()["prompt"],
+            "prompt"
+        );
+        // The query reaches SQLite: a mistyped path of a URI that opens existing files only is refused.
+        let missing = file_uri(&root.path().join("mistyped.db"), "mode=rw");
+        assert!(matches!(
+            AsyncJobStore::try_open_sqlite(missing).err(),
+            Some(AsyncJobStoreError::PathIo(_))
+        ));
+        for memory in ["file::memory:", "file:jobs.db?mode=memory", ""] {
+            assert!(
+                matches!(
+                    AsyncJobStore::try_open_sqlite(memory).err(),
+                    Some(AsyncJobStoreError::InvalidPath(_))
+                ),
+                "{memory}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_as_the_job_database_is_refused_and_keeps_its_mode() {
+        let root = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let error = AsyncJobStore::try_open_sqlite(root.path())
+            .err()
+            .expect("a folder must be refused");
+        assert!(matches!(error, AsyncJobStoreError::PathIo(_)));
+        assert!(error.to_string().contains("is a folder"), "{error}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.path()).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o755);
+        }
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let (path, _) = prepare_database(
+            std::path::Path::new("~/box/jobs.db"),
+            Some(home.path().to_path_buf()),
+        )
+        .unwrap();
+        assert_eq!(path, home.path().join("box/jobs.db"));
+        drop(AsyncJobStore::open_sqlite(&path).unwrap());
+        assert!(path.is_file());
+        let error = prepare_database(std::path::Path::new("~/box/jobs.db"), None).unwrap_err();
+        assert!(matches!(error, AsyncJobStoreError::InvalidPath(_)));
+    }
+
+    /// A file whose mode ish does not change is said on the store.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_job_database_opens_with_a_warning() {
+        let root = tempfile::tempdir().unwrap();
+        let (target, link) = (root.path().join("real.db"), root.path().join("jobs.db"));
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let store = AsyncJobStore::open_sqlite(&link).unwrap();
+        assert_eq!(store.warnings().len(), 1, "{:?}", store.warnings());
+        assert!(store.warnings()[0].message.contains("not a regular file"));
     }
 
     #[test]

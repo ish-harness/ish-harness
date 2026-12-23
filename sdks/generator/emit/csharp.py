@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from csharp_classes import AgentMixin, ClassesMixin
-from csharp_native import native_cs
+from csharp_native import native_cs, nl as native_library
 from csharp_util import BANNER, EXCEPTION_MEMBERS, camel, const_name, doc, lit, member, pascal, tpl
 
 HERE = Path(__file__).resolve().parent
@@ -49,8 +49,9 @@ TOOL_TABLES = """
 USINGS = "#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\n\n"
 
 
-# The host failures that happen before the library is loaded: the loader words them (every other host failure is built by Rust: ish_ffi_host_error).
-LOADER_CODES = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")
+# The host failures the SDK words itself from the catalogue (targets/native_library.py PRELOAD_CODES): the lookup's, raised before the library is
+# loaded, and the two a library cannot word about itself; every other host failure is built by Rust (ish_ffi_host_error).
+LOADER_CODES = native_library.PRELOAD_CODES
 
 
 class Emitter(ClassesMixin, AgentMixin):
@@ -228,6 +229,12 @@ class Emitter(ClassesMixin, AgentMixin):
                 lines.append(f"    [JsonConverter(typeof(HandleConverter<{self.qn(ft['name'])}>))]\n")
             elif f.get("render") != "filled" and ft["k"] == "list" and ft["of"]["k"] == "class":
                 lines.append(f"    [JsonConverter(typeof(HandleListConverter<{self.qn(ft['of']['name'])}>))]\n")
+            if f.get("null_sent"):
+                # a required any-JSON member: always sent, null as JSON null (runtime.json json_codec)
+                lines.append("    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]\n")
+            if f.get("empty_unset"):
+                # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
+                lines.append("    [EmptyUnset]\n")
             lines.append(f"    [JsonPropertyName({lit(f['key'])})]\n")
             if f.get("render") == "filled":
                 # filled by the SDK from the object's handle or the registered functions: part of the wire form, not of the caller-facing type
@@ -246,6 +253,8 @@ class Emitter(ClassesMixin, AgentMixin):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
                          f"    public static {n} From{pascal(f['name'])}(string value) => new() {{ {member(f['name'], n)} = value }};\n\n")
+        if any(f.get("secret") for f in t["fields"]):
+            lines.append(self.redacted_text(t))
         text = "".join(lines).rstrip("\n") + "\n}\n\n"
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
@@ -255,6 +264,18 @@ class Emitter(ClassesMixin, AgentMixin):
                      f"        reader.TokenType == JsonTokenType.String ? {n}.From{pascal(f['name'])}(reader.GetString()!) : JsonSerializer.Deserialize<{n}>(ref reader, options);\n\n"
                      f"    public override void Write(Utf8JsonWriter writer, {n} value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);\n}}\n\n")
         return text
+
+    def redacted_text(self, t: dict) -> str:
+        """The record's `ToString`: every public member by name, a secret one without its values (runtime.json debug_text)."""
+        n = t["name"]
+        rows = []
+        for f in t["fields"]:
+            if f.get("render") != "filled":
+                name = member(f["name"], n)
+                value = f"global::Ish.Harness.Redacted.Text({name})" if f.get("secret") else name
+                rows.append(f"{name} = {{({value})}}")
+        return (f"    /// <summary>The members by name; a secret member shows its names and never a value.</summary>\n"
+                f'    public override string ToString() => $"{n} {{{{ {", ".join(rows)} }}}}";\n\n')
 
     def union_cs(self, t: dict) -> str:
         n = t["name"]
@@ -392,7 +413,10 @@ class Emitter(ClassesMixin, AgentMixin):
 
 def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
-    runtime = tpl((HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8"), blocking_mask=str(description["runtime"]["session"]["blocking_call_mask"]))
+    runtime = tpl((HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8"), blocking_mask=str(description["runtime"]["session"]["blocking_call_mask"]),
+                  handle_release=description["runtime"]["finalizers"]["operation"])
+    classes, agent = e.classes_cs(), e.agent_cs()
+    e.check_holds([classes, agent])
     files = {
         "Ish.Harness.csproj": e.csproj(),
         "native/Native.g.cs": native_cs(description, header_text),
@@ -402,8 +426,8 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/Core.g.cs": e.core_cs(),
         "ish/Operations.g.cs": e.operations_cs(),
         "ish/Compose.g.cs": BANNER + (HERE / "csharp" / "Compose.cs").read_text(encoding="utf-8"),
-        "ish/Classes.g.cs": e.classes_cs(),
-        "ish/Agent.g.cs": e.agent_cs(),
+        "ish/Classes.g.cs": classes,
+        "ish/Agent.g.cs": agent,
         "conformance/Dispatch.g.cs": e.dispatch_cs(),
     }
     files.update(e.types_cs())

@@ -566,6 +566,8 @@ class Examples:
                     elif out.encode() != reference[name][1].encode():
                         diff = list(difflib.unified_diff(reference[name][1].splitlines(), out.splitlines(), "python", lang, n=1, lineterm=""))
                         problems.append(f"{name}: stdout differs from Python:\n" + "\n".join(diff[:14]))
+            if not results:
+                problems.append("no examples found: nothing was run")
             ok = not problems
             ctx.record("examples", lang, "run", ok, f"{len(problems)} of {len(results)} examples failed\n" + "\n".join(problems[:8]) if problems else "")
             ctx.results[("examples", lang)]["run"] = (ok, f"{len(results) - len(problems)}/{len(results)} match" if ok else f"{len(problems)}/{len(results)} fail")
@@ -1057,7 +1059,8 @@ def check_docs(ctx: Ctx, repo: str, directory: Path, base: Path, server: Threadi
         for index, b in enumerate(mine):
             b.id = index
         if not mine:
-            ctx.record(repo, lang, "blocks", True, "0 blocks")
+            # the docs cover all six SDKs: no block of a language means the extraction found nothing to check, not that all passed
+            ctx.record(repo, lang, "blocks", False, f"0 blocks: no checked {lang} block in the markdown under {directory}")
             return
         work = root / lang
         work.mkdir()

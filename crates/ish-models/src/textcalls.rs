@@ -112,7 +112,8 @@ pub fn parse_text_tool_calls(
                 Ok((name, arguments)) => {
                     span_had_call = true;
                     calls.push(ToolCall {
-                        id: format!("text_call_{}", calls.len() + 1),
+                        // unique within the run, like every generated id (`proto::generated_call_id`)
+                        id: crate::proto::generated_call_id(),
                         name,
                         arguments,
                     });
@@ -648,21 +649,37 @@ mod tests {
     fn hermes_json_object_arguments() {
         let r = parse_ok(HERMES);
         assert_eq!(r.calls.len(), 1);
-        assert_eq!(r.calls[0].id, "text_call_1");
+        assert!(is_generated_id(&r.calls[0].id), "{}", r.calls[0].id);
         assert_eq!(r.calls[0].name, "get_weather");
         assert_eq!(r.calls[0].arguments, json!({"city":"Paris"}));
         assert_eq!(r.remaining_text, "");
     }
 
     #[test]
-    fn hermes_two_calls_in_one_reply_get_sequential_ids() {
+    fn hermes_two_calls_in_one_reply_get_ids_that_never_repeat() {
         let t =
             format!("{HERMES}\n<tool_call>\n  {{\"name\":\"b\",\"arguments\":{{}}}}\n</tool_call>");
         let r = parse_ok(&t);
         assert_eq!(r.calls.len(), 2);
-        assert_eq!(r.calls[0].id, "text_call_1");
-        assert_eq!(r.calls[1].id, "text_call_2");
         assert_eq!(r.calls[1].name, "b");
+        // the same reply parsed again (a later turn) gets new ids too
+        let again = parse_ok(&t);
+        let mut ids: Vec<&str> = r
+            .calls
+            .iter()
+            .chain(&again.calls)
+            .map(|c| c.id.as_str())
+            .collect();
+        assert!(ids.iter().all(|id| is_generated_id(id)), "{ids:?}");
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), 4);
+    }
+
+    fn is_generated_id(id: &str) -> bool {
+        id.strip_prefix("call_").is_some_and(|rest| {
+            rest.len() == 24 && rest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
     }
 
     #[test]

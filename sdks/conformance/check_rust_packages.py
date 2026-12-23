@@ -30,6 +30,21 @@ def cargo_metadata() -> dict:
     return json.loads(result.stdout)
 
 
+def published_dependencies(package: dict, workspace: set[str]) -> set[str]:
+    """The workspace crates the published manifest of `package` names.
+
+    Cargo leaves a dev-dependency without a version out of the published manifest, so it neither orders the
+    crates nor has to be publishable (a crate that turns on its own test-only feature for its tests names itself so).
+    """
+    return {
+        dependency["name"]
+        for dependency in package["dependencies"]
+        if dependency.get("path")
+        and dependency["name"] in workspace
+        and not (dependency.get("kind") == "dev" and dependency["req"] == "*")
+    }
+
+
 def main() -> int:
     metadata = cargo_metadata()
     workspace_ids = set(metadata["workspace_members"])
@@ -42,11 +57,7 @@ def main() -> int:
 
     internal_dependencies: dict[str, set[str]] = {}
     for name, package in candidates.items():
-        dependencies = {
-            dependency["name"]
-            for dependency in package["dependencies"]
-            if dependency.get("path") and dependency["name"] in all_packages
-        }
+        dependencies = published_dependencies(package, set(all_packages))
         unpublishable = dependencies - candidates.keys()
         if unpublishable:
             raise SystemExit(

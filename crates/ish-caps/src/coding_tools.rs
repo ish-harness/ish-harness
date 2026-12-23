@@ -3,10 +3,14 @@
 //! the argument-name variants the parsers accept from models (the Rules' explicit exception).
 
 use crate::file_tools::EditSpec;
-use crate::file_tools::ToolOutputRecord;
+use crate::file_tools::{Interrupt, ToolOutputRecord};
 use crate::os_sandbox::LocalSandbox;
 use crate::safe_expression;
 use async_trait::async_trait;
+use ish_data_plane::tool_arguments::{
+    own_tool_arguments, BYTE_OFFSET_NAMES, CODE_NAMES, COMMAND_NAMES, CONTENT_NAMES, CWD_NAMES,
+    EDITS_NAMES, NEW_NAMES, OLD_NAMES, PATH_NAMES, PATTERN_NAMES, TIMEOUT_NAMES,
+};
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallError, ToolOutput, ToolWarning};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -65,7 +69,7 @@ fn bash_descriptor() -> Value {
 }
 
 fn read_descriptor() -> Value {
-    descriptor(
+    let mut read = descriptor(
         "read",
         "sandbox.read",
         "Read a text file with line numbers (from 1). Returns up to 2,000 lines or 51,200 bytes; when there is more it ends with `continue with offset=N` (or `offset=N byte_offset=B` inside a very long line): call again with those values.",
@@ -76,7 +80,10 @@ fn read_descriptor() -> Value {
             "byte_offset":{"type":"integer","minimum":0,"description":"Start this many bytes into line `offset`."}
         },"required":["path"]}),
         true,
-    )
+    );
+    // A read of an image answers its text and the image as parts (`sandbox.read`'s `parts`).
+    read["result_parts_field"] = json!("parts");
+    read
 }
 
 fn edit_descriptor() -> Value {
@@ -109,7 +116,7 @@ fn grep_descriptor() -> Value {
         "grep",
         "sandbox.grep",
         "Search files for a regular expression; returns `path:line: text` lines.",
-        json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"File or folder (default: the workspace)."}},"required":["pattern"]}),
+        json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"File or folder (default: the workspace)."},"case_sensitive":{"type":"boolean","description":"Default true."}},"required":["pattern"]}),
         true,
     )
 }
@@ -119,7 +126,7 @@ fn glob_descriptor() -> Value {
         "glob",
         "sandbox.glob",
         "Find files whose path matches a glob pattern (for example `**/*.rs`).",
-        json!({"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}),
+        json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"Folder to search (default: the workspace)."}},"required":["pattern"]}),
         true,
     )
 }
@@ -233,16 +240,26 @@ impl LocalSandbox {
         mounted
     }
 
-    /// Adds the output-folder `read` when `tools` holds neither `bash` nor `read`, so a stored
-    /// full output stays reachable (Rules: nothing is discarded).
+    /// Adds the output-folder `read` when `tools`, the tools this sandbox mounted, hold neither
+    /// `bash` nor `read`, so a stored full output stays reachable (Rules: nothing is discarded).
+    /// Pass only this sandbox's own tools: a host or MCP tool of the same name cannot open this
+    /// sandbox's output folder.
     pub fn mount_output_reader(&self, tools: &mut Vec<Arc<dyn ToolBackend>>) {
         if tools.iter().any(|t| matches!(t.name(), "bash" | "read")) {
             return;
         }
-        tools.push(Arc::new(CodingTool {
+        tools.push(self.output_reader("read"));
+    }
+
+    /// The output-folder `read` tool of this sandbox under `name` (`read`, or another name when a
+    /// tool called `read` is already in the run).
+    pub fn output_reader(&self, name: &str) -> Arc<dyn ToolBackend> {
+        let mut descriptor = output_read_descriptor();
+        descriptor["name"] = Value::String(name.to_string());
+        Arc::new(CodingTool {
             sandbox: Arc::new(self.clone()),
-            descriptor: output_read_descriptor(),
-        }));
+            descriptor,
+        })
     }
 }
 
@@ -278,49 +295,6 @@ pub fn read_only_foreign_tools(tools: Vec<Arc<dyn ToolBackend>>) -> MountedTools
 
 // ---- argument parsing -------------------------------------------------------------------
 
-const PATH_NAMES: &[&str] = &[
-    "path",
-    "file_path",
-    "filePath",
-    "filepath",
-    "file",
-    "filename",
-    "file_name",
-];
-const COMMAND_NAMES: &[&str] = &["command", "cmd"];
-const CWD_NAMES: &[&str] = &[
-    "cwd",
-    "workdir",
-    "working_directory",
-    "workingDirectory",
-    "work_dir",
-];
-const TIMEOUT_NAMES: &[&str] = &[
-    "timeout",
-    "timeout_seconds",
-    "timeout_secs",
-    "timeoutSeconds",
-];
-const OLD_NAMES: &[&str] = &[
-    "old_string",
-    "old_str",
-    "oldString",
-    "oldStr",
-    "old_text",
-    "oldText",
-];
-const NEW_NAMES: &[&str] = &[
-    "new_string",
-    "new_str",
-    "newString",
-    "newStr",
-    "new_text",
-    "newText",
-];
-const CONTENT_NAMES: &[&str] = &["content", "contents", "text", "file_text"];
-const PATTERN_NAMES: &[&str] = &["pattern", "query", "regex"];
-const BYTE_OFFSET_NAMES: &[&str] = &["byte_offset", "byteOffset"];
-
 fn pick<'a>(arguments: &'a Value, names: &[&str]) -> Option<&'a Value> {
     names
         .iter()
@@ -355,6 +329,21 @@ pub fn argument_path(arguments: &Value) -> Option<String> {
     pick_string(arguments, PATH_NAMES)
 }
 
+/// The command argument of a call, whatever name the model used.
+pub fn argument_command(arguments: &Value) -> Option<String> {
+    pick_string(arguments, COMMAND_NAMES)
+}
+
+/// The code argument of a call, whatever name the model used.
+pub fn argument_code(arguments: &Value) -> Option<String> {
+    pick_string(arguments, CODE_NAMES)
+}
+
+/// The search pattern of a call, whatever name the model used.
+pub fn argument_pattern(arguments: &Value) -> Option<String> {
+    pick_string(arguments, PATTERN_NAMES)
+}
+
 fn parameter_list(schema: &Value) -> String {
     let required: Vec<&str> = schema["required"]
         .as_array()
@@ -379,6 +368,46 @@ fn parameter_list(schema: &Value) -> String {
         .unwrap_or_default()
 }
 
+/// What a `bash`, `write` or `edit` call asks for, read from its arguments exactly as the tool
+/// reads them (every argument name the tool accepts).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MutatingCall {
+    /// `cwd`: the folder the call names to run in, if it names one.
+    Bash {
+        command: String,
+        cwd: Option<String>,
+    },
+    Write {
+        path: String,
+        content: String,
+    },
+    Edit {
+        path: String,
+        edits: Vec<EditSpec>,
+    },
+}
+
+/// The [`MutatingCall`] of a call to `tool`, or why its arguments are not valid for it. The tools
+/// run what this returns, so a preview built from it shows what the call will do.
+pub fn mutating_call(tool: &str, arguments: &Value) -> Result<MutatingCall, String> {
+    let path = || argument_path(arguments).ok_or("missing 'path'");
+    match tool {
+        "bash" => Ok(MutatingCall::Bash {
+            command: pick_string(arguments, COMMAND_NAMES).ok_or("missing 'command'")?,
+            cwd: pick_string(arguments, CWD_NAMES),
+        }),
+        "write" => Ok(MutatingCall::Write {
+            path: path()?,
+            content: pick_string(arguments, CONTENT_NAMES).ok_or("missing 'content'")?,
+        }),
+        "edit" => Ok(MutatingCall::Edit {
+            path: path()?,
+            edits: edits_from(arguments)?,
+        }),
+        other => Err(format!("'{other}' is not a bash, write or edit call")),
+    }
+}
+
 fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
     let one = |value: &Value| -> Result<EditSpec, String> {
         let old = pick_string(value, OLD_NAMES).ok_or("each edit needs old_string")?;
@@ -388,7 +417,7 @@ fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
             new_string: new,
         })
     };
-    match pick(arguments, &["edits", "changes", "replacements"]) {
+    match pick(arguments, EDITS_NAMES) {
         Some(Value::Array(items)) => items.iter().map(one).collect(),
         Some(Value::String(text)) => match serde_json::from_str::<Value>(text) {
             Ok(Value::Array(items)) => items.iter().map(one).collect(),
@@ -428,19 +457,29 @@ impl CodingTool {
 
     /// Runs the tool: the result text and the record of its full-output file, when it has one.
     async fn run(&self, arguments: Value) -> Result<(String, Option<ToolOutputRecord>), String> {
+        let arguments =
+            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)?;
         if self.name_str() == "bash" {
-            let command = pick_string(&arguments, COMMAND_NAMES)
-                .ok_or_else(|| self.bad("missing 'command'"))?;
+            let (command, cwd) = match mutating_call("bash", &arguments) {
+                Ok(MutatingCall::Bash { command, cwd }) => (command, cwd),
+                Ok(_) => unreachable!("a bash call parses as a bash call"),
+                Err(error) => return Err(self.bad(&error)),
+            };
             let timeout = pick_number(&arguments, TIMEOUT_NAMES);
-            let cwd = pick_string(&arguments, CWD_NAMES);
+            // Dropping this future (the run was cancelled) cancels the call at its job supervisor, as a
+            // timeout would; what survives it is listed as a job (`JobController::run_call`).
             return self
                 .sandbox
                 .tool_bash_output(&command, timeout, cwd.as_deref())
                 .await
                 .map(|(text, record)| (text, Some(record)));
         }
+        // The file work runs on a blocking thread, which dropping this future cannot stop: the
+        // call gets its own interrupt flag, raised when the future is dropped (the run was
+        // cancelled), and the file tools check it at safe points and return promptly.
+        let (sandbox, _raise_on_drop) = self.call_sandbox();
         let tool = CodingTool {
-            sandbox: self.sandbox.clone(),
+            sandbox,
             descriptor: self.descriptor.clone(),
         };
         tokio::task::spawn_blocking(move || {
@@ -457,12 +496,21 @@ impl CodingTool {
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
     }
 
+    /// A copy of the sandbox with a fresh interrupt flag for one call, and a guard that raises
+    /// the flag when dropped.
+    fn call_sandbox(&self) -> (Arc<LocalSandbox>, RaiseOnDrop) {
+        let mut sandbox = (*self.sandbox).clone();
+        sandbox.interrupt = Interrupt::default();
+        let guard = RaiseOnDrop(sandbox.interrupt.clone());
+        (Arc::new(sandbox), guard)
+    }
+
     fn sync_call(&self, arguments: &Value) -> Result<(String, Option<ToolOutputRecord>), String> {
         let plain = |r: Result<String, String>| r.map(|t| (t, None));
         let sandbox = &self.sandbox;
         let count = |names: &[&str]| pick_count(arguments, names).map_err(|e| self.bad(&e));
         match (self.name_str(), self.descriptor["operation"].as_str()) {
-            ("read", Some("sandbox.read_output")) => {
+            (_, Some("sandbox.read_output")) => {
                 let path = self.required_path(arguments)?;
                 plain(sandbox.read_output_file(
                     &path,
@@ -480,16 +528,14 @@ impl CodingTool {
                     count(BYTE_OFFSET_NAMES)?.unwrap_or(0),
                 ))
             }
-            ("write", _) => {
-                let path = self.required_path(arguments)?;
-                let content = pick_string(arguments, CONTENT_NAMES)
-                    .ok_or_else(|| self.bad("missing 'content'"))?;
-                plain(sandbox.tool_write(&path, &content))
-            }
-            ("edit", _) => {
-                let path = self.required_path(arguments)?;
-                let edits = edits_from(arguments).map_err(|e| self.bad(&e))?;
-                plain(sandbox.tool_edit(&path, &edits))
+            ("write", _) | ("edit", _) => {
+                match mutating_call(self.name_str(), arguments).map_err(|e| self.bad(&e))? {
+                    MutatingCall::Write { path, content } => {
+                        plain(sandbox.tool_write(&path, &content))
+                    }
+                    MutatingCall::Edit { path, edits } => plain(sandbox.tool_edit(&path, &edits)),
+                    MutatingCall::Bash { .. } => unreachable!("bash is run above"),
+                }
             }
             ("delete", _) => {
                 let path = self.required_path(arguments)?;
@@ -531,8 +577,8 @@ impl CodingTool {
                 )
             }
             ("eval_code", _) => {
-                let code = pick_string(arguments, &["code", "expression", "expr"])
-                    .ok_or_else(|| self.bad("missing 'code'"))?;
+                let code =
+                    pick_string(arguments, CODE_NAMES).ok_or_else(|| self.bad("missing 'code'"))?;
                 Ok((safe_expression::evaluate(&code), None))
             }
             (name, _) => Err(format!("Unknown sandbox tool '{name}'")),
@@ -581,6 +627,10 @@ impl ToolBackend for CodingTool {
         self.descriptor["mutates"].as_bool().unwrap_or(true)
     }
 
+    fn own_tool(&self) -> bool {
+        true
+    }
+
     fn parallel_safe(&self) -> bool {
         self.descriptor["parallel_safe"].as_bool().unwrap_or(false)
     }
@@ -588,12 +638,64 @@ impl ToolBackend for CodingTool {
     async fn call_parts(
         &self,
         arguments: Value,
-        _context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+        context: ish_data_plane::tool_backend::ToolCallContext<'_>,
     ) -> Result<ToolOutput, ToolCallError> {
+        let work = self.call_parts_uncancelled(arguments);
+        match context.cancellation {
+            // Cancelling the run drops the work, which raises the call's interrupt flag.
+            Some(token) => tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(ToolCallError::from_legacy(
+                    crate::file_tools::CANCELLED_MESSAGE.to_string(),
+                )),
+                result = work => result,
+            },
+            None => work.await,
+        }
+    }
+
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.run(arguments).await.map(|(text, _)| text)
+    }
+
+    /// `read`, `write`, `edit` (the file) and `bash` (its `cwd`) resolve the path with the
+    /// workspace rule they apply themselves (`tool_path`); the output-folder reader and every
+    /// other tool have none to hand over.
+    fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
+        match self.descriptor["operation"].as_str() {
+            Some("sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash") => {
+                Some(self.sandbox.tool_path(path))
+            }
+            _ => None,
+        }
+    }
+
+    /// `bash` gives a command another host runs its own default timeout (300 s unless the
+    /// sandbox sets one).
+    fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
+        (self.descriptor["operation"].as_str() == Some("sandbox.bash"))
+            .then(|| self.sandbox.bash_timeout(requested))
+    }
+
+    /// `bash` caps and stores the output another host's command printed as its own.
+    fn delegated_command_result(
+        &self,
+        outcome: &ish_data_plane::tool_backend::DelegatedCommandOutcome,
+    ) -> Option<Result<String, String>> {
+        (self.descriptor["operation"].as_str() == Some("sandbox.bash"))
+            .then(|| self.sandbox.delegated_bash_result(outcome))
+    }
+}
+
+impl CodingTool {
+    async fn call_parts_uncancelled(&self, arguments: Value) -> Result<ToolOutput, ToolCallError> {
         use ish_data_plane::types::MessagePart;
+        let arguments =
+            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)
+                .map_err(ToolCallError::from_legacy)?;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
-                let sandbox = self.sandbox.clone();
+                let (sandbox, _raise_on_drop) = self.call_sandbox();
                 let image = tokio::task::spawn_blocking(move || sandbox.tool_read_image(&path))
                     .await
                     .map_err(|e| ToolCallError::from_legacy(e.to_string()))?
@@ -624,9 +726,14 @@ impl ToolBackend for CodingTool {
         }
         Ok(output)
     }
+}
 
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.run(arguments).await.map(|(text, _)| text)
+/// Raises a call's interrupt flag when dropped.
+struct RaiseOnDrop(Interrupt);
+
+impl Drop for RaiseOnDrop {
+    fn drop(&mut self) {
+        self.0.interrupt();
     }
 }
 
@@ -636,6 +743,37 @@ mod tests {
 
     fn names(tools: &[Value]) -> Vec<&str> {
         tools.iter().map(|t| t["name"].as_str().unwrap()).collect()
+    }
+
+    /// A host's permission rules apply to every built-in tool: each name the catalog can mount has
+    /// a permission operation, so a renamed or added tool fails here instead of being allowed.
+    #[test]
+    fn every_built_in_tool_has_a_permission_operation() {
+        let all = coding_tool_catalog(&ToolSelection {
+            read_only_mode: false,
+            ls: true,
+            eval_code: true,
+            delete: true,
+            grep: true,
+            glob: true,
+        });
+        let read_only = coding_tool_catalog(&ToolSelection {
+            read_only_mode: true,
+            ..ToolSelection::default()
+        });
+        assert!(all.len() > 4);
+        for tool in all.iter().chain(&read_only) {
+            let name = tool["name"].as_str().unwrap();
+            let operation = ish_data_plane::permissions::file_tool_operation(name);
+            assert!(
+                operation.is_some(),
+                "built-in tool '{name}' has no permission operation"
+            );
+            // A tool declared read-only is checked as a read.
+            if tool["read_only"] == true && name != "eval_code" {
+                assert_eq!(operation, Some("read"), "{name}");
+            }
+        }
     }
 
     #[test]

@@ -16,11 +16,15 @@ pub mod host_error;
 pub mod http_wire;
 pub mod interceptors;
 pub mod masking;
+pub mod net;
 pub mod object_table;
 pub mod paths;
 pub mod permissions;
+pub mod private_fs;
 pub mod protocols;
 pub mod schema;
+pub mod sse;
+pub mod tool_arguments;
 pub mod tool_backend;
 pub mod types;
 

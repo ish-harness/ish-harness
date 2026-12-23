@@ -23,8 +23,14 @@ permissions:
   actions: read
   contents: read
 
+env:
+  # The Rust toolchain of every job; ci.yml and parity.yml set the same value (checked in ci.yml's python-source job).
+  RUST_TOOLCHAIN: "1.100.1"
+
+# One release at a time, whatever CI run it comes from: two releases must never interleave their publishes. A release waiting here
+# while another runs is replaced by a newer one (GitHub keeps one pending run per group); a running one is never cancelled.
 concurrency:
-  group: package-release-${{ github.event.workflow_run.id || inputs.ci_run_id }}
+  group: package-release
   cancel-in-progress: false
 
 jobs:
@@ -32,11 +38,14 @@ jobs:
     name: Validate release request
     # Manual dispatches must come from main. Successful main CI completions are
     # branch-filtered by workflow_run and validated again below.
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha)
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       ci_run_id: ${{ steps.release.outputs.ci_run_id }}
       source_sha: ${{ steps.release.outputs.source_sha }}
+      already_released: ${{ steps.released.outputs.already_released }}
     steps:
       - name: Require successful main CI and explicit manual confirmation
         id: release
@@ -74,25 +83,58 @@ jobs:
             echo "ci_run_id=$CI_RUN_ID"
             echo "source_sha=$SOURCE_SHA"
           } >> "$GITHUB_OUTPUT"
+      - name: End an automatic run whose version is already tagged (a later push to main that does not change the version)
+        # Otherwise every green push to main would wait at release-approval and hold the release concurrency group. A manual
+        # dispatch always goes on: it is how a release that failed part-way is finished.
+        id: released
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ steps.release.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          version="$(gh api "repos/$REPOSITORY/contents/Cargo.toml?ref=$SOURCE_SHA" -H 'Accept: application/vnd.github.raw' \
+            | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["workspace"]["package"]["version"])')"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The workspace version at $SOURCE_SHA is not an exact release version: $version" >&2
+            exit 1
+          fi
+          # matching-refs answers with a list, empty when there is no such tag; any failure of the call stops the job.
+          refs="$(gh api "repos/$REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')"
+          if grep -qx "refs/tags/v$version" <<<"$refs"; then
+            echo "::notice::v$version is already tagged; this push is not a release."
+            echo "already_released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_released=false" >> "$GITHUB_OUTPUT"
+          fi
 
   prepare:
     name: Prepare packages from tested CI artifacts
     needs: guard
+    # No status function: GitHub adds success(), so a failed or skipped guard skips everything after it.
+    if: needs.guard.outputs.already_released != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       release_version: ${{ steps.version.outputs.release_version }}
       source_sha: ${{ needs.guard.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.guard.outputs.source_sha }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
+        run: python sdks/generator/generate.py
 
       - name: Read the release version from the workspace
         id: version
@@ -104,7 +146,7 @@ jobs:
           PY
 
       - name: Validate the source CI run and required artifacts
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
           SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
@@ -125,6 +167,12 @@ jobs:
             if (run.head_branch !== 'main' || run.head_sha !== process.env.SOURCE_SHA) {
               throw new Error(`CI run ${runId} must match ${process.env.SOURCE_SHA}; got ${run.head_branch}@${run.head_sha}.`);
             }
+            // A push to main of this repository: a pull request (from a fork or a branch) or a manual run of CI on another ref is not
+            // a release input, whatever branch name it reports.
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            if (run.event !== 'push' || run.head_repository?.full_name !== repository || run.repository?.full_name !== repository) {
+              throw new Error(`CI run ${runId} is a ${run.event} run of ${run.head_repository?.full_name}; only pushes to ${repository} main are released.`);
+            }
             const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -137,40 +185,50 @@ jobs:
               'ish-wheel-linux-aarch64',
               'ish-wheel-macos-arm64',
               'ish-wheel-windows-x86_64',
+              'ish-python-sdist',
               'ish-c-abi-linux-x86_64',
               'ish-c-abi-linux-aarch64',
               'ish-c-abi-macos-arm64',
               'ish-c-abi-windows-x86_64',
+              // For the Go tests of publish-go-tag only; never prepared or published.
+              'ish-test-hooks-linux-x86_64',
               'ish-typescript-npm-tarball',
+              'ish-nuget-package',
+              'ish-maven-package',
               'ish-tarball-linux-x86_64',
               'ish-tarball-linux-aarch64',
             ];
             const missing = required.filter(name => !names.has(name));
             if (missing.length) throw new Error(`CI run ${runId} is missing artifacts: ${missing.join(', ')}`);
-            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 11 release inputs.`);
+            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all ${required.length} release inputs.`);
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
+            // Conformance (parity.yml, which CI's `conformance` job calls) must have run in this very CI run and succeeded: every case
+            // in all six SDKs on the four release platforms, the comparison of the four reports, fault injection and mutation. A
+            // skipped, cancelled, failed or missing job refuses the release. The names are those of ci.yml and parity.yml.
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+              filter: 'latest',
+              per_page: 100,
+            });
+            const conclusions = new Map(jobs.map(job => [job.name, job.conclusion]));
+            const conformance = [
+              'Conformance / Cross-SDK mock-LLM contracts (linux-x86_64)',
+              'Conformance / Cross-SDK mock-LLM contracts (linux-aarch64)',
+              'Conformance / Cross-SDK mock-LLM contracts (macos-arm64)',
+              'Conformance / Cross-SDK mock-LLM contracts (windows-x86_64)',
+              'Conformance / Compare conformance across supported platforms',
+            ];
+            const notPassed = conformance.filter(name => conclusions.get(name) !== 'success');
+            if (notPassed.length) {
+              throw new Error(`CI run ${runId} has no successful conformance job for: ${notPassed.map(name => `${name} (${conclusions.get(name) ?? 'missing'})`).join(', ')}`);
+            }
+            core.info(`CI run ${runId} passed conformance: ${conformance.join('; ')}.`);
 
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
 
       - name: Download tested Python wheels from CI
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: ish-wheel-*
           path: dist/ci-wheels
@@ -180,7 +238,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download the tested TypeScript npm tarball from CI
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-typescript-npm-tarball
           path: dist/prepared/npm
@@ -188,8 +246,26 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
+      - name: Download the tested NuGet package from CI (it bundles the four tested libraries)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-nuget-package
+          path: dist/prepared/nuget
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download the tested Maven jars and POM from CI (the jar bundles the four tested libraries)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-maven-package
+          path: dist/prepared/java
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
       - name: Download the tested static ish tarballs from CI
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: ish-tarball-*
           path: dist/prepared/ish
@@ -199,28 +275,28 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download tested native libraries from CI
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-linux-x86_64
           path: dist/ci-native/linux-x86_64
           run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-linux-aarch64
           path: dist/ci-native/linux-aarch64
           run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-macos-arm64
           path: dist/ci-native/macos-arm64
           run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-windows-x86_64
           path: dist/ci-native/windows-x86_64
@@ -228,19 +304,32 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
-      - name: Build only the Python source distribution
-        # The sdist is the pure-Python SDK without libish_core; installs from it need ISH_NATIVE_LIBRARY.
-        # The four platform wheels from CI bundle the library.
-        run: |
-          set -euo pipefail
-          uv build --sdist --out-dir ../../dist/prepared/pypi
-        working-directory: sdks/python
-
-      - name: Add prebuilt wheels and assemble the NuGet package
+      - name: Download the tested Python source distribution from CI
+        # The sdist is the pure-Python SDK without libish_core; installs from it need ISH_NATIVE_LIBRARY. CI built it, installed it
+        # in a fresh environment and ran an agent on the tested library (native-wheels). The four platform wheels bundle the library.
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-python-sdist
+          path: dist/prepared/pypi
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - name: Require exactly one source distribution
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/prepared/pypi dist/prepared/nuget
+          shopt -s nullglob
+          sdists=(dist/prepared/pypi/*.tar.gz)
+          if [[ ${#sdists[@]} -ne 1 ]]; then
+            echo "Expected one source distribution, found ${#sdists[@]}: ${sdists[*]}" >&2
+            exit 1
+          fi
+
+      - name: Add the prebuilt wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/prepared/pypi
           shopt -s nullglob
           wheels=(dist/ci-wheels/*.whl)
           if [[ ${#wheels[@]} -ne 4 ]]; then
@@ -249,73 +338,37 @@ jobs:
           fi
           cp "${wheels[@]}" dist/prepared/pypi/
 
-          copy_runtime() {
-            local source_root="$1" source_name="$2" destination="$3"
-            local source
-            source="$(find "$source_root" -type f -name "$source_name" -print -quit)"
-            if [[ -z "$source" ]]; then
-              echo "Missing $source_name in $source_root" >&2
-              exit 1
-            fi
-            mkdir -p "$destination"
-            cp "$source" "$destination/"
-          }
-
-          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/csharp/native-bundle/linux-x86_64
-          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/csharp/native-bundle/linux-aarch64
-          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/csharp/native-bundle/macos-aarch64
-          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/csharp/native-bundle/windows-x86_64
-
-          dotnet pack sdks/csharp/Ish.Harness.csproj --configuration Release --output dist/prepared/nuget
-
-      - name: Assemble and verify the Java bundle from CI native libraries
-        shell: bash
+      - name: Verify the NuGet package and the jar bundle the tested libraries byte for byte
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
-          set -euo pipefail
-          copy_runtime() {
-            local source_root="$1" source_name="$2" destination="$3"
-            local source
-            source="$(find "$source_root" -type f -name "$source_name" -print -quit)"
-            if [[ -z "$source" ]]; then
-              echo "Missing $source_name in $source_root" >&2
-              exit 1
-            fi
-            mkdir -p "$destination"
-            cp "$source" "$destination/"
-          }
-          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/java/src/main/resources/native/linux-x86_64
-          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/java/src/main/resources/native/linux-aarch64
-          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/java/src/main/resources/native/macos-aarch64
-          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/java/src/main/resources/native/windows-x86_64
-
-          mvn -B -f sdks/java/pom.xml -DskipTests package
           python3 - <<'PY'
-          import os
+          import hashlib, os, zipfile
           from pathlib import Path
-          from zipfile import ZipFile
-
-          jars = list(Path("sdks/java/target").glob(f"ish-harness-{os.environ['RELEASE_VERSION']}.jar"))
-          if len(jars) != 1:
-              raise SystemExit(f"Expected one Java SDK jar, found {jars}")
-          expected = {
-              "native/linux-x86_64/libish_core.so",
-              "native/linux-aarch64/libish_core.so",
-              "native/macos-aarch64/libish_core.dylib",
-              "native/windows-x86_64/ish_core.dll",
+          version = os.environ["RELEASE_VERSION"]
+          inputs = {
+              "linux-x86_64": ("linux-x86_64", "libish_core.so"),
+              "linux-aarch64": ("linux-aarch64", "libish_core.so"),
+              "macos-arm64": ("macos-aarch64", "libish_core.dylib"),
+              "windows-x86_64": ("windows-x86_64", "ish_core.dll"),
           }
-          with ZipFile(jars[0]) as archive:
-              missing = sorted(expected - set(archive.namelist()))
-          if missing:
-              raise SystemExit(f"Java jar is missing native assets: {missing}")
-          print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
+          expected = {}
+          for platform, (bundled, name) in inputs.items():
+              found = list(Path("dist/ci-native", platform).rglob(name))
+              if len(found) != 1:
+                  raise SystemExit(f"Expected one {name} for {platform}, found {found}")
+              expected[f"{bundled}/{name}"] = hashlib.sha256(found[0].read_bytes()).hexdigest()
+          for archive, prefix in ((Path(f"dist/prepared/nuget/Ish.Harness.{version}.nupkg"), "contentFiles/any/net10.0/native/"),
+                                  (Path(f"dist/prepared/java/ish-harness-{version}.jar"), "native/")):
+              with zipfile.ZipFile(archive) as package:
+                  native = {n for n in package.namelist() if n.startswith(prefix) and not n.endswith("/")}
+                  if native != {prefix + relative for relative in expected}:
+                      raise SystemExit(f"{archive.name} bundles {sorted(native)}")
+                  for relative, digest in expected.items():
+                      if hashlib.sha256(package.read(prefix + relative)).hexdigest() != digest:
+                          raise SystemExit(f"{archive.name}: {prefix}{relative} is not the tested library")
+              print(f"{archive.name} bundles the four tested libraries")
           PY
-          mkdir -p dist/prepared/java
-          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}.jar" dist/prepared/java/
-          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}-sources.jar" dist/prepared/java/
-          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}-javadoc.jar" dist/prepared/java/
-          cp sdks/java/pom.xml "dist/prepared/java/ish-harness-${RELEASE_VERSION}.pom"
 
       - name: Stage the Go platform module libraries from CI native libraries
         shell: bash
@@ -338,6 +391,9 @@ jobs:
           stage dist/ci-native/linux-aarch64 libish_core.so linux-arm64 linux-aarch64
           stage dist/ci-native/macos-arm64 libish_core.dylib darwin-arm64 macos-aarch64
           stage dist/ci-native/windows-x86_64 ish_core.dll windows-amd64 windows-x86_64
+
+      - name: No prepared package, library or tarball holds a library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/prepared
 
       - name: Verify prepared release set and write provenance manifest
         env:
@@ -410,17 +466,19 @@ jobs:
           print("Prepared PyPI, NuGet, Maven, npm and static ish tarball sets from tested CI artifacts.")
           PY
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared/
           if-no-files-found: error
-          retention-days: 7
+          # A release that failed part-way is finished by re-running its failed jobs, which read this artifact.
+          retention-days: 90
 
   approve:
     name: Approve coordinated package release
     needs: prepare
     runs-on: ubuntu-latest
+    permissions: {}
     environment:
       name: release-approval
     steps:
@@ -436,23 +494,24 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v7
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-unknown-linux-musl
+      # No cache restore here: this job holds the crates.io token.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
@@ -477,7 +536,11 @@ jobs:
             echo "The crates-io environment needs CARGO_REGISTRY_TOKEN." >&2
             exit 1
           fi
-      - name: Publish crates in dependency order
+      - name: Compare the crate versions crates.io already has with this release's commit
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 scripts/verify_release_registries.py check crates --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA"
+      - name: Publish crates in dependency order (the versions crates.io has from this commit are skipped)
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: python3 sdks/conformance/publish_crates.py
@@ -492,20 +555,20 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
-      - name: Verify distributions and stage only unpublished files
-        id: pypi
+      - name: Verify the prepared distributions
         env:
           EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
           python3 - <<'PY'
-          import json, os, shutil
+          import json, os
           from pathlib import Path
-          from urllib.error import HTTPError
-          from urllib.request import urlopen
           root = Path('dist/prepared')
           manifest = json.loads((root / 'release-manifest.json').read_text())
           if manifest.get('git_sha') != os.environ['EXPECTED_SHA']:
@@ -514,28 +577,19 @@ jobs:
           expected = sorted(n for n in manifest.get('pypi', []) if n.endswith(('.whl', '.tar.gz')))
           if len([n for n in actual if n.endswith('.whl')]) != 4 or len([n for n in actual if n.endswith('.tar.gz')]) != 1 or actual != expected:
               raise SystemExit(f'Prepared PyPI files differ from manifest: {actual} != {expected}')
-          version = manifest['version']
-          try:
-              with urlopen(f'https://pypi.org/pypi/ish-harness/{version}/json', timeout=30) as response:
-                  published = {item['filename'] for item in json.load(response).get('urls', [])}
-          except HTTPError as error:
-              if error.code != 404:
-                  raise
-              published = set()
-          missing = sorted(set(expected) - published)
-          upload_dir = root / 'pypi-upload'
-          upload_dir.mkdir(parents=True, exist_ok=True)
-          for name in missing:
-              shutil.copy2(root / 'pypi' / name, upload_dir / name)
-          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-              output.write(f"publish_needed={'true' if missing else 'false'}\n")
-          print(f'PyPI already has {len(expected) - len(missing)}/{len(expected)} files for {version}; {len(missing)} will be uploaded.')
           PY
+      - name: Compare what PyPI has with this release and stage only the files it lacks
+        id: pypi
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 scripts/verify_release_registries.py check pypi --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA" --stage dist/prepared/pypi-upload
       - name: Publish to PyPI using trusted publishing
         if: steps.pypi.outputs.publish_needed == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/prepared/pypi-upload/
+          # A file uploaded by a run that failed before this check is compared again by verify-registries.
+          skip-existing: true
       - name: Confirm PyPI release already complete
         if: steps.pypi.outputs.publish_needed != 'true'
         run: echo 'All prepared distributions for this version are already on PyPI.'
@@ -550,10 +604,13 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
@@ -569,13 +626,22 @@ jobs:
           if len(expected) != 1 or actual != expected:
               raise SystemExit(f'Prepared NuGet packages differ from manifest: {actual} != {expected}')
           PY
+      - name: Compare what nuget.org has with this release
+        id: nuget
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 scripts/verify_release_registries.py check nuget --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA"
       - name: Authenticate with NuGet trusted publishing
+        if: steps.nuget.outputs.publish_needed == 'true'
         id: nuget-login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: harishmashetty
       - name: Push prepared packages to nuget.org
-        run: dotnet nuget push 'dist/prepared/nuget/*.nupkg' --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        if: steps.nuget.outputs.publish_needed == 'true'
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push 'dist/prepared/nuget/*.nupkg' --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
   publish-maven:
     name: Sign and publish Java package to Maven Central
@@ -586,7 +652,10 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
@@ -619,21 +688,16 @@ jobs:
           with open(output, 'a', encoding='utf-8') as f:
               f.write(f'group_path={group.replace(".", "/")}\nartifact={artifact}\nversion={version}\n')
           PY
-      - name: Check whether this version is already published
+      - name: Compare what Maven Central has with this release
         id: central
         env:
-          VERSION: ${{ steps.prepared.outputs.version }}
-          ARTIFACT: ${{ steps.prepared.outputs.artifact }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
           set -euo pipefail
-          pom_url="https://repo.maven.apache.org/maven2/io/github/ish-harness/${ARTIFACT}/${VERSION}/${ARTIFACT}-${VERSION}.pom"
-          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --head "$pom_url")"
-          case "$status" in
-            200) echo 'published=true' >> "$GITHUB_OUTPUT"; echo "${ARTIFACT}:${VERSION} is already in Maven Central; skipping duplicate publication." ;;
-            404) echo 'published=false' >> "$GITHUB_OUTPUT"; echo "${ARTIFACT}:${VERSION} is not in Maven Central yet." ;;
-            *) echo "Unexpected Maven Central response: HTTP ${status}" >&2; exit 1 ;;
-          esac
-      - uses: actions/setup-java@v4
+          python3 scripts/verify_release_registries.py check maven --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA"
+          # Central has this release's four files: done. It has none: upload. Other files under the version: the check above failed.
+          if grep -q '^publish_needed=false$' "$GITHUB_OUTPUT"; then echo 'published=true' >> "$GITHUB_OUTPUT"; else echo 'published=false' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         if: steps.central.outputs.published != 'true'
         with:
           distribution: temurin
@@ -686,20 +750,27 @@ jobs:
           echo "Timed out waiting for Maven Central deployment ${deployment_id}." >&2
           exit 1
 
-  inspect-npm:
-    name: Check prepared npm version
+  publish-npm:
+    name: Publish npm package via OIDC
+    # What npm already has is read in this job, so re-running the failed job after a publish that reached the registry finds it
+    # there (and compares it) instead of publishing again.
     needs: [approve, prepare]
     runs-on: ubuntu-latest
-    outputs:
-      exists: ${{ steps.inspect.outputs.exists }}
-      tarball: ${{ steps.inspect.outputs.tarball }}
+    environment: npm
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
-      - name: Verify npm artifact and query registry
-        id: inspect
+      - name: Verify the npm tarball
+        id: tarball
         run: |
           set -euo pipefail
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -714,41 +785,25 @@ jobs:
               package = json.load(archive.extractfile('package/package.json'))
           if package.get('name') != 'ish-harness' or package.get('version') != manifest.get('version'):
               raise SystemExit('Prepared npm tarball does not match the release manifest')
-          print(f"version={manifest['version']}")
           print(f'tarball={tarballs[0].name}')
           PY
-          version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
-          status="$(curl --silent --show-error --output /tmp/npm-version.json --write-out '%{http_code}' "https://registry.npmjs.org/ish-harness/${version}")"
-          case "$status" in
-            200) echo 'exists=true' >> "$GITHUB_OUTPUT"; echo "ish-harness@${version} already exists; publishing will be skipped." ;;
-            404) echo 'exists=false' >> "$GITHUB_OUTPUT"; echo "ish-harness@${version} is not published." ;;
-            *) cat /tmp/npm-version.json >&2; echo "Unexpected npm registry response: HTTP ${status}" >&2; exit 1 ;;
-          esac
-
-  publish-npm:
-    name: Publish npm package via OIDC
-    needs: [approve, inspect-npm]
-    if: needs.inspect-npm.outputs.exists != 'true'
-    runs-on: ubuntu-latest
-    environment: npm
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v4
+      - name: Compare what npm has with this release
+        id: npm
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 scripts/verify_release_registries.py check npm --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.npm.outputs.publish_needed == 'true'
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v7
-        with:
-          name: ish-prepared-release
-          path: dist/prepared
-      - name: Upgrade npm for trusted publishing
+      - name: Upgrade npm for trusted publishing (11.5.1 or later)
+        if: steps.npm.outputs.publish_needed == 'true'
         run: |
-          npm install --global npm@latest
+          npm install --global npm@11.21.3
           node --version
           npm --version
       - name: Check npm OIDC prerequisites
+        if: steps.npm.outputs.publish_needed == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -776,28 +831,40 @@ jobs:
           ), null, 2));
           NODE
       - name: Publish tested tarball with provenance
-        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --registry=https://registry.npmjs.org/ --provenance --access public --loglevel verbose
+        if: steps.npm.outputs.publish_needed == 'true'
+        run: npm publish "dist/prepared/npm/${{ steps.tarball.outputs.tarball }}" --registry=https://registry.npmjs.org/ --provenance --access public --loglevel verbose
+      - name: Confirm the npm release already complete
+        if: steps.npm.outputs.publish_needed != 'true'
+        run: echo 'npm already has this release.'
 
   publish-go-tag:
     name: Create Go module version tag
-    needs: [approve, prepare]
+    needs: [guard, approve, prepare]
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-linux-x86_64
+          path: ${{ runner.temp }}/test-hooks
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
       - name: Validate manifest and create tags
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
@@ -819,7 +886,7 @@ jobs:
           # The library of each platform lives in its own module (sdks/go/native/<goos>-<goarch>), so `go get` downloads the library
           # of the user's platform only. Stage the tested libraries into them and prove the bundled copy loads with no library path set.
           cp -R dist/prepared/go-native/. sdks/go/native/
-          (cd sdks/go && env -u ISH_NATIVE_LIBRARY go test ./ish ./tests)
+          (cd sdks/go && env -u ISH_NATIVE_LIBRARY ISH_TEST_HOOK_LIBRARY="$RUNNER_TEMP/test-hooks/libish_core.so" go test ./ish ./tests)
           # The released go.mod requires the platform modules at this version instead of the development replace directives.
           modules=(darwin-arm64 linux-amd64 linux-arm64 windows-amd64)
           for module in "${modules[@]}"; do
@@ -852,9 +919,34 @@ jobs:
           # The platform modules are tagged beside the module that requires them: all new tags go out in one atomic push.
           if (( ${#pending[@]} )); then git push --atomic origin "${pending[@]}"; fi
 
+  verify-registries:
+    name: Confirm every registry serves the release
+    # Every publish job must have succeeded (each skips what its registry already has, so a re-run after a partial failure publishes
+    # only what is missing); then each registry must serve the version before the tag and the release announce it.
+    needs: [prepare, publish-crates, publish-pypi, publish-nuget, publish-maven, publish-npm, publish-go-tag]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Wait until crates.io, PyPI, NuGet, Maven Central, npm and the Go module tags serve this release, byte for byte
+        timeout-minutes: 75
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: python3 scripts/verify_release_registries.py wait --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA" --timeout-minutes 60
+
   publish-release:
     name: Create the version tag and GitHub release
-    needs: [approve, prepare, publish-crates]
+    # Only after every registry serves the version: a failed publish leaves no tag and no release, and re-running the failed jobs
+    # finishes the release.
+    needs: [approve, prepare, verify-registries]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -864,7 +956,7 @@ jobs:
       RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-prepared-release
           path: dist/prepared
@@ -898,9 +990,14 @@ jobs:
             echo "Release $tag already carries the tested artifacts."
             exit 0
           fi
-          if tagged="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.sha 2>/dev/null)"; then
+          # matching-refs answers with a list, empty when there is no such tag; any failure of the call (a rate limit, the network)
+          # stops the job instead of reading as "no tag", after which --target would release whatever an existing tag points to.
+          refs="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq '.[] | [.ref, .object.type, .object.sha] | @tsv')"
+          entry="$(awk -F'\t' -v ref="refs/tags/${tag}" '$1 == ref { print $2 " " $3 }' <<<"$refs")"
+          if [[ -n "$entry" ]]; then
             # The tag exists: it must resolve to the approved source commit.
-            kind="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.type)"
+            kind="${entry%% *}"
+            tagged="${entry##* }"
             if [[ "$kind" == "tag" ]]; then
               tagged="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tagged}" --jq .object.sha)"
             fi

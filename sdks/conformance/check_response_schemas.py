@@ -8,7 +8,8 @@ every call appends ``operation<TAB>response envelope``. Then:
     python3 sdks/conformance/check_response_schemas.py <file> [--require-all]
 
 A response with a member the closed schema does not list (or a missing required member, a wrong type, ...) is
-drift between Rust and the published spec. Error envelopes (``ok`` false) are skipped; they have no data schema.
+drift between Rust and the published spec. Error envelopes (``ok`` false) are skipped; they have no data schema. A line
+that is not an ``operation<TAB>envelope`` row fails the check (Rust writes each line whole).
 ``--require-all`` additionally fails when some operation produced no successful response in the trace.
 The validator is a small stdlib implementation of the JSON Schema subset the catalog uses.
 """
@@ -148,16 +149,23 @@ def load_catalog(path: Path = SCHEMAS) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))["operations"]
 
 
-def parse_rows(text: str) -> list[tuple[str, dict]]:
+def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str, dict]]:
+    """The `operation<TAB>envelope` rows of a trace. Rust writes each line whole under a lock, so a line that is not such a row (no
+    operation, no envelope, or an envelope that is not JSON) is a broken trace: it is appended to `malformed`, never dropped quietly."""
     rows = []
-    for line in text.splitlines():
-        op, _, body = line.partition("\t")
-        if not op or op.startswith("~") or not body:
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        op, tab, body = line.partition("\t")
+        if op.startswith("~"):
             continue
         try:
+            if not op or not tab or not body:
+                raise ValueError("not an operation<TAB>envelope row")
             rows.append((op, json.loads(body)))
-        except json.JSONDecodeError:
-            continue  # a truncated interleaved line
+        except ValueError as error:
+            if malformed is not None:
+                malformed.append(f"line {number}: {error}: {line[:120]!r}")
     return rows
 
 
@@ -182,9 +190,16 @@ def main() -> int:
     parser.add_argument("--require-all", action="store_true", help="fail when an operation has no successful response")
     args = parser.parse_args()
     catalog = load_catalog()
-    rows = [row for path in args.trace for row in parse_rows(path.read_text(encoding="utf-8", errors="replace"))]
+    malformed: list[str] = []
+    rows = []
+    for path in args.trace:
+        bad: list[str] = []
+        rows += parse_rows(path.read_text(encoding="utf-8", errors="replace"), bad)
+        malformed += [f"{path}: {line}" for line in bad]
     if not rows or not catalog:
         raise ValueError("response schema check requires nonempty traces and catalog")
+    for line in malformed:
+        print(f"MALFORMED {line}", file=sys.stderr)
     violations, checked = audit(rows, catalog)
     for op in sorted(violations):
         for message in violations[op]:
@@ -194,7 +209,9 @@ def main() -> int:
           f"{len(violations)} operations drifting")
     if unchecked:
         print(f"no successful response recorded for {len(unchecked)} operations: {', '.join(unchecked)}")
-    if violations or (args.require_all and unchecked):
+    if malformed:
+        print(f"{len(malformed)} trace lines are not an operation<TAB>envelope row")
+    if malformed or violations or (args.require_all and unchecked):
         return 1
     return 0
 

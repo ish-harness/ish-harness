@@ -11,8 +11,8 @@ SDKs.
 ## How it works
 
 1. The host registers one `ish_completion_callback`, the notify function, with
-   `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion` or
-   `ish_ffi_agent_stream_completion`.
+   `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion_v2` or
+   `ish_ffi_agent_stream_completion_v2`.
 2. When Rust needs a handler or tool it allocates an id (process-wide, from 1,
    never reused), calls `notify(id, name, args_json, user_data)` and waits on
    that id only. `name` and `args_json` are borrowed for the call; copy them.
@@ -68,7 +68,7 @@ ish_ffi_cancellation_token_fail(token, "on_event raised: ...");
 This cancels the run. The call returns the error envelope with code
 `stream_handler_failed` and text `StreamHandlerFailed: <message>` (the first
 reported message wins) instead of a plain cancellation. It works with every
-`*_cancelable` entry point, `ish_ffi_agent_stream_completion` and
+`*_cancelable` entry point, `ish_ffi_agent_stream_completion_v2` and
 `ish_ffi_call_with_completion_handlers`. In completion mode a failing named
 stream handler (`server.handle_request` `stream`) is simply
 `ish_ffi_callback_fail`.

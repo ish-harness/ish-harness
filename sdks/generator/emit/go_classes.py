@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 
-from go_util import BANNER, camel_words, doc, pascal_words
+from go_util import BANNER, camel_words, doc, pascal_words, redacting_format
 
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 
@@ -152,6 +152,8 @@ class ClassesMixin:
                        f"// CloseAsync is the async form of Close.\nfunc {recv} CloseAsync() *Future[struct{{}}] {{\n\treturn core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, c.Close() }})\n}}\n\n")
         for p in c.get("properties", []):
             out.append(self.property_go(c, p, creator))
+        for p in c.get("close_properties", []):
+            out.append(self.close_property_go(c, p))
         for p in c.get("shadowed_properties", []):  # named like a member (a Go struct cannot have a field and a method of one name): read as Get<Name>, Rust's answer only
             out.append(self.property_go(c, p, creator, "Get"))
         return "".join(out)
@@ -180,6 +182,7 @@ class ClassesMixin:
             opt = self.options_type(c)
             fields = "".join(doc(m.get("doc", ""), "\t") + f"\t{self.member_field(c, m)} {self.member_ty(m)} {self.member_tag(m)}\n" for m in options)
             out += f"// {opt} holds the optional members of New{n}.\ntype {opt} struct {{\n{fields}}}\n\n"
+            out += redacting_format(opt, [self.member_field(c, m) for m in options if m.get("secret")])
             params.append(f"opts {opt}")
             sets += [f"\tc.{self.member_field(c, m)} = opts.{self.member_field(c, m)}\n" for m in options]
         creator = c["creator"]
@@ -207,7 +210,7 @@ class ClassesMixin:
         extra_lines = "".join(self.handle_extra(m, request) for m in extras)
         alternatives = creator.get("alternatives") or []
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{a}\n" for a in assigns)
-                + "\t\textra := core.NewExtra()\n" + extra_lines
+                + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n" + extra_lines
                 + f"\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {{\n\t\t\treturn \"\", err\n\t\t}}\n"
                 + f"\t\traw, err := core.Call[core.Raw]({json.dumps(creator['op'])}, payload)\n"
                 + self.handle_of_response(c, response, creator))
@@ -239,7 +242,7 @@ class ClassesMixin:
         method = pascal_words(alt["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         opener = "open" + field
         body = (f"\trequest := types.{request}{{}}\n" + "".join(f"\t{a}\n" for a in assigns)
-                + "\textra := core.NewExtra()\n" + extras
+                + "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n" + extras
                 + "\tpayload, err := extra.Opening(request)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
                 + "\tlibrary, err := core.LoadedLibrary()\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
                 + f"\tsession := core.NewSession(nil, map[string]core.Route{{}}, {route.replace(chr(10) + chr(9), chr(10))}, true, []string{{{json.dumps(alt['close_notice'])}}})\n"
@@ -287,7 +290,7 @@ class ClassesMixin:
                          f"\t\textra.Set({json.dumps(wire)}, names)\n")
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
-                + "\t\textra := core.NewExtra()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)
+                + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)
                 + "\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
                 + "\t\tlibrary, err := core.LoadedLibrary()\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
                 + f"\t\tsession := core.NewSession(nil, routes, nil, true, []string{{{json.dumps(creator['close_notice'])}}})\n"
@@ -307,6 +310,14 @@ class ClassesMixin:
                 f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\tif _, err := c.handleID(); err != nil {{\n\t\treturn zero, err\n\t}}\n"
                 f"\tif c.created == nil {{ // the other creator (the storage connector) answers no such member\n\t\treturn zero, nil\n\t}}\n\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
 
+    def close_property_go(self, c: dict, p: dict) -> str:
+        n, response, name = c["name"], p["response"], pascal_words(p["name"])
+        f = self.struct_field(response, p["field"])
+        ty = self.qualify(self.field_ty(self.T[response], f)[0])
+        return (f"// {name} is `{p['field']}` of Rust's answer to Close; empty before it, and when it holds none.\n"
+                f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\traw := c.cell.CloseAnswer()\n\tif raw == nil {{\n\t\treturn zero, nil\n\t}}\n"
+                f"\tanswer, err := core.DecodeAs[types.{response}](raw)\n\treturn answer.{self.go_field(f['name'])}, err\n}}\n\n")
+
     # ---- the struct of a class ----
     def class_struct_go(self, c: dict) -> str:
         n = c["name"]
@@ -321,9 +332,10 @@ class ClassesMixin:
             fields.append("\tstored core.Routes\n")
         if kind == "handle":
             fields.append("\tcell *core.HandleCell\n")
-            if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") == "operation":
+            if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") in ("operation", "entry"):
                 fields.append(f"\tcreated *types.{c['creator']['response']}\n")
-        return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n"
+        secret = [self.member_field(c, m) for m in c.get("members", []) if m.get("secret")]
+        return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n" + redacting_format(n, secret, ["created"] if any(f.startswith("\tcreated ") for f in fields) else [])
 
     def member_field(self, c: dict, m: dict) -> str:
         """The exported field of a member: its name in Pascal case (the function of a tool or a subagent is `Function`, as in every SDK)."""
@@ -436,6 +448,8 @@ class ClassesMixin:
         routes, registered = self.routes_go(m, functions, host_options)
         cancellation = self.cancellation_expr(m, with_options)
         body = "".join(lines) + "".join(extra) + routes
+        # the receiver and the objects given stay reachable for the whole native call
+        body = body.replace("\textra := core.NewExtra()\n", "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n", 1)
         body += self.payload_go(c, carried, request, registered, m)
         later = re.search(r"\textra\.(Set|SetWhen)\((?:(.+?), )?(\"registered_handlers\"), names\)\n", body)
         if later and request is not None:
@@ -665,9 +679,7 @@ class ClassesMixin:
         zero_ret = "return result, err" if result else "return err"
         if with_options and not parent and own_members:
             # the request also holds the class's own members (under members_key): only the options are taken from it
-            keys = ", ".join(json.dumps(o["key"]) for o in m["options"]["members"])
-            layer = (self.options_copy_go(m, "request", "options")
-                     + [f"\tlayer := core.MembersLayer(request, {keys})\n"])
+            layer = self.options_copy_go(m, "request", "options")
         else:
             layer = self.options_copy_go(m, "layer", "options") if with_options and not parent else []
         if call.get("prompt_key"):
@@ -687,12 +699,23 @@ class ClassesMixin:
             top.append("\tlayered, err := core.Layer(own)\n\tif err != nil {\n\t\treturn err\n\t}\n\ttop[\"options\"] = layered\n")
             body = ("\town, err := core.OwnMembers(c, c.objects)\n\tif err != nil {\n\t\treturn err\n\t}\n\ttop := map[string]any{}\n" + "".join(top)
                     + "\tpayload := any(top)\n")
+        elif own_members:
+            # the class's own members as Rust layers them alone, under their request member; the parameters and options stand beside them
+            if parent:
+                beside = [f"\tcore.SetMember(top, {json.dumps(parent)}, options)\n"]
+                layer = []
+            else:
+                beside = [f"\tcore.SetMember(top, {json.dumps(o['key'])}, request.{self.fname(request, o['key'])})\n" for o in m["options"]["members"]] if with_options else []
+            body = ("".join(layer) + f"\tmembers, err := core.LayeredSelf(c, c.objects)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n"
+                    + f"\ttop := map[string]any{{{json.dumps(members_key)}: members}}\n" + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
             body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top)
-                    + f"\tpayload, err := core.SelfPayload(c, c.objects, {json.dumps(members_key or '')}, {'layer' if with_options else 'nil'}, top)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
+                    + f"\tpayload, err := core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
         rs = "core.Raw" if m["result"]["kind"] == "object" else f"types.{response}"  # the handle member is the SDK's: the type does not carry it
         call_expr = (f"core.CallCancellable[{rs}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else
                      f"core.Call[{rs}]({json.dumps(call['op'])}, payload)")
+        keep = "c, options" if with_options else "c"
+        body = f"\tdefer core.KeepAlive({keep})\n" + body  # the value and what it holds stay reachable for the whole native call
         body += self.finish_go(m, call_expr, response, result).replace("return ZERO, err", "return result, err")
         impl_params = ", ".join(x for x in (impl_sig, f"options {opts_type}" if with_options else "", "allowAsync bool") if x)
         out = [f"func {recv} {impl}({impl_params}) {sig_ret} {{\n{body}}}\n\n"]

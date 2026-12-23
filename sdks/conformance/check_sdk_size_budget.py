@@ -8,9 +8,21 @@ way: its hand-written kernel plus its declared glue
 check_glue.py (non-blank lines that are not comments or documentation). The check fails when a count exceeds the
 committed budget in ``sdk_size_budget.json``.
 
+A generated SDK file is not hand-written, but the text it is generated FROM is: the runtime templates under
+``sdks/generator/emit/<sdk>/`` are copied into the SDK almost verbatim, and the emitter modules ``sdks/generator/emit/*.py``
+hold the SDK code they write. Counting only the files the generator does not write therefore measures nothing (every count is
+0). The second budget (``hand_written``) counts those lines, by the same counting rule, per SDK:
+
+  templates   the source files under ``sdks/generator/emit/<sdk>/`` (the runtime, the loader, the build scripts), counted in
+              their own language;
+  emitters    the emitter modules of the SDK (``emit/<sdk>*.py``) and, under ``shared``, the emitter modules that write for
+              more than one SDK, counted as Python.
+
+It is a ratchet: a count above the recorded number fails, and ``--update`` only ever lowers a number. A template or an emitter
+that grows needs the number raised by hand in ``sdk_size_budget.json``, in the same reviewed change.
+
 Raising a budget is a deliberate, reviewed change (CODEOWNERS covers the file); lowering it after a deletion is
-encouraged. ``--update`` rewrites the file with the current counts, and only ever lowers a value unless
-``--allow-increase`` is given.
+encouraged. ``--update`` rewrites the file with the current counts and only ever lowers a value.
 """
 
 from __future__ import annotations
@@ -24,9 +36,14 @@ BUDGET = Path(__file__).with_name("sdk_size_budget.json")
 sys.path.insert(0, str(ROOT / "sdks/generator"))
 import generate  # noqa: E402
 from check_generated import HAND_WRITTEN_CAP, KERNEL_FILES, KERNELS, hand_written, render_all  # noqa: E402
-from check_glue import code_lines  # noqa: E402
+from check_glue import code_lines, counted  # noqa: E402
+
+EMIT = ROOT / "sdks/generator/emit"
 
 UNIT = "non-blank non-comment, non-documentation lines of hand-written SDK source"
+HAND_WRITTEN_NOTE = ("The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of "
+                     "emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs). A ratchet: "
+                     "--update only lowers a number; a higher count needs the number raised here in a reviewed change.")
 NOTE = ("Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue "
         "lines (glue.json, as check_glue.py counts them).")
 
@@ -46,13 +63,62 @@ def measure() -> dict[str, dict]:
         root = target.SOURCE_ROOT
         written = {(target.OUT / rel).resolve() for rel in files}
         scanned = [p for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in generate.SOURCE_SUFFIXES
-                   and not generate.NOT_SDK_SOURCE & set(p.relative_to(root).parts[:-1])]
+                   and generate.is_sdk_source(target.NAME, p.relative_to(root))]
         kernel = [k for k in sorted(ROOT.glob(KERNEL_FILES[sdk])) if k.resolve() in written]
         out[sdk] = {"scanned": len(scanned), "generated": sum(p.resolve() in written for p in scanned), "kernel_files": len(kernel),
                     "kernel_lines": sum(len(code_lines(k, sdk)) if sdk != "rust" else len([ln for ln in k.read_text(encoding="utf-8").splitlines()
                                                                                               if ln.strip() and not ln.strip().startswith("//")]) for k in kernel),
                     "lines": hand_written(sdk, target, files)[1]}
     return out
+
+
+def template_language(sdk: str, path: Path) -> "str | None":
+    """The counting language of a template file under emit/<sdk>/ (its name without a `.txt` suffix decides), None for a file that is
+    not source text (a README, a project file)."""
+    name = path.name.removesuffix(".txt")
+    suffix = Path(name).suffix
+    if suffix not in generate.SOURCE_SUFFIXES:
+        return None
+    return {".py": "python", ".ts": "typescript", ".mts": "typescript", ".js": "typescript", ".mjs": "typescript", ".cjs": "typescript",
+            ".go": "go", ".c": "go-c", ".h": "go-c", ".cs": "csharp", ".java": "java", ".rs": "rust"}[suffix]
+
+
+def hand_written_emit(emit: Path = EMIT) -> dict[str, dict[str, int]]:
+    """{"templates": {sdk: lines}, "emitters": {sdk or "shared": lines}}: the counted hand-written lines under sdks/generator/emit.
+    Every file there is counted once: a source file in emit/<sdk>/ as a template of that SDK, a module emit/<sdk>*.py as an emitter of
+    that SDK, any other module as a shared emitter. Nothing is left out by name."""
+    templates = {sdk: 0 for sdk in (*KERNELS, "rust")}
+    emitters = {**{sdk: 0 for sdk in templates}, "shared": 0}
+    for sdk in templates:
+        for path in sorted((emit / sdk).rglob("*")) if (emit / sdk).is_dir() else []:
+            language = template_language(sdk, path) if path.is_file() else None
+            if language is not None:
+                templates[sdk] += len(counted(path.read_text(encoding="utf-8"), language))
+    for path in sorted(emit.glob("*.py")):
+        owner = next((sdk for sdk in templates if path.name.startswith(sdk)), "shared")
+        emitters[owner] += len(counted(path.read_text(encoding="utf-8"), "python"))
+    return {"templates": templates, "emitters": emitters}
+
+
+def ratchet_failures(current: dict[str, dict[str, int]], recorded: dict) -> list[str]:
+    """What the hand-written ratchet refuses: a count above its recorded number, a count with no number, and a count of nothing."""
+    failures = []
+    for kind, counts in current.items():
+        for owner, lines in counts.items():
+            limit = recorded.get(kind, {}).get(owner)
+            if lines == 0:
+                failures.append(f"{owner}: no hand-written {kind} lines were found under sdks/generator/emit: the budget measures nothing")
+            elif limit is None:
+                failures.append(f"{owner}: no hand-written {kind} budget recorded; run check_sdk_size_budget.py --update")
+            elif lines > limit:
+                failures.append(f"{owner}: {lines} hand-written {kind} lines under sdks/generator/emit exceed the recorded {limit}: move the "
+                                "behaviour into Rust, or raise the number in sdk_size_budget.json in the same reviewed change")
+    return failures
+
+
+def lowered(current: dict[str, dict[str, int]], recorded: dict) -> dict[str, dict[str, int]]:
+    """The ratchet after --update: each number is the current count, never above the number already recorded."""
+    return {kind: {owner: min(lines, recorded.get(kind, {}).get(owner, lines)) for owner, lines in counts.items()} for kind, counts in current.items()}
 
 
 def count(sdk: str) -> int:
@@ -62,14 +128,18 @@ def count(sdk: str) -> int:
 def main(argv: list[str]) -> int:
     measured = measure()
     current = {sdk: measured[sdk]["lines"] for sdk in (*KERNELS, "rust")}
-    budget = json.loads(BUDGET.read_text())["budget"] if BUDGET.exists() else {}
+    document = json.loads(BUDGET.read_text()) if BUDGET.exists() else {}
+    budget = document.get("budget", {})
+    emit = hand_written_emit(EMIT)
     if "--update" in argv:
         merged = {sdk: min(HAND_WRITTEN_CAP, current[sdk] if sdk not in budget else min(budget[sdk], current[sdk]))
                   for sdk in current}
-        BUDGET.write_text(json.dumps({"schema_version": 2, "unit": UNIT, "budget": merged, "note": NOTE}, indent=2) + "\n")
-        print(f"Wrote {BUDGET.name}: {merged}")
+        ratchet = lowered(emit, document.get("hand_written", {}))
+        BUDGET.write_text(json.dumps({"schema_version": 3, "unit": UNIT, "budget": merged, "note": NOTE, "hand_written": ratchet,
+                                      "hand_written_note": HAND_WRITTEN_NOTE}, indent=2) + "\n")
+        print(f"Wrote {BUDGET.name}: {merged}; hand-written under sdks/generator/emit: {ratchet}")
         return 0
-    failures = []
+    failures = ratchet_failures(emit, document.get("hand_written", {}))
     for sdk, m in measured.items():
         if m["scanned"] == 0 or m["generated"] == 0:
             failures.append(f"{sdk}: the scan found {m['scanned']} source files ({m['generated']} generated): the budget measures nothing")
@@ -94,6 +164,11 @@ def main(argv: list[str]) -> int:
     for sdk, m in measured.items():
         print(f"  {sdk}: {m['scanned']} source files scanned, {m['generated']} written by the generator, {m['kernel_files']} kernel files "
               f"({m['kernel_lines']} generated kernel lines), {m['lines']} hand-written lines")
+    recorded = document["hand_written"]
+    for kind, counts in emit.items():
+        print(f"  hand-written {kind} under sdks/generator/emit (lines / recorded): "
+              + ", ".join(f"{owner} {lines}/{recorded[kind][owner]}" for owner, lines in counts.items())
+              + f"; total {sum(counts.values())}/{sum(recorded[kind][owner] for owner in counts)}")
     return 0
 
 

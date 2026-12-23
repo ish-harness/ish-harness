@@ -24,7 +24,13 @@ final class Calls {
   static void start(String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
     long token = cancel == null ? 0 : cancel.tokenId();
     session.callToken(token);
-    Ish.library().spawn(entry, Wire.text(payload), session, session.key, token, 0, mask | session.blockingMask());
+    try {
+      Ish.library().spawn(entry, Wire.text(payload), session, session.key, token, 0, mask | session.blockingMask());
+    } catch (RuntimeException error) {
+      // Rust never notifies a call it did not start: the session ends here.
+      session.release();
+      throw error;
+    }
   }
 
   /** Opens a retained session: the entry point returns the opened object at once and the session lives until its closed notice. */

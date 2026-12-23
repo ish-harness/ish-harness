@@ -67,7 +67,9 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
             .save_session_message(
                 "memory-capacity",
                 "user",
-                Some(&format!("message-{index}")),
+                &[ish_core::types::MessagePart::text(format!(
+                    "message-{index}"
+                ))],
                 None,
                 None,
                 None,
@@ -78,8 +80,14 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
 
     let messages = logger.get_session_messages("memory-capacity").unwrap();
     assert_eq!(messages.len(), 5);
-    assert_eq!(messages[0].1.as_deref(), Some("message-0"));
-    assert_eq!(messages[4].1.as_deref(), Some("message-4"));
+    assert_eq!(
+        messages[0].1,
+        [ish_core::types::MessagePart::text("message-0")]
+    );
+    assert_eq!(
+        messages[4].1,
+        [ish_core::types::MessagePart::text("message-4")]
+    );
 
     let (head, durable_seq, buffered, capacity) = logger.ring_buffer_stats();
     assert_eq!(head, 6);
@@ -105,7 +113,7 @@ fn tiered_session_read_propagates_flush_failures() {
         .save_session_message(
             "flush-error",
             "user",
-            Some("pending"),
+            &[ish_core::types::MessagePart::text("pending")],
             None,
             None,
             None,

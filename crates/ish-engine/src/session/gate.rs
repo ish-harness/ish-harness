@@ -33,7 +33,7 @@ pub struct GatedTool {
 impl GatedTool {
     async fn delegated(&self, arguments: &Value) -> Option<Result<String, String>> {
         match &self.delegation {
-            Some(delegation) => delegation.run(self.inner.name(), arguments).await,
+            Some(delegation) => delegation.run(&*self.inner, &self.session, arguments).await,
             None => None,
         }
     }
@@ -186,6 +186,9 @@ impl ToolBackend for GatedTool {
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn own_tool(&self) -> bool {
+        self.inner.own_tool()
     }
     fn parallel_safe(&self) -> bool {
         self.inner.parallel_safe()

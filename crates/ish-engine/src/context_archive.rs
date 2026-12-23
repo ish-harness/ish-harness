@@ -7,7 +7,7 @@ use crate::types::ChatMessage;
 use super::ToolBackend;
 
 pub const CONTEXT_ARCHIVE_TOOL_NAME: &str = "ish_read_context_archive";
-const CONTEXT_ARCHIVE_KEY_PREFIX: &str = "context_archive_";
+pub(crate) const CONTEXT_ARCHIVE_KEY_PREFIX: &str = "context_archive_";
 const CONTEXT_ARCHIVE_PAGE_SIZE: usize = 20;
 const CONTEXT_ARCHIVE_PAGE_LIMIT: usize = 100;
 

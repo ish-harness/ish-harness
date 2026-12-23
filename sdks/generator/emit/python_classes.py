@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pprint
+from pathlib import Path
 
 from python_util import BANNER, docstring, ident
 
@@ -92,7 +93,10 @@ class ClassesMixin:
                       + [f"({json.dumps(k)}, {v!r})" for k, v in fixed.items()]
                       + ([] if handle_field is None else [f"({json.dumps(handle_field)}, self._handle())"]))
         # The members the class carries and the call fixes are laid over the request by Rust (`agent.request.layer`), as in every SDK.
-        literal = f"layered(request_rows([{', '.join(own)}]), request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else f"request_rows([{', '.join(own)}])"
+        # A required any-JSON member (`null_sent`) is always sent: None goes as JSON null (runtime.json json_codec).
+        sent = tuple(x["key"] for x in [*m["options"]["members"], *(p for p in m["params"] if p["kind"] == "member")] if x.get("null_sent"))
+        own_rows = f"request_rows([{', '.join(own)}]{f', sent={sent!r}' if sent else ''})"
+        literal = f"layered({own_rows}, request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else own_rows
         # Every key of the shape is written for every call: the kernel reads `shape[key]` and supplies nothing.
         parts = [f"request=lambda: {literal}", f"allowed={tuple(m['options']['names'])!r}", f"cancellable={bool(m['cancellable'])}"]
         return "".join(", " + p for p in parts)
@@ -106,7 +110,7 @@ class ClassesMixin:
         response = f"types.{m['response']}" if m.get("response") else "Any"
         return f'{fn}({"None" if static else "self"}, {json.dumps(call["op"])}, {params}, {options}, {host}, {response}{self.shape(c, m, static)})'
 
-    def result_expr(self, c: dict, m: dict, call: str, awaited: bool) -> list[str]:
+    def result_expr(self, c: dict, m: dict, call: str, awaited: bool, static: bool) -> list[str]:
         """The body lines that turn the call's decoded answer into the method's result (rule 5: one member is returned bare)."""
         r, resp = m["result"], m.get("response")
         expr = f"({call})" if awaited and r["kind"] in ("bare", "object") else call
@@ -116,8 +120,10 @@ class ClassesMixin:
             return [f"return {expr}.{ident(self.member(resp, r['field'])['name'])}"]
         if r["kind"] == "object":
             if self.d["classes"][r["class"]]["kind"] == "stream":  # a pull stream over the handle id Rust answered (the pull side only)
-                return [f"return {r['class']}._start({self.handle_of(resp, r['handle_field'], expr)})"]
-            return [f"answer = {expr}", f"return adopt_object({r['class']}, {self.handle_of(resp, r['handle_field'], 'answer')}, answer)"]
+                lines = [f"return {r['class']}._start({self.handle_of(resp, r['handle_field'], expr)})"]
+            else:
+                lines = [f"answer = {expr}", f"return adopt_object({r['class']}, {self.handle_of(resp, r['handle_field'], 'answer')}, answer)"]
+            return lines
         return [f"return {call}"]
 
     def handle_of(self, resp: str, key: str, expr: str) -> str:
@@ -173,9 +179,9 @@ class ClassesMixin:
         for awaited in (False, True):
             fname = name + "_async" if awaited else name
             if kind in ("operation", "self_request") and not self.is_host_operation(m):
-                lines = self.result_expr(c, m, self.operation_call(c, m, static, awaited), awaited)
+                lines = self.result_expr(c, m, self.operation_call(c, m, static, awaited), awaited, static)
             else:
-                lines = self.result_expr(c, m, self.host_call(c, m, awaited), awaited)
+                lines = self.result_expr(c, m, self.host_call(c, m, awaited), awaited, static)
             body = "".join(f"        {line}\n" for line in lines)
             text = "async " if awaited else ""
             out.append(("    @staticmethod\n" if static else "") + f"    {text}{self.signature(m, fname, awaited, static)}:\n"
@@ -189,6 +195,10 @@ class ClassesMixin:
         text = f"{text} | None" if p.get("optional") and not text.endswith("| None") else text
         return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
                 f"        return created_response(self).{field}\n")
+
+    def close_property_py(self, p: dict) -> str:
+        return (f"    def {ident(p['name'])}(self) -> {self.pty(p['type'], 'types.')} | None:\n        \"\"\"The `{p['field']}` Rust answered to `close`; None before it, and when it holds none.\"\"\"\n"
+                f"        return closed_member(self, types.{p['response']}, {json.dumps(ident(p['field']))})\n")
 
     # ---- classes ----
     def class_init(self, c: dict) -> str:
@@ -255,6 +265,7 @@ class ClassesMixin:
         elif c.get("close"):
             parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n\n    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        return None\n")
         parts += [self.property_py(c, p) for p in c.get("properties", [])]
+        parts += [self.close_property_py(p) for p in c.get("close_properties", [])]
         parts += [self.property_py(c, p) for p in c.get("shadowed_properties", [])]
         # A method named like a builtin type (`list`) is defined after every other member of the class: an annotation `list[...]` below
         # its definition would name the method for the type checkers.
@@ -279,7 +290,7 @@ class ClassesMixin:
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
                 "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
-                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 
@@ -306,6 +317,9 @@ class ClassesMixin:
             out += [self.field_line(m, agent) for m in members]
             wire = ", ".join(f"({json.dumps(ident(m['name']))}, {json.dumps(m['key'])})" for m in members if not m.get("host") and m.get("key"))
             out.append(f"    _WIRE: ClassVar[tuple[tuple[str, str], ...]] = ({wire}{',' if wire else ''})\n")
+            # The type the members are sent as (the request the class builds, or its descriptor): the kernel walks the members by it.
+            shape = (c.get("value") or {}).get("request") or (c.get("value") or {}).get("descriptor")
+            out.append(f"    _SHAPE: ClassVar[str | None] = {shape!r}\n")
             if agent:
                 # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
                 members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}
@@ -321,6 +335,9 @@ class ClassesMixin:
                 out.append("    is_async: ClassVar[bool] = False\n")
         else:
             out.append("    is_async: ClassVar[bool] = True\n")
+        secret = tuple(ident(m["name"]) for m in (c["members"] if not extends else []) if m.get("secret"))
+        if secret:
+            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
         if agent:
             out.append(self.agent_methods(c))
         return "".join(out)
@@ -372,7 +389,7 @@ class ClassesMixin:
         order = [n for n in ("Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Agent") if n in self.d["classes"]]
         fields = pprint.pformat(self.d["runtime"]["agent"]["members"], width=150, sort_dicts=False)
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import TYPE_CHECKING, Any, Callable, ClassVar\n\n"
-                "from . import types\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
+                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .facades import {self.facade_names()}\n    from .types import AgentRunResponse, ModelConfig\n\n"
                 f"_FIELDS: list[dict[str, Any]] = {fields}\n")
         return head + "".join(self.value_py(self.d["classes"][n]) for n in order)

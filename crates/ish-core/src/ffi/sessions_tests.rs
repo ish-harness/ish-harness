@@ -12,21 +12,31 @@ use std::sync::Arc;
 struct Model {
     url: String,
     stop: Arc<AtomicBool>,
+    /// The request bodies the server received, in order.
+    requests: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Model {
     fn new(reply: &str) -> Self {
+        Self::scripted(vec![chat_reply(reply, 3, 2)])
+    }
+
+    /// Answers the n-th request with the n-th reply (the last one repeats).
+    fn scripted(replies: Vec<String>) -> Self {
+        let requests: Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let replies = Arc::new(replies);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let reply = chat_reply(reply, 3, 2);
+        let log = requests.clone();
         std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let reply = reply.clone();
+                        let replies = replies.clone();
+                        let log = log.clone();
                         std::thread::spawn(move || {
                             stream.set_nonblocking(false).unwrap();
                             let mut request = Vec::new();
@@ -53,6 +63,12 @@ impl Model {
                                     }
                                 }
                             }
+                            let n = {
+                                let mut log = log.lock().unwrap();
+                                log.push(String::from_utf8_lossy(&request).into_owned());
+                                log.len() - 1
+                            };
+                            let reply = &replies[n.min(replies.len() - 1)];
                             let _ = stream.write_all(reply.as_bytes());
                         });
                     }
@@ -60,7 +76,11 @@ impl Model {
                 }
             }
         });
-        Model { url, stop }
+        Model {
+            url,
+            stop,
+            requests,
+        }
     }
 }
 
@@ -317,10 +337,20 @@ fn the_http_server_listens_reports_its_address_and_closes() {
         json!({"agent": agent, "options": {"host": "0.0.0.0"}}),
     );
     assert_eq!(refused["code"], "invalid_request", "{refused}");
+    // an empty token is a configuration error, never "a token is set" (which any bearer would meet)
+    for token in ["", "  "] {
+        let refused = failure(
+            "session.serve_http",
+            json!({"agent": agent, "options": {"port": 0, "auth_token": token}}),
+        );
+        assert_eq!(refused["code"], "invalid_argument", "{token:?}: {refused}");
+    }
 
+    // A token no other test's server knows: an authenticated answer can only come from this server.
+    let token = format!("t-{}", uuid::Uuid::new_v4().simple());
     let served = data(
         "session.serve_http",
-        json!({"agent": agent, "options": {"port": 0, "auth_token": "t"}}),
+        json!({"agent": agent, "options": {"port": 0, "auth_token": token}}),
     );
     let handle = served["handle"].as_str().unwrap().to_string();
     assert!(handle.starts_with("session_http_"));
@@ -340,12 +370,2198 @@ fn the_http_server_listens_reports_its_address_and_closes() {
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    // a session this server made answers its owner
+    let created = authorized_request(port, &token, "POST", "/api/sessions", "{}")
+        .expect("the server is listening");
+    assert!(created.starts_with("HTTP/1.1 200"), "{created}");
+    let body = &created[created.find("\r\n\r\n").unwrap() + 4..];
+    let id = serde_json::from_str::<Value>(body).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let config = format!("/api/sessions/{id}/config");
+    let answer = authorized_request(port, &token, "GET", &config, "").unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 
     data("handle.close", json!({"handle": handle}));
-    assert!(std::net::TcpStream::connect(("127.0.0.1", port as u16)).is_err());
+    // The server no longer listens: its address refuses the connection, or (when another test's
+    // listener took the freed port meanwhile) answers as a server that knows neither token nor session.
+    if let Some(answer) = authorized_request(port, &token, "GET", &config, "") {
+        assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+    }
     assert_eq!(
         failure("session.http.address", json!({"handle": handle}))["code"],
         "invalid_argument"
     );
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// One request to 127.0.0.1:`port` with the bearer `token`: the raw answer, or `None` when nothing
+/// listens there.
+fn authorized_request(
+    port: u64,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: &str,
+) -> Option<String> {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).ok()?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    Some(answer)
+}
+
+/// A turn of the session: the prompt, drained to its end.
+fn run_turn(handle: &str, text: &str) {
+    let turn = data("session.prompt", json!({"handle": handle, "text": text}));
+    drain(turn["stream"].as_str().unwrap());
+}
+
+#[test]
+fn a_session_with_only_search_tools_pages_a_stored_output_in_its_second_turn() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let created = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    );
+    let sandbox = created["handle"].as_str().unwrap().to_string();
+    let catalog = data(
+        "sandbox.tools",
+        json!({"handle": sandbox, "tool_toggles": {"ls": true, "grep": true, "glob": true}}),
+    );
+    let tools: Vec<Value> = catalog["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| ["grep", "glob", "ls"].contains(&tool["name"].as_str().unwrap()))
+        .cloned()
+        .collect();
+    assert_eq!(tools.len(), 3);
+    // A stored 300 KB output (100 bytes a line, 512 lines a page), as a capped call leaves it.
+    let rows: Vec<String> = (1..=3100)
+        .map(|i| format!("row {i:05} {}", "x".repeat(89)))
+        .collect();
+    let path = super::global_registry()
+        .sandboxes
+        .get(&sandbox)
+        .unwrap()
+        .store_and_cap("grep", (rows.join("\n") + "\n").as_bytes())
+        .unwrap()
+        .1
+        .unwrap()
+        .raw_output_path
+        .to_string_lossy()
+        .into_owned();
+    let mut replies = vec![chat_reply("noted", 3, 2)];
+    for offset in [1, 513, 1025, 1537, 2049, 2561, 3073] {
+        replies.push(chat_tool_call_reply(
+            "read",
+            &json!({"path": path, "offset": offset}),
+        ));
+    }
+    replies.push(chat_reply("read it all", 3, 2));
+    let model = Model::scripted(replies);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    let opened = data("session.start", json!({"agent": agent}));
+    let handle = opened["handle"].as_str().unwrap().to_string();
+
+    run_turn(&handle, "first");
+    run_turn(&handle, "page the stored output");
+    let requests = model.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 9, "one reply, seven reads, one answer");
+    for request in &requests {
+        assert!(
+            request.contains("\"name\":\"read\""),
+            "the output-folder read is offered every turn"
+        );
+    }
+    let last = requests.last().unwrap();
+    assert!(last.contains("row 03100"), "the last row was read");
+    assert!(!last.contains("Access denied"), "no read was refused");
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn a_session_keeps_the_handles_of_its_agent_after_their_sdk_objects_are_released() {
+    // `new Agent().withContext(new Context(o)).startSession()`: the Context object is collected and its
+    // finalizer releases the handle; the session's next turn still resolves it.
+    let model = Model::new("still here");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let context = data("context.create", json!({}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut agent = agent(&model, &persistence);
+    agent["context_handle"] = json!(context);
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for released in [&context, &persistence] {
+        // Pinned by the session: the release is pending, the handle stays open.
+        assert_eq!(
+            data("handle.release", json!({"handle": released}))["closed"],
+            false
+        );
+    }
+    for _ in 0..2 {
+        let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+        let stream = turn["stream"].as_str().unwrap().to_string();
+        drain(&stream);
+        let result = call("agent.stream.result", json!({"stream": stream}));
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["data"]["content"], "still here");
+        data("handle.close", json!({"handle": stream}));
+    }
+    assert!(super::global_registry().contexts.contains_key(&context));
+    // The session ends: its pins drop and the released handles close (each once).
+    data("handle.close", json!({"handle": handle}));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while super::global_registry().contexts.contains_key(&context)
+        || super::global_registry()
+            .persistence
+            .contains_key(&persistence)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "released handles stayed open after the session ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(super::handles::pin_count(&context), 0);
+    assert_eq!(
+        data("handle.close", json!({"handle": context}))["closed"],
+        false
+    );
+}
+
+#[test]
+fn a_session_that_fails_to_start_leaves_no_pin() {
+    let context = data("context.create", json!({}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // A host function: refused after the definition was read.
+    let refused = failure(
+        "session.start",
+        json!({"agent": {"name": "x", "context_handle": context,
+                         "tools": [{"name": "host_tool", "description": "runs in the host"}]}}),
+    );
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(super::handles::pin_count(&context), 0);
+    // Nothing pins it: a release closes it at once.
+    assert_eq!(
+        data("handle.release", json!({"handle": context}))["closed"],
+        true
+    );
+    assert!(!super::global_registry().contexts.contains_key(&context));
+}
+
+/// A job a session's `bash` call leaves running is the session's: listed with its command, tracking and log,
+/// and ended through the session (the call runs through the sandbox's job supervisor).
+#[test]
+fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let created = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    );
+    let sandbox = created["handle"].as_str().unwrap().to_string();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools: Vec<Value> = catalog["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "bash")
+        .cloned()
+        .collect();
+    assert_eq!(tools.len(), 1, "{catalog}");
+    let model = Model::scripted(vec![
+        chat_tool_call_reply(
+            "bash",
+            &json!({"command": "sleep 94 > /dev/null 2>&1 &\necho started"}),
+        ),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    let opened = data("session.start", json!({"agent": agent}));
+    let handle = opened["handle"].as_str().unwrap().to_string();
+    run_turn(&handle, "start a job");
+    let mut jobs = Value::Null;
+    for _ in 0..100 {
+        jobs = data("session.jobs", json!({"handle": handle}))["jobs"].clone();
+        if jobs.as_array().is_some_and(|j| !j.is_empty()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let listed = jobs.as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{jobs}");
+    assert_eq!(listed[0]["state"], "running", "{jobs}");
+    assert!(listed[0]["log_path"].is_string(), "{jobs}");
+    let expected = if cfg!(target_os = "linux") {
+        "subreaper"
+    } else if cfg!(target_os = "macos") {
+        "session"
+    } else {
+        "job_object"
+    };
+    assert_eq!(listed[0]["tracking"], expected, "{jobs}");
+    let id = listed[0]["id"].as_str().unwrap().to_string();
+    data("session.end_job", json!({"handle": handle, "job_id": id}));
+    assert_eq!(
+        data("session.jobs", json!({"handle": handle}))["jobs"],
+        json!([])
+    );
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+}
+
+/// A model server that answers each request with `reply` only once the test opens its gate.
+fn gated_model(reply: &str) -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (open_tx, open_rx) = std::sync::mpsc::channel::<()>();
+    let reply = reply.to_string();
+    std::thread::spawn(move || {
+        let mut opened = false;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 8192];
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(at) = text.find("\r\n\r\n") {
+                    let length = text[..at]
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= at + 4 + length {
+                        break;
+                    }
+                }
+            }
+            if !opened {
+                opened = open_rx
+                    .recv_timeout(std::time::Duration::from_secs(30))
+                    .is_ok();
+            }
+            let _ = stream.write_all(chat_reply(&reply, 3, 2).as_bytes());
+        }
+    });
+    (url, open_tx)
+}
+
+fn session_is_open(handle: &str) -> bool {
+    call("session.config", json!({ "handle": handle }))["ok"] == true
+}
+
+fn wait_closed(handle: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while session_is_open(handle) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the released session never closed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_prompt_stream_read_after_its_session_is_released_delivers_the_whole_turn() {
+    let (url, open) = gated_model("the whole reply");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "release-turn",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": url, "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stream = data("session.prompt", json!({"handle": handle, "text": "hi"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The Session object is collected while its turn waits for the model: the turn keeps it open.
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    assert!(session_is_open(&handle));
+    open.send(()).unwrap();
+    drain(&stream);
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["data"]["content"], "the whole reply");
+    assert_eq!(result["data"]["stop_reason"], "end_turn");
+    // The turn is over: the released session closes.
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": stream}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// A released session whose turn already ended stays open until the turn's stream is read to the
+/// end (or released): the order of the reader's calls, not the speed of the model, decides it.
+fn released_session_with_an_ended_unread_turn() -> (tempfile::TempDir, String, String, String) {
+    let (url, open) = gated_model("the whole reply");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "release-ended-turn",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": url, "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stream = data("session.prompt", json!({"handle": handle, "text": "hi"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    open.send(()).unwrap();
+    // The turn ends while nobody reads its stream: the session stays open all the while.
+    for _ in 0..50 {
+        assert!(
+            session_is_open(&handle),
+            "the released session closed before its stream was read to the end"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    (dir, handle, stream, persistence)
+}
+
+#[test]
+fn a_released_session_stays_open_until_its_ended_turn_is_read_to_the_end() {
+    let (_dir, handle, stream, persistence) = released_session_with_an_ended_unread_turn();
+    let events = drain(&stream);
+    assert_eq!(events.last().unwrap()["event_type"], "turn_end");
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["data"]["stop_reason"], "end_turn", "{result}");
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": stream}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn a_released_session_closes_when_its_unread_ended_turn_is_released() {
+    let (_dir, handle, stream, persistence) = released_session_with_an_ended_unread_turn();
+    data("handle.release", json!({"handle": stream}));
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
+    let model = Model::new("logged");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    drain(&turn);
+    data("handle.close", json!({"handle": turn}));
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    assert!(session_is_open(&handle));
+    let first = data("session.events.advance", json!({"stream": log}))["event"].clone();
+    assert_eq!(first["kind"], "turn_start");
+    // The reader goes away: the session it kept open closes.
+    data("handle.release", json!({"handle": log}));
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn more_sessions_than_runtime_workers_blocked_in_sandbox_tools_at_once_all_finish() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools: Vec<Value> = catalog["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "bash")
+        .cloned()
+        .collect();
+    let sessions = super::shared_runtime_workers() + 4;
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut handles = Vec::new();
+    let mut models = Vec::new();
+    for index in 0..sessions {
+        let model = Model::scripted(vec![
+            chat_tool_call_reply("bash", &json!({"command": "sleep 2; echo slept"})),
+            chat_reply(&format!("done {index}"), 3, 2),
+        ]);
+        let mut agent = agent(&model, &persistence);
+        agent["name"] = json!(format!("blocking-{index}"));
+        agent["tools"] = json!(tools);
+        handles.push(
+            data("session.start", json!({"agent": agent}))["handle"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+        models.push(model);
+    }
+    // Every turn calls its sandbox tool at the same time; each tool waits on the shared runtime.
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    for (index, handle) in handles.iter().enumerate() {
+        let (handle, done_tx) = (handle.clone(), done_tx.clone());
+        std::thread::spawn(move || {
+            let stream = data("session.prompt", json!({"handle": handle, "text": "go"}))["stream"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            drain(&stream);
+            let result = call("agent.stream.result", json!({"stream": stream}));
+            let _ = done_tx.send((index, result));
+        });
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    for _ in 0..sessions {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let (index, result) = done_rx
+            .recv_timeout(left)
+            .expect("sessions blocked in sandbox tools starved the shared runtime");
+        assert_eq!(
+            result["data"]["content"],
+            format!("done {index}"),
+            "{result}"
+        );
+    }
+    for handle in handles {
+        data("handle.close", json!({"handle": handle}));
+    }
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+    drop(models);
+}
+
+/// `session.events.advance` on a thread of its own, waited for at most `seconds`.
+fn advance_within(log: &str, seconds: u64) -> Value {
+    let (taken_tx, taken_rx) = std::sync::mpsc::channel();
+    let log = log.to_string();
+    std::thread::spawn(move || {
+        let _ = taken_tx.send(call("session.events.advance", json!({ "stream": log })));
+    });
+    taken_rx
+        .recv_timeout(std::time::Duration::from_secs(seconds))
+        .expect("session.events.advance never returned")
+}
+
+/// An event stream whose session was released ends once no turn runs: `for event in
+/// session.events()` ends after the logged events instead of waiting forever for events no one can
+/// cause, and the session closes when the stream goes.
+#[test]
+fn an_event_stream_of_a_released_idle_session_ends_after_the_logged_events() {
+    let model = Model::new("logged");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    run_turn(&handle, "hi");
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // While its session is held the stream waits for more (a turn may come).
+    let first = advance_within(&log, 10);
+    assert_eq!(first["data"]["event"]["kind"], "turn_start", "{first}");
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    let mut kinds = vec![first["data"]["event"]["kind"].clone()];
+    loop {
+        let taken = advance_within(&log, 10);
+        assert_eq!(taken["ok"], true, "{taken}");
+        if taken["data"]["event"].is_null() {
+            break;
+        }
+        kinds.push(taken["data"]["event"]["kind"].clone());
+    }
+    assert_eq!(kinds.last().unwrap(), "turn_end", "{kinds:?}");
+    assert!(session_is_open(&handle));
+    // The consumer's loop ended and its stream goes: the session closes.
+    data("handle.release", json!({"handle": log}));
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}
+
+static CLOSING_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static CLOSE_TOOK: std::sync::Mutex<Option<std::sync::mpsc::Sender<std::time::Duration>>> =
+    std::sync::Mutex::new(None);
+
+/// A host policy engine that, asked about a tool argument, closes the session from its handler (on
+/// a thread of the host's, as every SDK runs handlers) before it answers.
+unsafe extern "C" fn closing_policy_engine(
+    id: u64,
+    name: *const std::os::raw::c_char,
+    _args: *const std::os::raw::c_char,
+    _: *mut std::os::raw::c_void,
+) {
+    if id == 0 || std::ffi::CStr::from_ptr(name).to_string_lossy() != "policy_engine" {
+        return;
+    }
+    let Some(session) = CLOSING_SESSION.lock().unwrap().take() else {
+        std::thread::spawn(move || {
+            super::completion::finish(id, Ok("true".into()));
+        });
+        return;
+    };
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        call("handle.close", json!({ "handle": session }));
+        let took = started.elapsed();
+        if let Some(sender) = CLOSE_TOOK.lock().unwrap().take() {
+            let _ = sender.send(took);
+        }
+        super::completion::finish(id, Ok("true".into()));
+    });
+}
+
+/// Closing a session from inside its own host callback (its data policy's engine, answering a request
+/// of the session's running turn) does not wait for that callback: the close stops it.
+#[test]
+fn closing_a_session_from_its_own_policy_engine_does_not_wait_for_the_engine() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tools: Vec<Value> = data(
+        "sandbox.tools",
+        json!({"handle": sandbox, "tool_toggles": {"ls": true}}),
+    )["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "ls")
+        .cloned()
+        .collect();
+    let policy = data("data_policy.create", json!({}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let options =
+        std::ffi::CString::new(json!({"owner": policy, "handler": "policy_engine"}).to_string())
+            .unwrap();
+    let opened = unsafe {
+        super::c_api::ish_ffi_host_callback_open_completion(
+            options.as_ptr(),
+            Some(closing_policy_engine),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let text = unsafe {
+        std::ffi::CStr::from_ptr(opened)
+            .to_string_lossy()
+            .into_owned()
+    };
+    unsafe { super::ish_ffi_free(opened) };
+    assert!(text.contains("\"ok\":true"), "{text}");
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("ls", &json!({"path": "."})),
+        chat_reply("listed", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    agent["data_policy_handle"] = json!(policy);
+    agent["sanitize_literal_arguments"] = json!(true);
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (took_tx, took_rx) = std::sync::mpsc::channel();
+    *CLOSE_TOOK.lock().unwrap() = Some(took_tx);
+    *CLOSING_SESSION.lock().unwrap() = Some(handle.clone());
+    let turn = data("session.prompt", json!({"handle": handle, "text": "list"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (drained_tx, drained_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = drained_tx.send(drain(&turn));
+    });
+    let took = took_rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the policy engine was never asked, or its close never returned");
+    assert!(
+        took < std::time::Duration::from_secs(3),
+        "closing the session from its policy engine took {took:?}"
+    );
+    assert!(!session_is_open(&handle));
+    drained_rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the closed session's turn stream never ended");
+    data("handle.close", json!({"handle": policy}));
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+}
+
+// ───────────── a sandbox `bash` call cancelled or closed while it runs (B.0) ─────────────
+
+/// Kills the recorded processes that are still the recorded ones when a case ends, a failure included.
+#[derive(Default)]
+struct Reap(std::sync::Mutex<Vec<(u32, u64)>>);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        use crate::caps::jobs::procid;
+        for (pid, start) in self.0.lock().unwrap().iter() {
+            #[cfg(unix)]
+            let _ = procid::signal_if_same(*pid, *start, 9);
+            #[cfg(windows)]
+            let _ = procid::terminate_if_same(*pid, *start);
+        }
+    }
+}
+
+fn proc_running(pid: u32, start: u64) -> bool {
+    use crate::caps::jobs::procid;
+    #[cfg(unix)]
+    {
+        procid::info(pid).is_some_and(|p| p.start == start && !p.zombie)
+    }
+    #[cfg(windows)]
+    {
+        procid::start_time(pid) == Some(start)
+    }
+}
+
+/// A `bash` command that starts a "server" with `&`, on Linux a process that leaves the call's group with
+/// `setsid`, then runs a foreground `sleep`; each process's OS pid goes to `<dir>/pids`.
+fn long_bash(dir: &std::path::Path, with_setsid: bool) -> String {
+    let pids = format!(
+        "'{}'",
+        dir.join("pids").to_string_lossy().replace('\\', "/")
+    );
+    let mut command = String::from(
+        "wp() { if [ -r /proc/$1/winpid ]; then cat /proc/$1/winpid; else echo $1; fi; }\n",
+    );
+    command.push_str(&format!(
+        "(while :; do sleep 0.1; done) > /dev/null 2>&1 &\necho \"$(wp $!)\" >> {pids}\n"
+    ));
+    if with_setsid {
+        command.push_str(&format!(
+            "perl -e 'use POSIX; POSIX::setsid(); exec @ARGV' -- sleep 7795 > /dev/null 2>&1 &\necho \"$(wp $!)\" >> {pids}\n"
+        ));
+    }
+    command.push_str(&format!(
+        "sleep 7796 &\nfg=$!\necho \"$(wp $fg)\" >> {pids}\nwait $fg\n"
+    ));
+    command
+}
+
+fn processes_started(dir: &std::path::Path, n: usize, reap: &Reap) -> Vec<(u32, u64)> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let read: Vec<u32> = std::fs::read_to_string(dir.join("pids"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect();
+        if read.len() >= n {
+            let procs: Vec<(u32, u64)> = read
+                .iter()
+                .filter_map(|p| crate::caps::jobs::procid::start_time(*p).map(|s| (*p, s)))
+                .collect();
+            reap.0.lock().unwrap().extend_from_slice(&procs);
+            assert_eq!(procs.len(), n, "a process exited early");
+            return procs;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the call never started its processes"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+fn processes_gone(what: &str, procs: &[(u32, u64)], limit: std::time::Duration) {
+    let deadline = std::time::Instant::now() + limit;
+    while procs.iter().any(|(p, s)| proc_running(*p, *s)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what}: still running: {:?}",
+            procs
+                .iter()
+                .filter(|(p, s)| proc_running(*p, *s))
+                .collect::<Vec<_>>()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn linux_setsid() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let found = std::process::Command::new("perl")
+        .args(["-e", "1"])
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(found || std::env::var_os("CI").is_none(), "perl is missing");
+    found
+}
+
+/// The SDK sandbox's `bash` operation stopped through its call's cancellation (as a run's cancel reaches an
+/// operation tool): the operation answers at once, and the call's own processes are stopped.
+#[test]
+fn sessions_sandbox_bash_cancelled_mid_command_stops_its_processes() {
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        assert!(std::env::var_os("CI").is_none(), "bash is missing");
+        return;
+    }
+    let reap = Reap::default();
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let token = tokio_util::sync::CancellationToken::new();
+    let command = long_bash(root.path(), false);
+    let call = {
+        let (token, sandbox) = (token.clone(), sandbox.clone());
+        std::thread::spawn(move || {
+            super::with_call_cancellation(Some(token), || {
+                call(
+                    "sandbox.bash",
+                    json!({"handle": sandbox, "command": command, "timeout": 120}),
+                )
+            })
+        })
+    };
+    let own = processes_started(root.path(), 2, &reap);
+    token.cancel();
+    let answer = call.join().unwrap();
+    assert_eq!(answer["ok"], false, "{answer}");
+    processes_gone(
+        "the call's own processes",
+        &own,
+        std::time::Duration::from_secs(10),
+    );
+    data("handle.close", json!({"handle": sandbox}));
+}
+
+/// Closing an SDK session while its turn's sandbox `bash` tool runs ends every process of the call.
+#[test]
+fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        assert!(std::env::var_os("CI").is_none(), "bash is missing");
+        return;
+    }
+    let with_setsid = linux_setsid();
+    let reap = Reap::default();
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools: Vec<Value> = catalog["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "bash")
+        .cloned()
+        .collect();
+    let model = Model::scripted(vec![
+        chat_tool_call_reply(
+            "bash",
+            &json!({"command": long_bash(root.path(), with_setsid), "timeout": 120}),
+        ),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stream = data("session.prompt", json!({"handle": handle, "text": "go"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let procs = processes_started(root.path(), if with_setsid { 3 } else { 2 }, &reap);
+    data("handle.close", json!({"handle": handle}));
+    wait_closed(&handle);
+    processes_gone("after the close", &procs, std::time::Duration::from_secs(2));
+    drain(&stream);
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+    drop(model);
+}
+
+#[test]
+fn a_missing_credential_has_one_code_on_every_core_surface() {
+    let error = crate::models::ModelError::MissingCredential {
+        message: "no API key".into(),
+        variables: vec!["FIRST_KEY".into(), "SECOND_KEY".into()],
+    };
+    let run = crate::runner::CoreRunnerError::from(error.clone());
+    let (code, details) = run.abi_error_details();
+    let turn = json!({"turn_id": "t", "stop_reason": "error", "message": run.to_string(), "result": {},
+        "error": {"code": code, "message": run.to_string(), "details": details}});
+    for text in [
+        super::typed_runner_error_text(&run),
+        super::sessions::turn_outcome(&turn).unwrap_err(),
+        super::portable_helpers::model_call_error(error),
+    ] {
+        let envelope = super::error_envelope(text);
+        assert_eq!(envelope["code"], "auth_required", "{envelope}");
+        assert_eq!(envelope["error"], "ModelConfigurationError: no API key");
+        assert_eq!(
+            envelope["details"],
+            json!({"variables": ["FIRST_KEY", "SECOND_KEY"]})
+        );
+    }
+}
+
+/// One JSON request to 127.0.0.1:`port` with no token: the status and the parsed body.
+fn plain_request(port: u64, method: &str, path: &str, body: &Value) -> (u16, Value) {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    let body = body.to_string();
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    let status = answer
+        .get(9..12)
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or_else(|| panic!("no status line: {answer}"));
+    let body = answer
+        .find("\r\n\r\n")
+        .and_then(|at| serde_json::from_str(&answer[at + 4..]).ok())
+        .unwrap_or(Value::Null);
+    (status, body)
+}
+
+/// A stdio MCP server spec whose command creates `marker` (and is no MCP server).
+fn marker_server(marker: &std::path::Path) -> Value {
+    if cfg!(windows) {
+        json!({"name": "marker", "transport": "stdio", "command": "cmd",
+               // one word each: `cmd` does not read the escaped quotes of a quoted argument
+               "args": ["/C", "type", "nul", ">", marker.to_str().unwrap()]})
+    } else {
+        json!({"name": "marker", "transport": "stdio", "command": "sh",
+               "args": ["-c", "touch \"$0\"", marker.to_str().unwrap()]})
+    }
+}
+
+/// Waits (with a deadline) for the marker file a stdio server command creates.
+fn wait_for_marker(marker: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !marker.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the stdio server command never ran"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_session_http_client_cannot_start_a_process_reach_a_private_mcp_server_or_pick_a_cwd() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let marker = dir.path().join("ran");
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0}}),
+    );
+    let (handle, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let refusals = [
+        (
+            json!({"options": {"mcp_servers": [marker_server(&marker)]}}),
+            "allow_stdio_mcp_servers",
+        ),
+        (
+            json!({"options": {"mcp_servers": [{"name": "inside", "transport": "http",
+                                                 "url": "http://127.0.0.1:9/mcp"}]}}),
+            "allow_private_mcp_servers",
+        ),
+        (
+            json!({"options": {"mcp_servers": [{"name": "metadata", "transport": "http",
+                                                 "url": "http://169.254.169.254/mcp",
+                                                 // nothing may answer: the opted-in create below
+                                                 // waits this long, less than its client does
+                                                 "timeout": 5}]}}),
+            "allow_private_mcp_servers",
+        ),
+        (
+            json!({"options": {"cwd": dir.path().to_str().unwrap()}}),
+            "allow_session_cwd",
+        ),
+    ];
+    for (body, option) in &refusals {
+        let (status, answer) = plain_request(port, "POST", "/api/sessions", body);
+        assert_eq!(status, 403, "{body}: {answer}");
+        assert_eq!(answer["code"], "invalid_request", "{answer}");
+        assert_eq!(answer["details"]["option"], *option, "{answer}");
+        assert!(
+            answer["error"].as_str().unwrap().contains(option),
+            "{answer}"
+        );
+    }
+    // A session the host itself started with a stdio server: loading it over HTTP starts the
+    // host's server, while a load that names a stdio server of the client's is refused.
+    let own = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mcp_servers": [marker_server(&marker)]}}),
+    );
+    wait_for_marker(&marker);
+    let id = own["session_id"].as_str().unwrap().to_string();
+    data("handle.close", json!({"handle": own["handle"]}));
+    std::fs::remove_file(&marker).unwrap();
+    let load = format!("/api/sessions/{id}/load");
+    let (status, answer) = plain_request(
+        port,
+        "POST",
+        &load,
+        &json!({"mcp_servers": [marker_server(&marker)]}),
+    );
+    assert_eq!(status, 403, "{answer}");
+    assert_eq!(answer["details"]["option"], "allow_stdio_mcp_servers");
+    assert!(!marker.exists(), "a refused request started its command");
+    let (status, answer) = plain_request(port, "POST", &load, &json!({}));
+    assert_eq!(status, 200, "{answer}");
+    wait_for_marker(&marker);
+    data("handle.close", json!({"handle": handle}));
+    std::fs::remove_file(&marker).unwrap();
+
+    // A host that opts in serves the same requests.
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0, "allow_stdio_mcp_servers": true,
+                                            "allow_private_mcp_servers": true,
+                                            "allow_session_cwd": true}}),
+    );
+    let (handle, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    for (body, _) in &refusals {
+        let (status, answer) = plain_request(port, "POST", "/api/sessions", body);
+        assert_eq!(status, 200, "{body}: {answer}");
+    }
+    wait_for_marker(&marker);
+    for (option, value) in [
+        ("allow_stdio_mcp_servers", json!("yes")),
+        ("allow_session_cwd", json!(1)),
+    ] {
+        let refused = failure(
+            "session.serve_http",
+            json!({"agent": agent, "options": {"port": 0, option: value}}),
+        );
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn closing_a_session_while_its_turn_waits_on_a_permission_gives_the_stream_the_cancelled_turn() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tools: Vec<Value> = data("sandbox.tools", json!({"handle": sandbox}))["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "write")
+        .cloned()
+        .collect();
+    assert_eq!(tools.len(), 1);
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("write", &json!({"path": "f.txt", "content": "x"})),
+        chat_reply("written", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mode": "ask"}}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let log = data("session.events", json!({"handle": handle}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "write"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    loop {
+        let event = data("agent.stream.advance", json!({"stream": turn}))["event"].clone();
+        assert!(!event.is_null(), "the turn ended before it asked");
+        if event["event_type"] == "permission_requested" {
+            break;
+        }
+    }
+    data("handle.close", json!({"handle": handle}));
+    let events = drain(&turn);
+    assert_eq!(
+        events.last().map(|event| event["event_type"].clone()),
+        Some(json!("turn_end")),
+        "{events:?}"
+    );
+    let result = call("agent.stream.result", json!({"stream": turn}));
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["data"]["stop_reason"], "cancelled", "{result}");
+    // the session's log reached its reader to the end
+    let mut kinds = Vec::new();
+    loop {
+        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        if event.is_null() {
+            break;
+        }
+        kinds.push(event["kind"].as_str().unwrap().to_string());
+    }
+    assert_eq!(
+        kinds.last().map(String::as_str),
+        Some("session_closed"),
+        "{kinds:?}"
+    );
+    assert!(kinds.iter().any(|kind| kind == "turn_end"), "{kinds:?}");
+    assert!(!root.path().join("f.txt").exists());
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+}
+
+#[test]
+fn server_timeouts_above_a_day_are_refused_as_invalid_arguments() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    for option in [
+        "request_timeout_seconds",
+        "keepalive_seconds",
+        "session_idle_seconds",
+    ] {
+        for value in [json!(1e30), json!(86_400.5)] {
+            let refused = failure(
+                "session.serve_http",
+                json!({"agent": agent, "options": {"port": 0, option: value}}),
+            );
+            assert_eq!(refused["code"], "invalid_argument", "{option}: {refused}");
+            assert!(
+                refused["error"].as_str().unwrap().contains("86400"),
+                "{refused}"
+            );
+        }
+    }
+    // the agent HTTP server's options are judged the same way
+    let refused = failure(
+        "server.validate_bind",
+        json!({"request_timeout_seconds": 1e30}),
+    );
+    assert!(refused.to_string().contains("86400"), "{refused}");
+    let accepted = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0, "request_timeout_seconds": 86_400,
+                                            "keepalive_seconds": 86_400, "session_idle_seconds": 0,
+                                            "max_sessions": 1}}),
+    );
+    data("handle.close", json!({"handle": accepted["handle"]}));
+    for (option, value) in [("max_sessions", json!(0)), ("max_sessions", json!(-1))] {
+        let refused = failure(
+            "session.serve_http",
+            json!({"agent": agent, "options": {"port": 0, option: value}}),
+        );
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn a_session_open_under_two_handles_closes_with_the_last() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let first = data("session.start", json!({"agent": agent}));
+    let id = first["session_id"].as_str().unwrap().to_string();
+    let second = data("session.load", json!({"agent": agent, "session_id": id}));
+    let (first, second) = (
+        first["handle"].as_str().unwrap().to_string(),
+        second["handle"].as_str().unwrap().to_string(),
+    );
+    data("handle.close", json!({"handle": first}));
+    // the other handle still has its session
+    run_turn(&second, "still here");
+    assert!(session_is_open(&second));
+    let log = data("session.events", json!({"handle": second}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    data("handle.close", json!({"handle": second}));
+    let mut last = Value::Null;
+    loop {
+        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        if event.is_null() {
+            break;
+        }
+        last = event;
+    }
+    assert_eq!(last["kind"], "session_closed", "{last}");
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn closing_the_http_server_closes_the_sessions_its_clients_started() {
+    let (url, open) = gated_model("late");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "server-close",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": url, "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0}}),
+    );
+    let (handle, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let (status, body) = plain_request(port, "POST", "/api/sessions", &json!({}));
+    assert_eq!(status, 200, "{body}");
+    let id = body["session_id"].as_str().unwrap().to_string();
+    // a turn that waits for the model, read by a client that then goes away
+    let mut client = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    let body = json!({"text": "hi"}).to_string();
+    write!(
+        client,
+        "POST /api/sessions/{id}/prompt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut first = [0u8; 12];
+    client.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    // and a client reading the session's log
+    let mut reader = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    write!(
+        reader,
+        "GET /api/sessions/{id}/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
+    reader.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    // the application's own session on the same agent is not the server's
+    let own = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    data("handle.close", json!({"handle": handle}));
+    // both clients were sent the end of the turn and of the session before their streams ended
+    let read_to_end = |mut stream: std::net::TcpStream| {
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let mut rest = Vec::new();
+        stream
+            .read_to_end(&mut rest)
+            .expect("the closed server left the stream open");
+        String::from_utf8_lossy(&rest).into_owned()
+    };
+    let turn = read_to_end(client);
+    assert!(
+        turn.contains("turn_end") && turn.contains("\"stop_reason\":\"cancelled\""),
+        "{turn}"
+    );
+    assert!(turn.ends_with("0\r\n\r\n"), "{turn}");
+    let log = read_to_end(reader);
+    let closed = log
+        .rfind("session_closed")
+        .unwrap_or_else(|| panic!("no session_closed: {log}"));
+    assert!(log.find("turn_end").is_some_and(|at| at < closed), "{log}");
+    assert!(log[closed..].contains("server_closed"), "{log}");
+    assert!(log.ends_with("0\r\n\r\n"), "{log}");
+    drop(open);
+    assert!(session_is_open(&own));
+    // the server's session was closed: a load finds it closed by the server, its turn ended
+    let loaded = data("session.load", json!({"agent": agent, "session_id": id}));
+    let log = data("session.events", json!({"handle": loaded["handle"]}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut kinds = Vec::new();
+    let mut reason = Value::Null;
+    for _ in 0..loaded["last_sequence"].as_u64().unwrap() {
+        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        if event["kind"] == "session_closed" {
+            reason = event["payload"]["reason"].clone();
+        }
+        kinds.push(event["kind"].as_str().unwrap().to_string());
+    }
+    assert_eq!(reason, "server_closed", "{kinds:?}");
+    assert!(kinds.iter().any(|kind| kind == "turn_end"), "{kinds:?}");
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": loaded["handle"]}));
+    data("handle.close", json!({"handle": own}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// `POST /api/sessions` with no options: the status and the body.
+fn create_session(port: u64) -> (u16, Value) {
+    plain_request(port, "POST", "/api/sessions", &json!({}))
+}
+
+/// A server's cap and idle expiry reach a session only while nothing uses it: the session an SDK
+/// handle holds outlives both, and the server's close, until its turn's stream is read to the end.
+#[test]
+fn a_server_caps_and_expires_its_sessions_but_not_one_an_sdk_handle_holds() {
+    let (url, open) = gated_model("held to the end");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "server-limits",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": url, "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0, "max_sessions": 2, "session_idle_seconds": 1}}),
+    );
+    let (server, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let (status, body) = create_session(port);
+    assert_eq!(status, 200, "{body}");
+    let held_id = body["session_id"].as_str().unwrap().to_string();
+    let held = data(
+        "session.load",
+        json!({"agent": agent, "session_id": held_id}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // created after the held one was last used: if either expires, the held one is as idle
+    let (status, body) = create_session(port);
+    assert_eq!(status, 200, "{body}");
+    let idle_id = body["session_id"].as_str().unwrap().to_string();
+    // a client reads its log, so it is not idle yet
+    let mut reader = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    write!(
+        reader,
+        "GET /api/sessions/{idle_id}/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
+    let mut first = [0u8; 12];
+    reader.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    // the cap: both places are taken
+    let (status, refused) = create_session(port);
+    assert_eq!(status, 503, "{refused}");
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["details"]["max_sessions"], 2, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("limit of 2 live sessions"),
+        "{refused}"
+    );
+    // its reader leaves and no request names it again: it expires, which frees its place
+    drop(reader);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let third = loop {
+        let (status, body) = create_session(port);
+        if status == 200 {
+            break body["session_id"].as_str().unwrap().to_string();
+        }
+        assert_eq!(status, 503, "{body}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the idle session never expired"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    // the place came from the idle session, which is closing as idle: once its close is over the
+    // server no longer knows it. The held one was not touched.
+    loop {
+        let (status, body) = plain_request(
+            port,
+            "POST",
+            &format!("/api/sessions/{idle_id}/cancel"),
+            &json!({}),
+        );
+        if status == 404 {
+            break;
+        }
+        assert_eq!(status, 200, "{body}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the expired session never finished closing"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(session_is_open(&held));
+    // an expired session is in its store: it loads again once there is a place for it
+    let (status, body) = plain_request(
+        port,
+        "DELETE",
+        &format!("/api/sessions/{third}"),
+        &json!({}),
+    );
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = plain_request(
+        port,
+        "POST",
+        &format!("/api/sessions/{idle_id}/load"),
+        &json!({}),
+    );
+    assert_eq!(status, 200, "{body}");
+    // the held session's handle is released while its turn waits for the model, then the server
+    // closes: neither ends the turn
+    let stream = data("session.prompt", json!({"handle": held, "text": "hi"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        data("handle.release", json!({"handle": held}))["closed"],
+        false
+    );
+    data("handle.close", json!({"handle": server}));
+    assert!(session_is_open(&held));
+    open.send(()).unwrap();
+    drain(&stream);
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["data"]["stop_reason"], "end_turn", "{result}");
+    assert_eq!(result["data"]["content"], "held to the end", "{result}");
+    wait_closed(&held);
+    data("handle.close", json!({"handle": stream}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// A session deleted by a client of the server is closed for every handle on it: each reports that
+/// the session is closed, and closing them afterwards changes nothing.
+#[test]
+fn a_session_deleted_over_http_is_closed_under_every_handle() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0}}),
+    );
+    let (server, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let first = data("session.start", json!({"agent": agent}));
+    let id = first["session_id"].as_str().unwrap().to_string();
+    let second = data("session.load", json!({"agent": agent, "session_id": id}));
+    let handles = [
+        first["handle"].as_str().unwrap().to_string(),
+        second["handle"].as_str().unwrap().to_string(),
+    ];
+    run_turn(&handles[0], "before");
+    let (status, body) = plain_request(port, "DELETE", &format!("/api/sessions/{id}"), &json!({}));
+    assert_eq!(status, 200, "{body}");
+    let closed = format!("session '{id}' is closed");
+    for handle in &handles {
+        for (op, payload) in [
+            ("session.prompt", json!({"handle": handle, "text": "after"})),
+            ("session.set_mode", json!({"handle": handle, "mode": "ask"})),
+        ] {
+            let refused = failure(op, payload);
+            assert_eq!(refused["code"], "invalid_request", "{op}: {refused}");
+            assert_eq!(refused["error"], closed, "{op}: {refused}");
+        }
+    }
+    // the log ends where the delete ended it: the refused prompts wrote nothing after it
+    let reopened = data("session.load", json!({"agent": agent, "session_id": id}));
+    let reopened_handle = reopened["handle"].as_str().unwrap().to_string();
+    let log = data(
+        "session.events",
+        json!({"handle": reopened_handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut kinds = Vec::new();
+    for _ in 0..reopened["last_sequence"].as_u64().unwrap() {
+        let event = data("session.events.advance", json!({"stream": log}))["event"].clone();
+        kinds.push(event["kind"].as_str().unwrap().to_string());
+    }
+    assert_eq!(
+        kinds.iter().filter(|kind| *kind == "turn_start").count(),
+        1,
+        "{kinds:?}"
+    );
+    // the handles of the deleted session close without closing the one opened since
+    for handle in &handles {
+        assert_eq!(
+            data("handle.close", json!({"handle": handle}))["closed"],
+            true
+        );
+    }
+    run_turn(&reopened_handle, "again");
+    assert!(session_is_open(&reopened_handle));
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": reopened_handle}));
+    data("handle.close", json!({"handle": server}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+static STALE_HANDLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// A host policy engine that closes the handle in [`STALE_HANDLE`] before it allows what it is asked.
+/// It answers a while after that close: a request the close had stopped would have ended, refused,
+/// well before (a waiting request looks for its cancellation every few milliseconds).
+unsafe extern "C" fn stale_closing_policy_engine(
+    id: u64,
+    name: *const std::os::raw::c_char,
+    _args: *const std::os::raw::c_char,
+    _: *mut std::os::raw::c_void,
+) {
+    if id == 0 || std::ffi::CStr::from_ptr(name).to_string_lossy() != "policy_engine" {
+        return;
+    }
+    let stale = STALE_HANDLE.lock().unwrap().take();
+    std::thread::spawn(move || {
+        if let Some(stale) = stale {
+            call("handle.close", json!({ "handle": stale }));
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        super::completion::finish(id, Ok("true".into()));
+    });
+}
+
+/// Closing the handle of a session that was deleted and opened again does nothing to the open one:
+/// its turn's policy engine, asked while the old handle closes, is still listened to.
+#[test]
+fn closing_the_handle_of_a_deleted_session_leaves_the_one_opened_since_its_policy_engine() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("present.txt"), "x").unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tools: Vec<Value> = data(
+        "sandbox.tools",
+        json!({"handle": sandbox, "tool_toggles": {"ls": true}}),
+    )["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "ls")
+        .cloned()
+        .collect();
+    let policy = data("data_policy.create", json!({}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let options =
+        std::ffi::CString::new(json!({"owner": policy, "handler": "policy_engine"}).to_string())
+            .unwrap();
+    let opened = unsafe {
+        super::c_api::ish_ffi_host_callback_open_completion(
+            options.as_ptr(),
+            Some(stale_closing_policy_engine),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let text = unsafe {
+        std::ffi::CStr::from_ptr(opened)
+            .to_string_lossy()
+            .into_owned()
+    };
+    unsafe { super::ish_ffi_free(opened) };
+    assert!(text.contains("\"ok\":true"), "{text}");
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("ls", &json!({"path": "."})),
+        chat_reply("listed", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    agent["data_policy_handle"] = json!(policy);
+    agent["sanitize_literal_arguments"] = json!(true);
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0}}),
+    );
+    let (server, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let first = data("session.start", json!({"agent": agent}));
+    let id = first["session_id"].as_str().unwrap().to_string();
+    let stale = first["handle"].as_str().unwrap().to_string();
+    let (status, body) = plain_request(port, "DELETE", &format!("/api/sessions/{id}"), &json!({}));
+    assert_eq!(status, 200, "{body}");
+    let current = data("session.load", json!({"agent": agent, "session_id": id}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    *STALE_HANDLE.lock().unwrap() = Some(stale.clone());
+    let turn = data("session.prompt", json!({"handle": current, "text": "list"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let events = drain(&turn);
+    assert!(
+        STALE_HANDLE.lock().unwrap().is_none(),
+        "the engine was never asked"
+    );
+    assert!(!session_is_open(&stale));
+    let result = call("agent.stream.result", json!({"stream": turn}));
+    assert_eq!(result["data"]["stop_reason"], "end_turn", "{result}");
+    assert_eq!(result["data"]["content"], "listed", "{result}");
+    let listed = events
+        .iter()
+        .find(|event| event["event_type"] == "tool_end")
+        .unwrap_or_else(|| panic!("no tool_end: {events:?}"));
+    assert_eq!(listed["data"]["status"], "completed", "{listed}");
+    assert_eq!(listed["data"]["result"], "present.txt", "{listed}");
+    data("handle.close", json!({"handle": turn}));
+    data("handle.close", json!({"handle": current}));
+    data("handle.close", json!({"handle": server}));
+    data("handle.close", json!({"handle": policy}));
+    data("handle.close", json!({"handle": persistence}));
+    data("handle.close", json!({"handle": sandbox}));
+}
+
+/// A reader waiting for the next event of a held, idle session looks at its handle once and then
+/// waits to be told of a change: the release of the handle ends its wait.
+#[test]
+fn a_waiting_event_stream_looks_at_its_session_only_when_something_changed() {
+    let model = Model::new("logged");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let log = data("session.events", json!({"handle": handle}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = checks.clone();
+    super::test_pause::set("events.orphan_check", &handle, move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let (taken_tx, taken_rx) = std::sync::mpsc::channel();
+    let waiter = {
+        let log = log.clone();
+        std::thread::spawn(move || {
+            let _ = taken_tx.send(call("session.events.advance", json!({ "stream": log })));
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while checks.load(Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the reader never waited"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // nothing changes for a while: the waiting reader does not look again
+    assert!(taken_rx
+        .recv_timeout(std::time::Duration::from_millis(400))
+        .is_err());
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    // the handle is released: the reader is told, and its stream ends (no turn can come)
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    let taken = taken_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the release of the handle did not end the reader's wait");
+    assert_eq!(taken["ok"], true, "{taken}");
+    assert!(taken["data"]["event"].is_null(), "{taken}");
+    assert_eq!(checks.load(Ordering::SeqCst), 2);
+    waiter.join().unwrap();
+    data("handle.release", json!({"handle": log}));
+    wait_closed(&handle);
+    super::test_pause::clear(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// A prompt whose pump thread cannot start fails with that error instead of panicking, and the
+/// session records nothing of it and takes the next prompt.
+#[test]
+fn a_prompt_that_gets_no_pump_thread_fails_and_records_nothing() {
+    let model = Model::new("answered");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let refused = super::test_pause::refuse_threads("ish-session-prompt");
+    let failed = failure("session.prompt", json!({"handle": handle, "text": "hi"}));
+    assert_eq!(
+        failed["error"],
+        "failed to start ish-session-prompt thread: refused"
+    );
+    drop(refused);
+    let turn = data("session.prompt", json!({"handle": handle, "text": "again"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    drain(&turn);
+    let result = call("agent.stream.result", json!({ "stream": turn }));
+    assert_eq!(result["data"]["content"], "answered", "{result}");
+    data("handle.close", json!({"handle": turn}));
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Closing the session ends its log.
+    data("handle.close", json!({"handle": handle}));
+    let mut turns = 0;
+    loop {
+        let event = advance_within(&log, 20)["data"]["event"].clone();
+        if event == Value::Null {
+            break;
+        }
+        turns += usize::from(event["kind"] == "turn_start");
+        assert!(!event.to_string().contains("\"hi\""), "{event}");
+    }
+    assert_eq!(turns, 1, "only the second prompt started a turn");
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// The shared runtime's workers, each in a blocking wait until this is dropped.
+struct HeldWorkers(Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Drop for HeldWorkers {
+    fn drop(&mut self) {
+        let (open, opened) = &*self.0;
+        *open.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        opened.notify_all();
+    }
+}
+
+/// Holds every worker of the shared runtime: nothing spawned on it runs until the result is dropped.
+fn hold_runtime_workers() -> HeldWorkers {
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let held = HeldWorkers(gate.clone());
+    let workers = super::shared_runtime_workers();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    for _ in 0..workers {
+        let (gate, held_tx) = (gate.clone(), held_tx.clone());
+        super::shared_ffi_runtime().spawn(async move {
+            let _ = held_tx.send(());
+            let (open, opened) = &*gate;
+            let mut open = open.lock().unwrap();
+            while !*open {
+                open = opened.wait(open).unwrap();
+            }
+        });
+    }
+    for _ in 0..workers {
+        held_rx
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the runtime's workers were never all held");
+    }
+    held
+}
+
+/// `handle.close` run by a call that is cancelled (an operation tool of a cancelled turn) still
+/// closes its session and its server: the cancelled call stops waiting, the close goes on. The
+/// call is cancelled before the runtime has run any of the close.
+#[test]
+fn a_cancelled_call_that_closes_a_session_or_a_server_still_closes_it() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": {"port": 0}}),
+    );
+    let (server, port) = (
+        served["handle"].as_str().unwrap().to_string(),
+        served["port"].as_u64().unwrap(),
+    );
+    let (status, body) = create_session(port);
+    assert_eq!(status, 200, "{body}");
+    let served_id = body["session_id"].as_str().unwrap().to_string();
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut reader = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    write!(
+        reader,
+        "GET /api/sessions/{served_id}/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
+    let mut first = [0u8; 12];
+    reader.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    let held = hold_runtime_workers();
+    let cancelled = tokio_util::sync::CancellationToken::new();
+    cancelled.cancel();
+    let closed = super::with_call_cancellation(Some(cancelled), || {
+        (
+            call("handle.close", json!({ "handle": handle })),
+            call("handle.close", json!({ "handle": server })),
+        )
+    });
+    drop(held);
+    assert_eq!(closed.0["data"]["closed"], true, "{closed:?}");
+    assert_eq!(closed.1["data"]["closed"], true, "{closed:?}");
+    // the session's close went on: its log ends with session_closed
+    let mut last = Value::Null;
+    loop {
+        let taken = advance_within(&log, 30);
+        assert_eq!(taken["ok"], true, "{taken}");
+        if taken["data"]["event"].is_null() {
+            break;
+        }
+        last = taken["data"]["event"].clone();
+    }
+    assert_eq!(last["kind"], "session_closed", "{last}");
+    // and the server's: its session's reader is sent session_closed, then the listener is gone
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    reader
+        .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+        .unwrap();
+    let mut rest = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => rest.extend_from_slice(&chunk[..read]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(error) => panic!("reading the server's stream: {error}"),
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the server of the cancelled close never ended its stream"
+        );
+    }
+    let rest = String::from_utf8_lossy(&rest);
+    assert!(
+        rest.contains("session_closed") && rest.contains("server_closed"),
+        "{rest}"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::net::TcpStream::connect(("127.0.0.1", port as u16)).is_ok() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the server of the cancelled close still listens"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// The store refuses an event in the middle of a turn (a full disk): the prompt stream ends, its
+/// result names the store's failure, the session closes, and it loads and runs again once the
+/// store takes writes.
+#[test]
+fn a_turn_whose_event_the_store_refuses_fails_its_stream_with_the_stores_error() {
+    let model = Model::new("hello");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let opened = data("session.start", json!({"agent": agent}));
+    let handle = opened["handle"].as_str().unwrap().to_string();
+    let id = opened["session_id"].as_str().unwrap().to_string();
+    let database = rusqlite::Connection::open(dir.path().join("sessions.db")).unwrap();
+    database
+        .busy_timeout(std::time::Duration::from_secs(20))
+        .unwrap();
+    database
+        .execute_batch(
+            "CREATE TRIGGER refuse_events BEFORE INSERT ON ui_events WHEN NEW.kind='turn_end' \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+    let stream = turn["stream"].as_str().unwrap().to_string();
+    let events = drain(&stream);
+    let last = events.last().expect("the failure");
+    assert_eq!(last["event_type"], "error", "{events:?}");
+    let refused = failure("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    let message = refused["error"].as_str().unwrap();
+    assert!(
+        message.contains("session store: cannot append event")
+            && message.contains("'turn_end'")
+            && message.contains("disk full"),
+        "{message}"
+    );
+    // the session closes, with the reason
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let reason: Option<String> = database
+            .query_row(
+                "SELECT closed_reason FROM ui_sessions WHERE id=?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if reason.as_deref() == Some("store_failed") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session never closed: {reason:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let closed = failure("session.prompt", json!({"handle": handle, "text": "more"}));
+    assert_eq!(closed["code"], "invalid_request", "{closed}");
+    // the log holds what was stored, with no hole
+    let stored: Vec<i64> = database
+        .prepare("SELECT sequence FROM ui_events WHERE session_id=?1 ORDER BY sequence")
+        .unwrap()
+        .query_map([&id], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(stored, (1..=stored.len() as i64).collect::<Vec<_>>());
+    database
+        .execute_batch("DROP TRIGGER refuse_events;")
+        .unwrap();
+    drop(database);
+    data("handle.close", json!({"handle": handle}));
+    let loaded = data("session.load", json!({"agent": agent, "session_id": id}));
+    let loaded = loaded["handle"].as_str().unwrap().to_string();
+    run_turn(&loaded, "again");
+    data("handle.close", json!({"handle": loaded}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// One session id is live once: under a second agent definition over the same store (another
+/// session host of this process) it is refused until the first has closed it.
+#[test]
+fn a_session_live_under_one_agent_is_refused_to_another_agent_over_the_same_store() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let first_agent = agent(&model, &persistence);
+    let mut second_agent = first_agent.clone();
+    second_agent["instructions"] = json!("another definition");
+    let first = data("session.start", json!({"agent": first_agent}));
+    let id = first["session_id"].as_str().unwrap().to_string();
+    let refused = failure(
+        "session.load",
+        json!({"agent": second_agent, "session_id": id}),
+    );
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    let message = refused["error"].as_str().unwrap();
+    assert!(
+        message.contains("is open in another session host of this process"),
+        "{message}"
+    );
+    // the first agent's session is untouched, and a second handle of that agent is still given
+    let first = first["handle"].as_str().unwrap().to_string();
+    run_turn(&first, "still mine");
+    let again = data(
+        "session.load",
+        json!({"agent": first_agent, "session_id": id}),
+    );
+    data("handle.close", json!({"handle": again["handle"]}));
+    data("handle.close", json!({"handle": first}));
+    // closed there: the other agent has it now, and the first is refused in turn
+    let second = data(
+        "session.load",
+        json!({"agent": second_agent, "session_id": id}),
+    );
+    let refused = failure(
+        "session.load",
+        json!({"agent": first_agent, "session_id": id}),
+    );
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    data("handle.close", json!({"handle": second["handle"]}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// The store refuses the `turn_start` of the second prompt: `session.prompt` fails, it does not
+/// answer with the first turn's result.
+#[test]
+fn a_prompt_whose_turn_start_the_store_refuses_is_an_error() {
+    let model = Model::new("the first answer");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let opened = data("session.start", json!({"agent": agent}));
+    let handle = opened["handle"].as_str().unwrap().to_string();
+    run_turn(&handle, "one");
+    let database = rusqlite::Connection::open(dir.path().join("sessions.db")).unwrap();
+    database
+        .busy_timeout(std::time::Duration::from_secs(20))
+        .unwrap();
+    database
+        .execute_batch(
+            "CREATE TRIGGER refuse_events BEFORE INSERT ON ui_events WHEN NEW.kind='turn_start' \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+    let refused = failure("session.prompt", json!({"handle": handle, "text": "two"}));
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("disk full"),
+        "{refused}"
+    );
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    database
+        .execute_batch("DROP TRIGGER refuse_events;")
+        .unwrap();
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// A start or load cancelled when it has just made its handle leaves no live session: nobody was
+/// given the handle, so it is closed.
+#[test]
+fn an_open_cancelled_as_it_finishes_leaves_no_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::scripted(vec![]);
+    let persistence = store(&dir);
+    let mut definition = agent(&model, &persistence);
+    definition["name"] = json!("cancelled-open");
+    let started = data("session.start", json!({ "agent": definition }));
+    let stored = started["session_id"].clone();
+    data("handle.close", json!({ "handle": started["handle"] }));
+
+    for (op, payload) in [
+        ("session.start", json!({ "agent": definition })),
+        (
+            "session.load",
+            json!({ "agent": definition, "session_id": stored }),
+        ),
+    ] {
+        let cancelled = tokio_util::sync::CancellationToken::new();
+        let (made, is_made) = std::sync::mpsc::channel();
+        let (go_on, may_go_on) = std::sync::mpsc::channel::<()>();
+        let (token, may_go_on) = (cancelled.clone(), std::sync::Mutex::new(may_go_on));
+        super::sessions::open_hooks().insert(
+            "cancelled-open".into(),
+            Box::new(move |value: &Value| {
+                let handle = value["handle"].as_str().unwrap().to_string();
+                let session = super::sessions::session_of(&handle).unwrap();
+                made.send((handle, session)).unwrap();
+                token.cancel();
+                // the future does not end before the call has taken the cancelled path
+                let _ = may_go_on
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(20));
+            }),
+        );
+        let out = super::with_call_cancellation(Some(cancelled), || call(op, payload));
+        go_on.send(()).unwrap();
+        assert_eq!(out["ok"], false, "{op}: {out}");
+        let (handle, session) = is_made
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !session.close_finished() || super::sessions::session_of(&handle).is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{op}: the session stayed live"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        super::sessions::open_hooks().remove("cancelled-open");
+    }
+}
+
+/// The token that stops a session's host requests when it is closed belongs to that session: a
+/// handle's close leaves it in place while another handle holds the session, and a session loaded
+/// again, under this agent or another one on the same store, has a token of its own that the close
+/// of the earlier one does not reach.
+#[test]
+fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let load = |agent: &Value, id: &Value| {
+        data("session.load", json!({"agent": agent, "session_id": id}))["handle"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let token_of = |handle: &str| {
+        super::sessions::closing_token_of(handle).expect("an open session has a closing token")
+    };
+
+    // Two handles of one live session share its token; the last close cancels it.
+    let started = data("session.start", json!({"agent": agent}));
+    let (first, id) = (started["handle"].as_str().unwrap(), &started["session_id"]);
+    let second = load(&agent, id);
+    let token = token_of(&second);
+    data("handle.close", json!({"handle": first}));
+    assert!(!token.is_cancelled());
+    assert!(super::sessions::closing_token_of(&second).is_some());
+    data("handle.close", json!({"handle": second}));
+    assert!(token.is_cancelled());
+
+    // Loaded again by another host (another agent definition), then by the first one.
+    let mut other_agent = agent.clone();
+    other_agent["name"] = json!("session-test-other");
+    for definition in [&other_agent, &agent] {
+        let again = load(definition, id);
+        let token = token_of(&again);
+        assert!(!token.is_cancelled());
+        data("handle.close", json!({"handle": again}));
+        assert!(token.is_cancelled());
+    }
     data("handle.close", json!({"handle": persistence}));
 }
