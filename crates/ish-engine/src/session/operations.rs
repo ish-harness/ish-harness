@@ -31,11 +31,6 @@ const NOT_BUILT: &[&str] = &[
     "session.restore_checkpoint",
     "session.clear_checkpoint_files",
     "session.changes",
-    "session.compact",
-    "session.job_output",
-    "session.set_title",
-    "session.history",
-    "session.search",
 ];
 
 /// `name` is an operation of a session that works.
