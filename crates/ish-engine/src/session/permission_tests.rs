@@ -1022,13 +1022,19 @@ async fn a_subagents_own_calls_go_through_the_same_decision() {
     assert!(end_of(&turn, "t1").get("refused").is_none());
     assert!(!work.root.join("main/made").exists());
 
-    let turn = helped(&work, &session, &[touch.clone()], "allow_once").await;
+    let turn = helped(&work, &session, std::slice::from_ref(&touch), "allow_once").await;
     assert_eq!(turn.asked(), 2);
     assert!(work.root.join("main/made").exists());
     // a rule of the session counts for the subagent, and the other way round
     let list = ("bash", json!({"command": "ls"}));
-    helped(&work, &session, &[list.clone()], "allow_session").await;
-    let turn = helped(&work, &session, &[list.clone()], "reject_once").await;
+    helped(
+        &work,
+        &session,
+        std::slice::from_ref(&list),
+        "allow_session",
+    )
+    .await;
+    let turn = helped(&work, &session, std::slice::from_ref(&list), "reject_once").await;
     assert_eq!(turn.asked(), 1, "only the task");
     assert_eq!(work.bash(&session, "ls", "reject_once").await.asked(), 0);
 }

@@ -22,6 +22,11 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Sessions and agents
 
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
+- Settings files, for the user and for a project, set the models, mode, features, MCP servers, permission rules and hooks of a session (`settings_files`; `ish code serve-acp` reads them). A project's file can only make a session stricter until its folder is trusted, and asks again when its content changes.
+- "Always" in a permission request keeps a stated rule, such as a command prefix, for the session or the project; a compound command is covered only when each of its commands is. The request for an edit shows its diff. Rules can be listed and removed.
+- Hooks: commands of a settings file that run at session start, before a prompt, before and after a tool call and at turn end. A `before_tool` hook can block the call.
+- A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
+- `ish code serve-acp` has `planner`, `subagents` and `skills` as options of each session.
 - An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session started with `interactive` false refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
 - A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.

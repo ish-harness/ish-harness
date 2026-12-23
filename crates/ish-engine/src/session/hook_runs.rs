@@ -121,9 +121,31 @@ impl Session {
                 hook.event() == input.event() && began.insert(hook.id())
             });
         }
-        let _ = self
-            .run_these(runner, &hooks, &HookInput::SessionStart)
-            .await;
+        let give_up = self.starts.lock().clone();
+        tokio::select! {
+            biased;
+            () = give_up.cancelled() => {}
+            _ = self.run_these(runner, &hooks, &HookInput::SessionStart) => {}
+        }
+    }
+
+    /// Starts the session's MCP servers and what the settings files bring. `stop`: the server that makes the session
+    /// closes, so nobody waits for them any more.
+    pub(super) async fn open_servers(&self, stop: Option<CancellationToken>) {
+        let stop = stop.unwrap_or_default();
+        let opening = async {
+            self.start_mcp_servers().await;
+            self.begin_settings().await;
+        };
+        tokio::pin!(opening);
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => {
+                self.starts.lock().cancel();
+                opening.await;
+            }
+            () = &mut opening => {}
+        }
     }
 
     /// Tells the client what waits for its trust, starts the servers of the settings files and runs the hooks for the

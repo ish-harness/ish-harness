@@ -497,6 +497,9 @@ pub struct ClientOrigin {
     /// Kept until the create or load has ended, however long its caller waited for it: a server
     /// counts the session it is making against its cap for that long.
     pub keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Cancelled when the server closes: a create or load in progress stops waiting for MCP
+    /// servers and hooks.
+    pub stop: CancellationToken,
     /// The client may turn the sandbox off, and let a command run outside it.
     pub allow_unconfined: bool,
 }
@@ -508,6 +511,7 @@ impl ClientOrigin {
             admit: Arc::new(|_| Box::pin(async { Ok(()) })),
             mcp_guard: None,
             keep: None,
+            stop: CancellationToken::new(),
             allow_unconfined: true,
         }
     }
@@ -956,11 +960,11 @@ impl SessionHost {
                 Ok(mark) => {
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
                     session.begin_with(read);
+                    let stop = origin.as_ref().map(|origin| origin.stop.clone());
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
                     session.spawn_job_listener();
-                    session.start_mcp_servers().await;
-                    Box::pin(session.begin_settings()).await;
+                    Box::pin(session.open_servers(stop)).await;
                     Ok(session)
                 }
             };
@@ -1267,6 +1271,7 @@ impl SessionHost {
         if let Some(read) = read {
             session.begin_with(read);
         }
+        let stop = origin.as_ref().map(|origin| origin.stop.clone());
         *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
         // held before anyone can find it, and so before a close can give up its servers' start
         let hold = session.hold_for_load(held);
@@ -1287,8 +1292,7 @@ impl SessionHost {
         }
         session.adopt_jobs().await;
         session.spawn_job_listener();
-        session.start_mcp_servers().await;
-        Box::pin(session.begin_settings()).await;
+        Box::pin(session.open_servers(stop)).await;
         let last_sequence = session.last_sequence();
         Ok(LoadedSession {
             session,
