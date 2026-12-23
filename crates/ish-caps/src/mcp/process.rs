@@ -6,6 +6,8 @@
 //! is read continuously into a small ring, so a server that logs never blocks on a full pipe and an
 //! error can still quote the end of what it printed.
 
+#[cfg(windows)]
+use crate::jobs::job_object::Job;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -321,10 +323,11 @@ pub(crate) struct ServerProcess {
     /// Ends the group when this process dies, where the system has no death signal.
     #[cfg(unix)]
     watcher: Option<tokio::process::Child>,
+    /// Shared with the thread that holds shells before it is ended: the last one to drop it closes it.
     #[cfg(windows)]
-    job: Option<windows::Job>,
+    job: Option<std::sync::Arc<Job>>,
     /// The server's program: ending it while it starts holds a shell of its installation
-    /// ([`crate::jobs::runtime_hold`]).
+    /// ([`crate::jobs::runtime_hold`]), as for every program that runs in its job.
     #[cfg(windows)]
     program: std::path::PathBuf,
     ended: bool,
@@ -364,7 +367,7 @@ impl ServerProcess {
         #[cfg(windows)]
         refuse_unresolved(command.as_std().get_program())?;
         #[cfg(windows)]
-        let job = windows::Job::new();
+        let job = Job::new();
         #[cfg(target_os = "linux")]
         let child = if death_signal {
             spawn_child(command).await?
@@ -386,7 +389,7 @@ impl ServerProcess {
         let job = job.and_then(|job| {
             child
                 .raw_handle()
-                .and_then(|h| job.assign(h).then_some(job))
+                .and_then(|h| job.assign(h).then(|| std::sync::Arc::new(job)))
         });
         Ok(Self {
             #[cfg(unix)]
@@ -562,16 +565,19 @@ impl ServerProcess {
         if let Some(mut watcher) = self.watcher.take() {
             let _ = watcher.kill().await;
         }
-        // Held until the server has ended. The job stays with `self` meanwhile, so a `terminate` that is
-        // dropped here still ends the server.
+        // Held until everything has ended, also what outlived the server. The job stays with `self` meanwhile, so
+        // a `terminate` that is dropped here still ends the server.
         #[cfg(windows)]
-        let _held = if _exited {
-            None
-        } else {
-            let program = self.program.clone();
-            tokio::task::spawn_blocking(move || crate::jobs::runtime_hold::hold(&program))
-                .await
-                .ok()
+        let _held = {
+            let job = self.job.clone();
+            let program = (!_exited).then(|| self.program.clone());
+            if program.is_none() && job.as_ref().is_none_or(|job| job.is_empty()) {
+                None
+            } else {
+                tokio::task::spawn_blocking(move || hold_shells(job.as_deref(), program))
+                    .await
+                    .ok()
+            }
         };
         #[cfg(windows)]
         if let Some(job) = self.job.take() {
@@ -599,20 +605,27 @@ impl Drop for ServerProcess {
                 let _ = watcher.start_kill();
             }
         }
-        // Dropping the job handle (KILL_ON_JOB_CLOSE) ends its processes on Windows: here when the server has
-        // exited, else on a thread that first holds a shell, as the server may still be starting. When no
-        // thread can be made, or ish exits before it is done, the handle closes all the same.
+        // Dropping the job handle (KILL_ON_JOB_CLOSE) ends its processes on Windows: here when none is left, else
+        // on a thread that first holds the shells they need, as one may still be starting. When ish exits before
+        // it is done, the handle closes all the same.
         #[cfg(windows)]
         match self.job.take() {
-            Some(job) if !self.leader_exited() => {
-                let program = std::mem::take(&mut self.program);
-                let _ = std::thread::Builder::new()
+            Some(job) if !job.is_empty() => {
+                let program = (!self.leader_exited()).then(|| std::mem::take(&mut self.program));
+                let kept = job.clone();
+                let thread = std::thread::Builder::new()
                     .name("ish-mcp-end".into())
                     .spawn(move || {
-                        let _held = crate::jobs::runtime_hold::hold(&program);
+                        let _held = hold_shells(Some(&job), program);
                         crate::jobs::runtime_hold::ending();
-                        drop(job);
+                        // Not left to the close of the handle: a `terminate` that was dropped may still share it.
+                        job.terminate();
                     });
+                // No thread can be made: the job is ended at once, with no shell held. Said outright for the same
+                // reason.
+                if thread.is_err() {
+                    kept.terminate();
+                }
             }
             Some(_) => {}
             // It could not be put in a job (Windows refuses that only for a process that has already exited, or
@@ -624,6 +637,21 @@ impl Drop for ServerProcess {
             None => {}
         }
     }
+}
+
+/// Windows: holds a shell for each installation of an MSYS2 or Cygwin runtime that is in use by the server's
+/// `program` (given while it runs) or by a process of its `job`: the program may be a launcher (`npx.cmd`,
+/// `cmd /c bash …`) with the shell below it. Blocks: not for an async worker.
+#[cfg(windows)]
+fn hold_shells(
+    job: Option<&Job>,
+    program: Option<std::path::PathBuf>,
+) -> crate::jobs::runtime_hold::Held {
+    crate::jobs::runtime_hold::hold_all(|| {
+        let mut programs = job.map(Job::images).unwrap_or_default();
+        programs.extend(program.clone());
+        programs
+    })
 }
 
 /// Linux: the server gets SIGKILL when this process dies, so it does not outlive a host that was
@@ -727,111 +755,6 @@ unsafe fn info_pid(info: &libc::siginfo_t) -> libc::pid_t {
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
 unsafe fn info_pid(info: &libc::siginfo_t) -> libc::pid_t {
     info.si_pid
-}
-
-#[cfg(windows)]
-mod windows {
-    use std::ffi::c_void;
-
-    type Handle = *mut c_void;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct BasicLimitInformation {
-        per_process_user_time_limit: i64,
-        per_job_user_time_limit: i64,
-        limit_flags: u32,
-        minimum_working_set_size: usize,
-        maximum_working_set_size: usize,
-        active_process_limit: u32,
-        affinity: usize,
-        priority_class: u32,
-        scheduling_class: u32,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct IoCounters {
-        read_operation_count: u64,
-        write_operation_count: u64,
-        other_operation_count: u64,
-        read_transfer_count: u64,
-        write_transfer_count: u64,
-        other_transfer_count: u64,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct ExtendedLimitInformation {
-        basic: BasicLimitInformation,
-        io: IoCounters,
-        process_memory_limit: usize,
-        job_memory_limit: usize,
-        peak_process_memory_used: usize,
-        peak_job_memory_used: usize,
-    }
-
-    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
-    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> Handle;
-        fn SetInformationJobObject(job: Handle, class: i32, info: *mut c_void, len: u32) -> i32;
-        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
-        fn TerminateJobObject(job: Handle, code: u32) -> i32;
-        fn CloseHandle(handle: Handle) -> i32;
-    }
-
-    /// A Job Object that kills every process in it when its last handle closes, so the server and
-    /// what it started end even if this process exits without closing the client.
-    pub(super) struct Job(Handle);
-
-    // SAFETY: a job handle may be used from any thread.
-    unsafe impl Send for Job {}
-    unsafe impl Sync for Job {}
-
-    impl Job {
-        pub(super) fn new() -> Option<Self> {
-            // SAFETY: creates an anonymous job; the limit struct is fully initialized.
-            unsafe {
-                let handle = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
-                if handle.is_null() {
-                    return None;
-                }
-                let job = Self(handle);
-                let mut info = ExtendedLimitInformation::default();
-                info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                let ok = SetInformationJobObject(
-                    handle,
-                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-                    (&mut info as *mut ExtendedLimitInformation).cast(),
-                    std::mem::size_of::<ExtendedLimitInformation>() as u32,
-                );
-                (ok != 0).then_some(job)
-            }
-        }
-
-        /// Puts the freshly started server in the job; processes it starts afterwards join it too.
-        /// A process the server starts in the moment between its creation and this call is not
-        /// tracked: the standard library cannot start a process suspended.
-        pub(super) fn assign(&self, process: std::os::windows::io::RawHandle) -> bool {
-            // SAFETY: both handles are valid for the duration of the call.
-            unsafe { AssignProcessToJobObject(self.0, process as Handle) != 0 }
-        }
-
-        pub(super) fn terminate(self) {
-            // SAFETY: the handle is owned by this value.
-            unsafe { TerminateJobObject(self.0, 1) };
-        }
-    }
-
-    impl Drop for Job {
-        fn drop(&mut self) {
-            // SAFETY: the handle is owned by this value and closed once.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
 }
 
 #[cfg(test)]

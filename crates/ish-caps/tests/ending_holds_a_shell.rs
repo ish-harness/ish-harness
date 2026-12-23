@@ -94,14 +94,37 @@ async fn end_a_call(dir: &Path, how: End) {
     c.close_session().await;
 }
 
+/// How the shell of an MCP server is started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Server {
+    /// It is the server.
+    Shell,
+    /// By a batch file, which `cmd.exe` runs and which waits for it.
+    Launched,
+    /// By a batch file that has exited: only what it started is left to end.
+    LauncherGone,
+}
+
+/// Whether no `cmd.exe` that this process started runs.
+fn launcher_gone() -> bool {
+    let query = format!(
+        "@(Get-CimInstance Win32_Process -Filter \"ParentProcessId={} AND Name='cmd.exe'\" -ErrorAction Stop).Count",
+        std::process::id()
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &query])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).trim() == "0"
+}
+
 /// A stdio MCP server that is a shell and never answers: its client is dropped while it starts the server, or
 /// gives up on it and closes it.
-async fn end_a_server(dir: &Path, dropped: bool) {
-    let what = if dropped {
-        "a dropped server"
-    } else {
-        "a closed server"
-    };
+async fn end_a_server(dir: &Path, dropped: bool, server: Server) {
+    let what = format!(
+        "a {} {server:?} server",
+        if dropped { "dropped" } else { "closed" }
+    );
     let trace = dir.join(format!("{what}.trace"));
     let pid_file: PathBuf = dir.join(format!("{what}.pid"));
     std::env::set_var(TRACE, &trace);
@@ -110,7 +133,27 @@ async fn end_a_server(dir: &Path, dropped: bool) {
         pid_file.to_string_lossy().replace('\\', "/")
     );
     let shell = ish_caps::shell::resolve_shell();
-    let command = vec![shell.to_string_lossy().into_owned(), "-c".into(), command];
+    let command = if server == Server::Shell {
+        vec![shell.to_string_lossy().into_owned(), "-c".into(), command]
+    } else {
+        // A script file and a batch file, as quoting does not survive `cmd.exe`. Nor would a `%` in their folder's
+        // name, or a letter that the console's code page lacks.
+        let script = dir.join(format!("{what}.sh"));
+        std::fs::write(&script, command).unwrap();
+        let batch = dir.join(format!("{what}.cmd"));
+        let line = format!(
+            "@{}\"{}\" \"{}\"\r\n",
+            if server == Server::LauncherGone {
+                "start \"\" /b "
+            } else {
+                ""
+            },
+            shell.display(),
+            script.to_string_lossy().replace('\\', "/")
+        );
+        std::fs::write(&batch, line).unwrap();
+        vec![batch.to_string_lossy().into_owned()]
+    };
     let limit = if dropped { 120.0 } else { 1.0 };
     let start = tokio::spawn(NativeMcpClient::start_stdio(command, None, None, limit));
     let pid = || -> Option<u32> {
@@ -121,12 +164,16 @@ async fn end_a_server(dir: &Path, dropped: bool) {
     let pid = pid().unwrap();
     let began = procid::start_time(pid);
     if dropped {
+        if server == Server::LauncherGone {
+            until(&format!("{what}: the launcher still runs"), launcher_gone).await;
+        }
         start.abort();
         assert!(start.await.is_err());
     } else {
+        // A slow launcher may still run here: that takes the other path, which must hold a shell too.
         assert!(start.await.unwrap().is_err(), "it never answers");
     }
-    held_first(what, &trace).await;
+    held_first(&what, &trace).await;
     until(&format!("{what} still runs"), || {
         began.is_none() || procid::start_time(pid) != began
     })
@@ -152,7 +199,9 @@ async fn every_way_of_ending_a_starting_shell_holds_another_first() {
     ] {
         end_a_call(dir.path(), how).await;
     }
-    for dropped in [true, false] {
-        end_a_server(dir.path(), dropped).await;
+    for server in [Server::Shell, Server::Launched, Server::LauncherGone] {
+        for dropped in [true, false] {
+            end_a_server(dir.path(), dropped, server).await;
+        }
     }
 }

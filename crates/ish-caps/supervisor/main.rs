@@ -2174,11 +2174,16 @@ mod unix {
 // ──────────────────────────────── Windows ────────────────────────────────
 
 #[cfg(windows)]
+#[path = "../src/jobs/job_object.rs"]
+mod job_object;
+
+#[cfg(windows)]
 #[path = "../src/jobs/runtime_hold.rs"]
 mod runtime_hold;
 
 #[cfg(windows)]
 mod win {
+    use super::job_object::{in_job, pids, set_limits, AssignProcessToJobObject, CreateJobObjectW, ExtendedLimits, SetInformationJobObject, TerminateJobObject};
     use super::runtime_hold::{beside_runtime, ending, hold, Held};
     use super::*;
     use std::ffi::c_void;
@@ -2249,12 +2254,6 @@ mod win {
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> Handle;
-        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
-        fn TerminateJobObject(job: Handle, code: u32) -> i32;
-        fn QueryInformationJobObject(job: Handle, class: i32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
-        fn IsProcessInJob(process: Handle, job: Handle, result: *mut i32) -> i32;
-        fn SetInformationJobObject(job: Handle, class: i32, info: *mut c_void, len: u32) -> i32;
         fn CreateIoCompletionPort(file: Handle, port: Handle, key: usize, threads: u32) -> Handle;
         fn GetQueuedCompletionStatus(port: Handle, bytes: *mut u32, key: *mut usize, ov: *mut *mut c_void, ms: u32) -> i32;
         fn QueryFullProcessImageNameW(h: Handle, flags: u32, name: *mut u16, len: *mut u32) -> i32;
@@ -2302,25 +2301,6 @@ mod win {
         fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut c_void, len: *mut u32) -> i32;
     }
 
-    /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`.
-    #[repr(C)]
-    struct ExtendedLimits {
-        per_process_user_time: i64,
-        per_job_user_time: i64,
-        limit_flags: u32,
-        min_working_set: usize,
-        max_working_set: usize,
-        active_process_limit: u32,
-        affinity: usize,
-        priority_class: u32,
-        scheduling_class: u32,
-        io: [u64; 6],
-        process_memory: usize,
-        job_memory: usize,
-        peak_process_memory: usize,
-        peak_job_memory: usize,
-    }
-
     /// The call's limits as Job Object limits, each on every process of the call as the Unix limits are
     /// (`RLIMIT_CPU`, `RLIMIT_AS`): the CPU time a process may use, in 100 ns units
     /// (`JOB_OBJECT_LIMIT_PROCESS_TIME`), and the memory it may commit (`JOB_OBJECT_LIMIT_PROCESS_MEMORY`).
@@ -2329,7 +2309,7 @@ mod win {
         if cpu_seconds == 0 && memory_bytes == 0 {
             return None;
         }
-        let mut limits: ExtendedLimits = unsafe { std::mem::zeroed() };
+        let mut limits = ExtendedLimits::default();
         if cpu_seconds > 0 {
             limits.limit_flags |= 0x2;
             limits.per_process_user_time = cpu_seconds.saturating_mul(10_000_000).min(i64::MAX as u64) as i64;
@@ -2358,12 +2338,10 @@ mod win {
                     continue;
                 }
                 // The process behind the handle is the job's (not one that took the id since the list was read).
-                let mut of_the_job = 0;
                 let (mut created, mut exited) = (FileTime { lo: 0, hi: 0 }, FileTime { lo: 0, hi: 0 });
                 let (mut kernel, mut user) = (FileTime { lo: 0, hi: 0 }, FileTime { lo: 0, hi: 0 });
                 let units = |t: &FileTime| ((t.hi as u64) << 32) | t.lo as u64;
-                if IsProcessInJob(h, job, &mut of_the_job) != 0
-                    && of_the_job != 0
+                if in_job(h, job)
                     && GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) != 0
                     && over_cpu_limit(units(&kernel), units(&user), cpu_seconds)
                 {
@@ -2384,9 +2362,7 @@ mod win {
         if test_switch!("ISH_SUPERVISOR_TEST_LIMITS_REFUSED").is_some() {
             return Some(std::io::Error::from_raw_os_error(5));
         }
-        // JobObjectExtendedLimitInformation
-        let set = unsafe { SetInformationJobObject(job, 9, &mut limits as *mut _ as *mut c_void, std::mem::size_of::<ExtendedLimits>() as u32) };
-        (set == 0).then(std::io::Error::last_os_error)
+        (!set_limits(job, &mut limits)).then(std::io::Error::last_os_error)
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -2468,26 +2444,11 @@ mod win {
         p.name == "conhost.exe" || p.name == "openconsole.exe"
     }
 
-    /// The process ids the call's Job Object lists now (`JobObjectBasicProcessIdList`), all of them: the list
-    /// grows until it holds every process of the job.
+    /// The process ids the call's Job Object lists now, all of them. `None`: unknown, not empty.
     fn job_pids(job: Handle) -> Option<Vec<u32>> {
         // Tests only: a smaller first list (`ISH_SUPERVISOR_TEST_PID_LIST_CAPACITY`), so a job outgrows it.
-        let mut capacity: usize = test_switch!("ISH_SUPERVISOR_TEST_PID_LIST_CAPACITY").and_then(|v| v.into_string().ok()).and_then(|v| v.parse().ok()).unwrap_or(4096).max(1);
-        let mut ids: Vec<u32> = loop {
-            // Header (assigned and listed counts, two u32) then one ULONG_PTR per process.
-            let mut buf = vec![0u64; 1 + capacity];
-            let ok = unsafe { QueryInformationJobObject(job, 3, buf.as_mut_ptr() as *mut c_void, (buf.len() * 8) as u32, std::ptr::null_mut()) };
-            let assigned = (buf[0] & 0xffff_ffff) as usize;
-            let listed = (buf[0] >> 32) as usize;
-            if ok != 0 {
-                break buf[1..1 + listed.min(capacity)].iter().map(|v| *v as u32).collect();
-            }
-            // ERROR_MORE_DATA is the only failure a larger list mends; any other leaves the job unknown (not empty).
-            if unsafe { GetLastError() } != 234 {
-                return None;
-            }
-            capacity = (assigned + 64).max(capacity * 2);
-        };
+        let capacity = test_switch!("ISH_SUPERVISOR_TEST_PID_LIST_CAPACITY").and_then(|v| v.into_string().ok()).and_then(|v| v.parse().ok()).unwrap_or(4096).max(1);
+        let mut ids = pids(job, capacity)?;
         // Tests only: a process outside the job whose id the list carries (`ISH_SUPERVISOR_TEST_FOREIGN_PID`), as
         // when a job's process exits and Windows gives its id to another process before the supervisor opens it.
         if let Some(pid) = test_switch!("ISH_SUPERVISOR_TEST_FOREIGN_PID").and_then(|v| v.into_string().ok()).and_then(|v| v.parse().ok()) {
@@ -2501,12 +2462,6 @@ mod win {
     /// between two looks.
     fn look_interval() -> Duration {
         Duration::from_millis(test_switch!("ISH_SUPERVISOR_TEST_LOOK_INTERVAL_MS").and_then(|v| v.into_string().ok()).and_then(|v| v.parse().ok()).unwrap_or(10))
-    }
-
-    /// Whether the process behind `h` is in the Job Object `job`.
-    fn in_job(h: Handle, job: Handle) -> bool {
-        let mut result = 0i32;
-        unsafe { IsProcessInJob(h, job, &mut result) != 0 && result != 0 }
     }
 
     /// What the call's Job Object lists now.

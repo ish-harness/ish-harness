@@ -14,21 +14,23 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the second shell may take to start. After that the call is ended all the same. It stays well below
 /// the 5 s a client waits for the answer to a cancel, which comes after it.
 const LIMIT: Duration = Duration::from_millis(2500);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// A second shell that waits: it ends by itself once this is dropped (its input closes), so also when the
-/// process that holds it dies.
+/// The second shells, each with its program. A shell ends by itself once this is dropped (its input closes), so also
+/// when the process that holds it dies. ish ends none: one that is slow may be building the table.
 #[derive(Default)]
-pub struct Held {
-    #[allow(dead_code)] // kept open, never used
+pub struct Held(#[allow(dead_code)] Vec<(PathBuf, Option<Shell>)>); // kept, only the tests look
+
+#[allow(dead_code)] // kept, only the tests look at all of it
+struct Shell {
+    /// Open for as long as the shell is to wait.
     input: Option<ChildStdin>,
     /// Whether the shell said that it has started.
-    #[allow(dead_code)] // for the trace and the tests
     started: bool,
 }
 
@@ -41,8 +43,12 @@ pub fn beside_runtime(image: &Path) -> bool {
 
 /// The shell to hold for `program`: the `bash.exe` beside the runtime that `program` loads (which need not be a
 /// shell itself) or, when `program` is Git's wrapper `bin\bash.exe`, beside the one its `usr\bin\bash.exe` loads.
-/// `None` for a program without such a runtime, or without a `bash.exe` beside it: `program` may be an MCP server,
-/// and is never started a second time.
+/// `None` for a program without such a runtime, or without a `bash.exe` beside it: `program` may be an MCP server
+/// or anything one runs, and is never started a second time.
+///
+/// So what is started is the `bash.exe` of an installation that is in use. It runs with the user's own rights,
+/// outside the job of the server or call, and ends when its input closes; a program of that name that is not a
+/// shell might stay.
 fn runtime_shell(program: &Path) -> Option<PathBuf> {
     let wrapped = || Some(program.parent()?.parent()?.join("usr\\bin\\bash.exe"));
     let loads = [Some(program.to_path_buf()), wrapped()]
@@ -55,16 +61,46 @@ fn runtime_shell(program: &Path) -> Option<PathBuf> {
 
 /// Starts a second shell of the installation `program` is from and returns once it has started. One that cannot
 /// be started, or not within [`LIMIT`], holds nothing. Blocks: not for an async worker.
+pub fn hold(program: &Path) -> Held {
+    hold_all(|| vec![program.to_path_buf()])
+}
+
+/// [`hold`] for every installation that one of the programs `look` finds is from. Looks again after holding, for a
+/// program started meanwhile, until there is nothing new. One [`LIMIT`] for all: no shell is waited for past it,
+/// and none is started after it.
 ///
 /// Tests only (`ISH_SUPERVISOR_TEST_NO_HOLD`): holds nothing, so that a test can be seen failing without it.
-pub fn hold(program: &Path) -> Held {
+pub fn hold_all(mut look: impl FnMut() -> Vec<PathBuf>) -> Held {
+    let mut held = Held::default();
+    if switched_off() {
+        return held;
+    }
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        let before = held.0.len();
+        for bash in look().iter().filter_map(|p| runtime_shell(p)) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            // A configured path and the one Windows reports may differ in case.
+            let same = |(other, _): &(PathBuf, _)| other.as_os_str().eq_ignore_ascii_case(&bash);
+            if !left.is_zero() && !held.0.iter().any(same) {
+                let shell = start(&bash, left);
+                let started = shell.as_ref().is_some_and(|s| s.started);
+                trace(if started { "held" } else { "not held" });
+                held.0.push((bash, shell));
+            }
+        }
+        if held.0.len() == before {
+            return held;
+        }
+    }
+}
+
+fn switched_off() -> bool {
     #[cfg(ish_test_hooks)]
     if std::env::var_os("ISH_SUPERVISOR_TEST_NO_HOLD").is_some() {
-        return Held::default();
+        return true;
     }
-    let held = runtime_shell(program).map_or_else(Held::default, |shell| start(&shell, LIMIT));
-    trace(if held.started { "held" } else { "not held" });
-    held
+    false
 }
 
 /// Called right before processes that may include a starting shell are ended.
@@ -88,7 +124,7 @@ fn trace(line: &str) {
     let _ = line;
 }
 
-fn start(shell: &Path, limit: Duration) -> Held {
+fn start(shell: &Path, limit: Duration) -> Option<Shell> {
     let mut command = Command::new(shell);
     // Builtins only, and none of the caller's environment (`BASH_ENV`, exported functions): it runs no code of
     // the user's.
@@ -102,26 +138,23 @@ fn start(shell: &Path, limit: Duration) -> Held {
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
-    let Ok(mut child) = command.spawn() else {
-        return Held::default();
-    };
+    let mut child = command.spawn().ok()?;
     let input = child.stdin.take();
     let (said, wait) = std::sync::mpsc::channel();
-    let reader = std::thread::Builder::new().spawn(move || {
-        // Its newline; a shell that ended without starting closes its output instead.
-        let started = child
-            .stdout
-            .take()
-            .is_some_and(|mut out| out.read_exact(&mut [0u8; 1]).is_ok());
-        let _ = said.send(started);
-        let _ = child.wait();
-    });
-    if reader.is_err() {
-        // No thread can be made: `input` closes here, which ends the shell.
-        return Held::default();
-    }
+    // When no thread can be made, `input` closes here, which ends the shell.
+    std::thread::Builder::new()
+        .spawn(move || {
+            // Its newline; a shell that ended without starting closes its output instead.
+            let started = child
+                .stdout
+                .take()
+                .is_some_and(|mut out| out.read_exact(&mut [0u8; 1]).is_ok());
+            let _ = said.send(started);
+            let _ = child.wait();
+        })
+        .ok()?;
     let started = wait.recv_timeout(limit).unwrap_or(false);
-    Held { input, started }
+    Some(Shell { input, started })
 }
 
 #[cfg(test)]
@@ -168,18 +201,43 @@ mod tests {
         assert_eq!(with, Some(dir.join("bash.exe")));
     }
 
-    /// `hold` returns with a shell that said it has started and still runs.
+    /// Past the limit nothing more is started: the holds of several installations never add up.
+    #[test]
+    fn no_shell_is_held_after_the_limit() {
+        let bash = git("usr\\bin\\bash.exe");
+        if !bash.is_file() {
+            return;
+        }
+        let held = hold_all(|| {
+            std::thread::sleep(LIMIT);
+            vec![bash.clone()]
+        });
+        assert!(held.0.is_empty());
+    }
+
+    /// One shell for an installation, however its programs are written.
+    #[test]
+    fn an_installation_is_held_once() {
+        let bash = git("usr\\bin\\bash.exe");
+        if !bash.is_file() {
+            return;
+        }
+        let upper = PathBuf::from(bash.to_string_lossy().to_uppercase());
+        let held = hold_all(|| vec![bash.clone(), git("bin\\bash.exe"), upper.clone()]);
+        assert_eq!(held.0.len(), 1);
+    }
+
+    /// `start` returns with a shell that said it has started and still runs.
     #[test]
     fn a_held_shell_has_started() {
         let bash = git("usr\\bin\\bash.exe");
         if !bash.is_file() {
             return;
         }
-        let held = start(&bash, Duration::from_secs(60));
-        assert!(held.started, "it never said that it started");
+        let shell = start(&bash, Duration::from_secs(60)).expect("a second shell");
+        assert!(shell.started, "it never said that it started");
         // A write to a shell that has ended fails.
-        let mut input = held.input.expect("a second shell");
-        std::io::Write::write_all(&mut input, b"x").unwrap();
+        std::io::Write::write_all(&mut shell.input.unwrap(), b"x").unwrap();
     }
 
     /// A program that ends without a word has not started a shell: nothing is taken for held.
@@ -189,6 +247,7 @@ mod tests {
         if !program.is_file() {
             return;
         }
-        assert!(!start(&program, Duration::from_secs(60)).started);
+        let shell = start(&program, Duration::from_secs(60)).expect("it was run");
+        assert!(!shell.started);
     }
 }
