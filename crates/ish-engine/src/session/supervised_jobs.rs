@@ -154,18 +154,19 @@ impl SupervisedJobs {
         own
     }
 
-    /// Waits for every `bash` call whose turn was cancelled to finish, so the jobs that survived it are listed.
-    fn settle_abandoned(&self) {
+    /// Waits for every `bash` call of a session whose turn was cancelled to finish, so the jobs that survived
+    /// it are listed.
+    fn settle_abandoned(&self, session_id: &str) {
         let unsettled: Vec<JobController> = self
             .shared
             .controllers
             .lock()
             .iter()
-            .filter(|c| c.has_abandoned_calls())
+            .filter(|c| c.has_abandoned_calls(Some(session_id)))
             .cloned()
             .collect();
         for controller in unsettled {
-            block(async { controller.settle_abandoned().await });
+            block(async { controller.settle_abandoned(Some(session_id)).await });
         }
     }
 
@@ -286,7 +287,7 @@ impl JobHost for SupervisedJobs {
     }
 
     fn list(&self, session_id: &str) -> Vec<JobInfo> {
-        self.settle_abandoned();
+        self.settle_abandoned(session_id);
         let mut jobs: Vec<JobInfo> = self
             .shared
             .controllers
@@ -326,7 +327,7 @@ impl JobHost for SupervisedJobs {
     }
 
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
-        self.settle_abandoned();
+        self.settle_abandoned(session_id);
         let Some((controller, _)) = self.find(session_id, job_id) else {
             return Err(job_not_found(job_id));
         };

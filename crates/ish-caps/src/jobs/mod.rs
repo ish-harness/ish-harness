@@ -693,6 +693,13 @@ struct CallRec {
     masker: Option<OutputMasker>,
 }
 
+impl CallRec {
+    /// A call of `owner` (or any) whose caller went away and that has not returned.
+    fn is_abandoned_of(&self, owner: Option<&str>) -> bool {
+        self.pending && self.abandoned && owner.is_none_or(|o| self.owner.as_deref() == Some(o))
+    }
+}
+
 struct Inner {
     cfg: JobsConfig,
     calls: parking_lot::Mutex<HashMap<String, CallRec>>,
@@ -1385,23 +1392,20 @@ impl JobController {
             .collect()
     }
 
-    /// Whether a call whose caller went away (a cancelled run) is still finishing.
-    pub fn has_abandoned_calls(&self) -> bool {
-        self.inner
-            .calls
-            .lock()
-            .values()
-            .any(|c| c.pending && c.abandoned)
+    /// Whether a call of `owner` (or any call) whose caller went away (a cancelled run) is still finishing.
+    pub fn has_abandoned_calls(&self, owner: Option<&str>) -> bool {
+        let calls = self.inner.calls.lock();
+        calls.values().any(|c| c.is_abandoned_of(owner))
     }
 
-    /// Waits until every call whose caller went away has returned (each was cancelled when its caller went),
-    /// so the jobs that survived it are listed.
-    pub async fn settle_abandoned(&self) {
+    /// Waits until every call of `owner` (or every call) whose caller went away has returned (each was
+    /// cancelled when its caller went), so the jobs that survived it are listed.
+    pub async fn settle_abandoned(&self, owner: Option<&str>) {
         let (keys, bound) = {
             let calls = self.inner.calls.lock();
             let picked: Vec<&CallRec> = calls
                 .values()
-                .filter(|c| c.pending && c.abandoned)
+                .filter(|c| c.is_abandoned_of(owner))
                 .collect();
             (
                 picked.iter().map(|c| c.key.clone()).collect::<Vec<_>>(),
@@ -1649,7 +1653,7 @@ impl JobController {
     /// Brings every call's jobs up to date and emits `Ended` for jobs that finished since the last look. A call
     /// whose caller went away is waited for first, so the jobs that survived it are seen.
     pub async fn refresh(&self) {
-        self.settle_abandoned().await;
+        self.settle_abandoned(None).await;
         self.refresh_now().await;
     }
 
@@ -3063,6 +3067,28 @@ mod controller_tests {
             abandoned: false,
             stop_bound: Duration::ZERO,
             masker: None,
+        }
+    }
+
+    /// Whoever asks for the jobs of one owner waits for that owner's cancelled calls, not for another's.
+    #[tokio::test]
+    async fn only_the_cancelled_calls_of_the_owner_are_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let mut rec = call("stops", job("stops", 1, Vec::new()));
+        rec.owner = Some("a".into());
+        rec.pending = true;
+        rec.abandoned = true;
+        rec.stop_bound = Duration::from_secs(3600);
+        c.inner.calls.lock().insert("stops".into(), rec);
+        for (owner, waits) in [(Some("a"), true), (None, true), (Some("b"), false)] {
+            assert_eq!(c.has_abandoned_calls(owner), waits, "{owner:?}");
+            let settled = tokio::select! {
+                biased;
+                () = c.settle_abandoned(owner) => true,
+                () = std::future::ready(()) => false,
+            };
+            assert_eq!(settled, !waits, "{owner:?}");
         }
     }
 

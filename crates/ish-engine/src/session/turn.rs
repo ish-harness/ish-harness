@@ -2165,7 +2165,7 @@ impl Session {
             object
                 .entry("stop_reason")
                 .or_insert(json!(reason.as_str()));
-            object.insert("jobs".into(), json!(self.jobs()));
+            object.insert("jobs".into(), json!(self.jobs_listed().await));
             // The run reports the warnings of its own store, which may be this one.
             let known = object.get("warnings").and_then(Value::as_array);
             let mut warnings = known.cloned().unwrap_or_default();

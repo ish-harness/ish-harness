@@ -12,6 +12,8 @@ struct ToldJobs {
     tx: broadcast::Sender<JobNotice>,
     /// What it knows of its jobs.
     known: Mutex<Vec<JobNotice>>,
+    /// The threads that asked for a list.
+    listed_on: Mutex<Vec<std::thread::ThreadId>>,
     adopt: Box<Adopt>,
 }
 
@@ -25,6 +27,7 @@ impl ToldJobs {
         Arc::new(Self {
             tx: broadcast::channel(2).0,
             known: Mutex::default(),
+            listed_on: Mutex::default(),
             adopt: Box::new(adopt),
         })
     }
@@ -35,6 +38,7 @@ impl JobHost for ToldJobs {
         self.tx.subscribe()
     }
     fn list(&self, _session_id: &str) -> Vec<JobInfo> {
+        self.listed_on.lock().push(std::thread::current().id());
         Vec::new()
     }
     fn now(&self, _session_id: &str) -> Vec<JobNotice> {
@@ -261,4 +265,24 @@ async fn lost_notices_of_jobs_are_made_up_for() {
     let state = store.load_state(session.id()).unwrap().unwrap();
     let states: Vec<_> = state.jobs.iter().map(|job| job.state.as_str()).collect();
     assert_eq!(states, ["exited", "exited", "running"]);
+}
+
+/// A list of jobs can wait for a call that was cancelled: neither the end of a turn nor a read of a
+/// job's output waits for it on the runtime's thread.
+#[tokio::test]
+async fn jobs_are_not_listed_on_the_thread_of_the_runtime() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let jobs = ToldJobs::new(|_, recorded| recorded.to_vec());
+    let model = ScriptModel::new(vec![response(Some("done"), vec![])]);
+    let host = host_of(&store, TestFactory::new(model, vec![]), jobs.clone());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.prompt(text("go")).await.unwrap().finish().await;
+    let ended_on = std::mem::take(&mut *jobs.listed_on.lock());
+    assert!(!ended_on.is_empty());
+    let unknown = session.job_output("j1", Default::default()).await;
+    assert_eq!(unknown.unwrap_err().code, UiErrorCode::JobNotFound);
+    let read_on = std::mem::take(&mut *jobs.listed_on.lock());
+    assert!(!read_on.is_empty());
+    let here = std::thread::current().id();
+    assert!(!ended_on.contains(&here) && !read_on.contains(&here));
 }

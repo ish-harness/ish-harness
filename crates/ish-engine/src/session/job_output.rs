@@ -256,16 +256,16 @@ impl Session {
             let state = self.state.lock();
             state.jobs.iter().find(|job| job.job_id == job_id).cloned()
         };
-        // a job is listed a moment before the session has recorded it
-        let listed = || {
-            let job = self.jobs().into_iter().find(|job| job.job_id == job_id)?;
-            Some((job.state, job.exit_code, job.log_path))
+        let (state, exit_code, log) = match &recorded {
+            Some(job) => (job.state.clone(), job.exit_code, job.log_path.clone()),
+            // a job is listed a moment before the session has recorded it
+            None => {
+                let listed = self.jobs_listed().await;
+                let job = listed.into_iter().find(|job| job.job_id == job_id);
+                let job = job.ok_or_else(|| job_not_found(job_id))?;
+                (job.state, job.exit_code, job.log_path)
+            }
         };
-        let (state, exit_code, log) = recorded
-            .as_ref()
-            .map(|job| (job.state.clone(), job.exit_code, job.log_path.clone()))
-            .or_else(listed)
-            .ok_or_else(|| job_not_found(job_id))?;
         let Some(log) = log.map(PathBuf::from) else {
             return Err(UiError::unavailable(
                 "no_log",

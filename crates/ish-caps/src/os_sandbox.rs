@@ -2892,7 +2892,7 @@ mod profile_tests {
             assert!(gone.is_err(), "the command ended");
         }
         assert!(jobs.end_unowned().await.is_empty());
-        jobs.settle_abandoned().await;
+        jobs.settle_abandoned(None).await;
         let kept = fs::read_dir(&sandbox.output_dir).unwrap().flatten();
         let kept: Vec<_> = kept.map(|e| e.file_name()).collect();
         assert!(

@@ -72,6 +72,7 @@ pub use supervised_jobs::SupervisedJobs;
 pub use turn::{current_scope, forward_child_event, SessionScope};
 pub(crate) use turn::{is_prompt_cancelled, ChildEdits};
 
+use crate::blocking::off_the_worker;
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
@@ -3159,8 +3160,20 @@ impl Session {
         Ok(options.swap_remove(index))
     }
 
+    /// The session's jobs. Waits for the calls of its own that were cancelled and have not returned.
     pub fn jobs(&self) -> Vec<JobInfo> {
-        self.host.jobs.list(&self.id)
+        off_the_worker(|| self.host.jobs.list(&self.id))
+    }
+
+    /// [`Self::jobs`] on the blocking pool, for a task: nothing else waits with it, on any runtime.
+    pub(super) async fn jobs_listed(&self) -> Vec<JobInfo> {
+        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+        match tokio::task::spawn_blocking(move || jobs.list(&id)).await {
+            Ok(listed) => listed,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // the runtime shuts down
+            Err(_) => Vec::new(),
+        }
     }
 
     /// End a background job; emits `background_job_ended`. Ending waits for the job's processes
