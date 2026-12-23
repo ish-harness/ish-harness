@@ -153,7 +153,9 @@ final class Session implements Native.Sink {
 
   private void serve(long id, String name, String arguments, Cancellation cancel) {
     try {
-      answer(id, route(name).serve(name, Wire.parse(arguments), cancel, id), cancel);
+      if (Ish.library().callbackOnLoop(id, 0) != 2) { // 2: Rust gave it up while this thread started, so its function is not started
+        answer(id, route(name).serve(name, Wire.parse(arguments), cancel, id), cancel);
+      }
     } catch (Throwable error) {
       fail(id, error);
     } finally {

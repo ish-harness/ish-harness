@@ -1658,8 +1658,9 @@ def test_a_cancel_notice_right_after_its_request_reaches_the_handler():
         raise _kernel._Settled()
 
     session = _kernel.Session({"work": route}, None, None)
-    session.receive(7, "work", "{}")
-    session.receive(0, "__ish_cancel", json.dumps({"id": 7}))
+    rid = 2**63  # no request of Rust has this id: one that is over is not started
+    session.receive(rid, "work", "{}")
+    session.receive(0, "__ish_cancel", json.dumps({"id": rid}))
     assert done.wait(20), "the handler never finished"
     assert woke == [True], "the cancel notice that followed the request did not reach its handler"
 
@@ -1701,6 +1702,79 @@ def test_a_handler_whose_request_is_over_before_the_loop_takes_it_is_told_of_the
     asyncio.run(scenario())
     assert told == [True]
     assert started == []
+
+
+def test_a_request_given_up_between_the_two_asks_starts_no_coroutine_and_is_told_once(monkeypatch):
+    """The handler's thread asks Rust first and the loop asks again when it takes the awaitable: a request given up in between is not started."""
+    told, started, answers = [], [], []
+
+    class Native:
+        def __getattr__(self, name):
+            return getattr(library, name)
+
+        def ish_ffi_callback_on_loop(self, rid, loop):
+            answers.append(2 if len(answers) == 2 else 0)  # as the thread starts, before the loop is asked to run it, and on the loop
+            return answers[-1]
+
+    library = _kernel.native_library()
+    monkeypatch.setattr(_kernel, "native_library", Native)
+
+    async def scenario():
+        async def later():
+            started.append(True)
+
+        def route(name, args, cancel, rid):
+            cancel.on_cancel(lambda: told.append(True))
+            return later()
+
+        session = _kernel.Session({"work": route}, None, asyncio.get_running_loop(), allow_async=True)
+        session.receive(2**63, "work", "{}")
+        assert await asyncio.to_thread(eventually, lambda: told and not session.pending), "the handler was never told"
+
+    asyncio.run(scenario())
+    assert (told, started, answers) == ([True], [], [0, 0, 2])
+
+
+def test_a_request_that_is_over_before_its_thread_runs_starts_no_handler():
+    Agent(model_handler=host_model([1])).run("x")  # the model request: at least one id was issued, and is over
+    assert _kernel.native_library().ish_ffi_callback_on_loop(1, 0) == 2
+    started = []
+    session = _kernel.Session({"work": lambda *args: started.append(True)}, None, None)
+    session.receive(1, "work", "{}")
+    assert eventually(lambda: not session.pending)
+    assert started == []
+
+
+@pytest.mark.parametrize("answer", ["future", "coroutine"])
+def test_a_function_refused_for_its_awaitable_in_a_blocking_call_is_told_once(answer):
+    """A future runs already: its Cancellation works until it ends. A coroutine is not started, and what its function registered is told."""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    told, started, requests, running = [], [], [], loop.create_future()
+
+    async def later():
+        started.append(True)
+
+    def hold(text, cancellation):
+        requests.append(cancellation)
+        cancellation.on_cancel(lambda: told.append(True))
+        return running if answer == "future" else later()
+
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", hold)], model_handler=host_model([]), tool_errors="raise")
+    try:
+        with pytest.raises(IshError) as caught:
+            agent.run("x")
+        assert caught.value.code == "async_handler_in_sync_call"
+        assert eventually(lambda: told), "the function was never told"
+        if answer == "future":
+            assert requests[0].is_cancelled(), "the request was forgotten while its future runs"
+    finally:
+        loop.call_soon_threadsafe(running.set_result, "late")
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(10)
+        loop.close()
+    assert told == [True] and started == []
 
 
 def test_a_cancel_notice_for_a_request_that_ended_leaves_nothing_behind():

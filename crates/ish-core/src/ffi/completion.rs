@@ -80,7 +80,7 @@ struct Slot {
     failure_answered: bool,
     /// What the rule of a blocked event loop reads ([`super::loops`]).
     asked: Option<super::loops::Asked>,
-    /// Refused because an operation that cannot end without it blocks its event loop ([`refuse_blocked`]).
+    /// Refused ([`refuse`]): a function of the host may still run, so its `__ish_cancel` notice is owed.
     refused: std::sync::atomic::AtomicBool,
 }
 
@@ -117,6 +117,14 @@ pub(crate) fn chunk_refusal_reason(status: i64) -> &'static str {
 /// Whether the request `id` still waits for its answer.
 pub(super) fn waiting(id: u64) -> bool {
     pending(id).is_ok()
+}
+
+/// Whether the request `id` was issued and ended: nobody waits for an answer of its function any more.
+pub(super) fn over(id: u64) -> bool {
+    pending(id).map_or_else(
+        |status| status == COMPLETION_ALREADY_COMPLETED,
+        |slot| slot.completed.load(Ordering::SeqCst),
+    )
 }
 
 /// Deliver partial output to the pending request `id`. Returns a `COMPLETION_*` status; a request
@@ -224,16 +232,17 @@ pub(super) fn asked(id: u64) -> Result<super::loops::Asked, i32> {
     slot.asked.clone().ok_or(COMPLETION_ALREADY_COMPLETED)
 }
 
-/// Refuse the request `id`: the event loop that serves it is blocked by an operation that cannot end
-/// without the answer. The host gets the request's `__ish_cancel` notice.
-pub(super) fn refuse_blocked(id: u64) {
+/// Refuse the request `id`: its function answers later, and the operation that asked cannot wait for that (it blocks
+/// the thread or the event loop that would serve it). The function may run already, so the host gets the request's
+/// `__ish_cancel` notice. Returns a `COMPLETION_*` status.
+pub(super) fn refuse(id: u64) -> i32 {
     if let Ok(slot) = pending(id) {
         slot.refused.store(true, Ordering::SeqCst);
-        fail(
-            id,
-            ish_data_plane::host_error::async_handler_in_sync_call_report(),
-        );
     }
+    fail(
+        id,
+        ish_data_plane::host_error::async_handler_in_sync_call_report(),
+    )
 }
 
 fn finish_with(
@@ -409,13 +418,14 @@ struct Sent {
 }
 
 /// End request `id` without a result, unless it has one: from here on a completion or a chunk of it
-/// is answered [`COMPLETION_ALREADY_COMPLETED`]. Answers whether it was ended here.
+/// is answered [`COMPLETION_ALREADY_COMPLETED`]. Answers whether its `__ish_cancel` notice is owed: it was ended
+/// here, or refused.
 fn abandon(id: u64, slot: &Slot) -> bool {
     registry().pending.lock().remove(&id);
     // Under the slot's lock: a chunk being delivered now is finished first.
     let _result = slot.result.lock();
     slot.completed.store(true, Ordering::SeqCst);
-    !slot.answered.load(Ordering::SeqCst)
+    !slot.answered.load(Ordering::SeqCst) || slot.refused.load(Ordering::SeqCst)
 }
 
 impl Inflight {
@@ -598,7 +608,7 @@ impl CompletionHost {
                 .inflight
                 .ids
                 .lock()
-                .get(&id)
+                .remove(&id)
                 .is_some_and(|sent| !sent.told);
         if owed {
             let notice = json!({"id": id, "reason": "cancelled"}).to_string();
@@ -839,7 +849,8 @@ impl CompletionHost {
                     slot.completed.store(true, Ordering::SeqCst);
                     result.take()
                 };
-                if outcome.is_none() && notify_host {
+                let refused = slot.refused.load(Ordering::SeqCst);
+                if (outcome.is_none() || refused) && notify_host {
                     let reason = if reason == "grace" {
                         "cancelled"
                     } else {
@@ -1882,6 +1893,59 @@ mod tests {
             .filter(|n| n.1 == CANCEL_NOTICE && n.2.contains(&format!("\"id\":{id}")))
             .count();
         assert_eq!(notices, 1);
+    }
+
+    /// A refused request is told once that it is over, also when its host closes or its deadline passes before the
+    /// thread that waits for it reads the refusal.
+    #[test]
+    fn a_refused_request_is_told_once_whoever_ends_it() {
+        use crate::ffi::{ish_ffi_callback_reject_async, test_pause};
+        let _serial = SERIAL.lock();
+        for (name, point) in [
+            ("rf_waits", None),
+            ("rf_closes", Some("completion.result_taken")),
+            ("rf_late", Some("completion.giving_up")),
+        ] {
+            NOTICES.lock().clear();
+            let timeout = (name == "rf_late").then(|| Duration::from_millis(50));
+            let refused = Arc::new(host(timeout, None));
+            let (go, gone) = std::sync::mpsc::channel::<()>();
+            let (reached, there) = std::sync::mpsc::channel::<()>();
+            let (gone, reached) = (Mutex::new(gone), Mutex::new(reached));
+            if let Some(point) = point {
+                test_pause::set(point, name, move || {
+                    let _ = reached.lock().send(());
+                    let _ = gone.lock().recv_timeout(Duration::from_secs(30));
+                });
+            }
+            let call = {
+                let host = refused.clone();
+                std::thread::spawn(move || host.call(name, &json!({})))
+            };
+            let id = id_of(name);
+            if name == "rf_late" {
+                there.recv_timeout(Duration::from_secs(30)).unwrap();
+            }
+            assert_eq!(ish_ffi_callback_reject_async(id), COMPLETION_OK);
+            if name == "rf_closes" {
+                there.recv_timeout(Duration::from_secs(30)).unwrap();
+                refused.close();
+            }
+            let _ = go.send(());
+            let error = call.join().unwrap().unwrap_err();
+            test_pause::clear(name);
+            assert!(
+                error.contains("pending awaitable during a blocking call"),
+                "{error}"
+            );
+            refused.close();
+            let told = NOTICES
+                .lock()
+                .iter()
+                .filter(|n| n.1 == CANCEL_NOTICE && n.2.contains(&format!("\"id\":{id}")))
+                .count();
+            assert_eq!(told, 1, "{name}");
+        }
     }
 
     #[test]

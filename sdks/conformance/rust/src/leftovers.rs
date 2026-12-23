@@ -596,6 +596,65 @@ pub fn host_handler_forms() -> Value {
     out
 }
 
+/// What the C-ABI host of [`refused_handler_notice`] saw: the refused request, the notices for it and the end of the call.
+#[derive(Default)]
+struct RefusedStep {
+    id: Mutex<u64>,
+    told: Mutex<usize>,
+    answer: Mutex<Option<Value>>,
+}
+
+unsafe extern "C" fn refuse_step(
+    id: u64,
+    name: *const std::ffi::c_char,
+    args: *const std::ffi::c_char,
+    seen: *mut std::ffi::c_void,
+) {
+    let seen = &*(seen as *const RefusedStep);
+    let args: Value =
+        serde_json::from_str(&std::ffi::CStr::from_ptr(args).to_string_lossy()).unwrap();
+    match std::ffi::CStr::from_ptr(name).to_bytes() {
+        b"__ish_done" => *seen.answer.lock() = Some(args),
+        b"__ish_cancel" => *seen.told.lock() += usize::from(args["id"] == *seen.id.lock()),
+        _ => {
+            *seen.id.lock() = id;
+            ish_core::ffi::ish_ffi_callback_reject_async(id);
+        }
+    }
+}
+
+/// `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. A Rust function
+/// of a blocking call cannot return a future, so the typed SDK never gets there: the call is made through the C ABI, as the other SDKs do.
+pub fn refused_handler_notice() -> Value {
+    let store = call("persistence.create", json!({"mode": "memory"}));
+    let step = json!({"handle": store["data"]["handle"], "workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": {}});
+    let step = std::ffi::CString::new(step.to_string()).unwrap();
+    let seen: &'static RefusedStep = Box::leak(Box::default());
+    let status = unsafe {
+        ish_core::ffi::ish_ffi_spawn_completion(
+            c"ish_ffi_workflow_callback_step_run_completion".as_ptr(),
+            step.as_ptr(),
+            None,
+            Some(refuse_step),
+            seen as *const RefusedStep as *mut std::ffi::c_void,
+            0,
+            0,
+            1 << 31,
+        )
+    };
+    assert_eq!(status, 0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while seen.answer.lock().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let code = seen
+        .answer
+        .lock()
+        .as_ref()
+        .map(|answer| answer["code"].clone());
+    json!({"code": code, "told": *seen.told.lock()})
+}
+
 /// `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
 /// function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error.
 pub fn callable_requirements() -> Value {

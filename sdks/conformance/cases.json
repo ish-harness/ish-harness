@@ -16449,6 +16449,21 @@
       }
     },
     {
+      "id": "a_running_function_refused_by_a_blocking_call_is_told_once_in_every_sdk",
+      "kind": "refused_handler_notice",
+      "level": "sdk",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "refused_handler_notice_results": {
+          "code": "async_handler_in_sync_call",
+          "told": 1
+        }
+      }
+    },
+    {
       "id": "canonical_agent_request_is_composed_in_rust",
       "kind": "basic",
       "level": "sdk",

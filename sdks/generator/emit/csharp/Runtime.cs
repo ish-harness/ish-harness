@@ -924,7 +924,8 @@ internal sealed unsafe class Session
     {
         try
         {
-            Answer(id, Begin(id, name, arguments, cancel));
+            // 2: Rust gave it up while this worker started, so its function is not started.
+            if (Library.CallbackOnLoop(id, 0) != 2) Answer(id, Begin(id, name, arguments, cancel));
         }
         catch (Exception error)
         {
@@ -959,7 +960,11 @@ internal sealed unsafe class Session
 
     private void Complete(ulong id, Task<string> task)
     {
-        if (Refuses(!task.IsCompleted)) Library.CallbackRejectAsync(id);
+        if (Refuses(!task.IsCompleted))
+        {
+            Library.CallbackRejectAsync(id);
+            Task.WhenAny(task).Wait(); // it runs already: it keeps its Cancellation, for the request's __ish_cancel notice
+        }
         else Library.CallbackComplete(id, task.GetAwaiter().GetResult());
     }
 

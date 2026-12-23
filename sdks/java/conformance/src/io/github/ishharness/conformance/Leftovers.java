@@ -635,6 +635,28 @@ public final class Leftovers {
     return shown;
   }
 
+  /** `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. A Java function of a
+   * blocking call has no future to return, so this one refuses its own request and runs on. */
+  public static JsonNode refusedHandlerNotice() {
+    AtomicInteger told = new AtomicInteger();
+    CompletableFuture<Void> ended = new CompletableFuture<>();
+    Raw.Route hold = (name, arguments, cancel, id) -> {
+      cancel.onCancel(told::incrementAndGet);
+      Raw.lib().callbackRejectAsync(id);
+      cancel.await(10.0);
+      ended.complete(null);
+      return null;
+    };
+    ObjectNode step = obj();
+    step.set("handle", at(Host.callEnvelope("persistence.create", obj().put("mode", "memory")), "data", "handle"));
+    step.put("workflow_id", "refused").put("step_name", "hold").put("step_key", "k").putObject("input");
+    ObjectNode out = Host.envelope(() -> Raw.run("ish_ffi_workflow_callback_step_run_completion", step, Map.of("hold", hold), null, null, false, 0));
+    ended.join();
+    ObjectNode shown = obj();
+    shown.set("code", at(out, "code"));
+    return shown.put("told", told.get());
+  }
+
   /** `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
    * function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error. */
   public static JsonNode callableRequirements() {
