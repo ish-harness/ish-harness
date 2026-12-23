@@ -274,7 +274,8 @@ class HandleLifetimeTest {
         break;
       }
     }
-    assertEquals(CoreEventKind.TURN_START, kinds.get(0));
+    assertEquals(CoreEventKind.SANDBOX_STATE, kinds.get(0));
+    assertEquals(CoreEventKind.TURN_START, kinds.get(1));
     assertEquals(CoreEventKind.TURN_END, kinds.get(kinds.size() - 1));
     log.close();
     waitSessionClosed(handle[0]);
