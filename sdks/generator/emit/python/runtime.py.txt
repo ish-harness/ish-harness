@@ -659,36 +659,36 @@ class Session:
         return self.settle(rid, route(name, parse(args), cancel, rid), cancel)
 
     def settle(self, rid: int, result: Any, cancel: Cancellation) -> Any:
-        return self.settle_awaitable(rid, result) if inspect.isawaitable(result) else result
+        return self.settle_awaitable(rid, result, cancel) if inspect.isawaitable(result) else result
 
-    def settle_awaitable(self, rid: int, awaitable: Any) -> Any:
+    def settle_awaitable(self, rid: int, awaitable: Any, cancel: Cancellation) -> Any:
         """On the loop of the session while it runs, else to completion on this worker; a blocking call has neither."""
         loop = _running(self.loop)
         if loop is not None:
-            return self.in_loop(rid, awaitable, loop)
+            return self.in_loop(rid, awaitable, loop, cancel)
         return asyncio.run(_await(awaitable)) if self.allow_async or self.loop is not None else self.reject(rid, awaitable)
 
-    def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop) -> Any:
+    def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
         """Runs an async handler on the loop to its own end: a cancel notice fires its Cancellation, it never stops the handler. A loop that
         stops would never end it: the handler then runs here when the loop has not started it, and fails otherwise."""
         claim = threading.Lock()  # taken once: by the loop when it starts the handler, or here when the loop will not
-        placed = _placed(rid, awaitable, loop)
-        future = asyncio.run_coroutine_threadsafe(_claimed(rid, placed, claim, loop), loop)
+        placed = _placed(rid, awaitable, loop, cancel)
+        future = asyncio.run_coroutine_threadsafe(_claimed(rid, placed, claim, loop, cancel), loop)
         ended = _ends_on_loop(future, loop)
         unstarted = claim.acquire(blocking=False)
         if ended:
             return self.loop_ended(future, awaitable, unstarted)
         future.cancel()
-        return self.loop_stopped(rid, awaitable, unstarted)
+        return self.loop_stopped(rid, awaitable, unstarted, cancel)
 
     def loop_ended(self, future: concurrent.futures.Future[Any], awaitable: Any, unstarted: bool) -> Any:
         if unstarted:  # the loop cancelled it, or its request was over, before its first step
             _close_awaitable(awaitable)
         return future.result()
 
-    def loop_stopped(self, rid: int, awaitable: Any, unstarted: bool) -> Any:
+    def loop_stopped(self, rid: int, awaitable: Any, unstarted: bool, cancel: Cancellation) -> Any:
         if unstarted:
-            return asyncio.run(_await(_placed(rid, awaitable, None)))
+            return asyncio.run(_await(_placed(rid, awaitable, None, cancel)))
         error = require("event_loop", "stopped")
         raise error
 
@@ -724,18 +724,22 @@ def _running(loop: asyncio.AbstractEventLoop | None) -> asyncio.AbstractEventLoo
     return loop if loop is not None and loop.is_running() else None
 
 
-def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None) -> Any:
+def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, cancel: Cancellation) -> Any:
     """The awaitable, about to be served on the loop (None: on this worker). Rust is told, and answers whether the request still waits for it: one that
-    is over, or that Rust refuses because a blocking operation holds the loop, is not started."""
-    if native_library().ish_ffi_callback_on_loop(rid, _loop_token(loop)) == 0:
+    is over, or that Rust refuses because a blocking operation holds the loop, is not started. A future runs already: it is served to its end, so
+    that the request's `__ish_cancel` notice, still to come, finds its Cancellation, and Rust ignores the late answer. For one that is not started the request ends here,
+    before that notice: what its function registered is told now."""
+    over = native_library().ish_ffi_callback_on_loop(rid, _loop_token(loop)) != 0
+    if not over or asyncio.isfuture(awaitable):
         return awaitable
     _close_awaitable(awaitable)
+    off_notify(cancel.cancel)
     raise _Settled
 
 
-async def _claimed(rid: int, awaitable: Any, claim: threading.Lock, loop: asyncio.AbstractEventLoop) -> Any:
+async def _claimed(rid: int, awaitable: Any, claim: threading.Lock, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
     """The awaitable, run by the loop unless the worker that waits for it gave the loop up first or its request was refused meanwhile."""
-    return await _placed(rid, awaitable, loop) if claim.acquire(blocking=False) else None
+    return await _placed(rid, awaitable, loop, cancel) if claim.acquire(blocking=False) else None
 
 
 def _ends_on_loop(future: concurrent.futures.Future[Any], loop: asyncio.AbstractEventLoop) -> bool:

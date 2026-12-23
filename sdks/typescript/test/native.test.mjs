@@ -1123,6 +1123,47 @@ test("every cancelled run wakes a tool that waits without limit", { timeout: TES
   assert.equal(woke, runs);
 });
 
+test("a tool that already runs when Rust gives its request up is told of the cancel once", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A cancel drops the request of a read-only tool at once. Here Rust has done so before the event loop says that it serves the request,
+  // and the request's cancel notice comes only after that: the function runs already, so the notice must still find its Cancellation.
+  const native = core().native;
+  const { ish_ffi_callback_on_loop: onLoop } = native;
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  const answers = [];
+  native.ish_ffi_callback_on_loop = (id, loop) => {
+    for (const deadline = Date.now() + 10_000; onLoop(id, 0) === 0 && Date.now() < deadline; ) Atomics.wait(cell, 0, 0, 1);
+    answers.push(onLoop(id, loop) !== 0);
+    return onLoop(id, loop);
+  };
+  const cancellation = new ish.Cancellation();
+  let told = 0;
+  let wake;
+  const woke = new Promise((resolve) => (wake = resolve));
+  const wait = (_args, request) => {
+    request.onCancel(() => {
+      told += 1;
+      wake("woke");
+    });
+    cancellation.cancel();
+    return woke;
+  };
+  const hold = new ish.Tool("hold", "d", "text: string", wait, { read_only: true });
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  try {
+    const response = await new ish.Agent({ model_handler, tools: [hold] }).runAsync("x", { cancellation });
+    assert.equal(response.stop_reason, "cancelled");
+    assert.deepEqual(answers, [true], "the request was not over when the event loop took it: the test proves nothing");
+    let timer;
+    const late = new Promise((resolve) => (timer = setTimeout(resolve, 10_000, "never told")));
+    assert.equal(await Promise.race([woke, late]), "woke");
+    clearTimeout(timer);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(told, 1);
+  } finally {
+    native.ish_ffi_callback_on_loop = onLoop;
+  }
+});
+
 test("an asynchronously opened stream read to its end with blocking pulls keeps no failed handler's error", { timeout: TEST_TIMEOUT_MS }, async () => {
   let turns = 0;
   const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "fail", arguments: { text: "x" } }] } : { content: "done" });
