@@ -706,3 +706,33 @@ async fn a_cancelled_command_shows_nothing_after_its_end() {
         "{kinds:?}"
     );
 }
+
+/// So does the turn of a queued message, to its end: when it is built again and when it is spoken to.
+#[tokio::test]
+async fn a_queued_messages_turn_stays_its_senders() {
+    let model = Script::play(vec![looks("1"), looks("2")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    prompt(&session, "the host's").await;
+    let again = session.clone();
+    model
+        .replies
+        .lock()
+        .extend([(None, looks("3")), (None, looks("4"))]);
+    model.during(0, move || {
+        again.rebuild_turn();
+        add(&again, "from the host", Delivery::Steer);
+    });
+    let bob = Some(json!({"who": "bob"}));
+    let sent = NewMessage {
+        origin: bob.clone(),
+        ..message(text("b"))
+    };
+    session.send_message(sent).await.unwrap();
+    world.quiet(&session, 3).await;
+    let ran = prompts(&world.events(&session));
+    assert_eq!(ran, ["the host's", "b", "from the host"]);
+    let origins = world.factory.origins.lock();
+    // (Bob's first one is asked what to hide in his message.)
+    assert_eq!(*origins, [None, bob.clone(), bob.clone(), bob, None]);
+}
