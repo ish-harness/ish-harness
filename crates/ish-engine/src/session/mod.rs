@@ -1150,9 +1150,7 @@ impl SessionHost {
                 });
             }
         }
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         // Owned before it is read: what is read is what is written back, as nobody else changes a
         // session this host owns.
         let claim = Claimed {
@@ -1288,6 +1286,7 @@ impl SessionHost {
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {
+        self.known(id)?;
         self.inner
             .store
             .summary(id)
@@ -1310,9 +1309,7 @@ impl SessionHost {
         mut after: u64,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         loop {
             let page = self
                 .inner
@@ -1330,9 +1327,7 @@ impl SessionHost {
     /// The stored events of any session (live or not) `after` a sequence, read from the store a
     /// page at a time as they are taken (the log as it stands while it is read).
     pub fn stored_reader(&self, id: &str, after: u64) -> Result<StoredEvents, UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         Ok(StoredEvents {
             store: self.inner.store.clone(),
             id: id.to_string(),
@@ -1340,6 +1335,21 @@ impl SessionHost {
             buffer: Default::default(),
             finished: false,
         })
+    }
+
+    /// `session_not_found` unless this host's agent may use session `id`: agents can share a store,
+    /// and none of them lists another's sessions.
+    pub(crate) fn known(&self, id: &str) -> Result<(), UiError> {
+        let owner = self.factory().agent_info().0;
+        match self
+            .inner
+            .store
+            .exists_for(id, &owner)
+            .map_err(ui_store_error)?
+        {
+            true => Ok(()),
+            false => Err(UiError::session_not_found(id)),
+        }
     }
 
     /// A stored session's history view (superseded chunks dropped), built a page of the store at
@@ -1385,6 +1395,7 @@ impl SessionHost {
     }
 
     pub fn fork_session(&self, id: &str) -> Result<String, UiError> {
+        self.known(id)?;
         let new_id = uuid::Uuid::new_v4().to_string();
         if self.inner.store.fork(id, &new_id).map_err(ui_store_error)? {
             Ok(new_id)

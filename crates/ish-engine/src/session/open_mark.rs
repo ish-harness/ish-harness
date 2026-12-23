@@ -150,6 +150,33 @@ mod tests {
         (host, factory)
     }
 
+    /// Two agents over one store: neither can use the other's sessions by their ids. One that a
+    /// version stored which did not write down the agent is anyone's.
+    #[tokio::test]
+    async fn an_id_of_another_agents_session_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("sessions.db");
+        let (one, _) = host(Some(&db), "one");
+        let (two, _) = host(Some(&db), "two");
+        let session = one.start_session(Default::default()).await.unwrap();
+        let id = session.id().to_string();
+        session.close().await;
+        let unknown = |answer: Result<(), UiError>| {
+            assert_eq!(answer.unwrap_err().code, UiErrorCode::SessionNotFound);
+        };
+        unknown(two.info(&id).map(drop));
+        unknown(two.stored_events(&id, 0).map(drop));
+        unknown(two.stored_history(&id).map(drop));
+        unknown(two.fork_session(&id).map(drop));
+        unknown(two.load_session(&id, None).await.map(drop));
+        one.info(&id).unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let unnamed = "UPDATE ui_sessions SET state_json = json_remove(state_json, '$.agent_name')";
+        assert_eq!(conn.execute(unnamed, []).unwrap(), 1);
+        two.info(&id).unwrap();
+        one.info(&id).unwrap();
+    }
+
     async fn started(host: &SessionHost) -> String {
         let session = host.start_session(SessionOptions::default()).await.unwrap();
         session.id().to_string()

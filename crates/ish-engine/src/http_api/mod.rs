@@ -142,28 +142,30 @@ pub struct ClientLimits {
 }
 
 impl ClientLimits {
-    /// The limits of a server whose clients may not start processes, reach private addresses or
-    /// pick a working directory through session options (`serve_http` unless its host opts in).
-    pub fn untrusted_clients() -> Self {
+    /// The limits for clients that may do on this host what the server's own process may, but not
+    /// run commands outside the sandbox.
+    pub fn trusted_clients() -> Self {
         Self {
-            allow_stdio_mcp_servers: false,
-            allow_private_mcp_servers: false,
-            allow_cwd: false,
-            allow_trust: false,
+            allow_stdio_mcp_servers: true,
+            allow_private_mcp_servers: true,
+            allow_cwd: true,
+            allow_trust: true,
             ..Self::default()
         }
     }
 }
 
 impl Default for ClientLimits {
+    /// Clients may not start processes, reach private addresses or pick a working directory
+    /// through session options: a server names each thing it allows.
     fn default() -> Self {
         Self {
             max_sessions: DEFAULT_MAX_SESSIONS,
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
-            allow_stdio_mcp_servers: true,
-            allow_private_mcp_servers: true,
-            allow_cwd: true,
-            allow_trust: true,
+            allow_stdio_mcp_servers: false,
+            allow_private_mcp_servers: false,
+            allow_cwd: false,
+            allow_trust: false,
             allow_unconfined: false,
         }
     }
