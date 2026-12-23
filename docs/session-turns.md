@@ -68,10 +68,16 @@ several of them to choose, and free text. The turn waits; `question_requested` c
 settles it with `question_resolved`. `declined` lets the model go on without an answer, and so does the time limit
 (`answer_timeout_seconds`), if one is set.
 
-Over ACP the tool is offered while at least one connected client shows forms (`elicitation.form`). When the last such
-client leaves, its open question ends as cancelled and the turn goes on. A session whose ACP clients have all left
-offers no question any more, to an SDK app neither, until a client that shows forms loads it. A session nobody answers
-for is not offered the tool, and a subagent never is.
+Who is asked depends on whether an ACP client has followed the session since it was opened in this process:
+
+- **None has:** an `interactive` session asks the application that holds it.
+- **One has:** questions belong to the ACP clients from then on. The tool is offered while at least one connected client
+  shows forms (`elicitation.form`). When the last such client leaves, its open question ends as cancelled and the turn
+  goes on, and the model is offered no question tool, not even when an application that holds the session through an
+  SDK could answer. A client that shows forms and loads the session brings the tool back.
+
+The same holds for the approval of a plan. A session nobody answers for is not offered `ask_user`, and a subagent never
+is.
 
 ```python
 session.answer_question(request_id, selected=["o2"], text="and soon")
