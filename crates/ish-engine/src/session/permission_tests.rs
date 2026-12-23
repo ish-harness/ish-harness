@@ -1617,6 +1617,49 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
     );
 }
 
+/// What the program was started with counts before the files for the sandbox and the list of models too, and the
+/// option `sandbox` says what holds.
+#[tokio::test]
+async fn a_given_sandbox_and_a_given_list_of_models_count_before_the_files() {
+    let options = || {
+        let models = vec![json!("model-d"), json!("model-e")];
+        vec![
+            ConfigOption::model("m", "model-d", models),
+            crate::session::sandbox_option(SandboxMode::Workspace),
+        ]
+    };
+    let work = work_with(Vec::new(), options());
+    let file = json!({"sandbox": "off", "models": ["model-u"]});
+    work.write("data/settings.json", &file);
+    let given = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: options(),
+        helper: false,
+        given: &["sandbox", "models"],
+        rewrites: false,
+        agent: "ish",
+    });
+    let own = host(&work.root, given);
+    for (host, holds, models) in [
+        (&work.host, "off", json!(["model-d", "model-u"])),
+        (&own, "workspace", json!(["model-d", "model-e"])),
+    ] {
+        let start = SessionOptions {
+            cwd: Some(work.path("main")),
+            ..SessionOptions::default()
+        };
+        let session = host.start_session(start).await.unwrap();
+        let info = host.info(session.id()).unwrap();
+        assert_eq!(json!(info.sandbox.mode), holds);
+        let [model, sandbox] = &session.config()[..] else {
+            panic!("two options")
+        };
+        assert_eq!(sandbox.value, holds);
+        assert_eq!(json!(model.allowed_values), models);
+    }
+}
+
 #[tokio::test]
 async fn a_settings_file_that_cannot_be_read_is_said_and_not_passed_over() {
     let work = work();

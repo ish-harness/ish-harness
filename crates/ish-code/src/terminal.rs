@@ -9,8 +9,8 @@ use crate::config::RunSettings;
 use crate::trust;
 use ish_data_plane::events::{
     kind, ContentPart, CoreEvent, Mode, PermissionAsk, PermissionOption, PlanAnswer, PlanDecision,
-    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SessionOptions, SettingsChange,
-    TrustDecision, TrustState, UiError,
+    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SandboxMode, SessionOptions,
+    SettingsChange, TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::types::ChatMessage;
 use ish_engine::session::commands::{
@@ -23,6 +23,10 @@ use std::io::{BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+/// What sets the sandbox of a terminal session.
+const SANDBOX_SETTINGS: &str =
+    "`--sandbox`, `ISH_SANDBOX` or `sandbox` in a settings file (workspace_network or off)";
 
 /// What the agents of a terminal session's turns share.
 #[derive(Clone, Default)]
@@ -84,7 +88,6 @@ pub(crate) async fn interactive(
         output_dir: kept_outputs(options),
         ..Shared::default()
     };
-    acp::say_sandbox(options, &env);
     let store = acp::open_store(options)?;
     let host = acp::host(options, env, store, model, Some(shared.clone()))?;
     let watcher = spawn_interrupt_watcher(shared.interrupts.clone());
@@ -127,6 +130,7 @@ pub(crate) async fn run(
         screen,
         asked_trust: HashSet::new(),
     };
+    terminal.say_sandbox();
     let left = terminal.run().await;
     terminal.leave().await;
     left
@@ -176,6 +180,26 @@ impl TerminalSession<'_> {
     fn folder(&self) -> PathBuf {
         let folder = self.session.cwd().map(PathBuf::from);
         folder.unwrap_or_else(|| self.options.workspace.clone())
+    }
+
+    /// What confines the session's commands: what holds for the session, whatever chose it.
+    fn sandbox(&self) -> Option<SandboxMode> {
+        let info = self.host.info(self.session.id()).ok()?;
+        Some(info.sandbox.mode)
+    }
+
+    fn say_sandbox(&mut self) {
+        let line = match self.sandbox() {
+            None => return,
+            Some(SandboxMode::Off) => {
+                "sandbox: off: commands run with this user's rights and network".into()
+            }
+            Some(mode) => match acp::sandbox_line(mode, SANDBOX_SETTINGS) {
+                Some(line) => line,
+                None => return,
+            },
+        };
+        self.screen.note(&format!("ish code: {line}"));
     }
 
     async fn run(&mut self) -> Result<bool, String> {
@@ -281,8 +305,12 @@ impl TerminalSession<'_> {
                 let mode = self.session.mode();
                 let next = started(self.host, &self.folder(), mode.as_str()).await;
                 let next = next.map_err(|error| error.message)?;
+                let before = self.sandbox();
                 self.leave().await;
                 self.session = next;
+                if self.sandbox() != before {
+                    self.say_sandbox();
+                }
                 self.screen.say("Conversation history cleared.");
             }
             Terminal::Model if arguments.is_empty() => {

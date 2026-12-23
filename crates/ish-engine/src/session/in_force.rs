@@ -26,7 +26,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The options of a session that a settings file has a value for.
-const OF_SETTINGS: [&str; 5] = ["model", "effort", "planner", "subagents", "skills"];
+const OF_SETTINGS: [&str; 6] = [
+    "model",
+    "effort",
+    "planner",
+    "subagents",
+    "skills",
+    "sandbox",
+];
 
 pub(crate) struct InForce {
     /// `Err`: why no path of the session can be judged.
@@ -161,13 +168,17 @@ impl InForce {
                 Some(before) => before.read_again(&settings, folders, &trust, &secrets),
             };
             let read = read.map_err(UiError::invalid_request)?;
+            let defaults = defaults(factory, state);
+            // What the program was started with counts before the files too, after what the client chose.
+            let started_with = factory.given("sandbox").then_some(defaults.sandbox);
             let client = ClientValues {
                 mode: starts_in,
-                sandbox: super::sandbox::chosen(state).map(sandbox_of_mode),
+                sandbox: super::sandbox::chosen(state)
+                    .map(sandbox_of_mode)
+                    .or(started_with),
                 mcp_servers: state.mcp_servers.clone(),
                 ..ClientValues::default()
             };
-            let defaults = defaults(factory, state);
             let mut resolved = resolve(&client, &read, defaults, Confinement::Off);
             // Where commands are confined, what they can write is not started from where it lies. The sandbox cannot
             // except single files of a folder.
@@ -298,6 +309,9 @@ impl InForce {
                 "effort" => effective.effort.as_ref().map(|effort| json!(effort)),
                 "planner" => Some(json!(effective.planner)),
                 "subagents" => Some(json!(effective.subagents)),
+                "sandbox" => self
+                    .sandbox_mode(state.unconfined_allowed)
+                    .map(|mode| json!(mode)),
                 _ => Some(json!(effective.skills)),
             };
             let wanted = wanted.filter(|value| option.validate(value).is_ok());
@@ -310,8 +324,7 @@ impl InForce {
         changed
     }
 
-    /// The list of models of the settings files, as the values of the option `model`.
-    /// The sandbox the settings files want, where they could be read.
+    /// The sandbox that holds by the settings files and what counts before them, where the files could be read.
     pub(crate) fn sandbox_mode(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
         Some(match self.effective.as_ref()?.sandbox {
             Sandbox::Off if unconfined_allowed => SandboxMode::Off,
@@ -320,6 +333,7 @@ impl InForce {
         })
     }
 
+    /// The list of models of the settings files, as the values of the option `model`.
     pub fn offer_models(&self, options: &mut [ConfigOption]) {
         let models = self.effective.as_ref().and_then(|e| e.models.as_ref());
         let option = options.iter_mut().find(|option| option.key == "model");

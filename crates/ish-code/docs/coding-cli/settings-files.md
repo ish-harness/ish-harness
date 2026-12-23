@@ -6,7 +6,7 @@ slug: /coding-cli/settings-files
 
 # Settings Files, Rules, Trust and Hooks
 
-`ish code serve-acp` reads two kinds of settings files. A session of an SDK or of the HTTP API reads them when it is
+The interactive `ish code` and `ish code serve-acp` read two kinds of settings files. A session of an SDK or of the HTTP API reads them when it is
 started with `settings_files`.
 
 | File | Whose |
@@ -15,7 +15,10 @@ started with `settings_files`.
 | `.ish/settings.json` in the session's folder, and in each added folder | the project's |
 
 What a client chose for the session counts first, then what the program was started with (a flag or a variable), then
-the project's file, then yours. For rules the strictest wins, wherever it stands: `reject`, then `ask`, then `allow`.
+the project's file, then yours. That holds for the model, the list of models, the effort, the mode, the features and
+the sandbox: `--sandbox workspace` confines commands also where a file says `off`, and `--sandbox off` leaves them
+unconfined where a file says `workspace`. The interactive session says as it starts which sandbox is in force, whatever
+chose it. For rules the strictest wins, wherever it stands: `reject`, then `ask`, then `allow`.
 
 ```json
 {

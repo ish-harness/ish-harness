@@ -103,6 +103,12 @@ impl Folder {
         rows.map(|row| row.session_id).collect()
     }
 
+    /// The user's settings file.
+    fn settings(&self, settings: Value) {
+        std::fs::create_dir_all(self.0.join("config")).unwrap();
+        std::fs::write(self.0.join("config/settings.json"), settings.to_string()).unwrap();
+    }
+
     /// Runs a terminal session with these flags, over the folder's store.
     async fn terminal(
         &self,
@@ -380,6 +386,47 @@ async fn a_failed_turn_says_so_and_undo_takes_it_out_of_the_conversation() {
         seen.notes
     );
     assert!(seen.notes.contains("refused"), "{}", seen.notes);
+}
+
+// ----- flags and the settings file -----
+
+/// The sandbox the log of the one stored session says last.
+async fn sandbox_in_force(folder: &Folder) -> Value {
+    let [id] = &folder.stored().await[..] else {
+        panic!("one session")
+    };
+    let store = open_store(&folder.options(&[])).unwrap();
+    let events = store.events_after(id, 0, 1000).unwrap();
+    let mut said = events.into_iter().filter(|e| e.kind == kind::SANDBOX_STATE);
+    said.next_back().unwrap().payload["mode"].clone()
+}
+
+#[tokio::test]
+async fn a_given_sandbox_counts_before_the_settings_file_and_what_is_said_is_in_force() {
+    for (flag, file, holds) in [
+        (Some("workspace"), "off", "workspace"),
+        (Some("off"), "workspace", "off"),
+        (None, "off", "off"),
+        (None, "workspace_network", "workspace_network"),
+    ] {
+        let folder = Folder::new("sandbox");
+        folder.settings(json!({"sandbox": file}));
+        let flags: Vec<&str> = flag.iter().flat_map(|mode| ["--sandbox", mode]).collect();
+        let seen = folder.typed(&flags, Model::new(vec![]), "go\n").await;
+        assert_eq!(sandbox_in_force(&folder).await, holds, "{flag:?} {file}");
+        let confines = ish_caps::confine::status().files;
+        let said = match holds {
+            "off" => "ish code: sandbox: off: ".to_string(),
+            _ if !confines => "ish code: warning: sandbox: not_enforced: ".to_string(),
+            mode => format!("ish code: sandbox: {mode}: "),
+        };
+        let lines = seen.notes.lines().filter(|line| line.contains("sandbox: "));
+        let lines: Vec<&str> = lines.collect();
+        assert!(
+            lines.len() == 1 && lines[0].starts_with(&said),
+            "{flag:?} {file}: {lines:?}"
+        );
+    }
 }
 
 // ----- what a turn asks -----

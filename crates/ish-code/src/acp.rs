@@ -278,7 +278,14 @@ impl SessionFactory for CodingSessionFactory {
         let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
         match key {
             "mode" => self.options.mode_given,
-            "model" => self.options.flags.model.is_some() || set("ISH_MODEL"),
+            "sandbox" => self.options.flags.sandbox.is_some() || set("ISH_SANDBOX"),
+            "models" => !self.options.flags.models.is_empty() || set("ISH_MODELS"),
+            "model" => {
+                self.options.flags.model.is_some()
+                    || ["ISH_MODEL", "OPENAI_MODEL", "AZURE_AI_MODEL"]
+                        .into_iter()
+                        .any(set)
+            }
             "effort" => self.options.flags.effort.is_some() || set("ISH_EFFORT"),
             "planner" => self.options.planner,
             "subagents" => self.options.subagents,
@@ -468,19 +475,27 @@ pub(crate) fn host(
     }))
 }
 
-/// Says once, as the server starts, how the sessions' commands are confined, or that they run without the sandbox
-/// they were to have.
-pub(crate) fn say_sandbox(options: &Options, env: &EnvFn) {
+/// What a server says as it starts, before it has a session: how the commands of a session are confined for which
+/// nothing that counts more says otherwise.
+fn sandbox_at_start(options: &Options, env: &EnvFn) -> Option<String> {
     let root = std::path::Path::new("/");
-    if let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) {
-        let mode = crate::cli::sandbox_mode(options, &settings);
-        if let (_, Some(warning)) = ish_caps::confine::for_mode(mode, "") {
-            eprintln!("ish code: warning: {warning}");
-        }
-        if let Some(notice) = ish_caps::confine::notice(mode, crate::agent::SANDBOX_SETTING) {
-            eprintln!("ish code: {notice}");
-        }
-    }
+    let settings = RunSettings::resolve(&options.flags, &|name| env(name), root, false).ok()?;
+    let mode = crate::cli::sandbox_mode(options, &settings);
+    let others = match settings.sandbox {
+        Some(_) => "the client chooses",
+        None => "the client or a settings file chooses",
+    };
+    let setting = crate::agent::SANDBOX_SETTING;
+    sandbox_line(mode, &format!("{setting}, unless {others} another"))
+}
+
+/// How commands under `mode` are confined on this machine, or that they run without the sandbox they were to have;
+/// `setting` is what changes it. `None`: they are not to be confined.
+pub(crate) fn sandbox_line(mode: SandboxMode, setting: &str) -> Option<String> {
+    let (_, warning) = ish_caps::confine::for_mode(mode, "");
+    warning
+        .map(|warning| format!("warning: {warning}"))
+        .or_else(|| ish_caps::confine::notice(mode, setting))
 }
 
 pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
@@ -518,7 +533,9 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    say_sandbox(options, &env);
+    if let Some(line) = sandbox_at_start(options, &env) {
+        eprintln!("ish code: {line}");
+    }
     let host = host(options, Arc::clone(&env), store, model, None)?;
     serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
 }
@@ -1068,6 +1085,27 @@ mod tests {
         );
     }
 
+    /// A server has no session yet: what it says as it starts holds only while nothing that counts more differs.
+    #[test]
+    fn a_server_says_what_may_change_the_sandbox_it_starts_with() {
+        let said = |args: &[&str]| {
+            let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
+            sandbox_at_start(&parse_options_from(args).unwrap(), &env_of(&[]))
+        };
+        assert_eq!(said(&["--sandbox", "off"]), None);
+        if !ish_caps::confine::status().files {
+            let line = said(&[]).unwrap();
+            assert!(line.starts_with("warning: sandbox: not_enforced"), "{line}");
+            return;
+        }
+        let line = said(&[]).unwrap();
+        assert!(line.starts_with("sandbox: workspace:"), "{line}");
+        assert!(line.ends_with("unless the client or a settings file chooses another"));
+        let line = said(&["--sandbox", "workspace_network"]).unwrap();
+        assert!(line.starts_with("sandbox: workspace_network:"), "{line}");
+        assert!(line.ends_with("unless the client chooses another"));
+    }
+
     /// Planner, subagents and skills are options of the session; what a flag or a variable says counts before the
     /// settings files.
     #[test]
@@ -1115,16 +1153,24 @@ mod tests {
             added.contains(&"task") && added.contains(&"update_plan"),
             "{added:?}"
         );
-        for key in ["mode", "model", "effort", "planner"] {
+        let keys = ["mode", "model", "models", "effort", "sandbox", "planner"];
+        for key in keys {
             assert!(!plain.given(key), "{key}");
         }
         let given = factory(
             &["--mode", "ask", "--planner", "--model", "m"],
-            &[("ISH_EFFORT", "low")],
+            &[
+                ("ISH_EFFORT", "low"),
+                ("ISH_SANDBOX", "off"),
+                ("ISH_MODELS", "a,b"),
+            ],
         );
-        for key in ["mode", "model", "effort", "planner"] {
+        for key in keys {
             assert!(given.given(key), "{key}");
         }
+        let flags = factory(&["--sandbox", "off", "--models", "a"], &[]);
+        assert!(flags.given("sandbox") && flags.given("models"));
+        assert!(factory(&[], &[("OPENAI_MODEL", "m")]).given("model"));
         assert_eq!(values(&given), json!([true, false, false]));
         std::fs::remove_dir_all(&dir).unwrap();
     }

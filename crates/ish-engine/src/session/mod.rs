@@ -269,8 +269,8 @@ pub trait SessionFactory: Send + Sync {
     fn settings_file(&self) -> Option<PathBuf> {
         None
     }
-    /// Whether the program was started with a value of its own for `key` (`mode`, or the key of a config option), which
-    /// then counts before the settings files.
+    /// Whether the program was started with a value of its own for `key` (`mode`, `models`, or the key of a config
+    /// option), which then counts before the settings files.
     fn given(&self, _key: &str) -> bool {
         false
     }
@@ -3063,9 +3063,11 @@ impl Session {
     }
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
-        let options = self.factory().config_options(&self.context_of(state));
+        let factory = self.factory();
+        let options = factory.config_options(&self.context_of(state));
         let mut options = with_values(options, state);
-        if let Some(read) = self.settings_read() {
+        // (a list the program was started with counts before that of the files)
+        if let (Some(read), false) = (self.settings_read(), factory.given("models")) {
             read.offer_models(&mut options);
         }
         options
