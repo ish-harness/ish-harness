@@ -445,6 +445,20 @@ mod tests {
         let answer =
             call(|| unsafe { super::super::c_api::ish_ffi_envelope_normalize(std::ptr::null()) });
         assert_eq!(answer["code"], "envelope_malformed");
+        // A success answer comes back byte for byte: its spacing, member order and number spelling are kept.
+        let success =
+            CString::new(r#"{ "data": {"b": 1.50, "a": "\u00e9"},  "ok": true }"#).unwrap();
+        let relayed = unsafe { super::super::c_api::ish_ffi_envelope_normalize(success.as_ptr()) };
+        assert_eq!(
+            unsafe { std::ffi::CStr::from_ptr(relayed) },
+            success.as_c_str()
+        );
+        unsafe { super::super::c_api::ish_ffi_free(relayed) };
+        // Text that is not UTF-8 is not passed through: what comes back is UTF-8, each bad byte replaced.
+        let bad_utf8 = CString::new(&b"{\"ok\":true,\"data\":\"\xff\"}"[..]).unwrap();
+        let answer =
+            call(|| unsafe { super::super::c_api::ish_ffi_envelope_normalize(bad_utf8.as_ptr()) });
+        assert_eq!(answer, json!({"ok": true, "data": "\u{fffd}"}));
         let code = CString::new("budget_exceeded").unwrap();
         let details =
             CString::new(r#"{"reason":"r","total_tokens":1,"total_cost_usd":2}"#).unwrap();

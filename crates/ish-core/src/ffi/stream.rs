@@ -1233,6 +1233,12 @@ mod tests {
         let named = streams_in(&broken);
         assert_eq!(named.len(), 1);
         assert!(Arc::ptr_eq(&named[0], &lookup(&mine).unwrap()));
+        // The member's name may be written with an escaped letter: the text does not hold "stream_handle".
+        let escaped = format!(r#"{{"\u0073tream_handle": "{mine}"}}"#);
+        assert!(!escaped.contains("stream_handle"));
+        let named = streams_in(&escaped);
+        assert_eq!(named.len(), 1);
+        assert!(Arc::ptr_eq(&named[0], &lookup(&mine).unwrap()));
         // Recording a run's outcome reaches its own stream only.
         NamedStreams::in_payload(&request).record_outcome(&Err("model failed".into()));
         assert!(lookup(&other).unwrap().state.lock().outcome.is_none());

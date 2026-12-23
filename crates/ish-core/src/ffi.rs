@@ -5655,6 +5655,7 @@ fn response_trace_file() -> Option<&'static std::path::PathBuf> {
 }
 
 /// [`trace_abi_response`] for the data of a call that answers outside `ish_invoke_json` (one with host handlers, a run).
+/// Only success data is traced here: the failure answers of those calls are not, so the response audit does not see them.
 fn trace_abi_data(op: &str, data: &Value) {
     if std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").is_some() {
         trace_abi_response(op, &success_envelope(data.clone()).to_string());
