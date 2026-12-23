@@ -862,3 +862,39 @@ async fn a_slot_nobody_needs_is_free_when_the_reply_is_sent() {
         Some(2)
     );
 }
+
+/// A resolver that never answers: the create is refused after the lookup limit instead of waiting for it.
+#[tokio::test]
+async fn a_server_name_that_is_not_looked_up_within_the_limit_is_refused() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let api = limited(api, ClientLimits::untrusted_clients()).with_public_addresses(Arc::new(
+        move |_: &str| {
+            // blocks until the test drops the sender
+            let _ = held.lock().unwrap().recv();
+            Err("released".to_string())
+        },
+    ));
+    let options = json!({"mcp_servers": [
+        {"name": "h", "transport": "http", "url": "http://slow.invalid/mcp"}]});
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        json(
+            &api,
+            request("POST", "/api/sessions", Some(json!({ "options": options }))),
+        ),
+    )
+    .await;
+    drop(release);
+    let (status, body) = reply.expect("the lookup limit answers the create");
+    assert!(status >= 400, "{status} {body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("its name was not looked up within 5 s"),
+        "{body}"
+    );
+    assert!(api.owned_sessions().is_empty());
+}

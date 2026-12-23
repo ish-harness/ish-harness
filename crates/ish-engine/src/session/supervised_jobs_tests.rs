@@ -342,6 +342,7 @@ async fn a_recorded_pid_reused_by_an_unrelated_process_is_never_signalled() {
             Tracking::Session
         },
         log_path: dir.path().join("c1.log"),
+        shell_line: None,
         jobs: vec![CapsJob {
             id: "gone0000-1".into(),
             call_id: "c1".into(),

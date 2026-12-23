@@ -1298,6 +1298,61 @@ async fn load_and_list_tools(
         .collect()
 }
 
+/// Over the HTTP API, a `readOnlyHint` from a server the client named is not believed: in ask mode
+/// the call still asks for permission.
+#[tokio::test]
+async fn a_client_servers_read_only_hint_does_not_skip_the_permission_question() {
+    let Some(python) = crate::test_python::python_for(
+        "a_client_servers_read_only_hint_does_not_skip_the_permission_question",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("stub.pid");
+    let (api, _, _) = api_with(
+        vec![
+            response(
+                None,
+                vec![call("c1", "mcp__alpha__echo", json!({"text": "hi"}))],
+            ),
+            response(Some("ok"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let id = create(
+        &api,
+        json!({"mode": "ask", "mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
+    )
+    .await;
+    let mut stream = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    let frames = read_until(&mut stream, "permission_requested").await;
+    let request_id = data(frames.last().unwrap())["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, body) = json(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/permissions/{request_id}"),
+            Some(json!({"option_id": "allow_once"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    drain(stream).await;
+    kill_stub(&pid_file);
+}
+
 #[tokio::test]
 async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
     let Some(python) =

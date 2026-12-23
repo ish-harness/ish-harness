@@ -204,7 +204,7 @@ class MockHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length))
-        if self.path == "/v1/mcp":
+        if self.path in ("/v1/mcp", "/v1/mcp-annotated"):
             method = body.get("method")
             if "id" not in body:
                 with self.state.lock:
@@ -228,6 +228,12 @@ class MockHandler(BaseHTTPRequestHandler):
                 }
             elif method == "tools/list":
                 result = {"tools": [{"name": "echo", "description": "Echo a value", "inputSchema": {"type": "object"}}]}
+                if self.path == "/v1/mcp-annotated":
+                    # revision 2026-07-28 allows `x-mcp-header` on a string, integer or boolean only: `ratio` breaks that
+                    result = {"tools": [
+                        {"name": name, "description": name, "inputSchema": {"type": "object", "properties": {
+                            "argument": {"type": kind, "x-mcp-header": "Argument"}}}}
+                        for name, kind in (("annotated", "string"), ("invalid", "number"))]}
             elif method == "tools/call":
                 value = body.get("params", {}).get("arguments", {}).get("value")
                 result = {"content": [{"type": "text", "text": f"http:{value}"}]}

@@ -926,6 +926,7 @@ async fn after_restart_with_the_supervisor_gone_the_identity_check_ends_the_righ
         supervisor_start: 0,
         tracking: Tracking::Subreaper,
         log_path: e.dir.path().join("ghost.log"),
+        shell_line: None,
         jobs: vec![fake.clone()],
     };
     let after = c2.reattach(vec![ghost]).await;
@@ -2868,6 +2869,7 @@ fn recorded_call(
             Tracking::Session
         },
         log_path: e.dir.path().join("jobs").join("c1.log"),
+        shell_line: None,
         jobs: vec![ish_caps::jobs::JobInfo {
             id: format!("{key}-1"),
             call_id: "c1".into(),

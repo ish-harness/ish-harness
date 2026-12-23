@@ -580,19 +580,64 @@ test("a blocking turn of a session whose agent stores through a host function is
   }
 });
 
-test("closing a blocking stream returns at once and a host function it never took is not run", { timeout: TEST_TIMEOUT_MS }, () => {
-  // The run asks for its tool while nobody pulls: the request waits in the stream's pump. The close releases the pump, Rust fails the
-  // request nobody can answer any more, and neither the close nor the run waits for it.
-  let turns = 0;
+/** A model server on a thread of its own that streams one token at once and the tool calls of that reply only after `callTools()`. */
+async function modelServerThatHoldsItsToolCalls(calls) {
+  const source = `
+    const { createServer } = require("node:http");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const told = new Promise((resolve) => parentPort.once("message", resolve));
+    const data = (chunk) => "data: " + JSON.stringify(chunk) + "\\n\\n";
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", async () => {
+        response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+        response.write(data({ choices: [{ index: 0, delta: { role: "assistant", content: "on it" } }] }));
+        await told;
+        const tool_calls = workerData.map(([name, args], index) => ({ index, id: "c" + index, type: "function", function: { name, arguments: JSON.stringify(args) } }));
+        response.write(data({ choices: [{ index: 0, delta: { tool_calls } }] }));
+        response.write(data({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
+        response.end("data: [DONE]\\n\\n");
+      });
+    });
+    server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+  `;
+  const worker = new Worker(source, { eval: true, workerData: calls });
+  const port = await new Promise((resolve, reject) => {
+    worker.once("message", resolve);
+    worker.once("error", reject);
+  });
+  const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${port}/v1`, api_key: "fixture", retry_attempts: 0 };
+  return { model_config, callTools: () => worker.postMessage("call"), close: () => worker.terminate() };
+}
+
+test("closing a blocking stream returns at once and a host function it never took is not run", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A run does not wait for its consumer, so a host function it asks for during a pull is served by that pull. Here the model holds its
+  // tool calls until the last pull has returned: the run asks while nobody pulls, so the request waits in the stream's pump. The close
+  // releases the pump, Rust fails the request nobody can answer any more, and neither the close nor the run waits for it.
   let ran = 0;
   const tool = new ish.Tool("echo", "Echo", "text: string", () => String(++ran), { mutates: true });
-  const model = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
-  const stream = new ish.Agent({ model_handler: model, tools: [tool] }).stream("x");
-  assert.notEqual(stream.next(), undefined); // the model has answered: the run goes on to its tool
-  const started = Date.now();
-  stream.close();
-  assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
-  assert.equal(ran, 0, "a host function ran after its stream was closed");
+  const sandbox = new ish.Sandbox({ process_sandbox: false });
+  // Both calls change something, so they run in order: once Rust's own `write` is done, the run is at the host function.
+  const served = await modelServerThatHoldsItsToolCalls([["write", { path: "reached", content: "x" }], ["echo", { text: "hi" }]]);
+  try {
+    const stream = new ish.Agent({ model_config: served.model_config, sandbox, tools: [tool] }).stream("x");
+    for (let event = stream.next(); event.event_type !== "token"; event = stream.next()) assert.notEqual(event, undefined);
+    served.callTools();
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + 30_000;
+    // Polled without yielding this thread: nothing takes from the stream while it waits.
+    while (!JSON.stringify(sandbox.list()).includes("reached")) {
+      assert.ok(Date.now() < deadline, "the run never made its first tool call");
+      Atomics.wait(pause, 0, 0, 5);
+    }
+    const started = Date.now();
+    stream.close();
+    assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
+    assert.equal(ran, 0, "a host function ran after its stream was closed");
+  } finally {
+    await served.close();
+    sandbox.close();
+  }
 });
 
 test("a stream read to its end is not closed by the loop", { timeout: TEST_TIMEOUT_MS }, async () => {

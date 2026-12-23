@@ -161,7 +161,7 @@ pub fn host_tool_approval() -> Value {
 /// or stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup).
 pub fn host_failure_codes() -> Value {
     // (result key, failing callback, code the host reports, failure message)
-    let scenarios: [(&str, &str, Option<&str>, &str); 7] = [
+    let scenarios: [(&str, &str, Option<&str>, &str); 8] = [
         ("ambiguity", "tool", Some("ambiguity"), "host refused"),
         (
             "source_register_policy_error",
@@ -183,6 +183,12 @@ pub fn host_failure_codes() -> Value {
             "lifecycle",
             None,
             "Status lookup required but not provided",
+        ),
+        (
+            "policy_callback",
+            "policy",
+            Some("ambiguity"),
+            "host refused",
         ),
     ];
     let mut results = serde_json::Map::new();
@@ -217,6 +223,12 @@ pub fn host_failure_codes() -> Value {
                     }
                     "stream" => {
                         handlers.stream = Some(StreamHandler::blocking(move |_, _| Err(failure())))
+                    }
+                    // the policy is asked about the tool call's literal argument before the tool runs
+                    "policy" => {
+                        request["sanitize_literal_arguments"] = json!(true);
+                        handlers.policy_decision =
+                            Some(host::policy_handler(move |_| Err(failure())))
                     }
                     _ => {}
                 }

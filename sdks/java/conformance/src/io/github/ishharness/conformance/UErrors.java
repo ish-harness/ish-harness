@@ -125,7 +125,7 @@ public final class UErrors {
     return probeHandlers(probe, request, "", null);
   }
 
-  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`. */
+  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`; "policy" adds a failing policy, asked about the tool call's literal argument. */
   static AgentHandlers probeHandlers(Probe probe, ObjectNode request, String via, java.util.function.Supplier<RuntimeException> failing) {
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode(probe.tool.apply(arguments, cancel)));
     ModelHandler model = "model".equals(via) ? Host.modelHandler(ignored -> {
@@ -140,7 +140,13 @@ public final class UErrors {
     StreamHandler stream = "stream".equals(via) ? StreamHandler.blocking((event, cancel) -> {
       throw failing.get();
     }) : null;
-    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
+    PolicyDecisionHandler policy = "policy".equals(via) ? Host.policyHandler(ignored -> {
+      throw failing.get();
+    }) : null;
+    if (policy != null) {
+      request.put("sanitize_literal_arguments", true);
+    }
+    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, policy), new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
   /** Run `request` with the probe's model and tool; the SDK error of a failed run is raised. */
@@ -427,6 +433,7 @@ public final class UErrors {
       {"stream_handler_failed", "stream", "", "host refused"},
       {"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
       {"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+      {"policy_callback", "policy", "ambiguity", "host refused"},
     };
     ObjectNode results = obj();
     for (String[] scenario : scenarios) {

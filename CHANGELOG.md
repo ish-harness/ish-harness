@@ -12,6 +12,8 @@ Handles are built when they are constructed, with one construction rule per lang
 - `compaction` and `compaction_ceiling` replace seven context-management options. `temperature` has no default. `model.supports_temperature` is removed.
 - A cancelled agent run returns a result with `stop_reason` `cancelled` instead of raising `stream_cancelled`.
 - `AcpServer` and the `acp.*` operations are removed.
+- `ish-server` no longer has `POST /api/chat/stream`. Use the session API under `/api/sessions`. `POST /api/chat` stays; it keeps no history between calls.
+- ish-studio's chat does not work with `ish-server` 0.2.1 until Studio is updated, because `/api/chat/stream` was removed; use Studio with 0.2.0.
 - `McpClient.call_tool` returns a record (`text`, `parts`) instead of a string.
 - Go stream loops are `for event, err := range stream.Events()`; a pull error is yielded once and closes the stream.
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
@@ -65,7 +67,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The bundled Linux libraries use rustls with the system's root certificates instead of OpenSSL.
 - The macOS wheel is tagged for what its library needs: macOS 11.0 or later on Apple silicon. Earlier wheels claimed macOS 10.13 and Intel.
 - The published `ish-harness` crate contains its unit tests.
-- Each GitHub release carries a static `ish` binary for Linux x86_64 and aarch64; `scripts/install_ish.sh` downloads it, checks its sha256 and installs it.
+- Each GitHub release carries the `ish` binary for Linux (static, x86_64 and aarch64), macOS 11 or newer (Apple silicon and Intel) and Windows (x86_64 and ARM64); `scripts/install_ish.sh` installs it on Linux and macOS after checking its sha256. The macOS and Windows binaries are not signed unless the release notes say so, and the file listing marks the unsigned ones.
 
 ### Release and CI
 

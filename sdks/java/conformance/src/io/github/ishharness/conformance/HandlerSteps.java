@@ -46,6 +46,12 @@ final class HandlerSteps {
     if (step.get("lazy_close") != null) {
       return lazyClose();
     }
+    if (step.get("failing_model_stream") != null) {
+      return failingModelStream();
+    }
+    if (step.get("close_warnings") != null) {
+      return closeWarnings();
+    }
     if (step.get("storage_directory") != null) {
       return storageDirectory();
     }
@@ -74,6 +80,41 @@ final class HandlerSteps {
       second = false;
     }
     return obj().put("first_close_ok", first).put("use_code", code).put("second_close_ok", second);
+  }
+
+  /** `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure. */
+  private static JsonNode failingModelStream() {
+    ObjectNode out = obj();
+    out.putNull("loop_code");
+    out.putNull("result_code");
+    Agent agent = new Agent().withModelHandler((request, chunks) -> {
+      throw new IllegalStateException("the model is down");
+    });
+    try (AgentStream stream = agent.stream("go")) {
+      try {
+        for (StreamEvent event : stream) {
+          event.getEventType();
+        }
+      } catch (IshError error) {
+        out.put("loop_code", error.getCode());
+      }
+      try {
+        stream.result();
+      } catch (IshError error) {
+        out.put("result_code", error.getCode());
+      }
+    }
+    return out;
+  }
+
+  /** `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close. */
+  private static JsonNode closeWarnings() {
+    Sandbox sandbox = new Sandbox(new SandboxOptions().withRootDir(System.getenv("ISH_CONFORMANCE_STORAGE_DIR")));
+    boolean before = sandbox.closeWarnings() == null;
+    sandbox.close();
+    boolean after = sandbox.closeWarnings() == null;
+    sandbox.close();
+    return obj().put("before", before).put("after", after).put("closed_twice", sandbox.closeWarnings() == null);
   }
 
   /** `storage_directory`: a Context built over a storage directory answers it from storageDirectory() right after construction, and one built without answers none. */

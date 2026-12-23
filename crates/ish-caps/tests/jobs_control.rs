@@ -220,7 +220,7 @@ async fn jobs_of_a_supervisor_that_cannot_be_reached_follow_their_identities() {
         .run_call(req(
             &e,
             "c1",
-            "sleep 300 > /dev/null 2>&1 &\nsleep 2 > /dev/null 2>&1 &",
+            "mkfifo gate\nsleep 300 > /dev/null 2>&1 &\ncat gate > /dev/null 2>&1 &",
         ))
         .await
         .unwrap();
@@ -230,19 +230,25 @@ async fn jobs_of_a_supervisor_that_cannot_be_reached_follow_their_identities() {
         cleanup.procs.extend(j.procs.iter().copied());
     }
     assert_eq!(out.jobs.len(), 2, "{:?}", out.jobs);
-    let long = out
-        .jobs
-        .iter()
-        .find(|j| j.command.contains("300"))
-        .unwrap()
-        .clone();
-    let short = out
-        .jobs
-        .iter()
-        .find(|j| j.command.contains("sleep 2"))
-        .unwrap()
-        .clone();
+    // A job first listed before its process exec'd shows the call's command, which names both jobs; each
+    // shows its own command line once it has exec'd.
+    let shows = |command: &str| c.jobs_now().into_iter().find(|j| j.command == command);
+    wait_until(
+        "each job shows its own command",
+        Duration::from_secs(10),
+        || shows("sleep 300").is_some() && shows("cat gate").is_some(),
+    )
+    .await;
+    let long = shows("sleep 300").unwrap();
+    let short = shows("cat gate").unwrap();
     std::fs::remove_file(&saved[0].endpoint).unwrap();
+    // The short job runs until its pipe has had a writer: it exits now, when the supervisor cannot be asked.
+    drop(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(e.dir.path().join("gate"))
+            .unwrap(),
+    );
     wait_until(
         "the short job is seen to exit",
         Duration::from_secs(10),
@@ -265,6 +271,70 @@ async fn jobs_of_a_supervisor_that_cannot_be_reached_follow_their_identities() {
     for (pid, start) in &long.procs {
         assert!(!procid::may_be_alive(*pid, *start), "{pid} was ended");
     }
+}
+
+/// A job listed before its process exec'd shows the call's command. When its supervisor can no longer be
+/// reached, the recorded identities still give its own command once it execs: in the controller that launched it,
+/// and in one that takes the call over from the persisted record. A record without the shell's command line (an
+/// older one) is still taken over, and its job keeps the command it was recorded with.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_execs_after_its_supervisor_cannot_be_reached_shows_its_own_command() {
+    if !have_shell() {
+        return;
+    }
+    let e = env();
+    let c = JobController::new(e.cfg.clone());
+    let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = events.clone();
+    c.set_event_sink(move |ev| log.lock().unwrap().push(ev));
+    let mut cleanup = Cleanup::default();
+    // The job's process is a subshell that waits for the gate before it execs: until then it shows the shell's line.
+    let call = "mkfifo gate\n(read line < gate; exec sleep 300) > /dev/null 2>&1 &";
+    let out = c.run_call(req(&e, "c1", call)).await.unwrap();
+    let saved = c.persisted();
+    cleanup.supervisor = Some((saved[0].supervisor_pid, saved[0].supervisor_start));
+    for j in &out.jobs {
+        cleanup.procs.extend(j.procs.iter().copied());
+    }
+    assert_eq!(out.jobs.len(), 1, "{:?}", out.jobs);
+    assert_eq!(out.jobs[0].command, call);
+    std::fs::remove_file(&saved[0].endpoint).unwrap();
+
+    let record = serde_json::to_value(&saved[0]).unwrap();
+    let mut older = record.clone();
+    older.as_object_mut().unwrap().remove("shell_line");
+    let taken_over = JobController::new(e.cfg.clone());
+    let from_older = JobController::new(e.cfg.clone());
+    for (controller, record) in [(&taken_over, record), (&from_older, older)] {
+        let listed = controller
+            .reattach(vec![
+                serde_json::from_value::<PersistedCall>(record).unwrap()
+            ])
+            .await;
+        assert_eq!(listed[0].state, JobState::Orphaned, "{listed:?}");
+        assert_eq!(listed[0].command, call);
+    }
+
+    std::fs::write(e.dir.path().join("gate"), "go\n").unwrap();
+    let command = |c: &JobController| c.jobs_now()[0].command.clone();
+    wait_until(
+        "the job shows its own command",
+        Duration::from_secs(10),
+        || command(&c) == "sleep 300" && command(&taken_over) == "sleep 300",
+    )
+    .await;
+    assert_eq!(c.jobs_now()[0].state, JobState::Running);
+    assert!(events.lock().unwrap().iter().any(|ev| matches!(
+        ev,
+        ish_caps::jobs::JobEvent::Updated(job) if job.command == "sleep 300"
+    )));
+    // Once no job shows the call's command, the record no longer repeats the shell's line.
+    let settled = serde_json::to_value(&c.persisted()[0]).unwrap();
+    assert!(settled.get("shell_line").is_none(), "{settled}");
+    // The older record's controller cannot tell the shell's line from a command: it leaves the command alone.
+    from_older.refresh().await;
+    assert_eq!(command(&from_older), call);
 }
 
 /// Windows: a process of a job that cannot be opened (access denied) is not taken for gone: after a restart it
@@ -425,6 +495,7 @@ async fn a_process_that_cannot_be_opened_is_never_taken_for_gone() {
             tracking: Tracking::JobObject,
             log_path: dir.path().join("c1.log"),
             jobs: vec![job.clone()],
+            shell_line: None,
         }])
         .await;
     assert_eq!(listed[0].state, JobState::Orphaned, "{listed:?}");

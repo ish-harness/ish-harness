@@ -338,6 +338,7 @@ def host_failure_codes() -> dict:
         ("stream_handler_failed", "stream", "", "host refused"),
         ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
         ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+        ("policy_callback", "policy", "ambiguity", "host refused"),
     ]
     results = {}
     for name, via, code, message in scenarios:
@@ -353,6 +354,9 @@ def host_failure_codes() -> dict:
             handlers.lifecycle = host.lifecycle_handler(fail)
         elif via == "stream":
             handlers.stream = StreamHandler.blocking(fail)
+        elif via == "policy":  # the policy is asked about the tool call's literal argument before the tool runs
+            request["sanitize_literal_arguments"] = True
+            handlers.policy_decision = host.policy_handler(fail)
         envelope = host.envelope(lambda: host.run_agent(request, handlers))
         results[name] = {"code": envelope.get("code"), "error_type": error_type(_envelope_code(envelope))}
 

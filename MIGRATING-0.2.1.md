@@ -258,6 +258,9 @@ The summary lists every change. Section 2 shows the construction call of each la
   `store_not_private`.
   `Persistence`, `Mailbox` and `ControlPlaneServer` return it from `warnings()`, and the responses of `persistence.create`, `persistence.open_connector`, `persistence.resolve`,
   `events.mailbox.create`, `control_plane.start`, `async_jobs.create` and `async_jobs.open_fleet` carry it as `warnings`.
+- **`ish-server`: `POST /api/chat/stream` is removed** (404). Create a session with `POST /api/sessions`, send the prompt with
+  `POST /api/sessions/{id}/prompt` and read `GET /api/sessions/{id}/events`, a Server-Sent Events stream that resumes with `Last-Event-ID`.
+  `POST /api/chat` stays and keeps no history between calls. ish-studio's chat calls the removed route, so it does not work with `ish-server` 0.2.1 until Studio is updated; use Studio with 0.2.0.
 - **`ish-server`: keys issued in the `default` tenant stop working.** 0.2.0 let `POST /api/auth/keys` issue a key in `default`, the administrator's own tenant. Auditors can now read
   audit entries and traces, so such a key would gain the administrator's data. 0.2.1 does not load these keys: the start returns the warning `api_keys_disabled` with their number, and
   `GET /api/auth/keys` lists them with `"active": false`. To replace one, delete it and call `POST /api/auth/keys` with a named `tenant`; `default` is refused (400).
@@ -495,6 +498,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | `Sandbox(**options: Unpack[types._SandboxCreateRequestOptions])` | unchanged signature; the constructor runs the creator and raises at construction |
 | `Sandbox.assess_profile(profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse` | `Sandbox.assess_profile(profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse` | unchanged |
 | `Sandbox.close() -> None` | `Sandbox.close() -> None` | unchanged |
+| — | `Sandbox.close_warnings() -> list[types.Warning] \| None` | new: what closing the sandbox could not clean up (the `warnings` of `HandleCloseResponse`, such as a process it left running); None before the close and when there is none |
 | `Sandbox.delete(path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str` | `Sandbox.delete(path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str` | unchanged |
 | `Sandbox.edit_file(path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str` | `Sandbox.edit_file(path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str` | unchanged |
 | `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | `Sandbox.execute(command: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str` | unchanged |

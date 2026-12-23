@@ -9858,6 +9858,18 @@
               "arguments": {
                 "env": "prod"
               }
+            },
+            "spent": {
+              "turns": 2,
+              "tool_calls": 3,
+              "prompt_tokens": 40,
+              "completion_tokens": 7,
+              "reasoning_tokens": 1,
+              "cost_usd": 0.25,
+              "cost_estimate_complete": true,
+              "duration_ms": 5.0,
+              "max_turns": 6,
+              "max_total_tokens": 50
             }
           }
         },
@@ -9868,7 +9880,9 @@
             "handle": "$ref:store.handle",
             "snapshot_id": "$ref:reapproval.snapshot_id"
           },
-          "record": false
+          "fields": [
+            "payload.spent_json"
+          ]
         },
         {
           "key": "reapproval_resume_plan",
@@ -10032,7 +10046,19 @@
             "snapshot_id": "snap-next",
             "status": "resumed",
             "step_index": 1,
-            "trace_id": "trace-next"
+            "trace_id": "trace-next",
+            "spent": {
+              "turns": 2,
+              "tool_calls": 3,
+              "prompt_tokens": 40,
+              "completion_tokens": 7,
+              "reasoning_tokens": 1,
+              "cost_usd": 0.25,
+              "cost_estimate_complete": true,
+              "duration_ms": 5.0,
+              "max_turns": 6,
+              "max_total_tokens": 50
+            }
           },
           "spans_by_trace": {
             "traces": [
@@ -10060,6 +10086,9 @@
                 "trace_id": "trace-a"
               }
             ]
+          },
+          "reapproval_snapshot": {
+            "payload.spent_json": "{\"turns\":2,\"tool_calls\":3,\"prompt_tokens\":40,\"completion_tokens\":7,\"reasoning_tokens\":1,\"cost_usd\":0.25,\"cost_estimate_complete\":true,\"duration_ms\":5.0,\"max_turns\":6,\"max_total_tokens\":50}"
           }
         }
       }
@@ -10893,7 +10922,9 @@
             "tools.0.base_payload.params",
             "tools.0.arguments_field",
             "tools.0.result_text_field",
-            "tools.0.result_parts_field"
+            "tools.0.result_parts_field",
+            "tools.1.name",
+            "tools.1.read_only"
           ]
         },
         {
@@ -10975,7 +11006,9 @@
                 "value"
               ],
               "type": "object"
-            }
+            },
+            "tools.1.name": "read_mcp_output",
+            "tools.1.read_only": true
           },
           "request": {
             "operation": "mcp.transport.call",
@@ -12317,7 +12350,11 @@
           "bare_line_feed_head": "GET /health HTTP/1.1\nHost: 127.0.0.1\nAuthorization: Bearer secret\nConnection: close\n\n",
           "bare_line_feed_chunk": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nf\n{\"prompt\":\"hi\"}\n0\n\n"
         },
-        "disconnect": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"slow\"}"
+        "disconnect": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"slow\"}",
+        "refused_options": {
+          "port": 0,
+          "keepalive_seconds": 86401
+        }
       },
       "expected": {
         "request_temperature": null,
@@ -12351,7 +12388,11 @@
           "started_host": "127.0.0.1",
           "started_listening": true,
           "stopped": true,
-          "stopped_again": true
+          "stopped_again": true,
+          "refused": {
+            "code": "invalid_argument",
+            "error": "options.keepalive_seconds must be a number above 0 and at most 86400 (0 or omitted selects 15)"
+          }
         }
       }
     },
@@ -12480,7 +12521,7 @@
       "id": "http_server_reads_every_request_head_by_one_rule",
       "kind": "http_server_socket",
       "level": "sdk",
-      "description": "How the Rust HTTP server reads a request, the same whichever SDK opened it: an HTTP/1.0 client gets its stream without a transfer coding, ended by the close; a head over 64 KiB is answered 431; an empty line before a pipelined request is skipped and the request served; a lowercase method and a tab in the target are answered 400; a wrong token is answered 401 before a bad Content-Length is looked at. `{a*65536}` in a request stands for that many a's. The refused server asks for a request timeout over 86400 seconds.",
+      "description": "How the Rust HTTP server reads a request, the same whichever SDK opened it: an HTTP/1.0 client gets its stream without a transfer coding, ended by the close; a head over 64 KiB is answered 431; an empty line before a pipelined request is skipped and the request served; a lowercase method and a tab in the target are answered 400; a wrong token is answered 401 before a bad Content-Length is looked at. `{a*65536}` in a request stands for that many a's. The refused server asks for a request timeout over 86400 seconds. A refused HEAD keeps the status and Content-Length and has no body; HEAD /stream is 404; two NDJSON requests are served on one connection; a body that never completes is cut off at the request deadline.",
       "sdks": [
         "python",
         "typescript",
@@ -12504,7 +12545,11 @@
           "empty_line_before_a_pipelined_request": "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "lowercase_method": "get /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "tab_in_the_target": "GET /hea\tlth HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
-          "wrong_token_and_bad_content_length": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer other\r\nContent-Length: x\r\nConnection: close\r\n\r\n"
+          "wrong_token_and_bad_content_length": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer other\r\nContent-Length: x\r\nConnection: close\r\n\r\n",
+          "head_on_a_refused_request": "HEAD /run HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+          "head_on_a_stream_route": "HEAD /stream?prompt=p HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "two_ndjson_requests_on_one_connection": "GET /stream?prompt=p&format=ndjson HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\nGET /stream?prompt=p&format=ndjson HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "body_that_never_completes": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"pro"
         },
         "disconnect": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"slow\"}",
         "refused_options": {
@@ -12529,7 +12574,11 @@
             "empty_line_before_a_pipelined_request": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: keep-alive\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}",
             "lowercase_method": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 52\r\n\r\n{\"error\":\"Malformed HTTP request: malformed method\"}",
             "tab_in_the_target": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 91\r\n\r\n{\"error\":\"Malformed HTTP request: a control character or a fragment in the request target\"}",
-            "wrong_token_and_bad_content_length": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n{\"error\":\"Unauthorized\"}"
+            "wrong_token_and_bad_content_length": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n{\"error\":\"Unauthorized\"}",
+            "head_on_a_refused_request": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n",
+            "head_on_a_stream_route": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 36\r\n\r\n",
+            "two_ndjson_requests_on_one_connection": "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n{\"n\":1}\n\r\n2c\r\n{\"event\":\"error\",\"error\":\"producer failed\"}\n\r\n0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-cache\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n{\"n\":1}\n\r\n2c\r\n{\"event\":\"error\",\"error\":\"producer failed\"}\n\r\n0\r\n\r\n",
+            "body_that_never_completes": "HTTP/1.1 408 Request Timeout\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 29\r\n\r\n{\"error\":\"Request timed out\"}"
           },
           "client_disconnect_cancelled": true,
           "stopped": true,
@@ -17764,7 +17813,7 @@
       "kind": "host_failure_codes",
       "level": "sdk",
       "temperature": null,
-      "description": "One host callback fails per scenario and the run ends with the code Rust decides, with the same error type in every SDK: a host tool raising a coded error of a fatal code (ambiguity, source_register_policy_error), a host model reporting trace_error, a failing lifecycle hook (lifecycle_hook_failed), a failing stream handler (stream_handler_failed), and the failure texts Rust classifies itself ('HandlerTimeout:' => handler_timeout, 'Status lookup required but not provided' => status_lookup_not_provided). The entries auth_required, interrupted and job_not_ended prove decoding only: the host's model function reports the code with its details, and the run ends with the SDK's own error class of that code, whose typed details hold the reported member. They do not show ish raising these codes. That is shown by the case a_session_turn_without_a_credential_is_auth_required for auth_required, and by Rust tests of ish-engine for the other two: acp::tests::every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code (interrupted) and session::supervised_jobs::tests::an_end_the_controller_refuses_is_job_not_found_or_job_not_ended (job_not_ended).",
+      "description": "One host callback fails per scenario and the run ends with the code Rust decides, with the same error type in every SDK: a host tool raising a coded error of a fatal code (ambiguity, source_register_policy_error), a host model reporting trace_error, a failing lifecycle hook (lifecycle_hook_failed), a failing stream handler (stream_handler_failed), a failing host policy callback, which keeps the code it reports,, and the failure texts Rust classifies itself ('HandlerTimeout:' => handler_timeout, 'Status lookup required but not provided' => status_lookup_not_provided). The entries auth_required, interrupted and job_not_ended prove decoding only: the host's model function reports the code with its details, and the run ends with the SDK's own error class of that code, whose typed details hold the reported member. They do not show ish raising these codes. That is shown by the case a_session_turn_without_a_credential_is_auth_required for auth_required, and by Rust tests of ish-engine for the other two: acp::tests::every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code (interrupted) and session::supervised_jobs::tests::an_end_the_controller_refuses_is_job_not_found_or_job_not_ended (job_not_ended).",
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -17813,6 +17862,10 @@
           "status_lookup_not_provided": {
             "code": "status_lookup_not_provided",
             "error_type": "StatusLookupNotProvided"
+          },
+          "policy_callback": {
+            "code": "ambiguity",
+            "error_type": "Ambiguity"
           },
           "stream_handler_failed": {
             "code": "stream_handler_failed",
@@ -30116,6 +30169,2485 @@
           "next_result": {
             "content": "ok",
             "stop_reason": "end_turn"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_malformed_history_and_a_bad_base64_prompt_image_are_refused_without_a_request",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A history whose tool result answers no call is refused with invalid_argument (details.kind invalid_history), and a session prompt image whose data is not base64 with invalid_argument (details.kind invalid_image, details.index). Neither sends a model request.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "orphan_result",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "go on",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            },
+            "history": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello"
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_nobody_made",
+                "name": "read",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "read it"
+                  }
+                ]
+              }
+            ]
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind"
+          ]
+        },
+        {
+          "key": "unanswered_call",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "go on",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            },
+            "history": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hello"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [],
+                "tool_calls": [
+                  {
+                    "id": "c1",
+                    "name": "read",
+                    "arguments": {}
+                  }
+                ]
+              }
+            ]
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind"
+          ]
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "bad_base64",
+          "operation": "session.prompt_parts",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "look"
+              },
+              {
+                "type": "image",
+                "media_type": "image/png",
+                "data": "not base64!"
+              }
+            ]
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind",
+            "details.index"
+          ]
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "orphan_result": {
+            "error": "InvalidHistoryError: the history given to the run breaks the tool-call pairing: message 1 is a tool result (tool_call_id \"call_nobody_made\") that does not follow the assistant message whose call it answers",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument",
+            "details.kind": "invalid_history"
+          },
+          "unanswered_call": {
+            "error": "InvalidHistoryError: the history given to the run breaks the tool-call pairing: tool call 'read' (id 'c1') of message 1 has no result: each call needs a tool message right after its assistant message",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument",
+            "details.kind": "invalid_history"
+          },
+          "bad_base64": {
+            "error": "prompt part 1 is an image that cannot be used: image could not be decoded: invalid base64: Invalid symbol 32, offset 3.",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument",
+            "details.kind": "invalid_image",
+            "details.index": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "deny_rules_reach_the_built_in_tools_under_their_names",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A deny rule on the operation execute stops bash and eval_code; on write it stops write, edit and delete; on read it stops read, ls, glob and grep; each leaves the other tools allowed.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "deny_execute",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "paths": [
+                  "**"
+                ],
+                "operations": [
+                  "execute"
+                ],
+                "mode": "deny"
+              }
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "execute_bash",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "bash",
+            "input_payload": {
+              "command": "ls"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_eval_code",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "eval_code",
+            "input_payload": {
+              "code": "1"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_write",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "write",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_edit",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "edit",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_delete",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "delete",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_read",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "read",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_ls",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "ls",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_glob",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "glob",
+            "input_payload": {
+              "pattern": "*"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "execute_grep",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_execute.handle",
+            "tool_name": "grep",
+            "input_payload": {
+              "pattern": "x"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "closed_execute",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:deny_execute.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "deny_write",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "paths": [
+                  "**"
+                ],
+                "operations": [
+                  "write"
+                ],
+                "mode": "deny"
+              }
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "write_bash",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "bash",
+            "input_payload": {
+              "command": "ls"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_eval_code",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "eval_code",
+            "input_payload": {
+              "code": "1"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_write",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "write",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_edit",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "edit",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_delete",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "delete",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_read",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "read",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_ls",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "ls",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_glob",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "glob",
+            "input_payload": {
+              "pattern": "*"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "write_grep",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_write.handle",
+            "tool_name": "grep",
+            "input_payload": {
+              "pattern": "x"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "closed_write",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:deny_write.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "deny_read",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "paths": [
+                  "**"
+                ],
+                "operations": [
+                  "read"
+                ],
+                "mode": "deny"
+              }
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "read_bash",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "bash",
+            "input_payload": {
+              "command": "ls"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_eval_code",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "eval_code",
+            "input_payload": {
+              "code": "1"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_write",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "write",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_edit",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "edit",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_delete",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "delete",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_read",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "read",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_ls",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "ls",
+            "input_payload": {
+              "path": "a"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_glob",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "glob",
+            "input_payload": {
+              "pattern": "*"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "read_grep",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:deny_read.handle",
+            "tool_name": "grep",
+            "input_payload": {
+              "pattern": "x"
+            }
+          },
+          "fields": [
+            "allowed"
+          ]
+        },
+        {
+          "key": "closed_read",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:deny_read.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "execute_bash": {
+            "allowed": false
+          },
+          "execute_eval_code": {
+            "allowed": false
+          },
+          "execute_write": {
+            "allowed": true
+          },
+          "execute_edit": {
+            "allowed": true
+          },
+          "execute_delete": {
+            "allowed": true
+          },
+          "execute_read": {
+            "allowed": true
+          },
+          "execute_ls": {
+            "allowed": true
+          },
+          "execute_glob": {
+            "allowed": true
+          },
+          "execute_grep": {
+            "allowed": true
+          },
+          "write_bash": {
+            "allowed": true
+          },
+          "write_eval_code": {
+            "allowed": true
+          },
+          "write_write": {
+            "allowed": false
+          },
+          "write_edit": {
+            "allowed": false
+          },
+          "write_delete": {
+            "allowed": false
+          },
+          "write_read": {
+            "allowed": true
+          },
+          "write_ls": {
+            "allowed": true
+          },
+          "write_glob": {
+            "allowed": true
+          },
+          "write_grep": {
+            "allowed": true
+          },
+          "read_bash": {
+            "allowed": true
+          },
+          "read_eval_code": {
+            "allowed": true
+          },
+          "read_write": {
+            "allowed": true
+          },
+          "read_edit": {
+            "allowed": true
+          },
+          "read_delete": {
+            "allowed": true
+          },
+          "read_read": {
+            "allowed": false
+          },
+          "read_ls": {
+            "allowed": false
+          },
+          "read_glob": {
+            "allowed": false
+          },
+          "read_grep": {
+            "allowed": false
+          }
+        }
+      }
+    },
+    {
+      "id": "session_server_session_options_are_validated",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "session.serve_http refuses max_sessions 0 and a request_timeout_seconds over 86400 with invalid_argument. With max_sessions 2, session_idle_seconds 0 and every opt-in (stdio MCP servers, private MCP servers, a session cwd) it listens and answers on its port.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "no_sessions",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "max_sessions": 0
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "endless_timeout",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "request_timeout_seconds": 1e+30
+            }
+          },
+          "expect_error": "86400"
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "max_sessions": 2,
+              "session_idle_seconds": 0,
+              "allow_stdio_mcp_servers": true,
+              "allow_private_mcp_servers": true,
+              "allow_session_cwd": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "listening",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "GET /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "http_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "no_sessions": {
+            "error": "max_sessions must be an integer of at least 1",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "endless_timeout": {
+            "error_contains": "86400",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "http_address": {
+            "host": "127.0.0.1"
+          },
+          "listening": {
+            "response": "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: 79\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"method GET is not allowed on /api/sessions\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_http_api_refuses_client_mcp_servers_and_sessions_over_its_cap",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "POST /api/sessions on a server without opt-ins: a stdio MCP server is refused (it would run a command on the server's host), seventeen servers are over the limit of sixteen, and an http server without a url is malformed. None takes a session slot: with max_sessions 1 the next create succeeds and the one after it is answered 503. A HEAD request that is refused gets the status and Content-Length and no body.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "max_sessions": 1
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "stdio_server",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 98\r\nConnection: close\r\n\r\n{\"options\":{\"mcp_servers\":[{\"name\":\"local\",\"transport\":\"stdio\",\"command\":\"ish-no-such-command\"}]}}"
+          }
+        },
+        {
+          "key": "seventeen_servers",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1124\r\nConnection: close\r\n\r\n{\"options\":{\"mcp_servers\":[{\"name\":\"s0\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s1\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s2\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s3\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s4\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s5\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s6\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s7\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s8\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s9\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s10\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s11\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s12\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s13\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s14\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s15\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"},{\"name\":\"s16\",\"transport\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"}]}}"
+          }
+        },
+        {
+          "key": "http_server_without_url",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 67\r\nConnection: close\r\n\r\n{\"options\":{\"mcp_servers\":[{\"name\":\"nowhere\",\"transport\":\"http\"}]}}"
+          }
+        },
+        {
+          "key": "head_refused",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "HEAD /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "first_session",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+          },
+          "record": false
+        },
+        {
+          "key": "over_the_session_cap",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+          }
+        },
+        {
+          "key": "http_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "http_address": {
+            "host": "127.0.0.1"
+          },
+          "stdio_server": {
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 332\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"'options.mcp_servers' is refused: MCP server 'local' uses the stdio transport, which runs a command on this server's host; the host of this server allows it with the server option allow_stdio_mcp_servers\",\"details\":{\"field\":\"options.mcp_servers\",\"option\":\"allow_stdio_mcp_servers\",\"stored\":false}}"
+          },
+          "seventeen_servers": {
+            "response": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 198\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"'options.mcp_servers' names 17 MCP servers: a session of this server has at most 16\",\"details\":{\"field\":\"options.mcp_servers\",\"max_mcp_servers\":16,\"stored\":false}}"
+          },
+          "http_server_without_url": {
+            "response": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 71\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"MCP server 'nowhere' lacks its url\"}"
+          },
+          "head_refused": {
+            "response": "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: 80\r\nConnection: close\r\n\r\n"
+          },
+          "over_the_session_cap": {
+            "response": "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 178\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"this server already holds its limit of 1 live sessions: close one (DELETE /api/sessions/{id}) or try again later\",\"details\":{\"max_sessions\":1}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_http_api_takes_a_client_stdio_mcp_server_only_when_the_host_opted_in",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "With allow_stdio_mcp_servers, POST /api/sessions with a stdio MCP server creates the session: with max_sessions 1 the create after it is answered 503, so the first one took the only slot. (The named command does not exist, so nothing is started.)",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "max_sessions": 1,
+              "allow_stdio_mcp_servers": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "with_stdio_server",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 98\r\nConnection: close\r\n\r\n{\"options\":{\"mcp_servers\":[{\"name\":\"local\",\"transport\":\"stdio\",\"command\":\"ish-no-such-command\"}]}}"
+          },
+          "record": false
+        },
+        {
+          "key": "over_the_session_cap",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+          }
+        },
+        {
+          "key": "http_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "http_address": {
+            "host": "127.0.0.1"
+          },
+          "over_the_session_cap": {
+            "response": "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 178\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"this server already holds its limit of 1 live sessions: close one (DELETE /api/sessions/{id}) or try again later\",\"details\":{\"max_sessions\":1}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_loaded_twice_stays_open_until_its_last_handle_and_belongs_to_one_definition",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "session.load of the same session twice gives two handles on one live session: closing the first leaves the second working. While it is live, a load under another agent definition (another session host) is refused with invalid_request.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "first",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "second",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "first_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:first.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "still_open",
+          "operation": "session.config",
+          "payload": {
+            "handle": "$ref:second.handle"
+          },
+          "fields": [
+            "options.0.key"
+          ]
+        },
+        {
+          "key": "another_definition",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer at length",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "expect_error": "is open in"
+        },
+        {
+          "key": "second_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:second.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "still_open": {
+            "options.0.key": "model"
+          },
+          "another_definition": {
+            "error_contains": "is open in",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_load_without_servers_names_the_headers_it_no_longer_has",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "The values of a session MCP server's headers are not saved. Loading such a session without mcp_servers is refused with invalid_request, naming the server and the header.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mcp_servers": [
+                {
+                  "name": "vault",
+                  "transport": "http",
+                  "url": "$env:ISH_CONFORMANCE_MOCK_URL/mcp",
+                  "headers": [
+                    {
+                      "name": "X-Conformance-Token",
+                      "value": "conformance-secret-value"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "load_without_servers",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "load_without_servers": {
+            "error": "the values of the environment variables and headers of a session's MCP servers are not saved with it; load this session with its mcp_servers. Needed by MCP server 'vault' (headers X-Conformance-Token)",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_server_timeouts_are_limited_to_a_day",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A session MCP server's timeout of 45 seconds is accepted; 0 and 86401 are refused with invalid_request. An MCP client's timeout of 0 is refused with invalid_argument.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "in_range",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mcp_servers": [
+                {
+                  "name": "timed",
+                  "transport": "stdio",
+                  "command": "$env:ISH_CONFORMANCE_PYTHON",
+                  "args": [
+                    "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+                  ],
+                  "timeout": 45
+                }
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "in_range_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:in_range.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "zero",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mcp_servers": [
+                {
+                  "name": "timed",
+                  "transport": "stdio",
+                  "command": "$env:ISH_CONFORMANCE_PYTHON",
+                  "args": [
+                    "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+                  ],
+                  "timeout": 0
+                }
+              ]
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "over_a_day",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mcp_servers": [
+                {
+                  "name": "timed",
+                  "transport": "stdio",
+                  "command": "$env:ISH_CONFORMANCE_PYTHON",
+                  "args": [
+                    "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+                  ],
+                  "timeout": 86401
+                }
+              ]
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "client_zero",
+          "operation": "mcp.transport.start_http",
+          "payload": {
+            "url": "$env:ISH_CONFORMANCE_MOCK_URL/mcp",
+            "timeout": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "zero": {
+            "error": "MCP server 'timed': timeout must be a number of seconds above 0 and at most 86400",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          },
+          "over_a_day": {
+            "error": "MCP server 'timed': timeout must be a number of seconds above 0 and at most 86400",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          },
+          "client_zero": {
+            "error": "MCP timeout must be a number of seconds above 0 and at most 86400, not 0",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_call_tool_keeps_structured_content_bounds_errors_and_withholds_env_values",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "McpClient.call_tool (mcp.transport.call_tool): a result with content and a different structuredContent ends with the structured JSON; a JSON-RPC error of 50,000 characters is cut to its first 3,000 and last 1,000 around a note; a value of the server's env that the server repeats in an error reads [value of NAME].",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "client",
+          "operation": "mcp.transport.start_stdio",
+          "payload": {
+            "command": [
+              "$env:ISH_CONFORMANCE_PYTHON",
+              "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+            ],
+            "env": {
+              "ISH_CONFORMANCE_STUB_TOKEN": "conformance-stub-token"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "structured",
+          "operation": "mcp.transport.call_tool",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "name": "structured",
+            "arguments": {}
+          },
+          "fields": [
+            "text"
+          ]
+        },
+        {
+          "key": "long_error",
+          "operation": "mcp.transport.call_tool",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "name": "fail_long",
+            "arguments": {}
+          },
+          "expect_error": true
+        },
+        {
+          "key": "token_in_error",
+          "operation": "mcp.transport.call_tool",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "name": "fail_env",
+            "arguments": {}
+          },
+          "expect_error": true
+        },
+        {
+          "key": "client_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "structured": {
+            "text": "3 rows\n{\"rows\":[1,2,3]}"
+          },
+          "long_error": {
+            "error": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh\n[... 46000 characters of the MCP server's message left out ...]\ntttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
+          },
+          "token_in_error": {
+            "error": "cannot sign in with [value of ISH_CONFORMANCE_STUB_TOKEN]",
+            "code": "unclassified_error",
+            "error_type": "Unclassified"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_long_results_are_cut_for_the_model_and_whole_for_the_host",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A text result of 13,000 characters: McpClient.call_tool answers all of them, with no omission note; the model-facing call (mcp.transport.call) answers the first 4,000 and last 8,000 characters with a note that 1000 characters were omitted.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "client",
+          "operation": "mcp.transport.start_stdio",
+          "payload": {
+            "command": [
+              "$env:ISH_CONFORMANCE_PYTHON",
+              "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "host",
+          "operation": "mcp.transport.call_tool",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "name": "long",
+            "arguments": {}
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "context.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "host_set",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "key": "host",
+            "value": "$ref:host.text"
+          },
+          "record": false
+        },
+        {
+          "key": "host_size",
+          "operation": "context.document.stats",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "key": "host"
+          },
+          "fields": [
+            "source_characters"
+          ]
+        },
+        {
+          "key": "host_note",
+          "operation": "context.grep",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "key": "host",
+            "pattern": "characters omitted"
+          }
+        },
+        {
+          "key": "model",
+          "operation": "mcp.transport.call",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "action": "call_tool",
+            "params": {
+              "name": "long",
+              "arguments": {}
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "model_set",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "key": "model",
+            "value": "$ref:model.text"
+          },
+          "record": false
+        },
+        {
+          "key": "model_cut",
+          "operation": "context.read_bytes",
+          "payload": {
+            "handle": "$ref:kept.handle",
+            "key": "model",
+            "offset": 3999,
+            "limit": 33
+          },
+          "fields": [
+            "slice.content"
+          ]
+        },
+        {
+          "key": "kept_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "client_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "host_size": {
+            "source_characters": 13000
+          },
+          "host_note": {
+            "matches": []
+          },
+          "model_cut": {
+            "slice.content": "h\n[\u2026 1000 characters omitted; f"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_tools_with_an_invalid_header_annotation_are_not_offered",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "Over HTTP with revision 2026-07-28, of two listed tools one annotates a string parameter with x-mcp-header and one a number parameter, which the revision does not allow: only the first is offered, followed by the reader of long results.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "client",
+          "operation": "mcp.transport.start_http",
+          "payload": {
+            "url": "$env:ISH_CONFORMANCE_MOCK_URL/mcp-annotated"
+          },
+          "record": false
+        },
+        {
+          "key": "offered",
+          "operation": "mcp.transport.agent_tools",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "fields": [
+            "tools.0.name",
+            "tools.1.name",
+            "tools.2.name"
+          ]
+        },
+        {
+          "key": "client_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "offered": {
+            "tools.0.name": "annotated",
+            "tools.1.name": "read_mcp_output"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_temperature_the_model_refuses_is_not_sent_and_the_run_says_so",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "Claude Opus 4.7 accepts only temperature 1: a configured 0.5 is not sent, the run succeeds and its warnings carry temperature_dropped.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "match": "[[cold]]",
+          "body": {
+            "content": [
+              {
+                "type": "text",
+                "text": "warm enough"
+              }
+            ],
+            "usage": {
+              "input_tokens": 3,
+              "output_tokens": 2
+            }
+          }
+        }
+      ],
+      "provider": "anthropic",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[cold]]",
+            "model_config": {
+              "provider": "anthropic",
+              "name": "claude-opus-4-7",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.5
+            }
+          },
+          "fields": [
+            "content",
+            "warnings"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "run": {
+            "content": "warm enough",
+            "warnings": [
+              {
+                "code": "temperature_dropped",
+                "message": "temperature 0.5 was not sent: claude-opus-4-7 accepts only temperature 1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a_refused_header_and_a_base_url_without_a_scheme_are_configuration_errors",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "extra_headers may not set the credential header, and a base_url without http:// or https:// is no URL: both runs are refused before any request.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "credential_header",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "go",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "extra_headers": {
+                "Authorization": "Bearer other-token"
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "no_scheme",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "go",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "localhost:9/v1",
+              "api_key": "conformance-test-key"
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "credential_header": {
+            "error": "ModelConfigurationError: extra header 'Authorization' carries the provider credential, which is set from the API key and cannot be set or overridden",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "no_scheme": {
+            "error": "ModelConfigurationError: base_url must be an http:// or https:// URL with a host",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          }
+        }
+      }
+    },
+    {
+      "id": "effort_off_on_gemini_3_asks_for_its_lowest_level",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "Gemini 3 cannot turn thinking off: reasoning_effort off sends its lowest thinkingLevel with no thought summaries.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "match": "\"thinkingConfig\": {\"thinkingLevel\": \"minimal\"}",
+          "body": {
+            "candidates": [
+              {
+                "content": {
+                  "parts": [
+                    {
+                      "text": "lowest level"
+                    }
+                  ]
+                }
+              }
+            ],
+            "usageMetadata": {
+              "promptTokenCount": 3,
+              "candidatesTokenCount": 2
+            }
+          }
+        }
+      ],
+      "provider": "gemini",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[off]]",
+            "model_config": {
+              "provider": "gemini",
+              "name": "gemini-3-flash-preview",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "reasoning_effort": "off"
+            }
+          },
+          "fields": [
+            "content"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "run": {
+            "content": "lowest level"
+          }
+        }
+      }
+    },
+    {
+      "id": "generate_counts_the_tokens_of_a_retried_attempt",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "model.generate asks again after a stream that broke off after its usage was reported: its token counts are those of both attempts.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "sse": [
+            [
+              null,
+              {
+                "choices": [],
+                "usage": {
+                  "prompt_tokens": 7,
+                  "completion_tokens": 1
+                }
+              }
+            ]
+          ]
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "answered at last"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "generate",
+          "operation": "model.generate",
+          "payload": {
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            },
+            "prompt": "[[retry]]"
+          },
+          "fields": [
+            "content",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "generate": {
+            "content": "answered at last",
+            "prompt_tokens": 10,
+            "completion_tokens": 3,
+            "total_tokens": 13
+          }
+        }
+      }
+    },
+    {
+      "id": "a_refused_thinking_display_is_dropped_and_the_call_succeeds",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "An Anthropic-compatible server that rejects thinking.display gets the request again without it, and the run answers.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "match": "\"display\"",
+          "status": 400,
+          "body": {
+            "type": "error",
+            "error": {
+              "type": "invalid_request_error",
+              "message": "thinking.enabled.display: Extra inputs are not permitted"
+            }
+          }
+        },
+        {
+          "match": "[[display]]",
+          "body": {
+            "content": [
+              {
+                "type": "text",
+                "text": "answered without display"
+              }
+            ],
+            "usage": {
+              "input_tokens": 3,
+              "output_tokens": 2
+            }
+          }
+        }
+      ],
+      "provider": "anthropic",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[display]]",
+            "model_config": {
+              "provider": "anthropic",
+              "name": "claude-sonnet-4-5",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "reasoning_effort": "high"
+            }
+          },
+          "fields": [
+            "content"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "run": {
+            "content": "answered without display"
+          }
+        }
+      }
+    },
+    {
+      "id": "reasoning_display_omitted_asks_for_no_summaries",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "reasoning_display omitted sends thinking.display omitted to Anthropic.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "match": "\"display\": \"omitted\"",
+          "body": {
+            "content": [
+              {
+                "type": "text",
+                "text": "omitted as asked"
+              }
+            ],
+            "usage": {
+              "input_tokens": 3,
+              "output_tokens": 2
+            }
+          }
+        }
+      ],
+      "provider": "anthropic",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[quiet]]",
+            "model_config": {
+              "provider": "anthropic",
+              "name": "claude-sonnet-4-5",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "reasoning_effort": "high",
+              "reasoning_display": "omitted"
+            }
+          },
+          "fields": [
+            "content"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "run": {
+            "content": "omitted as asked"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_billed_decision_failure_and_a_refused_decision",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "model.decide: a reply that was billed but answers no question fails with unclassified_error whose details give input_tokens and output_tokens; a refused decision is an answer of type refusal in the usual envelope.",
+      "temperature": null,
+      "mock_script": [
+        {
+          "match": "[[unanswered]]",
+          "body": {
+            "answers": [],
+            "usage": {
+              "input_tokens": 11,
+              "output_tokens": 4
+            }
+          }
+        },
+        {
+          "match": "[[refused]]",
+          "body": {
+            "answers": [
+              {
+                "name": "is_open",
+                "type": "refusal"
+              }
+            ],
+            "usage": {
+              "input_tokens": 5,
+              "output_tokens": 1
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "billed_failure",
+          "operation": "model.decide",
+          "payload": {
+            "provider": "openai",
+            "model": "gpt-decisions-conformance",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key",
+            "questions": [
+              {
+                "type": "predicate",
+                "name": "is_open",
+                "instructions": "Is the ticket open?"
+              }
+            ],
+            "text": "[[unanswered]]"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.input_tokens",
+            "details.output_tokens"
+          ]
+        },
+        {
+          "key": "refused",
+          "operation": "model.decide",
+          "payload": {
+            "provider": "openai",
+            "model": "gpt-decisions-conformance",
+            "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "api_key": "conformance-test-key",
+            "questions": [
+              {
+                "type": "predicate",
+                "name": "is_open",
+                "instructions": "Is the ticket open?"
+              }
+            ],
+            "text": "[[refused]]"
+          },
+          "fields": [
+            "model",
+            "provider",
+            "answers",
+            "input_tokens",
+            "output_tokens",
+            "warnings"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "billed_failure": {
+            "error": "OpenAI Decisions API returned 0 answers for 1 questions (the reply was billed: 11 input and 4 output tokens)",
+            "code": "unclassified_error",
+            "error_type": "Unclassified",
+            "details.input_tokens": 11,
+            "details.output_tokens": 4
+          },
+          "refused": {
+            "model": "gpt-decisions-conformance",
+            "provider": "openai",
+            "answers": [
+              {
+                "name": "is_open",
+                "answer": {
+                  "type": "refusal"
+                }
+              }
+            ],
+            "input_tokens": 5,
+            "output_tokens": 1,
+            "warnings": []
+          }
+        }
+      }
+    },
+    {
+      "id": "a_chat_reply_ending_in_done_without_a_finish_reason_keeps_its_whole_tool_call",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A Chat Completions stream that ends with [DONE] and no finish reason is complete when every tool call in it is whole: the call runs and the turn goes on to the answer.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "mock_script": [
+        {
+          "match": "\"role\": \"tool\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ran it"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "[[whole]]",
+          "sse": [
+            [
+              null,
+              {
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {
+                      "role": "assistant",
+                      "tool_calls": [
+                        {
+                          "index": 0,
+                          "id": "call_whole",
+                          "type": "function",
+                          "function": {
+                            "name": "glob",
+                            "arguments": "{\"pattern\":\"*.none\"}"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ],
+            [
+              null,
+              "[DONE]"
+            ]
+          ]
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "tools",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "tool_toggles": {
+              "glob": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[whole]]",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            },
+            "tools": "$ref:tools.tools"
+          },
+          "fields": [
+            "content"
+          ]
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "run": {
+            "content": "ran it"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_sandbox_that_left_nothing_running_holds_no_close_warnings",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "Sandbox.close_warnings is empty before close, after it and after a second close when no process was left running.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "warnings",
+          "close_warnings": {},
+          "fields": [
+            "before",
+            "after",
+            "closed_twice"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "warnings": {
+            "before": true,
+            "after": true,
+            "closed_twice": true
+          }
+        }
+      }
+    },
+    {
+      "id": "a_streamed_run_with_a_failing_model_function_ends_its_loop_and_reports_in_result",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A streamed run whose host model function fails: the event loop ends normally and result() reports the failure, in every SDK.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "failed",
+          "failing_model_stream": {},
+          "fields": [
+            "loop_code",
+            "result_code"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "failed": {
+            "loop_code": null,
+            "result_code": "model_failure"
           }
         }
       }

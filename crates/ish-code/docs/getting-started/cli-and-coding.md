@@ -15,10 +15,11 @@ include a coding-agent preset or terminal command.
 ## Install and run
 
 Install the `ish` binary with Cargo and Rust 1.97 or newer (`cargo install ish-cli`, or
-`cargo install --path crates/ish-cli` in an `ish-harness` checkout). On Linux
-(x86_64 and aarch64) each GitHub release also carries a static `ish` binary,
-which `scripts/install_ish.sh` downloads, checks against its sha256 and
-installs. Then set provider credentials and start a session:
+`cargo install --path crates/ish-cli` in an `ish-harness` checkout). Each
+GitHub release also carries the `ish` binary for Linux, macOS and Windows; on
+Linux and macOS `scripts/install_ish.sh` downloads it, checks its sha256 and
+installs it (see the
+[install instructions](../../README.md#released-binaries)). Then set provider credentials and start a session:
 
 ```bash
 export OPENAI_API_KEY="your-api-key"

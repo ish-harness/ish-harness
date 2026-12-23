@@ -48,6 +48,12 @@ class SignatureParityTests(unittest.TestCase):
     def test_identical_signatures_in_five_languages_have_no_finding(self):
         self.assertEqual(findings(), [])
 
+    def test_gos_formatting_hook_is_debug_text_and_any_other_format_is_a_feature(self):
+        run = "func ish.(*Thing) Run(request ThingRequest) (*ThingResponse, error)"
+        self.assertEqual(findings(go=(run, run + "\nfunc ish.(Thing) Format(s fmt.State, verb rune)")), [])
+        rows = findings(go=(run, run + "\nfunc ish.(*Thing) Format(request ThingRequest) (*ThingResponse, error)"))
+        self.assertTrue(any("format" in row["feature"].lower() for row in rows), rows)
+
     def test_an_optional_request_in_one_sdk_only_is_a_signature_difference(self):
         # a required positional that one SDK makes optional is not the options form (the trailing optional parameters are `request-shape`'s)
         rows = findings(python=(LOCKS["python"][1], "ish.client: def Thing.run(self, request: dto.ThingRequest | None=None, /) -> dto.ThingResponse"))

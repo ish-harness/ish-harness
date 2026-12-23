@@ -1,5 +1,9 @@
 name: Cross-SDK Behavioral Parity
-'on':
+
+# CI calls this workflow on every push to main and on every manual CI run (the `conformance` job of ci.yml), and the release
+# publishes only a CI run in which all of it succeeded (release-all.yml). Run it by hand on a release candidate branch with
+# full_sweep to prove every fault-injection and mutation pair before the candidate is merged.
+on:
   workflow_call:
     inputs:
       full_sweep:
@@ -15,16 +19,24 @@ name: Cross-SDK Behavioral Parity
         type: boolean
         default: false
   schedule:
-  - cron: 0 6 * * 0
+    - cron: "0 6 * * 0"
+
 permissions:
   contents: read
+
 env:
+  # The Rust toolchain of every job; ci.yml and release-all.yml set the same value (checked in ci.yml's python-source job).
   RUST_TOOLCHAIN: "1.100.1"
+
+# Called from CI, github.workflow and github.event_name are CI's, so a run called from CI and a run started here by hand
+# never share a group (and never cancel each other).
 concurrency:
   group: parity-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   sdk-conformance:
+    # release-all.yml looks this job up by name in the CI run it releases: keep the names in step.
     name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
     permissions:
       contents: read
@@ -32,123 +44,125 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - platform: linux-x86_64
-          os: ubuntu-latest
-          library: target/release/libish_core.so
-        - platform: linux-aarch64
-          os: ubuntu-24.04-arm
-          library: target/release/libish_core.so
-        - platform: windows-x86_64
-          os: windows-latest
-          library: target/release/ish_core.dll
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
     runs-on: ${{ matrix.os }}
     env:
-      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
-      CARGO_INCREMENTAL: '0'
+      CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
-      PYTHONUTF8: '1'
+      PYTHONUTF8: "1"
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
-      with:
-        toolchain: ${{ env.RUST_TOOLCHAIN }}
-        components: rustfmt, clippy
-        targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-      with:
-        python-version: '3.12'
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      with:
-        enable-cache: true
-        cache-dependency-glob: sdks/python/uv.lock
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '22'
-        cache: npm
-        cache-dependency-path: sdks/typescript/package-lock.json
-    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-      with:
-        dotnet-version: 10.0.x
-    - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-      with:
-        go-version: '1.26'
-        cache: false
-    - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
-      run: python sdks/generator/generate.py
-    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-      with:
-        distribution: temurin
-        java-version: '25'
-        cache: maven
-        cache-dependency-path: sdks/java/pom.xml
-    - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
-      if: runner.os == 'Windows'
-      with:
-        msystem: MINGW64
-        install: mingw-w64-x86_64-gcc
-    - name: Add MinGW to PATH
-      if: runner.os == 'Windows'
-      shell: bash
-      run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-    - name: Build the shared Rust runtime
-      run: cargo build -p ish-core --release --locked
-    - name: Install Python SDK and test dependencies
-      run: uv sync --locked --extra dev
-      working-directory: sdks/python
-    - name: Install and build TypeScript SDK
-      shell: bash
-      run: 'set -euo pipefail
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # A toolchain installed by version has neither by default; the generator formats the Rust SDK with rustfmt.
+          components: rustfmt, clippy
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
+        run: python sdks/generator/generate.py
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - name: Build the shared Rust runtime
+        run: cargo build -p ish-core --release --locked
+      - name: Install Python SDK and test dependencies
+        run: uv sync --locked --extra dev
+        working-directory: sdks/python
+      - name: Install and build TypeScript SDK
+        # bash: PowerShell, Windows' default, would pass over a failure of any command but the last.
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          npm run build:native
+        working-directory: sdks/typescript
+      - name: Run all cross-SDK mock-LLM contracts
+        run: python sdks/conformance/run.py --sdk all --require-surface-complete
+        env:
+          ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
+      - name: Fail Rust operations and require the SDKs to fail with them (sampled)
+        if: github.event_name != 'schedule' && !inputs.full_sweep
+        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
+      - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
+        # The scheduled run, and a run with full_sweep, proves every operation/SDK pair (about 1,000 runs).
+        if: github.event_name == 'schedule' || inputs.full_sweep
+        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json"
+      - name: Poison Rust answers and require the SDK results to change (sampled)
+        if: github.event_name != 'schedule' && !inputs.full_sweep
+        # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
+        shell: bash
+        run: |
+          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --limit 40 --out "${{ runner.temp }}/case-survivors.json"
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
+      - name: Poison Rust answers and require the SDK results to change (full sweep)
+        # Cases first, then each SDK's own unit tests for what the cases did not prove.
+        if: github.event_name == 'schedule' || inputs.full_sweep
+        # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
+        shell: bash
+        run: |
+          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --out "${{ runner.temp }}/case-survivors.json"
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full
+      - name: Generated Go, C# and Java SDKs are up to date
+        run: python sdks/generator/check_generated.py
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - name: Retain cross-SDK conformance report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-sdk-conformance-report-${{ matrix.platform }}
+          path: sdks/conformance/last-results.json
+          if-no-files-found: warn
+          retention-days: 30
 
-        npm ci
-
-        npm run build
-
-        npm run build:native
-
-        '
-      working-directory: sdks/typescript
-    - name: Run all cross-SDK mock-LLM contracts
-      run: python sdks/conformance/run.py --sdk all --require-surface-complete
-      env:
-        ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
-    - name: Fail Rust operations and require the SDKs to fail with them (sampled)
-      if: github.event_name != 'schedule' && !inputs.full_sweep
-      run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
-    - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
-      if: github.event_name == 'schedule' || inputs.full_sweep
-      run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json"
-    - name: Poison Rust answers and require the SDK results to change (sampled)
-      if: github.event_name != 'schedule' && !inputs.full_sweep
-      shell: bash
-      run: 'python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --limit 40 --out "${{ runner.temp }}/case-survivors.json"
-
-        python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
-
-        '
-    - name: Poison Rust answers and require the SDK results to change (full sweep)
-      if: github.event_name == 'schedule' || inputs.full_sweep
-      shell: bash
-      run: 'python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --out "${{ runner.temp }}/case-survivors.json"
-
-        python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full
-
-        '
-    - name: Generated Go, C# and Java SDKs are up to date
-      run: python sdks/generator/check_generated.py
-    - name: Report Rust compiler cache statistics
-      run: sccache --show-stats
-    - name: Retain cross-SDK conformance report
-      if: always()
-      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-      with:
-        name: ish-sdk-conformance-report-${{ matrix.platform }}
-        path: sdks/conformance/last-results.json
-        if-no-files-found: warn
-        retention-days: 30
   compare-sdk-platforms:
     name: Compare conformance across supported platforms
     needs: sdk-conformance
@@ -156,18 +170,27 @@ jobs:
     permissions:
       contents: read
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-      with:
-        name: ish-sdk-conformance-report-linux-x86_64
-        path: artifacts/linux-x86_64
-    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-      with:
-        name: ish-sdk-conformance-report-linux-aarch64
-        path: artifacts/linux-aarch64
-    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-      with:
-        name: ish-sdk-conformance-report-windows-x86_64
-        path: artifacts/windows-x86_64
-    - name: Compare complete normalized SDK observations
-      run: python3 sdks/conformance/compare_platform_reports.py linux-x86_64=artifacts/linux-x86_64/last-results.json linux-aarch64=artifacts/linux-aarch64/last-results.json windows-x86_64=artifacts/windows-x86_64/last-results.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-sdk-conformance-report-linux-x86_64
+          path: artifacts/linux-x86_64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-sdk-conformance-report-linux-aarch64
+          path: artifacts/linux-aarch64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-sdk-conformance-report-macos-arm64
+          path: artifacts/macos-arm64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-sdk-conformance-report-windows-x86_64
+          path: artifacts/windows-x86_64
+      - name: Compare complete normalized SDK observations
+        run: >-
+          python3 sdks/conformance/compare_platform_reports.py
+          linux-x86_64=artifacts/linux-x86_64/last-results.json
+          linux-aarch64=artifacts/linux-aarch64/last-results.json
+          macos-arm64=artifacts/macos-arm64/last-results.json
+          windows-x86_64=artifacts/windows-x86_64/last-results.json

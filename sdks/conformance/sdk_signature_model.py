@@ -83,6 +83,8 @@ INTRINSIC = {
     "java": re.compile(r"^(equals|hashCode|toString)$"),
     "rust": re.compile(r"^$"),
 }
+# Go's own formatting hook, told by its signature and not by its name: `Trace.Format(context)` is a compared member.
+GO_FORMATTER = re.compile(r"^func (?:ish|types|errors)\.\(\*?\w+(?:\[[^\]]*\])?\) Format\(\w+ fmt\.State, \w+ rune\)$")
 # Scope protocols (`with`/`using`/try-with-resources/`Symbol.dispose`) are language syntax around close(), which is the compared member:
 # Go and Rust have no such hook, so entering and exiting a scope is not a feature.
 SCOPE_PROTOCOL = {"enter", "aenter", "exit", "aexit"}
@@ -655,6 +657,8 @@ class Model:
                 continue
             if INTRINSIC[sdk].match(name) and d.kind != "field":
                 continue
+            if sdk == "go" and GO_FORMATTER.match(d.raw):
+                continue  # `fmt.Formatter`: Go's debug text, as `__repr__` and `toString` are; a `Format` of any other shape is a feature
             if d.kind == "ctor" and sdk == "go" and not d.params and key(d.owner) in GO_DEFAULT_CTORS:
                 continue  # Go's `NewX()` for types with a default constructor in the description (`AgentHandlers`, `Cancellation`)
             if d.kind == "ctor":

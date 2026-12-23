@@ -317,6 +317,11 @@ pub struct PersistedCall {
     pub tracking: Tracking,
     pub log_path: PathBuf,
     pub jobs: Vec<JobInfo>,
+    /// The shell's own command line, kept while a job still shows the call's command (it had not exec'd when it
+    /// was last looked at), so its own command can be read without the supervisor. It holds no more than the shell's
+    /// path and `command`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_line: Option<String>,
 }
 
 // ─────────────────────────────── owner ───────────────────────────────
@@ -415,9 +420,8 @@ enum Backend {
         pid: u32,
         start: u64,
     },
-    /// `shell_line`: the shell's own command line, which a process it forked keeps until it execs.
     #[cfg(unix)]
-    Group { pgid: u32, shell_line: String },
+    Group { pgid: u32 },
     /// Found after a restart with no supervisor: controlled per recorded process.
     Identity,
 }
@@ -446,6 +450,8 @@ struct CallRec {
     run_id: Option<String>,
     owner: Option<String>,
     command: String,
+    /// The shell's own command line, which a process it forked keeps until it execs.
+    shell_line: Option<String>,
     backend: Backend,
     tracking: Tracking,
     log_path: PathBuf,
@@ -802,6 +808,7 @@ impl JobController {
             run_id: req.run_id.clone(),
             owner: req.owner.clone(),
             command: req.command.clone(),
+            shell_line: Some(shell_line(&req)),
             backend: Backend::Supervisor {
                 endpoint: l.endpoint.clone(),
                 pid: l.pid,
@@ -930,10 +937,8 @@ impl JobController {
             run_id: req.run_id.clone(),
             owner: req.owner.clone(),
             command: req.command.clone(),
-            backend: Backend::Group {
-                pgid: 0,
-                shell_line: shell_line(&req),
-            },
+            shell_line: Some(shell_line(&req)),
+            backend: Backend::Group { pgid: 0 },
             tracking: Tracking::ProcessGroup,
             log_path: log_path.clone(),
             jobs: Vec::new(),
@@ -1007,10 +1012,7 @@ impl JobController {
         {
             let mut calls = self.inner.calls.lock();
             if let Some(rec) = calls.get_mut(&key) {
-                rec.backend = Backend::Group {
-                    pgid: done.pgid,
-                    shell_line: shell,
-                };
+                rec.backend = Backend::Group { pgid: done.pgid };
                 rec.jobs = jobs.clone();
                 rec.started_announced = true;
                 rec.pending = false;
@@ -1544,7 +1546,9 @@ impl JobController {
         else {
             return None;
         };
+        let jobs: Vec<JobInfo> = c.jobs.iter().filter(|j| j.id == job_id).cloned().collect();
         Some(PersistedCall {
+            shell_line: recorded_shell_line(c, &jobs),
             key: c.key.clone(),
             call_id: c.call_id.clone(),
             run_id: c.run_id.clone(),
@@ -1555,7 +1559,7 @@ impl JobController {
             supervisor_start: *start,
             tracking: c.tracking,
             log_path: c.log_path.clone(),
-            jobs: c.jobs.iter().filter(|j| j.id == job_id).cloned().collect(),
+            jobs,
         })
     }
 
@@ -1876,6 +1880,7 @@ impl JobController {
                     tracking: c.tracking,
                     log_path: c.log_path.clone(),
                     jobs: c.jobs.clone(),
+                    shell_line: recorded_shell_line(c, &c.jobs),
                 }),
                 _ => None,
             })
@@ -1893,6 +1898,7 @@ impl JobController {
         for p in saved {
             match merged.iter_mut().find(|m| m.key == p.key) {
                 Some(m) => {
+                    m.shell_line = m.shell_line.take().or(p.shell_line);
                     for j in p.jobs {
                         if !m.jobs.iter().any(|k| k.id == j.id) {
                             m.jobs.push(j);
@@ -1904,6 +1910,7 @@ impl JobController {
         }
         for p in merged {
             if let Some(rec) = self.inner.calls.lock().get_mut(&p.key) {
+                rec.shell_line = rec.shell_line.take().or(p.shell_line);
                 for j in p.jobs {
                     if !rec.jobs.iter().any(|k| k.id == j.id) {
                         rec.jobs.push(j);
@@ -1925,6 +1932,7 @@ impl JobController {
                 run_id: p.run_id.clone(),
                 owner: p.owner.clone(),
                 command: p.command.clone(),
+                shell_line: p.shell_line.clone(),
                 backend: Backend::Identity,
                 tracking: p.tracking,
                 log_path: p.log_path.clone(),
@@ -2288,6 +2296,28 @@ fn shell_line(req: &CallRequest) -> String {
         .to_string()
 }
 
+/// Whether `job` still shows its call's command: its process had not exec'd when it was last looked at.
+#[cfg(unix)]
+fn shows_call_command(job: &JobInfo, call_command: &str) -> bool {
+    job.command == cut_command(call_command.to_string())
+}
+
+/// The shell's command line as a record of `jobs` of call `rec` keeps it: only while one of them that has not
+/// exited still shows the call's command.
+fn recorded_shell_line(rec: &CallRec, jobs: &[JobInfo]) -> Option<String> {
+    #[cfg(unix)]
+    let needed = jobs
+        .iter()
+        .any(|j| j.state != JobState::Exited && shows_call_command(j, &rec.command));
+    // Windows reads no command line without the supervisor.
+    #[cfg(not(unix))]
+    let needed = {
+        let _ = jobs;
+        false
+    };
+    rec.shell_line.clone().filter(|_| needed)
+}
+
 /// What a job's process shows as its command (B.0): its own command line. A process the shell forked that has
 /// not exec'd yet (a command between fork and exec) or never will (a `( … ) &` subshell) still carries the
 /// shell's command line; it shows the call's command instead, and the flag (settled) is false. The supervisor
@@ -2324,17 +2354,30 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
         #[cfg(unix)]
         {
             // Group-only calls: also pick up new members of the group that descend from a recorded process.
-            if let Backend::Group { pgid, shell_line } = &rec.backend {
+            if let Backend::Group { pgid } = &rec.backend {
                 let members = procid::group_members(*pgid);
                 for m in members {
                     if is_new_child(&j.procs, &m) {
                         j.procs.push((m.pid, m.start));
                     }
                 }
-                // The command follows the job's process (it may exec later): read again while it runs.
-                if procid::start_time(j.pid).is_some_and(|s| j.procs.contains(&(j.pid, s))) {
+            }
+            // The command follows the job's process (it may exec later). A group-only call reads it again while
+            // it runs; a supervised one while the job still shows the call's command, its supervisor's other
+            // readings standing.
+            let follows =
+                matches!(rec.backend, Backend::Group { .. }) || shows_call_command(j, &rec.command);
+            if let Some(shell_line) = rec.shell_line.as_deref().filter(|_| follows) {
+                // Identity first: a pid that was given to another process is never read, and what was read is
+                // kept only if the pid was still the job's after it.
+                let same = |j: &JobInfo| {
+                    procid::start_time(j.pid).is_some_and(|s| j.procs.contains(&(j.pid, s)))
+                };
+                if same(j) {
                     if let Some((now, _)) = shown_command(j.pid, shell_line, &rec.command) {
-                        j.command = now;
+                        if same(j) {
+                            j.command = now;
+                        }
                     }
                 }
             }
@@ -2344,7 +2387,7 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
             // Group-only calls track the call's process group: a process that left it (`setsid`,
             // `setpgid`) is no longer tracked, even though its pid and start time are unchanged.
             let group = match &rec.backend {
-                Backend::Group { pgid, .. } => Some(*pgid),
+                Backend::Group { pgid } => Some(*pgid),
                 _ => None,
             };
             j.procs.retain(|(pid, start)| match procid::info(*pid) {
@@ -2725,6 +2768,7 @@ mod controller_tests {
             run_id: None,
             owner: job.owner.clone(),
             command: job.command.clone(),
+            shell_line: None,
             backend: Backend::Identity,
             tracking: job.tracking,
             log_path: PathBuf::new(),
@@ -2734,6 +2778,25 @@ mod controller_tests {
             pending: false,
             abandoned: false,
             stop_bound: Duration::ZERO,
+        }
+    }
+
+    /// A recorded pid that now belongs to another process is not read: the job does not take its command.
+    #[cfg(unix)]
+    #[test]
+    fn the_command_of_a_reused_pid_is_not_read() {
+        let other = Sleeper::spawn();
+        let pid = other.0.id();
+        let start = procid::start_time(pid).unwrap();
+        let typed = "sleep 9 &";
+        for (recorded, shown) in [(start + 1, typed), (start, "sleep 30")] {
+            let mut j = job("reused", 1, vec![(pid, recorded)]);
+            j.pid = pid;
+            j.command = typed.to_string();
+            let mut rec = call("reused", j);
+            rec.shell_line = Some("/bin/bash -c sleep 9 &".to_string());
+            refresh_by_identity(&mut rec, &mut Vec::new());
+            assert_eq!(rec.jobs[0].command, shown);
         }
     }
 

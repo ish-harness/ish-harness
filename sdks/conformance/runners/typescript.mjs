@@ -1649,6 +1649,35 @@ async function handler_step_storage_directory(_spec) {
   }
 }
 
+/** `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close. */
+async function handler_step_close_warnings(_spec) {
+  const sandbox = new ish.Sandbox({ root_dir: process.env.ISH_CONFORMANCE_STORAGE_DIR });
+  const before = sandbox.close_warnings();
+  sandbox.close();
+  const after = sandbox.close_warnings();
+  sandbox.close();
+  return { before: before === undefined, after: after === undefined, closed_twice: sandbox.close_warnings() === undefined };
+}
+
+/** `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure. */
+async function handler_step_failing_model_stream(_spec) {
+  const stream = new ish.Agent({ model_handler: () => { throw new Error("the model is down"); } }).stream("go");
+  let loop_code = null;
+  try {
+    for (const _event of stream) { /* drain */ }
+  } catch (error) {
+    loop_code = error.code ?? String(error);
+  }
+  let result_code = null;
+  try {
+    stream.result();
+  } catch (error) {
+    result_code = error.code ?? String(error);
+  }
+  stream.close();
+  return { loop_code, result_code };
+}
+
 const HANDLER_STEPS = {
   handler_overlap: handler_step_overlap,
   handler_cancel_poll: handler_step_cancel_poll,
@@ -1657,6 +1686,8 @@ const HANDLER_STEPS = {
   token_release: handler_step_token_release,
   lazy_close: handler_step_lazy_close,
   storage_directory: handler_step_storage_directory,
+  close_warnings: handler_step_close_warnings,
+  failing_model_stream: handler_step_failing_model_stream,
 };
 
 /** Calls each operation_sequence step through the SDK and records its answer. `expect_error` true records the error
@@ -3650,6 +3681,7 @@ async function uerrors_host_failure_codes() {
     ["stream_handler_failed", "stream", "", "host refused"],
     ["handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"],
     ["status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"],
+    ["policy_callback", "policy", "ambiguity", "host refused"],
   ];
   const results = {};
   for (const [name, via, code, message] of scenarios) {
@@ -3662,6 +3694,10 @@ async function uerrors_host_failure_codes() {
     if (via === "model") handlers.model = model_handler(fail);
     else if (via === "lifecycle") handlers.lifecycle = lifecycle_handler(fail);
     else if (via === "stream") handlers.stream = StreamHandler.blocking(fail);
+    else if (via === "policy") { // the policy is asked about the tool call's literal argument before the tool runs
+      request.sanitize_literal_arguments = true;
+      handlers.policy_decision = policy_handler(fail);
+    }
     const env = envelope(() => run_agent(request, handlers));
     results[name] = { code: at(env, "code"), error_type: uerrors_error_type(uerrors_envelope_code(env)) };
   }

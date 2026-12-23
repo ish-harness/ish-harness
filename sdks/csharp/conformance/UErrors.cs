@@ -384,6 +384,7 @@ internal static class UErrors
             ("stream_handler_failed", "stream", "", "host refused"),
             ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
             ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+            ("policy_callback", "policy", "ambiguity", "host refused"),
         ];
         var results = new JsonObject();
         foreach (var (name, via, code, message) in scenarios)
@@ -396,8 +397,11 @@ internal static class UErrors
                 "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "stream" => handlers with { Stream = Host.FailingStreamHandler(() => new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
+                // the policy is asked about the tool call's literal argument before the tool runs
+                "policy" => handlers with { PolicyDecision = Host.PolicyHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 _ => handlers,
             };
+            if (via == "policy") request!["sanitize_literal_arguments"] = true;
             var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));
             results[name] = Js.Obj(("code", Js.At(envelope, "code")), ("error_type", ErrorType(EnvelopeCode(envelope))));
         }

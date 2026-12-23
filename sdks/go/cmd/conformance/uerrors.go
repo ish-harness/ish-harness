@@ -320,6 +320,7 @@ func hostFailureCodes() any {
 		{"stream_handler_failed", "stream", "", "host refused"},
 		{"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
 		{"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+		{"policy_callback", "policy", "ambiguity", "host refused"},
 	}
 	results := map[string]any{}
 	for _, scenario := range scenarios {
@@ -337,6 +338,9 @@ func hostFailureCodes() any {
 			handlers.Lifecycle = func(types.LifecycleRequest) (any, error) { return nil, failure() }
 		case "stream":
 			handlers.OnEvent = func(types.StreamEvent) error { return failure() }
+		case "policy": // the policy is asked about the tool call's literal argument before the tool runs
+			request["sanitize_literal_arguments"] = true
+			handlers.Policy = func(any) (any, error) { return nil, failure() }
 		}
 		envelope := a_envelope(a_runAgent(context.Background(), request, handlers, false))
 		results[name] = map[string]any{"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"])}

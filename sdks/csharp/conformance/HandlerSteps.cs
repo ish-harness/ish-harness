@@ -11,7 +11,7 @@ namespace Ish.Harness.Conformance;
 
 internal static class HandlerSteps
 {
-    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory"];
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream"];
 
     /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
     public static JsonNode? Run(JsonNode? step)
@@ -27,6 +27,8 @@ internal static class HandlerSteps
                 "host_task_cancel" => HostTaskCancel(),
                 "lazy_close" => LazyClose(),
                 "storage_directory" => StorageDirectory(),
+                "close_warnings" => CloseWarnings(),
+                "failing_model_stream" => FailingModelStream(),
                 _ => TokenRelease(spec),
             };
         }
@@ -280,6 +282,34 @@ internal static class HandlerSteps
         var use = CodeOf(() => metrics.Snapshot());
         var second = CodeOf(metrics.Close) is null;
         return Js.Obj(("first_close_ok", first), ("use_code", use), ("second_close_ok", second));
+    }
+
+    /// <summary>A streamed run whose model handler fails ends the event loop normally, and Result() reports the failure.</summary>
+    private static JsonNode FailingModelStream()
+    {
+        var agent = new Agent(modelHandler: (_, _) => throw new InvalidOperationException("the model is down"));
+        using var stream = agent.Stream("go");
+        string? loopCode = null;
+        string? resultCode = null;
+        try
+        {
+            foreach (var _ in stream) { }
+        }
+        catch (IshException error) { loopCode = error.Code; }
+        try { stream.Result(); }
+        catch (IshException error) { resultCode = error.Code; }
+        return Js.Obj(("loop_code", loopCode), ("result_code", resultCode));
+    }
+
+    /// <summary>A sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.</summary>
+    private static JsonNode CloseWarnings()
+    {
+        var sandbox = new Sandbox(rootDir: Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR"));
+        var before = sandbox.CloseWarnings() is null;
+        sandbox.Close();
+        var after = sandbox.CloseWarnings() is null;
+        sandbox.Close();
+        return Js.Obj(("before", before), ("after", after), ("closed_twice", sandbox.CloseWarnings() is null));
     }
 
     /// <summary>A Context built over a storage directory answers it from StorageDirectory() right after construction, and one built without answers none.</summary>
