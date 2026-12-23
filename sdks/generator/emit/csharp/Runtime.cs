@@ -355,12 +355,15 @@ internal static class Codec
     /// included.</summary>
     private static void OmitUnsetOfOwnRecords(JsonTypeInfo info)
     {
-        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Assembly != typeof(Codec).Assembly || info.Type.Namespace == "Ish.Harness.Types") return;
+        if (!IsOwnRecord(info)) return;
         foreach (var property in info.Properties)
         {
             property.ShouldSerialize = (_, value) => value is not null;
         }
     }
+
+    private static bool IsOwnRecord(JsonTypeInfo info) =>
+        info.Kind == JsonTypeInfoKind.Object && info.Type.Assembly == typeof(Codec).Assembly && info.Type.Namespace != "Ish.Harness.Types";
 
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
