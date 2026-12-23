@@ -521,8 +521,11 @@ test("a blocking pull on a stream opened asynchronously serves the run's host fu
   // The run of a stream opened with streamAsync calls its model handler on the event loop; a blocking next() or result() holds the
   // event loop, so it serves the run's callbacks itself while it waits (a child process, so a hang fails the test instead of the suite).
   const { spawnSync } = await import("node:child_process");
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
-  assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+  // Run several times: a notice left queued for the event loop killed the process at exit in about one run in two.
+  for (let run = 0; run < 12; run += 1) {
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
+    assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+  }
 });
 
 /** The loopback model server of `modelServer` on a thread of its own: it answers while this thread blocks in a native call. */

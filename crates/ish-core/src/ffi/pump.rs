@@ -22,7 +22,7 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// One queued notification, and the session it was routed from (re-delivered there if the pump is
@@ -46,6 +46,8 @@ struct Pump {
     released: AtomicBool,
     /// The calls spawned on the pump so far: each call's notifications carry its number (`"call"`), 1 for the first.
     spawned: AtomicU64,
+    /// The threads blocked on another pump that also take from this one.
+    takers: AtomicUsize,
     /// The handles the calls spawned on the pump name: what the thread that takes from it waits on (`uses`).
     names: Mutex<Vec<String>>,
 }
@@ -87,6 +89,8 @@ impl Pump {
     fn take_item(&self) -> Option<Item> {
         let mut queue = self.queue.lock();
         let (item, source) = queue.items.pop_front()?;
+        // Nothing left to tell the watcher of.
+        queue.unannounced &= !queue.items.is_empty();
         queue.held = item.get("event").is_some();
         self.ready.notify_all();
         drop(queue);
@@ -117,6 +121,25 @@ impl Pump {
         drop(queue);
         self.queued();
         true
+    }
+}
+
+/// A thread blocked in `ish_ffi_pump_next` that also takes from this pump.
+struct Taking<'a>(&'a Pump);
+
+impl<'a> Taking<'a> {
+    fn new(pump: &'a Pump) -> Self {
+        let _queue = pump.queue.lock();
+        pump.takers.fetch_add(1, Ordering::AcqRel);
+        Self(pump)
+    }
+}
+
+impl Drop for Taking<'_> {
+    fn drop(&mut self) {
+        let _queue = self.0.queue.lock();
+        self.0.takers.fetch_sub(1, Ordering::AcqRel);
+        self.0.ready.notify_all();
     }
 }
 
@@ -384,7 +407,10 @@ pub extern "C" fn ish_ffi_pump_watch(
     std::thread::spawn(move || loop {
         {
             let mut queue = pump.queue.lock();
-            while !queue.unannounced && !pump.released.load(Ordering::Acquire) {
+            // A thread blocked on this pump takes what arrives: the host is told only of what none will take.
+            while (!queue.unannounced || pump.takers.load(Ordering::Acquire) > 0)
+                && !pump.released.load(Ordering::Acquire)
+            {
                 pump.ready.wait(&mut queue);
             }
             if pump.released.load(Ordering::Acquire) {
@@ -416,6 +442,7 @@ pub extern "C" fn ish_ffi_pump_watch(
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_next(pump_id: u64, shared_id: u64) -> *mut c_char {
     let shared = pump(shared_id);
+    let _taking = shared.as_deref().filter(|_| pump_id != 0).map(Taking::new);
     let also = || shared.as_ref().and_then(|shared| shared.take_item());
     if pump_id == 0 {
         return also().map_or(std::ptr::null_mut(), |(item, _)| raw(item));
@@ -499,6 +526,49 @@ mod tests {
         let value = serde_json::from_str(&text(raw)).expect("json");
         unsafe { ish_ffi_free(raw) };
         value
+    }
+
+    unsafe extern "C" fn count(_: u64, _: *const c_char, _: *const c_char, user: *mut c_void) {
+        unsafe { &*(user as *const AtomicUsize) }.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The watcher does not call the host for an item that a thread blocked on the pump takes: a call
+    /// queued for a busy host thread would still be queued when its script ends. With nobody taking, it calls.
+    #[test]
+    fn the_watcher_is_silent_about_what_a_blocked_thread_takes() {
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        let (own, shared) = (ish_ffi_pump_create(), ish_ffi_pump_create());
+        let user = std::ptr::from_ref(&TOLD).cast_mut().cast::<c_void>();
+        assert_eq!(ish_ffi_pump_watch(shared, Some(count), user), 0);
+        let target = pump(shared).expect("pump");
+        let taker = std::thread::spawn(move || {
+            let raw = ish_ffi_pump_next(own, shared);
+            let item = text(raw);
+            unsafe { ish_ffi_free(raw) };
+            item
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while target.takers.load(Ordering::SeqCst) == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the thread never blocked"
+            );
+            std::thread::yield_now();
+        }
+        assert!(target.push_open((json!({"name": "taken"}), None)));
+        assert!(taker.join().expect("taker").contains("taken"));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(TOLD.load(Ordering::SeqCst), 0);
+        assert!(target.push_open((json!({"name": "left"}), None)));
+        while TOLD.load(Ordering::SeqCst) == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the watcher never called"
+            );
+            std::thread::yield_now();
+        }
+        assert_eq!(ish_ffi_pump_release(own), 0);
+        assert_eq!(ish_ffi_pump_release(shared), 0);
     }
 
     unsafe extern "C" fn never(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {}
