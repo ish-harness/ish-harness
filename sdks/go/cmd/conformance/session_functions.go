@@ -294,7 +294,7 @@ func sessionOptions(spec map[string]any) types.AgentSessionOptions {
 		options.Mode = new(types.SessionMode(mode))
 	}
 	if interactive, ok := spec["interactive"].(bool); ok {
-		options.Interactive = &interactive
+		options.Interactive = interactive
 	}
 	return options
 }

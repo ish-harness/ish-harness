@@ -59182,11 +59182,11 @@
      "name": "mode",
      "type": {
       "k": "type",
-      "name": "SessionMode"
+      "name": "ApprovedPlanMode"
      },
      "required": false,
      "nullable": false,
-     "doc": "The mode an approved plan is carried out in: auto or ask. Needed with approved.",
+     "doc": "The mode an approved plan is carried out in. Needed with approved.",
      "plain": false,
      "render": "optional"
     },
@@ -59237,10 +59237,10 @@
    ],
    "public": true
   },
-  "SessionMode": {
+  "ApprovedPlanMode": {
    "kind": "enum",
-   "name": "SessionMode",
-   "doc": "The mode an approved plan is carried out in: auto or ask. Needed with approved.",
+   "name": "ApprovedPlanMode",
+   "doc": "The mode an approved plan is carried out in. Needed with approved.",
    "values": [
     {
      "name": "auto",
@@ -59249,14 +59249,6 @@
     {
      "name": "ask",
      "value": "ask"
-    },
-    {
-     "name": "readonly",
-     "value": "readonly"
-    },
-    {
-     "name": "plan",
-     "value": "plan"
     }
    ],
    "public": true
@@ -59927,11 +59919,12 @@
      "key": "reason",
      "name": "reason",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "RecordReason"
      },
      "required": true,
      "nullable": false,
-     "doc": "One word that says why, such as conflict, uncertain, ignored, secret, too_large or interrupted.",
+     "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "required"
     }
@@ -59946,6 +59939,74 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "RecordReason": {
+   "kind": "enum",
+   "name": "RecordReason",
+   "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+   "values": [
+    {
+     "name": "too_many_files",
+     "value": "too_many_files"
+    },
+    {
+     "name": "too_large",
+     "value": "too_large"
+    },
+    {
+     "name": "too_slow",
+     "value": "too_slow"
+    },
+    {
+     "name": "disk_full",
+     "value": "disk_full"
+    },
+    {
+     "name": "git_failed",
+     "value": "git_failed"
+    },
+    {
+     "name": "read_only",
+     "value": "read_only"
+    },
+    {
+     "name": "forked",
+     "value": "forked"
+    },
+    {
+     "name": "cleared",
+     "value": "cleared"
+    },
+    {
+     "name": "folder_missing",
+     "value": "folder_missing"
+    },
+    {
+     "name": "ignored",
+     "value": "ignored"
+    },
+    {
+     "name": "secret",
+     "value": "secret"
+    },
+    {
+     "name": "nested_repository",
+     "value": "nested_repository"
+    },
+    {
+     "name": "special_file",
+     "value": "special_file"
+    },
+    {
+     "name": "permission",
+     "value": "permission"
+    },
+    {
+     "name": "interrupted",
+     "value": "interrupted"
+    }
+   ],
    "public": true
   },
   "SessionCheckpointsRequest": {
@@ -60002,11 +60063,12 @@
      "key": "reason",
      "name": "reason",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "RecordReason"
      },
      "required": false,
      "nullable": false,
-     "doc": "Why files are missing: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     },
@@ -60179,11 +60241,12 @@
      "key": "reason",
      "name": "reason",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "RecordReason"
      },
      "required": false,
      "nullable": false,
-     "doc": "Why files are missing: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     },
@@ -60483,7 +60546,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "cancelled: it was stopped and nothing changed.",
+     "doc": "failed: the model call failed; cancelled: it was stopped. After both nothing changed.",
      "plain": false,
      "render": "required"
     },
@@ -60555,11 +60618,15 @@
   "CompactStatus": {
    "kind": "enum",
    "name": "CompactStatus",
-   "doc": "cancelled: it was stopped and nothing changed.",
+   "doc": "failed: the model call failed; cancelled: it was stopped. After both nothing changed.",
    "values": [
     {
      "name": "completed",
      "value": "completed"
+    },
+    {
+     "name": "failed",
+     "value": "failed"
     },
     {
      "name": "cancelled",
@@ -60765,7 +60832,7 @@
   "SessionDeleteRequest": {
    "kind": "struct",
    "name": "SessionDeleteRequest",
-   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open.",
+   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then.",
    "fields": [
     {
      "key": "agent",
@@ -60827,11 +60894,165 @@
    "kind": "struct",
    "name": "SessionDeleteResponse",
    "doc": "",
-   "fields": [],
+   "fields": [
+    {
+     "key": "jobs_not_ended",
+     "name": "jobs_not_ended",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "JobInfo"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Background jobs of the session that could not be ended and may still run.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "warnings",
+     "name": "warnings",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the user should know, such as files that an unfinished restore left as they were.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
    "open": false,
    "root": "response",
    "string_shorthand": null,
-   "required_order": [],
+   "required_order": [
+    "jobs_not_ended",
+    "warnings"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "JobInfo": {
+   "kind": "struct",
+   "name": "JobInfo",
+   "doc": "A background job of a session.",
+   "fields": [
+    {
+     "key": "job_id",
+     "name": "job_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The job's id, which end_job and job_output take.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "pid",
+     "name": "pid",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The process id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "command",
+     "name": "command",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The command it runs.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "started_at",
+     "name": "started_at",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Start time in milliseconds since the Unix epoch.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "state",
+     "name": "state",
+     "type": {
+      "k": "type",
+      "name": "JobState"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "running; exited; orphaned: it still runs, but an earlier process started it.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "exit_code",
+     "name": "exit_code",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The exit code of an exited job; absent while it runs or when the platform cannot report it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "tracking",
+     "name": "tracking",
+     "type": {
+      "k": "type",
+      "name": "JobTracking"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "log_path",
+     "name": "log_path",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The job's log on this machine. A server does not send it.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "job_id",
+    "pid",
+    "command",
+    "started_at",
+    "state"
+   ],
    "direction": "response",
    "all_optional": false,
    "extra": null,
@@ -61314,7 +61535,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, output?: {offset, text, truncated}, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage with context_used, context_window and session_cost_usd (null when unknown); permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind, rules?}], diff?: {path, old_text, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id, option_id, outcome}, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report with compaction_id, status: completed|failed|cancelled, context_used_before, context_used and error?; stream_retry {attempt}; warning {code, message}; error {code, message, details?}; turn_end {turn_id, stop_reason, result, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome, selected?, text?}; plan_presented {request_id, tool_call_id, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, state, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message.",
+     "doc": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message. The type of each payload: turn_start TurnStart, token TextChunk, thought TextChunk, tool_start ToolStart, tool_update ToolUpdate, tool_end ToolEnd, plan PlanSteps, usage UsageReport, permission_requested PermissionRequested, permission_resolved PermissionResolved, mode_changed ModeChanged, config_changed ConfigChanged, available_commands AvailableCommands, background_job_started JobStarted, background_job_ended JobEnded, compaction CompactionEnded, stream_retry StreamRetry, warning SessionWarning, error ErrorReport, turn_end TurnEnd, session_closed SessionClosed, queue_changed QueueChanged, question_requested QuestionRequested, question_resolved QuestionResolved, plan_presented PlanPresented, plan_resolved PlanResolved, rules_changed RulesChanged, trust_changed FolderTrust, folders_changed FoldersChanged, hook_run HookRun, sandbox_state SandboxState, compaction_started CompactionStarted, checkpoint_created CheckpointCreated, checkpoint_restored CheckpointRestored, checkpoints_changed CheckpointsChanged, files_changed FilesChanged, session_info_changed SessionInfoChanged, session_forked SessionForked.",
      "plain": false,
      "render": "required"
     },
@@ -61640,6 +61861,7 @@
      "required": true,
      "nullable": false,
      "doc": "Always `unchanged`: a fork does not touch the files on disk.",
+     "const": "unchanged",
      "plain": false,
      "render": "required"
     }
@@ -61662,7 +61884,7 @@
   "SessionHistoryRequest": {
    "kind": "struct",
    "name": "SessionHistoryRequest",
-   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence.",
+   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "fields": [
     {
      "key": "handle",
@@ -61865,7 +62087,7 @@
   "SessionInfoRequest": {
    "kind": "struct",
    "name": "SessionInfoRequest",
-   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect.",
+   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "fields": [
     {
      "key": "handle",
@@ -62234,6 +62456,30 @@
    ],
    "public": true
   },
+  "SessionMode": {
+   "kind": "enum",
+   "name": "SessionMode",
+   "doc": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode.",
+   "values": [
+    {
+     "name": "auto",
+     "value": "auto"
+    },
+    {
+     "name": "ask",
+     "value": "ask"
+    },
+    {
+     "name": "readonly",
+     "value": "readonly"
+    },
+    {
+     "name": "plan",
+     "value": "plan"
+    }
+   ],
+   "public": true
+  },
   "PendingRequests": {
    "kind": "struct",
    "name": "PendingRequests",
@@ -62245,7 +62491,8 @@
      "type": {
       "k": "list",
       "of": {
-       "k": "json_object"
+       "k": "type",
+       "name": "PermissionRequested"
       }
      },
      "required": true,
@@ -62260,7 +62507,8 @@
      "type": {
       "k": "list",
       "of": {
-       "k": "json_object"
+       "k": "type",
+       "name": "QuestionRequested"
       }
      },
      "required": true,
@@ -62273,11 +62521,12 @@
      "key": "plan",
      "name": "plan",
      "type": {
-      "k": "json_object"
+      "k": "type",
+      "name": "PlanPresented"
      },
      "required": true,
      "nullable": true,
-     "doc": "The payload of the plan_presented event that waits; null without one.",
+     "doc": "The plan that waits; null without one.",
      "plain": false,
      "render": "optional"
     }
@@ -62293,6 +62542,1045 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "PermissionRequested": {
+   "kind": "struct",
+   "name": "PermissionRequested",
+   "doc": "A tool call waits for permission.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id answer_permission takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "tool_call_id",
+     "name": "tool_call_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "tool",
+     "name": "tool",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool's name.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "ToolKind"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What kind of tool it is, for a client that shows an icon.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "title",
+     "name": "title",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the call does, in one line.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "arguments",
+     "name": "arguments",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The call's arguments; secrets are hidden.",
+     "plain": false,
+     "render": "required",
+     "null_sent": true
+    },
+    {
+     "key": "locations",
+     "name": "locations",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ToolLocation"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files the call touches.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "options",
+     "name": "options",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "PermissionOption"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The answers to choose from.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "diff",
+     "name": "diff",
+     "type": {
+      "k": "type",
+      "name": "FileDiff"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The change of one file.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "diff_omitted",
+     "name": "diff_omitted",
+     "type": {
+      "k": "type",
+      "name": "DiffOmitted"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Why there is no diff of a change.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "masked",
+     "name": "masked",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "A part of what is asked for is hidden, as it holds a secret; absent: nothing is.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "unconfined",
+     "name": "unconfined",
+     "type": {
+      "k": "type",
+      "name": "UnconfinedAsk"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The command asks to run outside the sandbox.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "expires_at",
+     "name": "expires_at",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "request_id",
+    "tool",
+    "kind",
+    "title",
+    "arguments",
+    "locations",
+    "options"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ToolKind": {
+   "kind": "enum",
+   "name": "ToolKind",
+   "doc": "What kind of tool it is, for a client that shows an icon.",
+   "values": [
+    {
+     "name": "read",
+     "value": "read"
+    },
+    {
+     "name": "edit",
+     "value": "edit"
+    },
+    {
+     "name": "delete",
+     "value": "delete"
+    },
+    {
+     "name": "move",
+     "value": "move"
+    },
+    {
+     "name": "search",
+     "value": "search"
+    },
+    {
+     "name": "execute",
+     "value": "execute"
+    },
+    {
+     "name": "think",
+     "value": "think"
+    },
+    {
+     "name": "fetch",
+     "value": "fetch"
+    },
+    {
+     "name": "switch_mode",
+     "value": "switch_mode"
+    },
+    {
+     "name": "other",
+     "value": "other"
+    }
+   ],
+   "public": true
+  },
+  "ToolLocation": {
+   "kind": "struct",
+   "name": "ToolLocation",
+   "doc": "A place a tool call touches.",
+   "fields": [
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The file or folder, as the call names it.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "line",
+     "name": "line",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The line.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "path"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PermissionOption": {
+   "kind": "struct",
+   "name": "PermissionOption",
+   "doc": "One answer a permission request offers.",
+   "fields": [
+    {
+     "key": "option_id",
+     "name": "option_id",
+     "type": {
+      "k": "type",
+      "name": "PermissionOptionId"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id answer_permission takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "name",
+     "name": "name",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The text of the button.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "PermissionOptionKind"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The kind of answer, in ACP's words.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "rules",
+     "name": "rules",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SessionRule"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The rules this answer adds, one for each simple command not yet covered; absent: none.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "option_id",
+    "name",
+    "kind"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PermissionOptionKind": {
+   "kind": "enum",
+   "name": "PermissionOptionKind",
+   "doc": "The kind of answer, in ACP's words.",
+   "values": [
+    {
+     "name": "allow_once",
+     "value": "allow_once"
+    },
+    {
+     "name": "allow_always",
+     "value": "allow_always"
+    },
+    {
+     "name": "reject_once",
+     "value": "reject_once"
+    },
+    {
+     "name": "reject_always",
+     "value": "reject_always"
+    }
+   ],
+   "public": true
+  },
+  "SessionRule": {
+   "kind": "struct",
+   "name": "SessionRule",
+   "doc": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has.",
+   "fields": [
+    {
+     "key": "rule_id",
+     "name": "rule_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The rule's id, which delete_rule takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "effect",
+     "name": "effect",
+     "type": {
+      "k": "type",
+      "name": "RuleEffect"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the rule does with a call it covers. reject wins over ask, and ask over allow.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "scope",
+     "name": "scope",
+     "type": {
+      "k": "type",
+      "name": "RuleScope"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "RuleKind"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "words",
+     "name": "words",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The first words of the command (command_prefix).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "command",
+     "name": "command",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The whole text of the command (command_exact).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "folder",
+     "name": "folder",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The folder (edit).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "tool",
+     "name": "tool",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool's name (tool, mcp_tool).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "server",
+     "name": "server",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The MCP server's name (mcp_tool).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "cwd",
+     "name": "cwd",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The folder a command must run in for the rule to cover it; absent: any.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "unconfined",
+     "name": "unconfined",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The rule also covers running the command outside the sandbox; absent: it does not.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the rule covers, in words to show to the user.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "created_at",
+     "name": "created_at",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "When the rule was added, as an RFC 3339 UTC time.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "rule_id",
+    "effect",
+    "scope",
+    "kind",
+    "text",
+    "created_at"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "RuleEffect": {
+   "kind": "enum",
+   "name": "RuleEffect",
+   "doc": "What the rule does with a call it covers. reject wins over ask, and ask over allow.",
+   "values": [
+    {
+     "name": "allow",
+     "value": "allow"
+    },
+    {
+     "name": "ask",
+     "value": "ask"
+    },
+    {
+     "name": "reject",
+     "value": "reject"
+    }
+   ],
+   "public": true
+  },
+  "RuleScope": {
+   "kind": "enum",
+   "name": "RuleScope",
+   "doc": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says.",
+   "values": [
+    {
+     "name": "session",
+     "value": "session"
+    },
+    {
+     "name": "project",
+     "value": "project"
+    },
+    {
+     "name": "user_file",
+     "value": "user_file"
+    },
+    {
+     "name": "project_file",
+     "value": "project_file"
+    }
+   ],
+   "public": true
+  },
+  "RuleKind": {
+   "kind": "enum",
+   "name": "RuleKind",
+   "doc": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`.",
+   "values": [
+    {
+     "name": "command_prefix",
+     "value": "command_prefix"
+    },
+    {
+     "name": "command_exact",
+     "value": "command_exact"
+    },
+    {
+     "name": "edit",
+     "value": "edit"
+    },
+    {
+     "name": "tool",
+     "value": "tool"
+    },
+    {
+     "name": "mcp_tool",
+     "value": "mcp_tool"
+    }
+   ],
+   "public": true
+  },
+  "FileDiff": {
+   "kind": "struct",
+   "name": "FileDiff",
+   "doc": "The change of one file.",
+   "fields": [
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The file, as the call names it.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "old_text",
+     "name": "old_text",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The text before; absent or null: the file is new.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "new_text",
+     "name": "new_text",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The text after.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "path",
+    "new_text"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "UnconfinedAsk": {
+   "kind": "struct",
+   "name": "UnconfinedAsk",
+   "doc": "The command asks to run outside the sandbox.",
+   "fields": [
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Why, in the agent's words.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "reason"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "QuestionRequested": {
+   "kind": "struct",
+   "name": "QuestionRequested",
+   "doc": "The agent asks the user a question.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id answer_question takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "tool_call_id",
+     "name": "tool_call_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "question",
+     "name": "question",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The question.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "options",
+     "name": "options",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "QuestionOption"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The answers to choose from; empty for a question answered in words.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "multiple",
+     "name": "multiple",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "More than one option may be chosen.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "allow_text",
+     "name": "allow_text",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "An answer in words is allowed.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "expires_at",
+     "name": "expires_at",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "request_id",
+    "question",
+    "options",
+    "multiple",
+    "allow_text"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "QuestionOption": {
+   "kind": "struct",
+   "name": "QuestionOption",
+   "doc": "One answer a question offers.",
+   "fields": [
+    {
+     "key": "id",
+     "name": "id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id answer_question takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "label",
+     "name": "label",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The text of the answer.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "description",
+     "name": "description",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "More about the answer.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "id",
+    "label"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanPresented": {
+   "kind": "struct",
+   "name": "PlanPresented",
+   "doc": "The plan that waits; null without one.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id answer_plan takes.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "tool_call_id",
+     "name": "tool_call_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "revision",
+     "name": "revision",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Which version of the plan it is.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The plan, as Markdown.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "options",
+     "name": "options",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "PlanOption"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The answers to choose from.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "expires_at",
+     "name": "expires_at",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "When the request ends without an answer, as an RFC 3339 UTC time; absent: no limit.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "request_id",
+    "revision",
+    "text",
+    "options"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanOption": {
+   "kind": "struct",
+   "name": "PlanOption",
+   "doc": "One answer to a presented plan.",
+   "fields": [
+    {
+     "key": "option_id",
+     "name": "option_id",
+     "type": {
+      "k": "type",
+      "name": "PlanOptionId"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "approve_ask and approve_auto: approve it and carry it out in that mode; reject: reject it.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "name",
+     "name": "name",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The text of the button.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "option_id",
+    "name"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanOptionId": {
+   "kind": "enum",
+   "name": "PlanOptionId",
+   "doc": "approve_ask and approve_auto: approve it and carry it out in that mode; reject: reject it.",
+   "values": [
+    {
+     "name": "approve_ask",
+     "value": "approve_ask"
+    },
+    {
+     "name": "approve_auto",
+     "value": "approve_auto"
+    },
+    {
+     "name": "reject",
+     "value": "reject"
+    }
+   ],
    "public": true
   },
   "SessionPlan": {
@@ -62426,10 +63714,10 @@
       "k": "integer"
      },
      "required": true,
-     "nullable": false,
-     "doc": "Input tokens the providers reported.",
+     "nullable": true,
+     "doc": "Input tokens the providers reported; null when not known.",
      "plain": false,
-     "render": "required"
+     "render": "optional"
     },
     {
      "key": "output_tokens",
@@ -62438,10 +63726,10 @@
       "k": "integer"
      },
      "required": true,
-     "nullable": false,
-     "doc": "Output tokens the providers reported.",
+     "nullable": true,
+     "doc": "Output tokens the providers reported; null when not known.",
      "plain": false,
-     "render": "required"
+     "render": "optional"
     },
     {
      "key": "cached_tokens",
@@ -62450,10 +63738,10 @@
       "k": "integer"
      },
      "required": true,
-     "nullable": false,
-     "doc": "Input tokens read from a provider's cache.",
+     "nullable": true,
+     "doc": "Input tokens read from a provider's cache; null when not known.",
      "plain": false,
-     "render": "required"
+     "render": "optional"
     },
     {
      "key": "session_cost_usd",
@@ -62993,11 +64281,12 @@
      "key": "sandbox",
      "name": "sandbox",
      "type": {
-      "k": "json_object"
+      "k": "type",
+      "name": "AskedSandbox"
      },
      "required": false,
      "nullable": false,
-     "doc": "The `sandbox` value of the settings.",
+     "doc": "The sandbox the settings ask for, by mode.",
      "plain": false,
      "render": "optional"
     },
@@ -63049,11 +64338,12 @@
      "key": "transport",
      "name": "transport",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "AskedMcpTransport"
      },
      "required": true,
      "nullable": false,
-     "doc": "How it is reached: stdio or http.",
+     "doc": "How the server is reached.",
      "plain": false,
      "render": "required"
     },
@@ -63129,6 +64419,26 @@
    "extra": null,
    "public": true
   },
+  "AskedMcpTransport": {
+   "kind": "enum",
+   "name": "AskedMcpTransport",
+   "doc": "How the server is reached.",
+   "values": [
+    {
+     "name": "stdio",
+     "value": "stdio"
+    },
+    {
+     "name": "http",
+     "value": "http"
+    },
+    {
+     "name": "sse",
+     "value": "sse"
+    }
+   ],
+   "public": true
+  },
   "AskedHook": {
    "kind": "struct",
    "name": "AskedHook",
@@ -63138,7 +64448,8 @@
      "key": "event",
      "name": "event",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "HookEvent"
      },
      "required": true,
      "nullable": false,
@@ -63172,6 +64483,34 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "HookEvent": {
+   "kind": "enum",
+   "name": "HookEvent",
+   "doc": "When the hook runs.",
+   "values": [
+    {
+     "name": "session_start",
+     "value": "session_start"
+    },
+    {
+     "name": "prompt_submit",
+     "value": "prompt_submit"
+    },
+    {
+     "name": "before_tool",
+     "value": "before_tool"
+    },
+    {
+     "name": "after_tool",
+     "value": "after_tool"
+    },
+    {
+     "name": "turn_end",
+     "value": "turn_end"
+    }
+   ],
    "public": true
   },
   "AskedFile": {
@@ -63211,6 +64550,47 @@
     "path",
     "covered"
    ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "AskedSandbox": {
+   "kind": "struct",
+   "name": "AskedSandbox",
+   "doc": "The sandbox the settings ask for, by mode.",
+   "fields": [
+    {
+     "key": "auto",
+     "name": "auto",
+     "type": {
+      "k": "type",
+      "name": "SandboxMode"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The sandbox in auto mode.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "ask",
+     "name": "ask",
+     "type": {
+      "k": "type",
+      "name": "SandboxMode"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The sandbox in ask mode.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [],
    "direction": "response",
    "all_optional": false,
    "extra": null,
@@ -63536,7 +64916,7 @@
       "k": "list",
       "of": {
        "k": "type",
-       "name": "Job"
+       "name": "JobInfo"
       }
      },
      "required": true,
@@ -64434,11 +65814,12 @@
      "key": "reason",
      "name": "reason",
      "type": {
-      "k": "string"
+      "k": "type",
+      "name": "RecordReason"
      },
      "required": false,
      "nullable": false,
-     "doc": "One word that says why, when it is not ready.",
+     "doc": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     }
@@ -65196,10 +66577,10 @@
    "extra": null,
    "public": true
   },
-  "SessionRestoreCheckpointResponse": {
+  "CheckpointRestored": {
    "kind": "struct",
-   "name": "SessionRestoreCheckpointResponse",
-   "doc": "",
+   "name": "CheckpointRestored",
+   "doc": "What a restore did.",
    "fields": [
     {
      "key": "checkpoint_id",
@@ -65333,7 +66714,7 @@
       "k": "list",
       "of": {
        "k": "type",
-       "name": "PathReason"
+       "name": "LeftPath"
       }
      },
      "required": true,
@@ -65371,6 +66752,125 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
+   "public": true
+  },
+  "LeftPath": {
+   "kind": "struct",
+   "name": "LeftPath",
+   "doc": "A file a restore left as it is.",
+   "fields": [
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The file's path.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "type",
+      "name": "LeftReason"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "path",
+    "reason"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "LeftReason": {
+   "kind": "enum",
+   "name": "LeftReason",
+   "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+   "values": [
+    {
+     "name": "too_many_files",
+     "value": "too_many_files"
+    },
+    {
+     "name": "too_large",
+     "value": "too_large"
+    },
+    {
+     "name": "too_slow",
+     "value": "too_slow"
+    },
+    {
+     "name": "disk_full",
+     "value": "disk_full"
+    },
+    {
+     "name": "git_failed",
+     "value": "git_failed"
+    },
+    {
+     "name": "read_only",
+     "value": "read_only"
+    },
+    {
+     "name": "forked",
+     "value": "forked"
+    },
+    {
+     "name": "cleared",
+     "value": "cleared"
+    },
+    {
+     "name": "folder_missing",
+     "value": "folder_missing"
+    },
+    {
+     "name": "ignored",
+     "value": "ignored"
+    },
+    {
+     "name": "secret",
+     "value": "secret"
+    },
+    {
+     "name": "nested_repository",
+     "value": "nested_repository"
+    },
+    {
+     "name": "special_file",
+     "value": "special_file"
+    },
+    {
+     "name": "permission",
+     "value": "permission"
+    },
+    {
+     "name": "interrupted",
+     "value": "interrupted"
+    },
+    {
+     "name": "conflict",
+     "value": "conflict"
+    },
+    {
+     "name": "uncertain",
+     "value": "uncertain"
+    }
+   ],
    "public": true
   },
   "RestoredConversation": {
@@ -65568,262 +67068,6 @@
    "direction": "response",
    "all_optional": false,
    "extra": null,
-   "public": true
-  },
-  "SessionRule": {
-   "kind": "struct",
-   "name": "SessionRule",
-   "doc": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has.",
-   "fields": [
-    {
-     "key": "rule_id",
-     "name": "rule_id",
-     "type": {
-      "k": "string"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "The rule's id, which delete_rule takes.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "effect",
-     "name": "effect",
-     "type": {
-      "k": "type",
-      "name": "RuleEffect"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "What the rule does with a call it covers. reject wins over ask, and ask over allow.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "scope",
-     "name": "scope",
-     "type": {
-      "k": "type",
-      "name": "RuleScope"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "kind",
-     "name": "kind",
-     "type": {
-      "k": "type",
-      "name": "RuleKind"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "words",
-     "name": "words",
-     "type": {
-      "k": "list",
-      "of": {
-       "k": "string"
-      }
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The first words of the command (command_prefix).",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "command",
-     "name": "command",
-     "type": {
-      "k": "string"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The whole text of the command (command_exact).",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "folder",
-     "name": "folder",
-     "type": {
-      "k": "string"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The folder (edit).",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "tool",
-     "name": "tool",
-     "type": {
-      "k": "string"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The tool's name (tool, mcp_tool).",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "server",
-     "name": "server",
-     "type": {
-      "k": "string"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The MCP server's name (mcp_tool).",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "cwd",
-     "name": "cwd",
-     "type": {
-      "k": "string"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The folder a command must run in for the rule to cover it; absent: any.",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "unconfined",
-     "name": "unconfined",
-     "type": {
-      "k": "boolean"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "The rule also covers running the command outside the sandbox; absent: it does not.",
-     "plain": false,
-     "render": "optional"
-    },
-    {
-     "key": "text",
-     "name": "text",
-     "type": {
-      "k": "string"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "What the rule covers, in words to show to the user.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "created_at",
-     "name": "created_at",
-     "type": {
-      "k": "string"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "When the rule was added, as an RFC 3339 UTC time.",
-     "plain": false,
-     "render": "required"
-    }
-   ],
-   "open": false,
-   "root": null,
-   "string_shorthand": null,
-   "required_order": [
-    "rule_id",
-    "effect",
-    "scope",
-    "kind",
-    "text",
-    "created_at"
-   ],
-   "direction": "response",
-   "all_optional": false,
-   "extra": null,
-   "public": true
-  },
-  "RuleEffect": {
-   "kind": "enum",
-   "name": "RuleEffect",
-   "doc": "What the rule does with a call it covers. reject wins over ask, and ask over allow.",
-   "values": [
-    {
-     "name": "allow",
-     "value": "allow"
-    },
-    {
-     "name": "ask",
-     "value": "ask"
-    },
-    {
-     "name": "reject",
-     "value": "reject"
-    }
-   ],
-   "public": true
-  },
-  "RuleScope": {
-   "kind": "enum",
-   "name": "RuleScope",
-   "doc": "Where the rule holds: this session, every session of this project, or as the user's or the project's settings file says.",
-   "values": [
-    {
-     "name": "session",
-     "value": "session"
-    },
-    {
-     "name": "project",
-     "value": "project"
-    },
-    {
-     "name": "user_file",
-     "value": "user_file"
-    },
-    {
-     "name": "project_file",
-     "value": "project_file"
-    }
-   ],
-   "public": true
-  },
-  "RuleKind": {
-   "kind": "enum",
-   "name": "RuleKind",
-   "doc": "command_prefix: simple commands that begin with exactly `words`; command_exact: the identical whole text `command`; edit: write and edit of files in `folder` and below; tool: another tool by its name; mcp_tool: one `tool` of the MCP server `server`.",
-   "values": [
-    {
-     "name": "command_prefix",
-     "value": "command_prefix"
-    },
-    {
-     "name": "command_exact",
-     "value": "command_exact"
-    },
-    {
-     "name": "edit",
-     "value": "edit"
-    },
-    {
-     "name": "tool",
-     "value": "tool"
-    },
-    {
-     "name": "mcp_tool",
-     "value": "mcp_tool"
-    }
-   ],
    "public": true
   },
   "SessionSearchRequest": {
@@ -79859,6 +81103,2956 @@
    "extra": null,
    "public": true
   },
+  "TurnStart": {
+   "kind": "struct",
+   "name": "TurnStart",
+   "doc": "A turn began.",
+   "fields": [
+    {
+     "key": "turn_id",
+     "name": "turn_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The turn's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "prompt",
+     "name": "prompt",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ContentPart"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The message it answers.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "source",
+     "name": "source",
+     "type": {
+      "k": "type",
+      "name": "TurnSource"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What started it: a prompt, a waiting message or a command.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "message_id",
+     "name": "message_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The waiting message that started it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "command",
+     "name": "command",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The command it runs, without the slash.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "turn_id",
+    "prompt",
+    "source"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "TurnSource": {
+   "kind": "enum",
+   "name": "TurnSource",
+   "doc": "What started it: a prompt, a waiting message or a command.",
+   "values": [
+    {
+     "name": "prompt",
+     "value": "prompt"
+    },
+    {
+     "name": "queue",
+     "value": "queue"
+    },
+    {
+     "name": "command",
+     "value": "command"
+    }
+   ],
+   "public": true
+  },
+  "TextChunk": {
+   "kind": "struct",
+   "name": "TextChunk",
+   "doc": "A piece of the text the model writes.",
+   "fields": [
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The piece.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "attempt",
+     "name": "attempt",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Which attempt of the model call it belongs to, from 1. A stream_retry event takes back the pieces of the attempts before it.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "text",
+    "attempt"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ToolStart": {
+   "kind": "struct",
+   "name": "ToolStart",
+   "doc": "A tool call began.",
+   "fields": [
+    {
+     "key": "id",
+     "name": "id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool call's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "name",
+     "name": "name",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool's name.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "ToolKind"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What kind of tool it is, for a client that shows an icon.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "title",
+     "name": "title",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the call does, in one line.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "arguments",
+     "name": "arguments",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The call's arguments.",
+     "plain": false,
+     "render": "required",
+     "null_sent": true
+    },
+    {
+     "key": "locations",
+     "name": "locations",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ToolLocation"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files the call touches.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "allowed_by",
+     "name": "allowed_by",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The id of the rule that allowed the call; absent: no rule did.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "confinement",
+     "name": "confinement",
+     "type": {
+      "k": "type",
+      "name": "ToolConfinement"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What confines this one command.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "id",
+    "name",
+    "kind",
+    "title",
+    "arguments",
+    "locations"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ToolConfinement": {
+   "kind": "struct",
+   "name": "ToolConfinement",
+   "doc": "What confines this one command.",
+   "fields": [
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "type",
+      "name": "FilesConfinement"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "network",
+     "name": "network",
+     "type": {
+      "k": "type",
+      "name": "NetworkConfinement"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "files",
+    "network"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ToolUpdate": {
+   "kind": "struct",
+   "name": "ToolUpdate",
+   "doc": "A running tool call says something.",
+   "fields": [
+    {
+     "key": "id",
+     "name": "id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool call's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "type",
+      "name": "ToolCallStatus"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Where the call stands.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "locations",
+     "name": "locations",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ToolLocation"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The files the call touches.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "terminal_id",
+     "name": "terminal_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The client's terminal the command runs in.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "output",
+     "name": "output",
+     "type": {
+      "k": "type",
+      "name": "ToolOutput"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "A piece of what the running command printed.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": true,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "id"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": "keep",
+   "public": true
+  },
+  "ToolCallStatus": {
+   "kind": "enum",
+   "name": "ToolCallStatus",
+   "doc": "Where the call stands.",
+   "values": [
+    {
+     "name": "in_progress",
+     "value": "in_progress"
+    },
+    {
+     "name": "completed",
+     "value": "completed"
+    },
+    {
+     "name": "failed",
+     "value": "failed"
+    },
+    {
+     "name": "cancelled",
+     "value": "cancelled"
+    },
+    {
+     "name": "interrupted",
+     "value": "interrupted"
+    }
+   ],
+   "public": true
+  },
+  "ToolOutput": {
+   "kind": "struct",
+   "name": "ToolOutput",
+   "doc": "A piece of what the running command printed.",
+   "fields": [
+    {
+     "key": "offset",
+     "name": "offset",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Where the piece begins, in bytes of the command's output.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The piece.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "truncated",
+     "name": "truncated",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Output between the last piece and this one is left out.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "offset",
+    "text",
+    "truncated"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ToolEnd": {
+   "kind": "struct",
+   "name": "ToolEnd",
+   "doc": "A tool call ended.",
+   "fields": [
+    {
+     "key": "id",
+     "name": "id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool call's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "name",
+     "name": "name",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool's name.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "type",
+      "name": "ToolCallStatus"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How the call ended.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "ToolKind"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What kind of tool it is, for a client that shows an icon.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "locations",
+     "name": "locations",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ToolLocation"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The files the call touches.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "result",
+     "name": "result",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the tool answered.",
+     "plain": false,
+     "render": "required",
+     "null_sent": true
+    },
+    {
+     "key": "raw_output_path",
+     "name": "raw_output_path",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The file that holds the whole output, when the result is a part of it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "terminal_id",
+     "name": "terminal_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The client's terminal the command ran in.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "signal",
+     "name": "signal",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The signal that ended the command.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "diff",
+     "name": "diff",
+     "type": {
+      "k": "type",
+      "name": "FileDiff"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The change of one file.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "id",
+    "name",
+    "status",
+    "kind",
+    "locations",
+    "result"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanSteps": {
+   "kind": "struct",
+   "name": "PlanSteps",
+   "doc": "The task list of the agent.",
+   "fields": [
+    {
+     "key": "entries",
+     "name": "entries",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "PlanEntry"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The steps, in order.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "entries"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanEntry": {
+   "kind": "struct",
+   "name": "PlanEntry",
+   "doc": "One step of the task list.",
+   "fields": [
+    {
+     "key": "content",
+     "name": "content",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What is to do.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "priority",
+     "name": "priority",
+     "type": {
+      "k": "type",
+      "name": "PlanPriority"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How important the step is.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "type",
+      "name": "PlanEntryStatus"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Where the step stands.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "content",
+    "priority",
+    "status"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanPriority": {
+   "kind": "enum",
+   "name": "PlanPriority",
+   "doc": "How important the step is.",
+   "values": [
+    {
+     "name": "high",
+     "value": "high"
+    },
+    {
+     "name": "medium",
+     "value": "medium"
+    },
+    {
+     "name": "low",
+     "value": "low"
+    }
+   ],
+   "public": true
+  },
+  "PlanEntryStatus": {
+   "kind": "enum",
+   "name": "PlanEntryStatus",
+   "doc": "Where the step stands.",
+   "values": [
+    {
+     "name": "pending",
+     "value": "pending"
+    },
+    {
+     "name": "in_progress",
+     "value": "in_progress"
+    },
+    {
+     "name": "completed",
+     "value": "completed"
+    }
+   ],
+   "public": true
+  },
+  "UsageReport": {
+   "kind": "struct",
+   "name": "UsageReport",
+   "doc": "What one model call used, and where the session stands.",
+   "fields": [
+    {
+     "key": "prompt_tokens",
+     "name": "prompt_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Input tokens of the call.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "completion_tokens",
+     "name": "completion_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Output tokens of the call.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "cached_tokens",
+     "name": "cached_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Input tokens read from the provider's cache.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "cost_usd",
+     "name": "cost_usd",
+     "type": {
+      "k": "number"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The cost of the call in US dollars; null when its price is not known.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "context_used",
+     "name": "context_used",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The size in tokens of the next request, as ish counts it; null when not known.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "context_window",
+     "name": "context_window",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The model's context window in tokens; null when not known.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "session_cost_usd",
+     "name": "session_cost_usd",
+     "type": {
+      "k": "number"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The cost of the session in US dollars; null when the price of a call is not known.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": true,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "context_used",
+    "context_window",
+    "session_cost_usd"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": "keep",
+   "public": true
+  },
+  "PermissionResolved": {
+   "kind": "struct",
+   "name": "PermissionResolved",
+   "doc": "A permission request ended, or a call was refused without one.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The request; absent when the call was refused without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "tool_call_id",
+     "name": "tool_call_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool call it is about.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "outcome",
+     "name": "outcome",
+     "type": {
+      "k": "type",
+      "name": "PermissionOutcome"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How it ended: the option that was chosen, or cancelled (the turn was cancelled), interrupted (the session ended), timed_out. Without a request, what refused the call: rule, hook, policy (the app's policy handler) or not_interactive (nobody can answer in this session).",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "rule_id",
+     "name": "rule_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The rule that refused the call.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "hook_id",
+     "name": "hook_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The hook that refused the call.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "outcome"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PermissionOutcome": {
+   "kind": "enum",
+   "name": "PermissionOutcome",
+   "doc": "How it ended: the option that was chosen, or cancelled (the turn was cancelled), interrupted (the session ended), timed_out. Without a request, what refused the call: rule, hook, policy (the app's policy handler) or not_interactive (nobody can answer in this session).",
+   "values": [
+    {
+     "name": "allow_once",
+     "value": "allow_once"
+    },
+    {
+     "name": "allow_session",
+     "value": "allow_session"
+    },
+    {
+     "name": "allow_project",
+     "value": "allow_project"
+    },
+    {
+     "name": "reject_once",
+     "value": "reject_once"
+    },
+    {
+     "name": "reject_session",
+     "value": "reject_session"
+    },
+    {
+     "name": "cancelled",
+     "value": "cancelled"
+    },
+    {
+     "name": "interrupted",
+     "value": "interrupted"
+    },
+    {
+     "name": "timed_out",
+     "value": "timed_out"
+    },
+    {
+     "name": "rule",
+     "value": "rule"
+    },
+    {
+     "name": "hook",
+     "value": "hook"
+    },
+    {
+     "name": "policy",
+     "value": "policy"
+    },
+    {
+     "name": "not_interactive",
+     "value": "not_interactive"
+    }
+   ],
+   "public": true
+  },
+  "ModeChanged": {
+   "kind": "struct",
+   "name": "ModeChanged",
+   "doc": "The session has another mode.",
+   "fields": [
+    {
+     "key": "mode",
+     "name": "mode",
+     "type": {
+      "k": "type",
+      "name": "SessionMode"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The mode now.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "type",
+      "name": "ModeReason"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "set: with set_mode; plan_approved: with the approval of a plan.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "mode",
+    "reason"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "ModeReason": {
+   "kind": "enum",
+   "name": "ModeReason",
+   "doc": "set: with set_mode; plan_approved: with the approval of a plan.",
+   "values": [
+    {
+     "name": "set",
+     "value": "set"
+    },
+    {
+     "name": "plan_approved",
+     "value": "plan_approved"
+    }
+   ],
+   "public": true
+  },
+  "ConfigChanged": {
+   "kind": "struct",
+   "name": "ConfigChanged",
+   "doc": "A config option has another value.",
+   "fields": [
+    {
+     "key": "key",
+     "name": "key",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The option's key.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "value",
+     "name": "value",
+     "type": {
+      "k": "json"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The value now.",
+     "plain": false,
+     "render": "required",
+     "null_sent": true
+    },
+    {
+     "key": "options",
+     "name": "options",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ConfigOption"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Every option, as config answers them.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "key",
+    "value",
+    "options"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "AvailableCommands": {
+   "kind": "struct",
+   "name": "AvailableCommands",
+   "doc": "The commands a prompt can start with.",
+   "fields": [
+    {
+     "key": "commands",
+     "name": "commands",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "SessionCommand"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The commands.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "commands"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SessionCommand": {
+   "kind": "struct",
+   "name": "SessionCommand",
+   "doc": "A command a prompt can start with.",
+   "fields": [
+    {
+     "key": "name",
+     "name": "name",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The name, without the slash.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "description",
+     "name": "description",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What it does.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "input_hint",
+     "name": "input_hint",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What to write after the name.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Where it comes from.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "name",
+    "description",
+    "kind"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "JobStarted": {
+   "kind": "struct",
+   "name": "JobStarted",
+   "doc": "A background job began.",
+   "fields": [
+    {
+     "key": "job_id",
+     "name": "job_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The job's id, which end_job and job_output take.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "pid",
+     "name": "pid",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The process id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "command",
+     "name": "command",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The command it runs.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "started_at",
+     "name": "started_at",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Start time in milliseconds since the Unix epoch.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "job_id",
+    "pid",
+    "command",
+    "started_at"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "JobEnded": {
+   "kind": "struct",
+   "name": "JobEnded",
+   "doc": "A background job ended.",
+   "fields": [
+    {
+     "key": "job_id",
+     "name": "job_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The job's id, which end_job and job_output take.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "exit_code",
+     "name": "exit_code",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The job's exit code; null when the platform cannot report it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "signal",
+     "name": "signal",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess).",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "job_id",
+    "exit_code",
+    "signal"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "CompactionEnded": {
+   "kind": "struct",
+   "name": "CompactionEnded",
+   "doc": "A compaction ended. The counts are there when it completed.",
+   "fields": [
+    {
+     "key": "compaction_id",
+     "name": "compaction_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id its compaction_started event has.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "type",
+      "name": "CompactStatus"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "failed: the model call failed; cancelled: it was stopped. After both nothing changed.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "context_used_before",
+     "name": "context_used_before",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The size of the conversation in tokens before, as ish counts it.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "context_used",
+     "name": "context_used",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The size of the conversation in tokens after.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "error",
+     "name": "error",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Why it failed.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "kind",
+     "name": "kind",
+     "type": {
+      "k": "type",
+      "name": "CompactionKind"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "How the conversation was made shorter: with one summary, with a summary of parts, or without a model.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "messages_before",
+     "name": "messages_before",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Messages before.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "messages_after",
+     "name": "messages_after",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Messages after.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "removed_messages",
+     "name": "removed_messages",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Messages taken out.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "kept_messages",
+     "name": "kept_messages",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Messages kept as they were.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "summary_calls",
+     "name": "summary_calls",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Model calls it needed.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "archive",
+     "name": "archive",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The key of the archived messages; null without an archive.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "summary",
+     "name": "summary",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The message that stands for what was taken out.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "compaction_id",
+    "status"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "CompactionKind": {
+   "kind": "enum",
+   "name": "CompactionKind",
+   "doc": "How the conversation was made shorter: with one summary, with a summary of parts, or without a model.",
+   "values": [
+    {
+     "name": "summary",
+     "value": "summary"
+    },
+    {
+     "name": "chunked",
+     "value": "chunked"
+    },
+    {
+     "name": "deterministic",
+     "value": "deterministic"
+    }
+   ],
+   "public": true
+  },
+  "StreamRetry": {
+   "kind": "struct",
+   "name": "StreamRetry",
+   "doc": "A model call is tried again: the text of the attempts before is taken back.",
+   "fields": [
+    {
+     "key": "attempt",
+     "name": "attempt",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The attempt that begins, from 1.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Why the last attempt failed.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The HTTP status the provider answered; null without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "delay_ms",
+     "name": "delay_ms",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The wait before the attempt, in milliseconds.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "attempt",
+    "reason",
+    "status",
+    "delay_ms"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SessionWarning": {
+   "kind": "struct",
+   "name": "SessionWarning",
+   "doc": "Something the user should know; the turn goes on.",
+   "fields": [
+    {
+     "key": "code",
+     "name": "code",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "One word that says what it is about. A session's own: checkpoint_files_large (its file copies take much space), checkpoint_files_partial (not every file could be copied), change_recording_stopped (what it changes is not recorded any more), programs_not_started (hooks or MCP servers of a settings file were not started), restore_cut_short (the process ended during a restore and a file could not be put in place). A run has codes of its own.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What happened.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The file it is about.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": true,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "code",
+    "message"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": "keep",
+   "public": true
+  },
+  "ErrorReport": {
+   "kind": "struct",
+   "name": "ErrorReport",
+   "doc": "What went wrong.",
+   "fields": [
+    {
+     "key": "code",
+     "name": "code",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The error's code.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What happened.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "details",
+     "name": "details",
+     "type": {
+      "k": "json"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "More about the error, by its code.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "server",
+     "name": "server",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The MCP server it is about.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "tool",
+     "name": "tool",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The MCP tool it is about.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": true,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "code",
+    "message"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": "keep",
+   "public": true
+  },
+  "TurnEnd": {
+   "kind": "struct",
+   "name": "TurnEnd",
+   "doc": "A turn ended.",
+   "fields": [
+    {
+     "key": "turn_id",
+     "name": "turn_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The turn's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "stop_reason",
+     "name": "stop_reason",
+     "type": {
+      "k": "type",
+      "name": "TurnStopReason"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Why it ended.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "result",
+     "name": "result",
+     "type": {
+      "k": "json_object"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What the run answered; absent when the process ended during the turn.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What went wrong.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "error",
+     "name": "error",
+     "type": {
+      "k": "type",
+      "name": "ErrorReport"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What went wrong.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "turn_id",
+    "stop_reason"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "TurnStopReason": {
+   "kind": "enum",
+   "name": "TurnStopReason",
+   "doc": "Why it ended.",
+   "values": [
+    {
+     "name": "end_turn",
+     "value": "end_turn"
+    },
+    {
+     "name": "length_error",
+     "value": "length_error"
+    },
+    {
+     "name": "max_turns",
+     "value": "max_turns"
+    },
+    {
+     "name": "cancelled",
+     "value": "cancelled"
+    },
+    {
+     "name": "refusal",
+     "value": "refusal"
+    },
+    {
+     "name": "empty_final",
+     "value": "empty_final"
+    },
+    {
+     "name": "context_overflow",
+     "value": "context_overflow"
+    },
+    {
+     "name": "interrupted",
+     "value": "interrupted"
+    },
+    {
+     "name": "error",
+     "value": "error"
+    }
+   ],
+   "public": true
+  },
+  "SessionClosed": {
+   "kind": "struct",
+   "name": "SessionClosed",
+   "doc": "The session was closed.",
+   "fields": [
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Why, such as closed.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "reason"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "QueueChanged": {
+   "kind": "struct",
+   "name": "QueueChanged",
+   "doc": "The waiting messages changed.",
+   "fields": [
+    {
+     "key": "change",
+     "name": "change",
+     "type": {
+      "k": "type",
+      "name": "QueueChange"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What happened: a message was added, updated, removed or delivered to the agent, or the queue was held or released.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "type",
+      "name": "QueuedMessage"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The message as it waits now (added, updated).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "message_id",
+     "name": "message_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The message it is about.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "delivered_as",
+     "name": "delivered_as",
+     "type": {
+      "k": "type",
+      "name": "DeliveredAs"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "How the message reached the agent: it began a turn, or it was given to the running one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "turn_id",
+     "name": "turn_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The turn that got the message.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "held",
+     "name": "held",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The waiting messages start no turn by themselves until resume_queue is called.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "type",
+      "name": "QueueReason"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Why the queue is held (cancelled, turn_failed, reloaded, restored) or why the message left it (blocked: the input guardrail refused it).",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "change",
+    "held"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "QueueChange": {
+   "kind": "enum",
+   "name": "QueueChange",
+   "doc": "What happened: a message was added, updated, removed or delivered to the agent, or the queue was held or released.",
+   "values": [
+    {
+     "name": "added",
+     "value": "added"
+    },
+    {
+     "name": "updated",
+     "value": "updated"
+    },
+    {
+     "name": "removed",
+     "value": "removed"
+    },
+    {
+     "name": "delivered",
+     "value": "delivered"
+    },
+    {
+     "name": "held",
+     "value": "held"
+    },
+    {
+     "name": "released",
+     "value": "released"
+    }
+   ],
+   "public": true
+  },
+  "DeliveredAs": {
+   "kind": "enum",
+   "name": "DeliveredAs",
+   "doc": "How the message reached the agent: it began a turn, or it was given to the running one.",
+   "values": [
+    {
+     "name": "prompt",
+     "value": "prompt"
+    },
+    {
+     "name": "steer",
+     "value": "steer"
+    }
+   ],
+   "public": true
+  },
+  "QueueReason": {
+   "kind": "enum",
+   "name": "QueueReason",
+   "doc": "Why the queue is held (cancelled, turn_failed, reloaded, restored) or why the message left it (blocked: the input guardrail refused it).",
+   "values": [
+    {
+     "name": "cancelled",
+     "value": "cancelled"
+    },
+    {
+     "name": "turn_failed",
+     "value": "turn_failed"
+    },
+    {
+     "name": "reloaded",
+     "value": "reloaded"
+    },
+    {
+     "name": "restored",
+     "value": "restored"
+    },
+    {
+     "name": "blocked",
+     "value": "blocked"
+    }
+   ],
+   "public": true
+  },
+  "QuestionResolved": {
+   "kind": "struct",
+   "name": "QuestionResolved",
+   "doc": "A question ended.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The request.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "outcome",
+     "name": "outcome",
+     "type": {
+      "k": "type",
+      "name": "QuestionOutcome"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How the question ended.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "selected",
+     "name": "selected",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The ids of the chosen options.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The answer in words.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "request_id",
+    "outcome"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "PlanResolved": {
+   "kind": "struct",
+   "name": "PlanResolved",
+   "doc": "A presented plan was decided about.",
+   "fields": [
+    {
+     "key": "request_id",
+     "name": "request_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The request.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "outcome",
+     "name": "outcome",
+     "type": {
+      "k": "type",
+      "name": "PlanOutcome"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How the plan was resolved.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "mode",
+     "name": "mode",
+     "type": {
+      "k": "type",
+      "name": "SessionMode"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The mode an approved plan is carried out in.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "text",
+     "name": "text",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What the user wants changed.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "request_id",
+    "outcome"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "RulesChanged": {
+   "kind": "struct",
+   "name": "RulesChanged",
+   "doc": "A permission rule was added or removed.",
+   "fields": [
+    {
+     "key": "change",
+     "name": "change",
+     "type": {
+      "k": "type",
+      "name": "RuleChange"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What happened to the rule.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "rule",
+     "name": "rule",
+     "type": {
+      "k": "type",
+      "name": "SessionRule"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "A permission rule. Its kind says which of `words`, `command`, `folder`, `tool` and `server` it has.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "change",
+    "rule"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "RuleChange": {
+   "kind": "enum",
+   "name": "RuleChange",
+   "doc": "What happened to the rule.",
+   "values": [
+    {
+     "name": "added",
+     "value": "added"
+    },
+    {
+     "name": "removed",
+     "value": "removed"
+    }
+   ],
+   "public": true
+  },
+  "FoldersChanged": {
+   "kind": "struct",
+   "name": "FoldersChanged",
+   "doc": "The workspace folders changed.",
+   "fields": [
+    {
+     "key": "cwd",
+     "name": "cwd",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": true,
+     "doc": "The session's working directory; null when it has none.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "folders",
+     "name": "folders",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "WorkspaceFolder"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The session's folders after the change.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "excluded",
+     "name": "excluded",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "ish's own folders inside a workspace folder, which commands and checkpoints leave out.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "cwd",
+    "folders",
+    "excluded"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "HookRun": {
+   "kind": "struct",
+   "name": "HookRun",
+   "doc": "A hook began or ended.",
+   "fields": [
+    {
+     "key": "run_id",
+     "name": "run_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The same in the event of its begin and of its end.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "hook_id",
+     "name": "hook_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The hook's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "source",
+     "name": "source",
+     "type": {
+      "k": "type",
+      "name": "HookSource"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Whose settings file names it.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "event",
+     "name": "event",
+     "type": {
+      "k": "type",
+      "name": "HookEvent"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "When the hook runs.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "tool_call_id",
+     "name": "tool_call_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tool call it runs for.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "state",
+     "name": "state",
+     "type": {
+      "k": "type",
+      "name": "HookState"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Whether it began or ended.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "outcome",
+     "name": "outcome",
+     "type": {
+      "k": "type",
+      "name": "HookOutcome"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "How it ended (finished); blocked: it refused what it was asked about.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "exit_code",
+     "name": "exit_code",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The program's exit code.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "duration_ms",
+     "name": "duration_ms",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "How long it ran, in milliseconds.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "message",
+     "name": "message",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What it said.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "run_id",
+    "hook_id",
+    "source",
+    "event",
+    "state"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "HookSource": {
+   "kind": "enum",
+   "name": "HookSource",
+   "doc": "Whose settings file names it.",
+   "values": [
+    {
+     "name": "user",
+     "value": "user"
+    },
+    {
+     "name": "project",
+     "value": "project"
+    }
+   ],
+   "public": true
+  },
+  "HookState": {
+   "kind": "enum",
+   "name": "HookState",
+   "doc": "Whether it began or ended.",
+   "values": [
+    {
+     "name": "started",
+     "value": "started"
+    },
+    {
+     "name": "finished",
+     "value": "finished"
+    }
+   ],
+   "public": true
+  },
+  "HookOutcome": {
+   "kind": "enum",
+   "name": "HookOutcome",
+   "doc": "How it ended (finished); blocked: it refused what it was asked about.",
+   "values": [
+    {
+     "name": "ok",
+     "value": "ok"
+    },
+    {
+     "name": "blocked",
+     "value": "blocked"
+    },
+    {
+     "name": "failed",
+     "value": "failed"
+    },
+    {
+     "name": "timed_out",
+     "value": "timed_out"
+    },
+    {
+     "name": "cancelled",
+     "value": "cancelled"
+    }
+   ],
+   "public": true
+  },
+  "CompactionStarted": {
+   "kind": "struct",
+   "name": "CompactionStarted",
+   "doc": "The conversation is being made shorter.",
+   "fields": [
+    {
+     "key": "compaction_id",
+     "name": "compaction_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The id of the compaction.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "trigger",
+     "name": "trigger",
+     "type": {
+      "k": "type",
+      "name": "CompactionTrigger"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "automatic: the context was nearly full; requested: with compact.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "compaction_id",
+    "trigger"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "CompactionTrigger": {
+   "kind": "enum",
+   "name": "CompactionTrigger",
+   "doc": "automatic: the context was nearly full; requested: with compact.",
+   "values": [
+    {
+     "name": "automatic",
+     "value": "automatic"
+    },
+    {
+     "name": "requested",
+     "value": "requested"
+    }
+   ],
+   "public": true
+  },
+  "CheckpointCreated": {
+   "kind": "struct",
+   "name": "CheckpointCreated",
+   "doc": "A checkpoint was made.",
+   "fields": [
+    {
+     "key": "checkpoint_id",
+     "name": "checkpoint_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The checkpoint's id.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "number",
+     "name": "number",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Its number, from 1.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "source",
+     "name": "source",
+     "type": {
+      "k": "type",
+      "name": "CheckpointSource"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What it was made before: a turn or a restore.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "turn_id",
+     "name": "turn_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The turn it stands before.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "type",
+      "name": "RecordedFiles"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Whether changed files can be restored: all, some or none of them were recorded.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reason",
+     "name": "reason",
+     "type": {
+      "k": "type",
+      "name": "RecordReason"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "not_recorded",
+     "name": "not_recorded",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "PathReason"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Files that were not recorded, with the reason.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "checkpoint_id",
+    "number",
+    "source",
+    "files",
+    "not_recorded"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "CheckpointsChanged": {
+   "kind": "struct",
+   "name": "CheckpointsChanged",
+   "doc": "File copies of checkpoints were removed.",
+   "fields": [
+    {
+     "key": "cleared_through",
+     "name": "cleared_through",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The number of the last checkpoint without copies.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "freed_bytes",
+     "name": "freed_bytes",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The space that became free, in bytes.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "cleared_through",
+    "freed_bytes"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "FilesChanged": {
+   "kind": "struct",
+   "name": "FilesChanged",
+   "doc": "A turn changed files.",
+   "fields": [
+    {
+     "key": "turn_id",
+     "name": "turn_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The turn.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "files",
+     "name": "files",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "FileChange"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The first 200 changed files.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "truncated",
+     "name": "truncated",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "There are more files than the event names.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "turn_id",
+    "files",
+    "truncated"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "FileChange": {
+   "kind": "struct",
+   "name": "FileChange",
+   "doc": "A file a turn changed.",
+   "fields": [
+    {
+     "key": "path",
+     "name": "path",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The file's path.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "status",
+     "name": "status",
+     "type": {
+      "k": "type",
+      "name": "ChangeStatus"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What happened to the file.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "attribution",
+     "name": "attribution",
+     "type": {
+      "k": "type",
+      "name": "ChangeAttribution"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "tool: the session's write and edit tools changed it; command: it changed while a command of the session ran; mixed: someone else changed it too.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "path",
+    "status",
+    "attribution"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SessionInfoChanged": {
+   "kind": "struct",
+   "name": "SessionInfoChanged",
+   "doc": "The session has another title.",
+   "fields": [
+    {
+     "key": "title",
+     "name": "title",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The title.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "title_source",
+     "name": "title_source",
+     "type": {
+      "k": "type",
+      "name": "TitleSource"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "auto: made from the first prompt; user: set with set_title.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "title",
+    "title_source"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "SessionForked": {
+   "kind": "struct",
+   "name": "SessionForked",
+   "doc": "The session is a copy of another one; the events before are copied.",
+   "fields": [
+    {
+     "key": "from_session_id",
+     "name": "from_session_id",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The session it was copied from.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "checkpoint_id",
+     "name": "checkpoint_id",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The checkpoint the copy stands before; absent: it holds the whole conversation.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "from_session_id"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
   "AbiVersion": {
    "kind": "struct",
    "name": "AbiVersion",
@@ -87526,7 +91720,7 @@
   "session.delete": {
    "request": "SessionDeleteRequest",
    "response": "SessionDeleteResponse",
-   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open.",
+   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then.",
    "required_order": [
     "agent",
     "session_id"
@@ -87637,7 +91831,7 @@
   "session.history": {
    "request": "SessionHistoryRequest",
    "response": "SessionHistoryResponse",
-   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence.",
+   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -87671,7 +91865,7 @@
   "session.info": {
    "request": "SessionInfoRequest",
    "response": "SessionInfoResponse",
-   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect.",
+   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -87894,7 +92088,7 @@
   },
   "session.restore_checkpoint": {
    "request": "SessionRestoreCheckpointRequest",
-   "response": "SessionRestoreCheckpointResponse",
+   "response": "CheckpointRestored",
    "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
    "required_order": [
     "checkpoint_id",
@@ -94616,7 +98810,7 @@
    "op": "session.delete",
    "request": "SessionDeleteRequest",
    "response": "SessionDeleteResponse",
-   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open.",
+   "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then.",
    "required_order": [
     "agent",
     "session_id"
@@ -94691,7 +98885,7 @@
    "op": "session.history",
    "request": "SessionHistoryRequest",
    "response": "SessionHistoryResponse",
-   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence.",
+   "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -94713,7 +98907,7 @@
    "op": "session.info",
    "request": "SessionInfoRequest",
    "response": "SessionInfoResponse",
-   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect.",
+   "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -94864,7 +99058,7 @@
    "name": "session_restore_checkpoint",
    "op": "session.restore_checkpoint",
    "request": "SessionRestoreCheckpointRequest",
-   "response": "SessionRestoreCheckpointResponse",
+   "response": "CheckpointRestored",
    "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
    "required_order": [
     "checkpoint_id",
@@ -102118,11 +106312,15 @@
       "names": []
      },
      "result": {
-      "kind": "ack"
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "SessionDeleteResponse"
+      }
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open.",
+     "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then.",
      "carried": []
     },
     {
@@ -135226,7 +139424,7 @@
    "kind": "handle",
    "internal": false,
    "constructible": false,
-   "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable).",
+   "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable). A call on a closed one fails with invalid_argument.",
    "handle_kind": "agent_session",
    "handle_field": "handle",
    "creator": {
@@ -135602,7 +139800,7 @@
        "k": "list",
        "of": {
         "k": "type",
-        "name": "Job"
+        "name": "JobInfo"
        }
       },
       "nullable": false
@@ -136118,11 +140316,11 @@
         "name": "mode",
         "type": {
          "k": "type",
-         "name": "SessionMode"
+         "name": "ApprovedPlanMode"
         },
         "required": false,
         "nullable": false,
-        "doc": "The mode an approved plan is carried out in: auto or ask. Needed with approved.",
+        "doc": "The mode an approved plan is carried out in. Needed with approved.",
         "plain": false,
         "render": "optional"
        },
@@ -136557,7 +140755,7 @@
       "handle_field": "handle"
      },
      "request": "SessionRestoreCheckpointRequest",
-     "response": "SessionRestoreCheckpointResponse",
+     "response": "CheckpointRestored",
      "params": [
       {
        "kind": "member",
@@ -136628,7 +140826,7 @@
       "kind": "whole",
       "type": {
        "k": "type",
-       "name": "SessionRestoreCheckpointResponse"
+       "name": "CheckpointRestored"
       }
      },
      "cancellable": false,
@@ -136817,7 +141015,7 @@
      },
      "cancellable": false,
      "short_form": false,
-     "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect.",
+     "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
      "carried": []
     },
     {
@@ -136877,7 +141075,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence.",
+     "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
      "carried": []
     },
     {
@@ -137351,11 +141549,14 @@
    "ApprovalResumeSettleResponse",
    "ApprovalSnapshotPrepareRequest",
    "ApprovalSnapshotPrepareResponse",
+   "ApprovedPlanMode",
    "ArgumentKind",
    "ArgumentSlot",
    "AskedFile",
    "AskedHook",
    "AskedMcpServer",
+   "AskedMcpTransport",
+   "AskedSandbox",
    "AsyncFleetCancelRequest",
    "AsyncFleetCancelResponse",
    "AsyncFleetCloseRequest",
@@ -137417,6 +141618,7 @@
    "AsyncJobsUpdateClaimedResponse",
    "AsyncJobsUpdateRequest",
    "AsyncJobsUpdateResponse",
+   "AvailableCommands",
    "BlackboardAction",
    "BlobMetadata",
    "Bm25AddRequest",
@@ -137449,9 +141651,16 @@
    "ChangedFile",
    "ChangesSince",
    "ChatMessage",
+   "CheckpointCreated",
+   "CheckpointRestored",
    "CheckpointSource",
+   "CheckpointsChanged",
    "CommandRules",
    "CompactStatus",
+   "CompactionEnded",
+   "CompactionKind",
+   "CompactionStarted",
+   "CompactionTrigger",
    "CompareOperator",
    "Condition",
    "ConditionAll",
@@ -137462,6 +141671,7 @@
    "ConditionUnary",
    "ConditionalBranch",
    "ConditionalEdges",
+   "ConfigChanged",
    "ConfigOption",
    "ConfigValueType",
    "ConnectionMode",
@@ -137623,6 +141833,7 @@
    "DecisionAnswer",
    "DecisionQuestion",
    "DelegationState",
+   "DeliveredAs",
    "DeliveryGap",
    "Diagnostic",
    "DiffOmitted",
@@ -137647,6 +141858,7 @@
    "EnvVerifyRequest",
    "EnvVerifyResponse",
    "EnvironmentFingerprint",
+   "ErrorReport",
    "EvalAggregate",
    "EvalAggregateByTagRequest",
    "EvalAggregateByTagResponse",
@@ -137755,11 +141967,15 @@
    "EventsUnsubscribeResponse",
    "ExecutionClaim",
    "ExecutorSupport",
+   "FileChange",
+   "FileDiff",
    "FileEdit",
+   "FilesChanged",
    "FilesConfinement",
    "FleetSubagentRequest",
    "FolderPresence",
    "FolderTrust",
+   "FoldersChanged",
    "FunctionSignature",
    "GraphNode",
    "GraphRunStatus",
@@ -137781,6 +141997,11 @@
    "HandleReleaseRequest",
    "HandleReleaseResponse",
    "HandlerOperation",
+   "HookEvent",
+   "HookOutcome",
+   "HookRun",
+   "HookSource",
+   "HookState",
    "HostCallbackOpenRequest",
    "HostCallbackOpenResponse",
    "HostContextStore",
@@ -137827,11 +142048,16 @@
    "IncompleteRestore",
    "Job",
    "JobAction",
+   "JobEnded",
+   "JobInfo",
+   "JobStarted",
    "JobState",
    "JobStatus",
    "JobTracking",
    "JobUsage",
    "JsonlCase",
+   "LeftPath",
+   "LeftReason",
    "LifecycleContext",
    "LifecycleEvent",
    "LifecycleObserver",
@@ -137942,6 +142168,8 @@
    "MetricsRecordErrorResponse",
    "MetricsSnapshotRequest",
    "MetricsSnapshotResponse",
+   "ModeChanged",
+   "ModeReason",
    "ModelArgumentCheckRequest",
    "ModelArgumentCheckResponse",
    "ModelArgumentField",
@@ -138004,7 +142232,12 @@
    "PathReason",
    "PendingAction",
    "PendingRequests",
+   "PermissionOption",
    "PermissionOptionId",
+   "PermissionOptionKind",
+   "PermissionOutcome",
+   "PermissionRequested",
+   "PermissionResolved",
    "PermissionRule",
    "PermissionsCheckFileToolRequest",
    "PermissionsCheckFileToolResponse",
@@ -138101,13 +142334,21 @@
    "PlanCreateRequest",
    "PlanCreateResponse",
    "PlanDecision",
+   "PlanEntry",
+   "PlanEntryStatus",
    "PlanMarkdownRequest",
    "PlanMarkdownResponse",
+   "PlanOption",
+   "PlanOptionId",
    "PlanOutcome",
+   "PlanPresented",
+   "PlanPriority",
+   "PlanResolved",
    "PlanState",
    "PlanStep",
    "PlanStepStatus",
    "PlanStepUpdate",
+   "PlanSteps",
    "PlanStepsRequest",
    "PlanStepsResponse",
    "PlanUpdateRequest",
@@ -138121,12 +142362,19 @@
    "PromptAssembleResponse",
    "QualityCase",
    "QualityCheck",
+   "QuestionOption",
    "QuestionOutcome",
+   "QuestionRequested",
+   "QuestionResolved",
    "QuestionType",
+   "QueueChange",
+   "QueueChanged",
    "QueueHoldReason",
+   "QueueReason",
    "QueuedMessage",
    "ReasoningPart",
    "ReconcileResolution",
+   "RecordReason",
    "RecordedFiles",
    "RegisterAccessRule",
    "RegisterScope",
@@ -138143,9 +142391,11 @@
    "ResumeOutcome",
    "ResumeResolution",
    "RouteAction",
+   "RuleChange",
    "RuleEffect",
    "RuleKind",
    "RuleScope",
+   "RulesChanged",
    "RunAssignment",
    "RunSpent",
    "RunVerification",
@@ -138310,6 +142560,8 @@
    "SessionCheckpointsResponse",
    "SessionClearCheckpointFilesRequest",
    "SessionClearCheckpointFilesResponse",
+   "SessionClosed",
+   "SessionCommand",
    "SessionCompactRequest",
    "SessionCompactResponse",
    "SessionConfigRequest",
@@ -138326,11 +142578,13 @@
    "SessionEventsResponse",
    "SessionForkRequest",
    "SessionForkResponse",
+   "SessionForked",
    "SessionHistoryRequest",
    "SessionHistoryResponse",
    "SessionHttpAddressRequest",
    "SessionHttpAddressResponse",
    "SessionHttpServerOptions",
+   "SessionInfoChanged",
    "SessionInfoRequest",
    "SessionInfoResponse",
    "SessionJobOutputRequest",
@@ -138359,7 +142613,6 @@
    "SessionRemoveRuleRequest",
    "SessionRemoveRuleResponse",
    "SessionRestoreCheckpointRequest",
-   "SessionRestoreCheckpointResponse",
    "SessionResumeQueueRequest",
    "SessionResumeQueueResponse",
    "SessionRule",
@@ -138388,6 +142641,7 @@
    "SessionUpdateQueuedRequest",
    "SessionUpdateQueuedResponse",
    "SessionUsage",
+   "SessionWarning",
    "SideEffectAction",
    "SideEffectCapabilityTier",
    "SideEffectIntent",
@@ -138476,6 +142730,7 @@
    "StreamEventSource",
    "StreamFailure",
    "StreamFormat",
+   "StreamRetry",
    "SubagentDefinition",
    "SubagentDefinitionNormalizeRequest",
    "SubagentDefinitionNormalizeResponse",
@@ -138501,16 +142756,22 @@
    "TelemetryAction",
    "TelemetryTags",
    "TerminalStatus",
+   "TextChunk",
    "TextPart",
    "TitleSource",
    "ToolAcceptsSecretPathRequest",
    "ToolAcceptsSecretPathResponse",
    "ToolCall",
+   "ToolCallStatus",
+   "ToolConfinement",
+   "ToolEnd",
    "ToolErrorPolicy",
    "ToolExecutionMetadataNormalizeRequest",
    "ToolExecutionMetadataNormalizeResponse",
    "ToolFromDescriptorsResponse",
    "ToolInvocation",
+   "ToolKind",
+   "ToolLocation",
    "ToolNamesValidateRequest",
    "ToolNamesValidateResponse",
    "ToolOpenaiToolRequest",
@@ -138519,10 +142780,13 @@
    "ToolOperationRequestResponse",
    "ToolOperationResultRequest",
    "ToolOperationResultResponse",
+   "ToolOutput",
    "ToolParameters",
    "ToolSchemaFromSignatureRequest",
    "ToolSchemaFromSignatureResponse",
+   "ToolStart",
    "ToolToggles",
+   "ToolUpdate",
    "TopicGrammar",
    "TraceContext",
    "TraceContextChildRequest",
@@ -138541,9 +142805,15 @@
    "TrustAsks",
    "TrustDecision",
    "TrustState",
+   "TurnEnd",
+   "TurnSource",
+   "TurnStart",
+   "TurnStopReason",
    "UnaryOperator",
+   "UnconfinedAsk",
    "UnfoldStrategy",
    "UsageCounts",
+   "UsageReport",
    "VerificationStatus",
    "WalMode",
    "WalOverflowPolicy",
@@ -138876,6 +143146,46 @@
    "cancellable": true,
    "closed_notice": null
   }
+ },
+ "event_payloads": {
+  "turn_start": "TurnStart",
+  "token": "TextChunk",
+  "thought": "TextChunk",
+  "tool_start": "ToolStart",
+  "tool_update": "ToolUpdate",
+  "tool_end": "ToolEnd",
+  "plan": "PlanSteps",
+  "usage": "UsageReport",
+  "permission_requested": "PermissionRequested",
+  "permission_resolved": "PermissionResolved",
+  "mode_changed": "ModeChanged",
+  "config_changed": "ConfigChanged",
+  "available_commands": "AvailableCommands",
+  "background_job_started": "JobStarted",
+  "background_job_ended": "JobEnded",
+  "compaction": "CompactionEnded",
+  "stream_retry": "StreamRetry",
+  "warning": "SessionWarning",
+  "error": "ErrorReport",
+  "turn_end": "TurnEnd",
+  "session_closed": "SessionClosed",
+  "queue_changed": "QueueChanged",
+  "question_requested": "QuestionRequested",
+  "question_resolved": "QuestionResolved",
+  "plan_presented": "PlanPresented",
+  "plan_resolved": "PlanResolved",
+  "rules_changed": "RulesChanged",
+  "trust_changed": "FolderTrust",
+  "folders_changed": "FoldersChanged",
+  "hook_run": "HookRun",
+  "sandbox_state": "SandboxState",
+  "compaction_started": "CompactionStarted",
+  "checkpoint_created": "CheckpointCreated",
+  "checkpoint_restored": "CheckpointRestored",
+  "checkpoints_changed": "CheckpointsChanged",
+  "files_changed": "FilesChanged",
+  "session_info_changed": "SessionInfoChanged",
+  "session_forked": "SessionForked"
  },
  "notices": {
   "description": "Reserved notices Rust sends to a host's completion callback with request id 0 (no reply is expected). They are the only notices; the host runs no handler for a notice and applies exactly these rules, the same in every SDK.",
@@ -139606,7 +143916,7 @@
     "codes": [
      "invalid_argument"
     ],
-    "doc": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason).",
+    "doc": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason). A session operation rejects with it a member whose value has the wrong form or is out of range.",
     "details": {},
     "required": []
    },
@@ -139819,7 +144129,7 @@
     "codes": [
      "invalid_request"
     ],
-    "doc": "A session operation or an HTTP session route was refused: a malformed or conflicting request, or a session that is closed or closing.",
+    "doc": "A session operation or an HTTP session route was refused: a missing or unknown member, a malformed or conflicting request, or a session that is closed or closing.",
     "details": {},
     "required": []
    },
@@ -139894,7 +144204,7 @@
     "codes": [
      "unavailable"
     ],
-    "doc": "The feature cannot work here. details.reason is one word that says why, such as nothing_to_compact, no_model, no_log, disk_full or not_built.",
+    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
     "details": {
      "reason": {
       "type": "string"

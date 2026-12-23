@@ -468,8 +468,7 @@
         {
           "name": "delete_session",
           "call": "self_request",
-          "op": "session.delete",
-          "ack": true
+          "op": "session.delete"
         },
         {
           "name": "serve_acp",
@@ -3306,7 +3305,7 @@
       "properties": {
         "id": "session_id"
       },
-      "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable)."
+      "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable). A call on a closed one fails with invalid_argument."
     },
     "AgentHttpServer": {
       "kind": "handle",

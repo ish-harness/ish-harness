@@ -27949,7 +27949,7 @@
           "operation": "session.end_job",
           "payload": {
             "handle": "$ref:session.handle",
-            "job_id": "$ref:jobs.jobs.0.id"
+            "job_id": "$ref:jobs.jobs.0.job_id"
           },
           "fields": [
             "signal"
@@ -28403,7 +28403,7 @@
       "id": "session_http_server_answers_503_over_its_connection_cap",
       "kind": "basic",
       "level": "sdk",
-      "description": "Agent.serve_http (session.serve_http) max_connections caps the open connections (default 256, at least 2): with max_connections 2 and two idle connections held open, a third connection is answered 503; with one held, the request reaches the API (which answers GET /api/sessions with 405); max_connections 1 is refused with invalid_argument. An option over its limit (10000 connections, 86400 seconds) is refused the same way.",
+      "description": "Agent.serve_http (session.serve_http) max_connections caps the open connections (default 256, at least 2): with max_connections 2 and two idle connections held open, a third connection is answered 503; with one held, the request reaches the API (which answers GET /api/sessions with the empty list); max_connections 1 is refused with invalid_argument. An option over its limit (10000 connections, 86400 seconds) is refused the same way.",
       "temperature": null,
       "temporary_directory": true,
       "operation_sequence": [
@@ -28580,7 +28580,7 @@
             "response": "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 92\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"the server is serving its maximum number of connections\"}"
           },
           "under_the_cap": {
-            "response": "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: 79\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"method GET is not allowed on /api/sessions\"}"
+            "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"sessions\":[]}"
           },
           "cap_of_one": {
             "error": "max_connections must be an integer of at least 2",
@@ -30932,7 +30932,7 @@
             "host": "127.0.0.1"
           },
           "listening": {
-            "response": "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: application/json\r\nContent-Length: 79\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"method GET is not allowed on /api/sessions\"}"
+            "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"sessions\":[]}"
           }
         }
       }
@@ -32545,7 +32545,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
-      "description": "Every operation on a stored session through Rust in every SDK: info shows the options the session was started with, list shows the session, delete removes it for good and a second delete is session_not_found. An operation whose feature is not built yet answers unavailable with details.reason not_built (pending_items.json).",
+      "description": "Every operation on a stored session through Rust in every SDK: info shows the options the session was started with, fork copies the session and opens the copy, list shows both in pages, delete removes one for good and says what it had to leave, and a second delete is session_not_found. A value that cannot be read is invalid_argument. An operation whose feature is not built yet answers unavailable with details.reason not_built (pending_items.json).",
       "operation_sequence": [
         {
           "key": "store",
@@ -32843,6 +32843,16 @@
           ]
         },
         {
+          "key": "restore_unknown_scope",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "checkpoint_missing",
+            "restore": "everything"
+          },
+          "expect_error": "unknown variant"
+        },
+        {
           "key": "clear_checkpoint_files",
           "operation": "session.clear_checkpoint_files",
           "payload": {
@@ -32917,6 +32927,27 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
+          "fields": [
+            "title",
+            "files",
+            "last_sequence"
+          ]
+        },
+        {
+          "key": "fork_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:fork.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "fork_at_checkpoint",
+          "operation": "session.fork",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "checkpoint_missing"
+          },
           "expect_error": true,
           "fields": [
             "details.reason"
@@ -32953,9 +32984,19 @@
             "handle": "$ref:session.handle"
           },
           "fields": [
+            "title",
+            "title_source",
             "mode",
+            "last_sequence",
             "turn_running",
             "queue_held",
+            "folders",
+            "pending.permissions",
+            "pending.questions",
+            "usage.input_tokens",
+            "usage.output_tokens",
+            "usage.cached_tokens",
+            "sandbox.mode",
             "options.interactive",
             "options.commands",
             "options.settings_files",
@@ -32980,9 +33021,92 @@
             "limit": 10
           },
           "fields": [
+            "sessions.0.title",
+            "sessions.0.last_sequence",
+            "sessions.0.closed_reason",
             "sessions.0.folders",
+            "sessions.1.title",
+            "sessions.1.last_sequence",
+            "sessions.1.closed_reason",
             "sessions.1.folders"
           ]
+        },
+        {
+          "key": "first_page",
+          "operation": "session.list",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "limit": 1
+          },
+          "fields": [
+            "sessions.0.title",
+            "sessions.0.last_sequence",
+            "sessions.0.closed_reason",
+            "sessions.0.folders",
+            "sessions.1.title",
+            "sessions.1.last_sequence",
+            "sessions.1.closed_reason",
+            "sessions.1.folders"
+          ]
+        },
+        {
+          "key": "second_page",
+          "operation": "session.list",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "limit": 1,
+            "cursor": "$ref:first_page.next_cursor"
+          },
+          "fields": [
+            "sessions.0.title",
+            "sessions.0.last_sequence",
+            "sessions.0.closed_reason",
+            "sessions.0.folders",
+            "sessions.1.title",
+            "sessions.1.last_sequence",
+            "sessions.1.closed_reason",
+            "sessions.1.folders",
+            "next_cursor"
+          ]
+        },
+        {
+          "key": "list_of_none",
+          "operation": "session.list",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "limit": 0
+          },
+          "expect_error": true
         },
         {
           "key": "deleted",
@@ -32999,7 +33123,7 @@
               },
               "persistence_handle": "$ref:store.handle"
             },
-            "session_id": "$ref:session.session_id"
+            "session_id": "$ref:info.session_id"
           }
         },
         {
@@ -33020,7 +33144,13 @@
             "limit": 10
           },
           "fields": [
+            "sessions.0.title",
+            "sessions.0.last_sequence",
+            "sessions.0.closed_reason",
             "sessions.0.folders",
+            "sessions.1.title",
+            "sessions.1.last_sequence",
+            "sessions.1.closed_reason",
             "sessions.1.folders"
           ]
         },
@@ -33042,6 +33172,24 @@
             "session_id": "$ref:session.session_id"
           },
           "expect_error": "unknown session"
+        },
+        {
+          "key": "fork_deleted",
+          "operation": "session.delete",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:fork.session_id"
+          }
         },
         {
           "key": "close_session",
@@ -33164,6 +33312,11 @@
             "error_type": "Unavailable",
             "details.reason": "not_built"
           },
+          "restore_unknown_scope": {
+            "error_contains": "unknown variant",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
           "clear_checkpoint_files": {
             "error": "session.clear_checkpoint_files is not part of this build yet",
             "code": "unavailable",
@@ -33195,6 +33348,10 @@
             "details.reason": "not_built"
           },
           "fork": {
+            "files": "unchanged",
+            "last_sequence": 4
+          },
+          "fork_at_checkpoint": {
             "error": "session.fork is not part of this build yet",
             "code": "unavailable",
             "error_type": "Unavailable",
@@ -33213,6 +33370,11 @@
             "details.reason": "not_built"
           },
           "info": {
+            "last_sequence": 4,
+            "folders": [],
+            "pending.permissions": [],
+            "pending.questions": [],
+            "sandbox.mode": "workspace_network",
             "mode": "ask",
             "turn_running": false,
             "queue_held": false,
@@ -33222,14 +33384,43 @@
             "options.sandbox": "workspace_network"
           },
           "listed": {
+            "sessions.0.last_sequence": 5,
+            "sessions.0.closed_reason": "closed",
+            "sessions.0.folders": [],
+            "sessions.1.last_sequence": 4,
+            "sessions.1.folders": []
+          },
+          "first_page": {
+            "sessions.0.last_sequence": 5,
+            "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
-          "deleted": {},
-          "listed_after_delete": {},
+          "second_page": {
+            "sessions.0.last_sequence": 4,
+            "sessions.0.folders": []
+          },
+          "list_of_none": {
+            "error": "limit must be at least 1",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "deleted": {
+            "jobs_not_ended": [],
+            "warnings": []
+          },
+          "listed_after_delete": {
+            "sessions.0.last_sequence": 5,
+            "sessions.0.closed_reason": "closed",
+            "sessions.0.folders": []
+          },
           "delete_again": {
             "error_contains": "unknown session",
             "code": "session_not_found",
             "error_type": "SessionNotFound"
+          },
+          "fork_deleted": {
+            "jobs_not_ended": [],
+            "warnings": []
           }
         }
       }

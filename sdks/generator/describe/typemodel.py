@@ -1,6 +1,6 @@
 """Language-neutral type model of the Rust JSON Schemas: the one place the public data types of every SDK are named.
 
-Walks the operation schemas, the host entry points and callbacks (host-callbacks.json) and the host value types
+Walks the operation schemas, the event payloads of the same catalog, the host entry points and callbacks (host-callbacks.json) and the host value types
 (crates/ish-core/schemas/value-types.json) and produces named types: structs, open string-backed enums and unions. Every
 type name is chosen in the Rust schemas and only read here: a `$defs` type by its definition name, an inline object or string
 enum by its `title`, an operation payload root by `x-ish-name` (default `<Operation>Request` / `<Operation>Response`). Two
@@ -89,6 +89,12 @@ class TypeModel:
             if ts == ["object"] or "properties" in schema:
                 return type_of(self.struct(schema.get("x-ish-name") or name, schema, root=direction))
         return None
+
+    def payload(self, name: str, schema: dict) -> dict:
+        """The type of a payload Rust sends that belongs to no operation: named by its `title`, one type with an equal one of an operation."""
+        self.defs = schema.get("$defs", {})
+        self.direction = "response"
+        return self.ref(schema, name)
 
     # ---- schema -> TypeRef ----
     def ref(self, schema, hint: str) -> dict:
