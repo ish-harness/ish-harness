@@ -2017,6 +2017,13 @@ impl ActiveTurn {
     }
 }
 
+/// Events that were not stored, without an id.
+struct Unstored {
+    events: Vec<CoreEvent>,
+    /// Why the store did not take a state without events. The session goes on.
+    refused: Option<store::StoreError>,
+}
+
 /// An event before it has its place in the log.
 struct NewEvent {
     kind: String,
@@ -2543,7 +2550,7 @@ impl Session {
         };
         let recorded = self.record(None, None, vec![new]);
         recorded
-            .unwrap_or_else(|unstored| unstored)
+            .unwrap_or_else(|unstored| unstored.events)
             .pop()
             .expect("one event for one")
     }
@@ -2582,6 +2589,10 @@ impl Session {
                 *state = next;
                 Ok((out, events))
             }
+            Err(Unstored {
+                refused: Some(error),
+                ..
+            }) => Err(ui_store_error(error).into()),
             Err(_) => Err(self.unstored_error().into()),
         }
     }
@@ -2613,7 +2624,7 @@ impl Session {
         state: Option<&SessionState>,
         folder: Option<&store::FolderWrite>,
         new: Vec<NewEvent>,
-    ) -> Result<Vec<CoreEvent>, Vec<CoreEvent>> {
+    ) -> Result<Vec<CoreEvent>, Unstored> {
         let mut next = self.log.lock();
         // `session_closed` is the last event of this open: one that comes later (a turn that
         // outlived the close's wait) is not stored and takes no sequence, which a later open of the
@@ -2647,7 +2658,10 @@ impl Session {
                 event.event_id = String::new();
                 event.sequence = last;
             }
-            Err(events)
+            Err(Unstored {
+                events,
+                refused: None,
+            })
         };
         if ended {
             return unstored(events, *next);
@@ -2676,7 +2690,10 @@ impl Session {
         if let Err(error) = stored {
             let Some(event) = events.first() else {
                 report(format_args!("cannot save state of {}: {error}", self.id));
-                return Err(events);
+                return Err(Unstored {
+                    events,
+                    refused: Some(error),
+                });
             };
             // The event is not in the log, so it has no sequence: the log of this open ends at the
             // last stored event, its readers are told why, the running turn is stopped and the

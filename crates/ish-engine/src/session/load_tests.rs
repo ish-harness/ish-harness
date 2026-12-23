@@ -286,3 +286,25 @@ async fn jobs_are_not_listed_on_the_thread_of_the_runtime() {
     let here = std::thread::current().id();
     assert!(!ended_on.contains(&here) && !read_on.contains(&here));
 }
+
+/// A change of the state alone that the store refuses is answered with what the store says: the
+/// session is not closed.
+#[tokio::test]
+async fn a_state_the_store_refuses_is_answered_with_the_stores_error() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_of(&store, quiet_factory(), Arc::new(NoJobs));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    store.execute_batch(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON ui_sessions
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    let change = |state: &mut SessionState, _: &mut Vec<(String, Value)>| {
+        state.title = Some("new".into());
+        Ok::<_, UiError>(())
+    };
+    let refused = session.commit(change).unwrap_err();
+    assert!(refused.message.contains("disk full"), "{}", refused.message);
+    store.execute_batch("DROP TRIGGER refuse");
+    assert_eq!(session.state.lock().title, None);
+    session.commit(change).unwrap();
+}
