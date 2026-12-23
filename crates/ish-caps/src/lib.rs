@@ -1,6 +1,7 @@
 pub(crate) use ish_data_plane::abi;
 pub use os_sandbox as sandbox;
 
+pub mod backend;
 pub mod coding_tools;
 pub mod file_tools;
 pub mod jobs;
@@ -15,6 +16,7 @@ pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
+pub use backend::Sandbox;
 pub use coding_tools::{coding_tool_catalog, MountedTools, ToolSelection};
 pub use file_tools::{EditSpec, ToolOutputRecord};
 pub use os_sandbox::*;

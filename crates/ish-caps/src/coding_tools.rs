@@ -178,7 +178,7 @@ fn eval_descriptor() -> Value {
     )
 }
 
-fn output_read_descriptor() -> Value {
+pub(crate) fn output_read_descriptor() -> Value {
     descriptor(
         "read",
         "sandbox.read_output",
@@ -275,14 +275,14 @@ fn pick<'a>(arguments: &'a Value, names: &[&str]) -> Option<&'a Value> {
         .find_map(|name| arguments.get(*name).filter(|v| !v.is_null()))
 }
 
-fn pick_string(arguments: &Value, names: &[&str]) -> Option<String> {
+pub(crate) fn pick_string(arguments: &Value, names: &[&str]) -> Option<String> {
     pick(arguments, names).and_then(|v| match v {
         Value::String(s) => Some(s.clone()),
         _ => None,
     })
 }
 
-fn pick_number(arguments: &Value, names: &[&str]) -> Option<f64> {
+pub(crate) fn pick_number(arguments: &Value, names: &[&str]) -> Option<f64> {
     pick(arguments, names).and_then(|v| match v {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
@@ -290,7 +290,7 @@ fn pick_number(arguments: &Value, names: &[&str]) -> Option<f64> {
     })
 }
 
-fn pick_count(arguments: &Value, names: &[&str]) -> Result<Option<usize>, String> {
+pub(crate) fn pick_count(arguments: &Value, names: &[&str]) -> Result<Option<usize>, String> {
     match pick_number(arguments, names) {
         None => Ok(None),
         Some(n) if n >= 0.0 && n.fract() == 0.0 && n <= u64::MAX as f64 => Ok(Some(n as usize)),
@@ -318,7 +318,7 @@ pub fn argument_pattern(arguments: &Value) -> Option<String> {
     pick_string(arguments, PATTERN_NAMES)
 }
 
-fn parameter_list(schema: &Value) -> String {
+pub(crate) fn parameter_list(schema: &Value) -> String {
     let required: Vec<&str> = schema["required"]
         .as_array()
         .map(|r| r.iter().filter_map(Value::as_str).collect())

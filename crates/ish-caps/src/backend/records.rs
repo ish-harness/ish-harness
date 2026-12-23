@@ -1,0 +1,269 @@
+//! What ish remembers on this machine about the containers it made: which installation made them, which process uses
+//! one now, and when it was last used. A container is only ever removed on the word of these records and its label.
+
+use crate::output_lock::FolderLock;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+/// Present in a record once its container was made.
+const MADE: &str = "made";
+/// Its time of change is the container's last use; it holds the idle limit in seconds.
+const USED: &str = "used";
+/// A record whose container is gone is forgotten after this long.
+const FORGOTTEN_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// The records of one ish installation: a folder with one folder for each container.
+#[derive(Clone, Debug)]
+pub(super) struct Records {
+    root: PathBuf,
+}
+
+/// Marks a record as in use by this process until it is dropped.
+#[derive(Debug)]
+pub(super) struct Held {
+    folder: PathBuf,
+    _lock: FolderLock,
+}
+
+/// A container no process uses.
+pub(super) struct Left {
+    pub(super) removable: bool,
+    _taken: Option<std::fs::File>,
+}
+
+/// Where ish keeps what outlives a process, sessions too.
+pub(super) fn data_dir() -> Option<PathBuf> {
+    let set = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(folder) = set("ISH_CONFIG_DIR") {
+        return Some(folder);
+    }
+    let home = set("HOME").or_else(|| set("USERPROFILE"));
+    let data = if cfg!(target_os = "macos") {
+        home?.join("Library").join("Application Support")
+    } else if cfg!(windows) {
+        set("APPDATA").or_else(|| Some(home?.join("AppData").join("Roaming")))?
+    } else {
+        set("XDG_DATA_HOME").or_else(|| Some(home?.join(".local").join("share")))?
+    };
+    Some(data.join("ish"))
+}
+
+impl Records {
+    /// The records of this user: beside ish's sessions.
+    pub(super) fn of_user() -> Result<Records, String> {
+        let data = data_dir().ok_or("no home folder to keep the records of containers in")?;
+        Ok(Records::at(data.join("sandboxes")))
+    }
+
+    pub(super) fn at(root: PathBuf) -> Records {
+        Records { root }
+    }
+
+    /// The name of this installation, which its containers carry as their label.
+    pub(super) fn installation(&self) -> Result<String, String> {
+        let fail = |e: std::io::Error| {
+            format!(
+                "could not keep the records of containers in '{}': {e}",
+                self.root.display()
+            )
+        };
+        crate::private::create_dir_all(&self.root).map_err(fail)?;
+        let path = self.root.join("installation");
+        let read = || {
+            std::fs::read_to_string(&path)
+                .ok()
+                .map(|text| text.trim().to_string())
+                .filter(|text| text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        };
+        if let Some(known) = read() {
+            return Ok(known);
+        }
+        let made = uuid::Uuid::new_v4().simple().to_string();
+        // Written beside and linked into place, so two processes that start at once agree on one name.
+        let beside = self.root.join(format!("installation-{made}"));
+        crate::private::write(&beside, made.as_bytes()).map_err(fail)?;
+        let linked = std::fs::hard_link(&beside, &path);
+        let named = match (linked, read()) {
+            (_, Some(known)) => Ok(known),
+            // No links on this file system, or a damaged file: this name replaces it.
+            (_, None) => std::fs::rename(&beside, &path)
+                .map(|()| made.clone())
+                .map_err(fail),
+        };
+        let _ = std::fs::remove_file(&beside);
+        named
+    }
+
+    fn folder(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    /// Marks container `name` as used by this process.
+    pub(super) fn hold(&self, name: &str) -> Result<Held, String> {
+        let folder = self.folder(name);
+        let mut tries = 0;
+        let held = loop {
+            let held =
+                crate::private::create_dir_all(&folder).and_then(|()| FolderLock::hold(&folder));
+            // Another process looks right now whether it is left behind.
+            if held.is_ok() || tries == 20 {
+                break held;
+            }
+            tries += 1;
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        held.map(|lock| Held {
+            folder: folder.clone(),
+            _lock: lock,
+        })
+        .map_err(|e| {
+            format!(
+                "could not keep the record of a container in '{}': {e}",
+                folder.display()
+            )
+        })
+    }
+
+    /// Whether `name` is left from a process that is gone and may be removed: at once, or for a session's once its
+    /// idle limit passed since its last use. `None` while a process uses it. Nobody can start using it before the
+    /// answer is dropped.
+    pub(super) fn left_behind(&self, name: &str, session: bool, now: SystemTime) -> Option<Left> {
+        let taken = crate::output_lock::unheld(&self.folder(name))?;
+        Some(Left {
+            removable: !session || self.unused_too_long(name, now),
+            _taken: taken,
+        })
+    }
+
+    fn unused_too_long(&self, name: &str, now: SystemTime) -> bool {
+        let folder = self.folder(name);
+        let used = folder.join(USED);
+        let idle: u64 = match std::fs::read_to_string(&used).map(|text| text.trim().parse()) {
+            Ok(Ok(seconds)) => seconds,
+            // No record of a container this installation made: nobody can find it again.
+            _ => return true,
+        };
+        if idle == 0 {
+            return false;
+        }
+        let since = std::fs::metadata(&used)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| now.duration_since(at).ok())
+            .unwrap_or_default();
+        since >= Duration::from_secs(idle)
+    }
+
+    /// Whether the record says that the container `name` was made.
+    pub(super) fn has_made(&self, name: &str) -> bool {
+        self.folder(name).join(MADE).exists()
+    }
+
+    /// Forgets the container `name` for good.
+    pub(super) fn forget(&self, name: &str) {
+        remove(&self.folder(name));
+    }
+
+    /// Forgets the records nobody uses whose last use is long ago.
+    pub(super) fn sweep(&self, now: SystemTime) {
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let folder = entry.path();
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            let old = [USED, MADE, ""]
+                .iter()
+                .find_map(|name| std::fs::metadata(folder.join(name)).ok()?.modified().ok())
+                .and_then(|at| now.duration_since(at).ok())
+                .is_some_and(|since| since >= FORGOTTEN_AFTER);
+            if old && crate::output_lock::unheld(&folder).is_some() {
+                remove(&folder);
+            }
+        }
+    }
+}
+
+/// Removes a record: the files ish puts there and then the folder, nothing else.
+fn remove(folder: &Path) {
+    for name in [MADE, USED, crate::output_lock::LOCK_FILE] {
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+    let _ = std::fs::remove_dir(folder);
+}
+
+impl Held {
+    /// Whether the record says its container was made.
+    pub(super) fn made(&self) -> bool {
+        self.folder.join(MADE).exists()
+    }
+
+    pub(super) fn set_made(&self, made: bool) {
+        let path = self.folder.join(MADE);
+        let _ = if made {
+            crate::private::write(&path, b"")
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+
+    /// Notes a use now, with the idle limit that holds.
+    pub(super) fn used(&self, idle: Duration) {
+        let seconds = idle.as_secs_f64().ceil() as u64;
+        let _ = crate::private::write(&self.folder.join(USED), seconds.to_string().as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_installation_keeps_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let records = Records::at(dir.path().join("sandboxes"));
+        let name = records.installation().unwrap();
+        assert_eq!(name.len(), 32);
+        assert_eq!(records.installation().unwrap(), name);
+        assert_eq!(std::fs::read_dir(&records.root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_container_in_use_is_never_left_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let records = Records::at(dir.path().to_path_buf());
+        let held = records.hold("ish-a").unwrap();
+        held.used(Duration::from_secs(60));
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        assert!(records.left_behind("ish-a", true, later).is_none());
+        assert!(records.left_behind("ish-a", false, later).is_none());
+        drop(held);
+        assert!(
+            records
+                .left_behind("ish-a", false, SystemTime::now())
+                .unwrap()
+                .removable
+        );
+    }
+
+    #[test]
+    fn a_sessions_container_waits_for_its_idle_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let records = Records::at(dir.path().to_path_buf());
+        records.hold("ish-s").unwrap().used(Duration::from_secs(60));
+        let now = SystemTime::now();
+        assert!(!records.left_behind("ish-s", true, now).unwrap().removable);
+        let later = now + Duration::from_secs(120);
+        assert!(records.left_behind("ish-s", true, later).unwrap().removable);
+        records.hold("ish-s").unwrap().used(Duration::ZERO);
+        assert!(!records.left_behind("ish-s", true, later).unwrap().removable);
+        records.sweep(now + FORGOTTEN_AFTER * 2);
+        assert!(!records.folder("ish-s").exists());
+    }
+}

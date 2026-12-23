@@ -1,0 +1,694 @@
+//! Containers as sandboxes, against a program that stands in for `docker` and `podman` (`support/stand_in_engine.rs`):
+//! what ish asks of an engine, that the tools work through it as they do in a folder of this machine, and that a call
+//! fails when the engine does. Whether a real engine keeps a container closed is not shown here.
+
+use ish_caps::backend::{
+    ContainerOptions, ContainerPlaces, EngineKind, Mount, Sandbox, SeparateSandbox,
+    SeparateSettings, SANDBOX_GONE, SANDBOX_UNAVAILABLE,
+};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+struct Engine {
+    home: tempfile::TempDir,
+    program: PathBuf,
+}
+
+impl Engine {
+    fn new() -> Engine {
+        let home = tempfile::tempdir().unwrap();
+        let built = Path::new(env!("CARGO_BIN_EXE_ish-stand-in-engine"));
+        let program = home.path().join(if cfg!(windows) {
+            "docker.exe"
+        } else {
+            "docker"
+        });
+        std::fs::copy(built, &program).unwrap();
+        Engine { home, program }
+    }
+
+    fn set(&self, file: &str, text: &str) {
+        std::fs::write(self.home.path().join(file), text).unwrap();
+    }
+
+    fn unset(&self, file: &str) {
+        std::fs::remove_file(self.home.path().join(file)).unwrap();
+    }
+
+    /// The calls so far, each as its arguments.
+    fn calls(&self) -> Vec<Vec<String>> {
+        std::fs::read_to_string(self.home.path().join("log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn count(&self, subcommand: &str) -> usize {
+        self.calls().iter().filter(|c| c[0] == subcommand).count()
+    }
+
+    fn containers(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.home.path().join("containers"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn sandbox(&self, change: impl FnOnce(&mut ContainerOptions)) -> SeparateSandbox {
+        let mut options = ContainerOptions::new("img:1");
+        change(&mut options);
+        let places = ContainerPlaces::new(options).unwrap().with_engine(
+            EngineKind::Docker,
+            self.program.clone(),
+            self.home.path().join("records"),
+        );
+        let working_dir = places.options().working_dir.clone();
+        SeparateSandbox::new(
+            Arc::new(places),
+            SeparateSettings {
+                working_dir,
+                default_timeout: None,
+                folders: Vec::new(),
+            },
+        )
+        .unwrap()
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        for name in self.containers() {
+            let _ = std::process::Command::new(&self.program)
+                .args(["rm", "--force", "--volumes", &name])
+                .status();
+        }
+    }
+}
+
+/// A command that would leave a file on this machine if it ran here.
+fn telltale(dir: &Path) -> (String, PathBuf) {
+    let file = dir.join("ran-here");
+    (format!("echo x > '{}'", file.display()), file)
+}
+
+#[tokio::test]
+async fn nothing_runs_when_the_engine_does_not_answer() {
+    let engine = Engine::new();
+    let sandbox = engine.sandbox(|_| {});
+    engine.set("down", "");
+    let (command, file) = telltale(engine.home.path());
+    for _ in 0..2 {
+        let error = sandbox.tool_bash(&command, None, None).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_UNAVAILABLE), "{error}");
+        assert!(error.message().contains("Cannot connect"), "{error}");
+        assert!(error.message().contains("Nothing was run"), "{error}");
+    }
+    let error = sandbox.tool_write("a", "b").await.unwrap_err();
+    assert_eq!(error.code(), Some(SANDBOX_UNAVAILABLE));
+    assert!(!file.exists());
+    assert!(engine.calls().iter().all(|call| call[0] == "info"));
+}
+
+#[tokio::test]
+async fn an_image_or_container_that_does_not_start_runs_nothing() {
+    let engine = Engine::new();
+    let (command, file) = telltale(engine.home.path());
+    for (step, text, told) in [
+        ("fail-pull", "manifest unknown", "could not download"),
+        ("fail-run", "OCI runtime create failed", "could not start"),
+        (
+            "warn-run",
+            "WARNING: Your kernel does not support PIDs limit capabilities. PIDs limit discarded.",
+            "PIDs limit discarded. Set that limit to 0",
+        ),
+    ] {
+        engine.set(step, text);
+        let sandbox = engine.sandbox(|_| {});
+        let error = sandbox.tool_bash(&command, None, None).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_UNAVAILABLE), "{error}");
+        assert!(error.message().contains(told), "{error}");
+        engine.unset(step);
+        assert_eq!(engine.containers(), Vec::<String>::new());
+    }
+    assert!(!file.exists());
+    assert_eq!(engine.count("exec"), 0);
+}
+
+#[tokio::test]
+async fn making_a_sandbox_starts_nothing() {
+    let engine = Engine::new();
+    let sandbox = engine.sandbox(|_| {});
+    assert_eq!(sandbox.resolve("a/../b").unwrap(), "/workspace/b");
+    assert!(Sandbox::from(sandbox.clone()).local().is_none());
+    assert_eq!(sandbox.close().await, Vec::<String>::new());
+    assert!(engine.calls().is_empty());
+}
+
+#[cfg(unix)]
+mod inside {
+    use super::*;
+    use ish_caps::backend::{FileError, Upload};
+    use ish_caps::jobs::with_job_owner;
+    use ish_caps::{LocalSandbox, ToolSelection};
+    use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError};
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    /// `work` as a tool call of session `owner`.
+    async fn owned<F: std::future::Future>(owner: &str, work: F) -> F::Output {
+        with_job_owner(Some(owner.to_string()), work).await
+    }
+
+    async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !ready() {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn commands_and_files_are_in_the_container() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        assert_eq!(
+            sandbox.tool_bash("pwd; exit 3", None, None).await.unwrap(),
+            "/workspace\n[exit code 3]"
+        );
+        assert_eq!(
+            sandbox.tool_write("dir/a.txt", "one\ntwo\n").await.unwrap(),
+            "Wrote 8 bytes (2 lines) to dir/a.txt."
+        );
+        assert_eq!(
+            sandbox
+                .tool_bash("cat dir/a.txt", None, None)
+                .await
+                .unwrap(),
+            "one\ntwo\n"
+        );
+        assert!(sandbox.edit_file("dir/a.txt", "two", "three").await.is_ok());
+        assert_eq!(
+            sandbox
+                .tool_bash("cat a.txt", None, Some("dir"))
+                .await
+                .unwrap(),
+            "one\nthree\n"
+        );
+        assert!(sandbox.delete("dir/a.txt", false).await.is_ok());
+        assert_eq!(sandbox.ls("dir").await.unwrap(), "(empty directory)");
+        assert_eq!(engine.count("run"), 1);
+        assert_eq!(engine.count("pull"), 1);
+        assert!(!Path::new("/workspace").exists());
+        assert_eq!(sandbox.close().await, Vec::<String>::new());
+        assert_eq!(engine.containers(), Vec::<String>::new());
+        let error = sandbox.tool_bash("true", None, None).await.unwrap_err();
+        assert!(error.message().contains("closed"), "{error}");
+        assert_eq!(engine.count("run"), 1);
+    }
+
+    #[tokio::test]
+    async fn no_variable_of_this_process_is_inside() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|o| {
+            o.environment = [("GREETING".to_string(), "it's $HOME".to_string())].into();
+        });
+        let text = sandbox
+            .tool_bash("env; echo \"$GREETING\"", None, None)
+            .await
+            .unwrap();
+        assert!(text.contains("it's $HOME"), "{text}");
+        assert!(text.contains("HOME=/tmp/.ish/home"), "{text}");
+        assert!(!text.contains("CARGO"), "{text}");
+        // The value travels as input: no process list of this machine shows it.
+        assert!(!format!("{:?}", engine.calls()).contains("it's"));
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn files_go_in_and_out_as_bytes() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(300_000).collect();
+        let upload = |path: &str, content: &[u8]| Upload {
+            path: path.into(),
+            content: content.into(),
+        };
+        let done = sandbox
+            .upload_files(vec![
+                upload("/workspace/new/b.bin", &bytes),
+                upload("relative", b"x"),
+                upload("/workspace/new", b"x"),
+                upload("/workspace/empty", b""),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(
+            done,
+            [
+                Ok(()),
+                Err(FileError::InvalidPath),
+                Err(FileError::IsDirectory),
+                Ok(())
+            ]
+        );
+        let paths = [
+            "/workspace/new/b.bin",
+            "/workspace/none",
+            "/workspace/new",
+            "/workspace/empty",
+        ];
+        let back = sandbox
+            .download_files(paths.map(String::from).to_vec())
+            .await
+            .unwrap();
+        assert_eq!(back[0].as_ref().unwrap(), &bytes);
+        assert_eq!(back[1], Err(FileError::NotFound));
+        assert_eq!(back[2], Err(FileError::IsDirectory));
+        assert_eq!(back[3], Ok(Vec::new()));
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_mounted_folder_is_the_machines() {
+        let engine = Engine::new();
+        let project = tempfile::tempdir().unwrap();
+        let sandbox = engine.sandbox(|o| {
+            o.mounts = vec![Mount {
+                source: project.path().into(),
+                target: "/project".into(),
+                writable: true,
+            }];
+            o.working_dir = "/project".into();
+        });
+        sandbox.tool_write("a.txt", "x").await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(project.path().join("a.txt")).unwrap(),
+            "x"
+        );
+        sandbox.close().await;
+        assert!(project.path().join("a.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn sessions_have_containers_of_their_own() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let one = owned("one", sandbox.tool_write("who", "one"));
+        let two = owned("two", sandbox.tool_write("who", "two"));
+        let (one, two) = tokio::join!(one, two);
+        one.unwrap();
+        two.unwrap();
+        assert_eq!(engine.containers().len(), 2);
+        for who in ["one", "two"] {
+            let said = owned(who, sandbox.tool_bash("cat who", None, None));
+            assert_eq!(said.await.unwrap(), who);
+        }
+        assert_eq!(engine.count("run"), 2);
+        sandbox.close_session("one").await;
+        assert_eq!(engine.containers().len(), 1);
+        // The closed session hears once that its container is gone, then has a new one.
+        let again = || owned("one", sandbox.tool_bash("ls", None, None));
+        assert_eq!(again().await.unwrap_err().code(), Some(SANDBOX_GONE));
+        assert_eq!(again().await.unwrap(), "");
+        sandbox.close().await;
+        assert_eq!(engine.containers(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_shared_sandbox_has_one_container() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|o| o.per_session = false);
+        owned("one", sandbox.tool_write("a", "1")).await.unwrap();
+        let read = owned("two", sandbox.tool_bash("cat a", None, None));
+        assert_eq!(read.await.unwrap(), "1");
+        sandbox.close_session("one").await;
+        assert_eq!(engine.containers().len(), 1);
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_later_process_finds_the_sessions_container() {
+        let engine = Engine::new();
+        let first = engine.sandbox(|_| {});
+        owned("s", first.tool_write("a", "kept")).await.unwrap();
+        // Work without a session has a container of its own, which goes with the sandbox that made it.
+        first.tool_write("a", "x").await.unwrap();
+        assert_eq!(engine.containers().len(), 2);
+        drop(first);
+        until("the container without a session goes", || {
+            engine.containers().len() == 1
+        })
+        .await;
+        let second = engine.sandbox(|_| {});
+        let read = owned("s", second.tool_bash("cat a", None, None));
+        assert_eq!(read.await.unwrap(), "kept");
+        // Removed from outside: told once, and never run elsewhere.
+        for name in engine.containers() {
+            let removed = std::process::Command::new(&engine.program)
+                .args(["rm", "--force", &name])
+                .status();
+            assert!(removed.unwrap().success());
+        }
+        let ask = || owned("s", second.tool_bash("ls", None, None));
+        assert_eq!(ask().await.unwrap_err().code(), Some(SANDBOX_GONE));
+        assert_eq!(ask().await.unwrap(), "");
+        second.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_timeout_and_a_cancel_end_the_command_inside() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let started = Instant::now();
+        let text = sandbox
+            .tool_bash("echo $$ >pid; echo before; sleep 60", Some(1.0), None)
+            .await
+            .unwrap();
+        assert!(text.starts_with("before\n[timed out after 1 s"), "{text}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+        let alive = "kill -0 $(cat pid) 2>/dev/null && echo alive || echo ended";
+        assert_eq!(
+            sandbox.tool_bash(alive, None, None).await.unwrap(),
+            "ended\n"
+        );
+
+        let work = sandbox.tool_bash("rm pid; echo $$ >pid; sleep 60", None, None);
+        assert!(tokio::time::timeout(Duration::from_secs(2), work)
+            .await
+            .is_err());
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(
+            sandbox.tool_bash(alive, None, None).await.unwrap(),
+            "ended\n"
+        );
+        assert_eq!(engine.count("restart"), 0);
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn background_jobs_are_known_and_ended_inside() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let text = sandbox
+            .tool_bash("sleep 60 & echo $! >pid; echo started", None, None)
+            .await
+            .unwrap();
+        assert!(
+            text.starts_with("started\n[still running in the background: pid "),
+            "{text}"
+        );
+        let jobs = sandbox.jobs().jobs().await;
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].log_path, None);
+        sandbox.jobs().end_job(&jobs[0].id).await.unwrap();
+        let alive = "kill -0 $(cat pid) 2>/dev/null && echo alive || echo ended";
+        assert_eq!(
+            sandbox.tool_bash(alive, None, None).await.unwrap(),
+            "ended\n"
+        );
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_idle_container_stops_and_comes_back_with_its_files() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|o| o.idle_timeout = Duration::from_secs(2));
+        sandbox.tool_write("a", "kept").await.unwrap();
+        // A background job keeps it up.
+        sandbox.tool_bash("sleep 5 &", None, None).await.unwrap();
+        let folder = engine
+            .home
+            .path()
+            .join("containers")
+            .join(&engine.containers()[0]);
+        let running = || {
+            let pid = std::fs::read_to_string(folder.join("pid")).unwrap_or_default();
+            let asked = std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .output();
+            asked.unwrap().status.success()
+        };
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(running());
+        until("the container stops", || !running()).await;
+        assert_eq!(
+            sandbox.tool_bash("cat a", None, None).await.unwrap(),
+            "kept"
+        );
+        assert_eq!(engine.count("run"), 1);
+        assert_eq!(engine.count("start"), 1);
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_resting_session_keeps_its_files() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        owned("s", sandbox.tool_write("a", "kept")).await.unwrap();
+        sandbox.rest_session("s").await;
+        assert_eq!(engine.count("stop"), 1);
+        let read = owned("s", sandbox.tool_bash("cat a", None, None));
+        assert_eq!(read.await.unwrap(), "kept");
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_stops_is_an_error_until_it_is_back() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        sandbox.tool_write("a", "kept").await.unwrap();
+        engine.set("down", "");
+        let (command, file) = telltale(engine.home.path());
+        let error = sandbox.tool_bash(&command, None, None).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_UNAVAILABLE), "{error}");
+        assert!(!file.exists());
+        engine.unset("down");
+        assert_eq!(
+            sandbox.tool_bash("cat a", None, None).await.unwrap(),
+            "kept"
+        );
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn only_what_ish_left_is_removed_at_the_next_start() {
+        let engine = Engine::new();
+        let first = engine.sandbox(|_| {});
+        first.tool_write("a", "1").await.unwrap();
+        let mine = engine.containers();
+        let installation =
+            std::fs::read_to_string(engine.home.path().join("records/installation")).unwrap();
+        let prefix = format!("ish-{}-r-", &installation.trim()[..8]);
+        let make = |name: &str, label: &str| {
+            let script = "while :; do sleep 1; done";
+            let made = std::process::Command::new(&engine.program)
+                .args(["run", "--detach", "--name", name, "--label", label])
+                .args(["--workdir", "/w", "--entrypoint", "sh", "img", "-c", script])
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+        };
+        let label = format!("io.github.ish-harness.installation={}", installation.trim());
+        make(&format!("{prefix}dead"), &label);
+        make(&format!("{prefix}unlabelled"), "x=y");
+        make("theirs", &label);
+        // A second process: the same engine under another path, as the first use is once per process and engine.
+        let other = engine.home.path().join("docker2");
+        std::fs::copy(&engine.program, &other).unwrap();
+        let places = ContainerPlaces::new(ContainerOptions::new("img:1"))
+            .unwrap()
+            .with_engine(
+                EngineKind::Docker,
+                other,
+                engine.home.path().join("records"),
+            );
+        let settings = SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        let second = SeparateSandbox::new(Arc::new(places), settings).unwrap();
+        second.tool_write("a", "2").await.unwrap();
+        let left = engine.containers();
+        assert!(!left.contains(&format!("{prefix}dead")), "{left:?}");
+        assert!(left.contains(&format!("{prefix}unlabelled")));
+        assert!(left.contains(&"theirs".to_string()));
+        assert!(left.contains(&mine[0]), "one in use stays");
+        first.close().await;
+        second.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_large_output_is_stored_where_read_reaches_it() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let text = sandbox
+            .tool_bash(
+                "i=0; while [ $i -lt 20000 ]; do echo line $i; i=$((i+1)); done",
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(text.len() < 60_000);
+        let path = text
+            .split_whitespace()
+            .find(|word| word.starts_with("/tmp/.ish/"))
+            .expect("the place of the whole output");
+        let parts = sandbox.tool_read(path, 10_000, 1, 0).await.unwrap();
+        assert!(format!("{parts:?}").contains("line 9999"), "{parts:?}");
+        sandbox.close().await;
+    }
+
+    async fn call(tool: &Arc<dyn ToolBackend>, arguments: serde_json::Value) -> String {
+        match tool.call(arguments).await {
+            Ok(text) => text,
+            Err(text) => format!("ERROR {text}"),
+        }
+    }
+
+    /// Every tool gives the same answers in a container as in a folder of this machine, whichever shell its `sh` is.
+    #[tokio::test]
+    async fn tools_answer_as_in_a_local_folder() {
+        for shell in ["sh", "dash", "busybox sh"] {
+            let program = shell.split(' ').next().unwrap();
+            let there = std::process::Command::new(program)
+                .args(["-c", ":"])
+                .output();
+            if shell != "sh" && there.is_err() {
+                eprintln!("not run here with {shell}: it is not installed");
+                continue;
+            }
+            tools_answer_alike(shell).await;
+        }
+    }
+
+    async fn tools_answer_alike(shell: &str) {
+        let engine = Engine::new();
+        engine.set("shell", shell);
+        let folder = tempfile::tempdir().unwrap();
+        let local = LocalSandbox::new(folder.path().to_str().unwrap());
+        let sandbox = engine.sandbox(|_| {});
+        let selection = ToolSelection {
+            grep: true,
+            glob: true,
+            ls: true,
+            ..Default::default()
+        };
+        let here = Sandbox::from(local).coding_tools(&selection).tools;
+        let there = Sandbox::from(sandbox.clone())
+            .coding_tools(&selection)
+            .tools;
+        let names = |tools: &[Arc<dyn ToolBackend>]| -> Vec<(String, Option<serde_json::Value>)> {
+            tools
+                .iter()
+                .map(|t| (t.name().to_string(), t.schema_json()))
+                .collect()
+        };
+        assert_eq!(names(&here), names(&there));
+        let steps = [
+            (
+                "bash",
+                json!({"command": "mkdir -p src/deep .git/x node_modules/m; printf 'fn a() {}\\nfn B() {}\\n' > src/a.rs; printf 'x\\0y fn\\n' > src/bin; printf 'fn deep\\n' > src/deep/b.rs; echo 'fn git' > .git/x/c; echo 'fn dep' > node_modules/m/i.js; echo hidden fn > .hidden; ln -s a.rs src/link; : > 'src/with space'"}),
+            ),
+            ("ls", json!({})),
+            ("ls", json!({"path": "src"})),
+            ("ls", json!({"path": "nowhere"})),
+            ("glob", json!({"pattern": "*.rs"})),
+            ("glob", json!({"pattern": "**/*.rs"})),
+            ("glob", json!({"pattern": "src/*"})),
+            ("glob", json!({"pattern": "**/*.rs", "path": "src"})),
+            ("glob", json!({"pattern": "*.none"})),
+            ("grep", json!({"pattern": "fn"})),
+            ("grep", json!({"pattern": "fn b", "path": "src"})),
+            ("grep", json!({"pattern": "fn", "path": "src/a.rs"})),
+            ("grep", json!({"pattern": "fn", "path": "node_modules"})),
+            ("grep", json!({"pattern": "("})),
+            ("grep", json!({"pattern": "fn", "path": "nowhere"})),
+            (
+                "write",
+                json!({"path": "n/new.txt", "content": "1\n2\n3\n"}),
+            ),
+            ("write", json!({"path": "src", "content": "x"})),
+            ("read", json!({"path": "n/new.txt"})),
+            (
+                "read",
+                json!({"path": "n/new.txt", "offset": 2, "limit": 1}),
+            ),
+            ("read", json!({"path": "n/none"})),
+            ("read", json!({"path": "src"})),
+            ("read", json!({"path": "src/bin"})),
+            (
+                "edit",
+                json!({"path": "n/new.txt", "edits": [{"old_string": "2", "new_string": "two"}]}),
+            ),
+            (
+                "edit",
+                json!({"path": "n/new.txt", "edits": [{"old_string": "absent", "new_string": "y"}]}),
+            ),
+            (
+                "edit",
+                json!({"path": "n/none", "edits": [{"old_string": "a", "new_string": "y"}]}),
+            ),
+            ("read", json!({"path": "n/new.txt"})),
+            (
+                "bash",
+                json!({"command": "cat n/new.txt; echo err >&2; exit 7"}),
+            ),
+            ("bash", json!({"command": "true"})),
+            ("bash", json!({"command": " "})),
+            ("bash", json!({"command": "pwd", "cwd": "nowhere"})),
+        ];
+        let mut different = Vec::new();
+        for (name, arguments) in steps {
+            let find = |tools: &[Arc<dyn ToolBackend>]| {
+                tools.iter().find(|t| t.name() == name).unwrap().clone()
+            };
+            let a = call(&find(&here), arguments.clone()).await;
+            let b = call(&find(&there), arguments.clone()).await;
+            let real = folder.path().canonicalize().unwrap().display().to_string();
+            let a = a
+                .replace(&real, "/workspace")
+                .replace(folder.path().to_str().unwrap(), "/workspace");
+            if a != b {
+                different.push(format!(
+                    "{name} {arguments}\n  local:     {a:?}\n  container: {b:?}"
+                ));
+            }
+        }
+        assert!(different.is_empty(), "{shell}: {}", different.join("\n"));
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_is_down_ends_the_run() {
+        let engine = Engine::new();
+        engine.set("down", "");
+        let sandbox = engine.sandbox(|_| {});
+        for tool in Sandbox::from(sandbox).agent_tools() {
+            let arguments = match tool.name() {
+                "bash" => json!({"command": "true"}),
+                "edit" => json!({"path": "a", "edits": [{"old_string": "a", "new_string": "b"}]}),
+                "write" => json!({"path": "a", "content": "b"}),
+                "grep" | "glob" => json!({"pattern": "a"}),
+                _ => json!({"path": "a"}),
+            };
+            let context = ToolCallContext {
+                source_data: None,
+                cancellation: None,
+                trace_id: None,
+                parent_span_id: None,
+            };
+            let answer = tool.call_parts(arguments, context).await;
+            assert!(
+                matches!(answer, Err(ToolCallError::Fatal(_))),
+                "{}",
+                tool.name()
+            );
+        }
+    }
+}

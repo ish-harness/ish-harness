@@ -58,6 +58,16 @@ impl FolderLock {
     }
 }
 
+/// The lock of `folder` when no process holds it, to be kept while the folder's owner is settled; `None` while one does.
+/// A folder without a lock file is held by nobody.
+pub(crate) fn unheld(folder: &Path) -> Option<Option<File>> {
+    match platform::take_unheld(&folder.join(LOCK_FILE)) {
+        Ok(file) => Some(Some(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
 #[cfg(unix)]
 mod platform {
     use super::*;

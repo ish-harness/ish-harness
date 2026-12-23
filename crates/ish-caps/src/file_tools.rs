@@ -594,7 +594,6 @@ impl LocalSandbox {
     /// media type and base64 data; `Ok(None)` when the file is not an image. A corrupt image is
     /// an error. Conversion and scaling to the provider's limits happen when the request is built.
     pub fn tool_read_image(&self, path: &str) -> Result<Option<(String, String, String)>, String> {
-        use base64::Engine as _;
         let resolved = self.read_path(path)?;
         if resolved.is_dir() {
             return Ok(None);
@@ -606,12 +605,8 @@ impl LocalSandbox {
         let mut head = [0u8; 32];
         let n = read_up_to(&mut file, &mut head)
             .map_err(|e| format!("could not read '{path}': {e}"))?;
-        let mime = match image::guess_format(&head[..n]) {
-            Ok(image::ImageFormat::Png) => "image/png",
-            Ok(image::ImageFormat::Jpeg) => "image/jpeg",
-            Ok(image::ImageFormat::Gif) => "image/gif",
-            Ok(image::ImageFormat::WebP) => "image/webp",
-            _ => return Ok(None),
+        let Some(mime) = image_type(&head[..n]) else {
+            return Ok(None);
         };
         let too_big = |size: u64| {
             format!(
@@ -640,25 +635,21 @@ impl LocalSandbox {
         if bytes.len() as u64 > IMAGE_READ_MAX_BYTES {
             return Err(too_big(bytes.len() as u64));
         }
-        // Decoded in full so a corrupt image is a tool error, not a request the provider refuses;
-        // the size cap above bounds the work.
-        let decoded = image::load_from_memory(&bytes)
-            .map_err(|e| format!("image could not be decoded: {e}"))?;
-        let text = format!(
-            "{path}: {mime} image, {}x{} px, {} bytes",
-            decoded.width(),
-            decoded.height(),
-            bytes.len()
-        );
-        Ok(Some((
-            text,
-            mime.to_string(),
-            base64::engine::general_purpose::STANDARD.encode(&bytes),
-        )))
+        image_parts(path, mime, &bytes).map(Some)
     }
 
     /// `write`: create or replace a file, creating parent folders.
     pub fn tool_write(&self, path: &str, content: &str) -> Result<String, String> {
+        self.write_bytes(path, content.as_bytes())?;
+        Ok(format!(
+            "Wrote {} bytes ({} lines) to {path}.",
+            content.len(),
+            content.lines().count()
+        ))
+    }
+
+    /// Creates or replaces the file `path`, creating parent folders.
+    pub(crate) fn write_bytes(&self, path: &str, content: &[u8]) -> Result<(), String> {
         let resolved = self.tool_path(path)?;
         if resolved.is_dir() {
             return Err(format!("'{path}' is a directory."));
@@ -678,12 +669,19 @@ impl LocalSandbox {
             Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(failure) => return Err(failure.message(path, "write")),
         };
-        self.replace_contents(&resolved, path, content.as_bytes(), existing.as_ref())?;
-        Ok(format!(
-            "Wrote {} bytes ({} lines) to {path}.",
-            content.len(),
-            content.lines().count()
-        ))
+        self.replace_contents(&resolved, path, content, existing.as_ref())
+    }
+
+    /// Every byte of the regular file `path`.
+    pub(crate) fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let resolved = self.read_path(path)?;
+        let mut file = self
+            .open_regular(&resolved, Access::Read)
+            .map_err(|failure| failure.message(path, "read"))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|e| format!("could not read '{path}': {e}"))?;
+        Ok(bytes)
     }
 
     /// `edit`: all `edits` apply or none does. Each `old_string` is matched exactly; only when it
@@ -713,62 +711,7 @@ impl LocalSandbox {
             .map_err(too_big)?;
         let original = String::from_utf8(bytes)
             .map_err(|_| format!("'{path}' is not valid UTF-8; edit works on text files."))?;
-        // Inserted text takes the file's own line ending: CRLF when most of its line ends are
-        // CRLF (a file with both keeps every existing line as it is), else LF as given.
-        let crlf = uses_crlf(&original);
-        let mut text = original.clone();
-        let mut failures = Vec::new();
-        let mut shown = Vec::new();
-        for (index, edit) in edits.iter().enumerate() {
-            let label = if edits.len() == 1 {
-                "edit".to_string()
-            } else {
-                format!("edit {}", index + 1)
-            };
-            if edit.old_string.is_empty() {
-                failures.push(format!("{label}: old_string is empty."));
-                continue;
-            }
-            self.interrupt.check()?;
-            let located = if crlf {
-                match locate(&text, &to_crlf(&edit.old_string)) {
-                    Located::None => locate(&text, &edit.old_string),
-                    found => found,
-                }
-            } else {
-                locate(&text, &edit.old_string)
-            };
-            match located {
-                Located::One(start, end) => {
-                    let inserted = if crlf {
-                        to_crlf(&edit.new_string)
-                    } else {
-                        edit.new_string.clone()
-                    };
-                    let mut new_text = String::with_capacity(text.len());
-                    new_text.push_str(&text[..start]);
-                    new_text.push_str(&inserted);
-                    new_text.push_str(&text[end..]);
-                    shown.push(changed_lines(&new_text, start, inserted.len()));
-                    text = new_text;
-                }
-                Located::Many(count) => failures.push(format!(
-                    "{label}: old_string matches {count} places; add surrounding lines so it matches one."
-                )),
-                Located::None => failures.push(format!(
-                    "{label}: old_string not found. Closest lines:\n{}",
-                    closest_lines(&text, &edit.old_string)
-                )),
-            }
-        }
-        if !failures.is_empty() {
-            return Err(format!(
-                "{} of {} edits failed; {path} is unchanged.\n{}",
-                failures.len(),
-                edits.len(),
-                failures.join("\n")
-            ));
-        }
+        let (text, shown) = apply_edits(path, &original, edits, &self.interrupt)?;
         self.replace_contents(&resolved, path, text.as_bytes(), Some(&file))?;
         Ok(edit_summary(path, edits.len(), &shown))
     }
@@ -1002,16 +945,122 @@ impl LocalSandbox {
     }
 }
 
-fn short_id() -> String {
+pub(crate) fn short_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-fn format_seconds(value: f64) -> String {
+pub(crate) fn format_seconds(value: f64) -> String {
     if value.fract() == 0.0 {
         format!("{}", value as u64)
     } else {
         format!("{value}")
     }
+}
+
+/// The media type of the image formats `read` shows, from a file's first bytes.
+pub(crate) fn image_type(head: &[u8]) -> Option<&'static str> {
+    match image::guess_format(head) {
+        Ok(image::ImageFormat::Png) => Some("image/png"),
+        Ok(image::ImageFormat::Jpeg) => Some("image/jpeg"),
+        Ok(image::ImageFormat::Gif) => Some("image/gif"),
+        Ok(image::ImageFormat::WebP) => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// The text part, media type and base64 data of the image `bytes` read from `path`.
+pub(crate) fn image_parts(
+    path: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(String, String, String), String> {
+    use base64::Engine as _;
+    // Decoded in full so a corrupt image is a tool error, not a request the provider refuses;
+    // the size cap above bounds the work.
+    let decoded =
+        image::load_from_memory(bytes).map_err(|e| format!("image could not be decoded: {e}"))?;
+    let text = format!(
+        "{path}: {mime} image, {}x{} px, {} bytes",
+        decoded.width(),
+        decoded.height(),
+        bytes.len()
+    );
+    Ok((
+        text,
+        mime.to_string(),
+        base64::engine::general_purpose::STANDARD.encode(bytes),
+    ))
+}
+
+/// The text of a file after `edits`, and for each edit the changed lines with their first number; or the message that
+/// says which edits do not apply. `edit` writes what this returns and a preview shows it, so both are the same.
+#[allow(clippy::type_complexity)]
+pub(crate) fn apply_edits(
+    path: &str,
+    original: &str,
+    edits: &[EditSpec],
+    interrupt: &Interrupt,
+) -> Result<(String, Vec<(usize, String)>), String> {
+    if edits.is_empty() {
+        return Err("edits must hold at least one {old_string, new_string}".into());
+    }
+    // Inserted text takes the file's own line ending: CRLF when most of its line ends are
+    // CRLF (a file with both keeps every existing line as it is), else LF as given.
+    let crlf = uses_crlf(original);
+    let mut text = original.to_string();
+    let mut failures = Vec::new();
+    let mut shown = Vec::new();
+    for (index, edit) in edits.iter().enumerate() {
+        let label = if edits.len() == 1 {
+            "edit".to_string()
+        } else {
+            format!("edit {}", index + 1)
+        };
+        if edit.old_string.is_empty() {
+            failures.push(format!("{label}: old_string is empty."));
+            continue;
+        }
+        interrupt.check()?;
+        let located = if crlf {
+            match locate(&text, &to_crlf(&edit.old_string)) {
+                Located::None => locate(&text, &edit.old_string),
+                found => found,
+            }
+        } else {
+            locate(&text, &edit.old_string)
+        };
+        match located {
+            Located::One(start, end) => {
+                let inserted = if crlf {
+                    to_crlf(&edit.new_string)
+                } else {
+                    edit.new_string.clone()
+                };
+                let mut new_text = String::with_capacity(text.len());
+                new_text.push_str(&text[..start]);
+                new_text.push_str(&inserted);
+                new_text.push_str(&text[end..]);
+                shown.push(changed_lines(&new_text, start, inserted.len()));
+                text = new_text;
+            }
+            Located::Many(count) => failures.push(format!(
+                "{label}: old_string matches {count} places; add surrounding lines so it matches one."
+            )),
+            Located::None => failures.push(format!(
+                "{label}: old_string not found. Closest lines:\n{}",
+                closest_lines(&text, &edit.old_string)
+            )),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "{} of {} edits failed; {path} is unchanged.\n{}",
+            failures.len(),
+            edits.len(),
+            failures.join("\n")
+        ));
+    }
+    Ok((text, shown))
 }
 
 enum Located {
@@ -1237,7 +1286,7 @@ fn changed_lines(text: &str, start: usize, len: usize) -> (usize, String) {
 }
 
 /// "Edited PATH (N edits)." plus the changed lines, the whole at most 800 characters.
-fn edit_summary(path: &str, count: usize, shown: &[(usize, String)]) -> String {
+pub(crate) fn edit_summary(path: &str, count: usize, shown: &[(usize, String)]) -> String {
     let head = if count == 1 {
         format!("Edited {path}.")
     } else {

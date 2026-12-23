@@ -1,0 +1,374 @@
+//! Background jobs inside a separate sandbox: what `bash` calls left running there.
+//!
+//! They are kept apart from the jobs of this machine ([`crate::jobs::JobController`]) on purpose: a process number
+//! of a sandbox means another process here, so nothing of this module is ever given to code that signals processes
+//! of this machine. A job is ended by a command inside its own sandbox.
+
+use super::script;
+use super::{BackendCommand, SandboxBackend};
+use crate::file_tools::short_id;
+use crate::jobs::{JobError, JobEvent, JobInfo, JobState, RunEnd, Tracking};
+use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+/// How long a question about jobs, or ending one, may take.
+const ASK: Duration = Duration::from_secs(30);
+/// Calls whose jobs all ended are forgotten beyond this many.
+const ENDED_KEPT: usize = 256;
+
+#[derive(Debug)]
+struct Call {
+    /// The call's own name in its sandbox.
+    id: String,
+    place: Arc<dyn SandboxBackend>,
+    job: JobInfo,
+}
+
+/// Told what happens to jobs; `false` when it wants to hear no more.
+type Sink = Arc<dyn Fn(JobEvent) -> bool + Send + Sync>;
+
+#[derive(Default)]
+struct Shared {
+    calls: Mutex<Vec<Call>>,
+    sinks: Mutex<Vec<Sink>>,
+    /// Someone looks from time to time whether the running ones ended.
+    watched: AtomicBool,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("calls", &self.calls)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The background jobs of one separate sandbox, of all its sessions.
+#[derive(Clone, Debug, Default)]
+pub struct SeparateJobs {
+    shared: Arc<Shared>,
+}
+
+/// Ends what call `id` runs in `place`; the numbers (inside the sandbox) of the processes that survived.
+pub(super) async fn end_call(place: &dyn SandboxBackend, id: &str) -> Result<Vec<u32>, String> {
+    let done = place
+        .execute(command(script::end(id)))
+        .await
+        .map_err(|error| error.to_string())?;
+    let answer = script::answer(id, &done.output).ok_or("the sandbox gave no answer")?;
+    Ok(answer
+        .lines
+        .iter()
+        .filter_map(|line| line.strip_prefix("left"))
+        .flat_map(numbers)
+        .collect())
+}
+
+fn numbers(text: &str) -> Vec<u32> {
+    text.split_whitespace()
+        .filter_map(|n| n.parse().ok())
+        .collect()
+}
+
+fn command(text: String) -> BackendCommand {
+    BackendCommand {
+        command: text,
+        cwd: "/".into(),
+        timeout: ASK,
+        env: Default::default(),
+    }
+}
+
+impl SeparateJobs {
+    /// Notes that call `id` returned and left `pid` running.
+    pub(super) fn note(
+        &self,
+        place: Arc<dyn SandboxBackend>,
+        id: &str,
+        pid: u32,
+        command: &str,
+    ) -> JobInfo {
+        let job = JobInfo {
+            id: format!("job-{id}"),
+            call_id: format!("bash-{id}"),
+            run_id: crate::jobs::current_job_run(),
+            owner: crate::jobs::current_job_owner(),
+            pid,
+            pgid: None,
+            command: command.to_string(),
+            started_at: crate::jobs::now_ms(),
+            state: JobState::Running,
+            exit_code: None,
+            signal: None,
+            tracking: Tracking::ProcessGroup,
+            unattributed: false,
+            log_path: None,
+            procs: Vec::new(),
+        };
+        let mut calls = self.shared.calls.lock();
+        let ended = calls
+            .iter()
+            .filter(|c| c.job.state == JobState::Exited)
+            .count();
+        if ended >= ENDED_KEPT {
+            if let Some(oldest) = calls.iter().position(|c| c.job.state == JobState::Exited) {
+                calls.remove(oldest);
+            }
+        }
+        calls.push(Call {
+            id: id.to_string(),
+            place,
+            job: job.clone(),
+        });
+        drop(calls);
+        self.emit(JobEvent::Started(job.clone()));
+        self.watch();
+        job
+    }
+
+    /// Takes on a job an earlier process noted; [`refresh`](Self::refresh) tells whether it still runs.
+    pub(super) fn adopt(&self, place: Arc<dyn SandboxBackend>, job: JobInfo) {
+        let Some(id) = job.id.strip_prefix("job-").map(str::to_string) else {
+            return;
+        };
+        let mut calls = self.shared.calls.lock();
+        if calls.iter().all(|call| call.id != id) {
+            calls.push(Call { id, place, job });
+        }
+        drop(calls);
+        self.watch();
+    }
+
+    /// Tells `sink` of every job that starts and ends, until it answers `false`.
+    pub fn add_event_sink(&self, sink: impl Fn(JobEvent) -> bool + Send + Sync + 'static) {
+        self.shared.sinks.lock().push(Arc::new(sink));
+    }
+
+    fn emit(&self, event: JobEvent) {
+        let sinks = self.shared.sinks.lock().clone();
+        let done: Vec<Sink> = sinks
+            .into_iter()
+            .filter(|sink| !sink(event.clone()))
+            .collect();
+        if !done.is_empty() {
+            let mut sinks = self.shared.sinks.lock();
+            sinks.retain(|sink| !done.iter().any(|gone| Arc::ptr_eq(sink, gone)));
+        }
+    }
+
+    fn any_running(&self) -> bool {
+        let calls = self.shared.calls.lock();
+        calls.iter().any(|call| call.job.state != JobState::Exited)
+    }
+
+    /// Looks after the running jobs until all ended: soon at first, then twice a minute.
+    fn watch(&self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        if self.shared.watched.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let shared: Weak<Shared> = Arc::downgrade(&self.shared);
+        runtime.spawn(async move {
+            let mut wait = Duration::from_secs(1);
+            loop {
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(Duration::from_secs(30));
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let jobs = SeparateJobs { shared };
+                jobs.refresh().await;
+                if !jobs.any_running() {
+                    jobs.shared.watched.store(false, Ordering::SeqCst);
+                    // One that was noted just before is watched again.
+                    if !jobs.any_running() || jobs.shared.watched.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    wait = Duration::from_secs(1);
+                }
+            }
+        });
+    }
+
+    /// The call `id` ended.
+    fn ended(&self, id: &str, signal: Option<i32>) {
+        let mut calls = self.shared.calls.lock();
+        let found = calls
+            .iter_mut()
+            .find(|call| call.id == id && call.job.state != JobState::Exited);
+        let Some(call) = found else {
+            return;
+        };
+        call.job.state = JobState::Exited;
+        call.job.signal = signal;
+        let event = JobEvent::Ended {
+            job_id: call.job.id.clone(),
+            owner: call.job.owner.clone(),
+            exit_code: None,
+            signal,
+        };
+        drop(calls);
+        self.emit(event);
+    }
+
+    /// Forgets the jobs of session `owner`, whose sandbox was removed: they ended with it.
+    pub fn sandbox_removed(&self, owner: &str) {
+        let mine: Vec<String> = self
+            .shared
+            .calls
+            .lock()
+            .iter()
+            .filter(|call| call.job.owner.as_deref() == Some(owner))
+            .map(|call| call.id.clone())
+            .collect();
+        for id in mine {
+            self.ended(&id, Some(9));
+        }
+    }
+
+    /// Asks each sandbox which of its jobs still run. A sandbox that is gone or stopped took its jobs with it.
+    pub async fn refresh(&self) {
+        let mut asked: Vec<(Arc<dyn SandboxBackend>, Vec<String>)> = Vec::new();
+        for call in self.shared.calls.lock().iter() {
+            if call.job.state == JobState::Exited {
+                continue;
+            }
+            match asked
+                .iter_mut()
+                .find(|(place, _)| Arc::ptr_eq(place, &call.place))
+            {
+                Some((_, ids)) => ids.push(call.id.clone()),
+                None => asked.push((call.place.clone(), vec![call.id.clone()])),
+            }
+        }
+        for (place, ids) in asked {
+            match place.up().await {
+                Ok(true) => {}
+                Ok(false) => {
+                    ids.iter().for_each(|id| self.ended(id, None));
+                    continue;
+                }
+                Err(_) => continue,
+            }
+            let question = short_id();
+            let answered = place
+                .execute(command(script::alive(&question, &ids)))
+                .await
+                .map(|done| done.output);
+            let running: Vec<String> = match &answered {
+                Ok(output) => match script::answer(&question, output) {
+                    Some(answer) => answer
+                        .lines
+                        .iter()
+                        .filter_map(|line| line.strip_prefix("alive "))
+                        .filter_map(|line| line.split_once(' '))
+                        .filter(|(_, pids)| !pids.trim().is_empty())
+                        .map(|(id, _)| id.to_string())
+                        .collect(),
+                    // No answer says nothing about the jobs.
+                    None => continue,
+                },
+                Err(super::BackendError::Gone(_)) => Vec::new(),
+                Err(_) => continue,
+            };
+            for id in ids.iter().filter(|id| !running.contains(id)) {
+                self.ended(id, None);
+            }
+        }
+    }
+
+    /// Every job, running or ended, as last known.
+    pub fn jobs_now(&self) -> Vec<JobInfo> {
+        self.shared
+            .calls
+            .lock()
+            .iter()
+            .map(|c| c.job.clone())
+            .collect()
+    }
+
+    /// Every job with its present state.
+    pub async fn jobs(&self) -> Vec<JobInfo> {
+        self.refresh().await;
+        self.jobs_now()
+    }
+
+    /// Whether run `run_id` left a job.
+    pub fn has_run(&self, run_id: &str) -> bool {
+        self.shared
+            .calls
+            .lock()
+            .iter()
+            .any(|c| c.job.run_id.as_deref() == Some(run_id))
+    }
+
+    /// Ends one job and answers its last state.
+    pub async fn end_job(&self, job_id: &str) -> Result<JobInfo, JobError> {
+        self.refresh().await;
+        let known = self.jobs_now().into_iter().find(|job| job.id == job_id);
+        let job = known.ok_or_else(|| JobError::NotFound(job_id.to_string()))?;
+        if job.state == JobState::Exited {
+            return Ok(job);
+        }
+        let left = self.end_where(|job| job.id == job_id).await;
+        let job = self
+            .jobs_now()
+            .into_iter()
+            .find(|job| job.id == job_id)
+            .unwrap_or(job);
+        if job.state == JobState::Exited {
+            Ok(job)
+        } else {
+            Err(JobError::NotEnded(format!(
+                "job {job_id} did not end: processes {left:?} of its sandbox still run"
+            )))
+        }
+    }
+
+    /// Ends the running jobs `pick` selects; the processes that survived, by their number in their sandbox.
+    async fn end_where(&self, pick: impl Fn(&JobInfo) -> bool) -> Vec<u32> {
+        let wanted: Vec<(String, Arc<dyn SandboxBackend>, u32)> = self
+            .shared
+            .calls
+            .lock()
+            .iter()
+            .filter(|c| c.job.state != JobState::Exited && pick(&c.job))
+            .map(|c| (c.id.clone(), c.place.clone(), c.job.pid))
+            .collect();
+        let mut survivors = Vec::new();
+        for (id, place, pid) in wanted {
+            let left = end_call(place.as_ref(), &id).await;
+            match left {
+                Ok(left) if left.is_empty() => self.ended(&id, Some(15)),
+                Ok(left) => survivors.extend(left),
+                Err(_) => survivors.push(pid),
+            }
+        }
+        survivors
+    }
+
+    /// Ends the jobs of session `owner`.
+    pub async fn end_owned(&self, owner: &str) -> Vec<u32> {
+        self.end_where(|job| job.owner.as_deref() == Some(owner))
+            .await
+    }
+
+    /// Run `run_id` ended: its jobs end too, unless a session keeps them. Answers with the run's jobs.
+    pub async fn finish_run(&self, run_id: &str, has_session: bool) -> RunEnd {
+        let mine = |job: &JobInfo| job.run_id.as_deref() == Some(run_id);
+        self.refresh().await;
+        let left = if has_session {
+            Vec::new()
+        } else {
+            self.end_where(|job| mine(job) && job.owner.is_none()).await
+        };
+        RunEnd {
+            jobs: self.jobs_now().into_iter().filter(|j| mine(j)).collect(),
+            left,
+        }
+    }
+}

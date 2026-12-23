@@ -1389,78 +1389,18 @@ impl LocalSandbox {
             ));
         }
         let c = String::from_utf8_lossy(&bytes).into_owned();
-        let count = c.matches(target).count();
-        if count == 1 {
-            let updated = c.replacen(target, replacement, 1);
-            return match file.set_len(0).and_then(|()| {
-                use std::io::{Seek, SeekFrom};
-                file.seek(SeekFrom::Start(0))?;
-                file.write_all(updated.as_bytes())
-            }) {
-                Ok(()) => Ok(format!("Successfully edited '{}'.", path)),
-                Err(e) => Ok(format!("Error editing file '{}': {}", path, e)),
-            };
+        let (updated, done) = match edit_once(path, &c, target, replacement) {
+            Ok(edited) => edited,
+            Err(refused) => return Ok(refused),
+        };
+        match file.set_len(0).and_then(|()| {
+            use std::io::{Seek, SeekFrom};
+            file.seek(SeekFrom::Start(0))?;
+            file.write_all(updated.as_bytes())
+        }) {
+            Ok(()) => Ok(done),
+            Err(e) => Ok(format!("Error editing file '{}': {}", path, e)),
         }
-        if count > 1 {
-            return Ok(format!(
-                "Error: Target content occurs {} times in '{}'. Must be unique.",
-                count, path
-            ));
-        }
-
-        // Whitespace-tolerant line-by-line fallback
-        let cl: Vec<&str> = c.split_inclusive('\n').collect();
-        let tl: Vec<&str> = target.split_inclusive('\n').collect();
-        let st: Vec<&str> = tl
-            .iter()
-            .map(|l| l.trim())
-            .filter(|l| !l.is_empty())
-            .collect();
-        if !st.is_empty() && cl.len() >= tl.len() {
-            let mut matches = Vec::new();
-            for i in 0..=(cl.len() - tl.len()) {
-                let slice_trimmed: Vec<&str> = cl[i..i + tl.len()]
-                    .iter()
-                    .map(|l| l.trim())
-                    .filter(|l| !l.is_empty())
-                    .collect();
-                if slice_trimmed == st {
-                    matches.push(i);
-                }
-            }
-            if matches.len() == 1 {
-                let idx = matches[0];
-                let mut out = String::new();
-                for l in &cl[..idx] {
-                    out.push_str(l);
-                }
-                out.push_str(replacement);
-                if !replacement.is_empty() && !replacement.ends_with('\n') {
-                    out.push('\n');
-                }
-                for l in &cl[idx + tl.len()..] {
-                    out.push_str(l);
-                }
-                return match file.set_len(0).and_then(|()| {
-                    use std::io::{Seek, SeekFrom};
-                    file.seek(SeekFrom::Start(0))?;
-                    file.write_all(out.as_bytes())
-                }) {
-                    Ok(()) => Ok(format!(
-                        "Successfully edited '{}' (matched with whitespace tolerance).",
-                        path
-                    )),
-                    Err(e) => Ok(format!("Error editing file '{}': {}", path, e)),
-                };
-            } else if matches.len() > 1 {
-                return Ok(format!(
-                    "Error: Target content matches {} locations in '{}'.",
-                    matches.len(),
-                    path
-                ));
-            }
-        }
-        Ok(format!("Error: Target content not found in '{}'.", path))
     }
 
     pub fn delete(&self, path: &str, recursive: bool) -> Result<String, String> {
@@ -1881,6 +1821,63 @@ impl LocalSandbox {
     }
 }
 
+/// `text` of the file `path` with `target`, which must occur once, replaced: the new text and what to say when it is
+/// written, or why nothing is replaced. Without an exact match, one that ignores the space around lines counts.
+pub(crate) fn edit_once(
+    path: &str,
+    text: &str,
+    target: &str,
+    replacement: &str,
+) -> Result<(String, String), String> {
+    let count = text.matches(target).count();
+    if count == 1 {
+        return Ok((
+            text.replacen(target, replacement, 1),
+            format!("Successfully edited '{path}'."),
+        ));
+    }
+    if count > 1 {
+        return Err(format!(
+            "Error: Target content occurs {count} times in '{path}'. Must be unique."
+        ));
+    }
+
+    // Whitespace-tolerant line-by-line fallback
+    let cl: Vec<&str> = text.split_inclusive('\n').collect();
+    let tl: Vec<&str> = target.split_inclusive('\n').collect();
+    let trimmed = |lines: &[&str]| -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    let st = trimmed(&tl);
+    if !st.is_empty() && cl.len() >= tl.len() {
+        let matches: Vec<usize> = (0..=(cl.len() - tl.len()))
+            .filter(|i| trimmed(&cl[*i..i + tl.len()]) == st)
+            .collect();
+        if let [idx] = matches[..] {
+            let mut out = cl[..idx].concat();
+            out.push_str(replacement);
+            if !replacement.is_empty() && !replacement.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&cl[idx + tl.len()..].concat());
+            return Ok((
+                out,
+                format!("Successfully edited '{path}' (matched with whitespace tolerance)."),
+            ));
+        } else if matches.len() > 1 {
+            return Err(format!(
+                "Error: Target content matches {} locations in '{path}'.",
+                matches.len()
+            ));
+        }
+    }
+    Err(format!("Error: Target content not found in '{path}'."))
+}
+
 /// The cost limits of one `grep` call: files opened, bytes read and time taken.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GrepLimits {
@@ -1912,15 +1909,15 @@ struct SearchWalk<'a> {
 
 /// What a `grep` folder search left out.
 #[derive(Default)]
-struct GrepSkipped {
-    folders: Vec<String>,
-    binary: usize,
+pub(crate) struct GrepSkipped {
+    pub(crate) folders: Vec<String>,
+    pub(crate) binary: usize,
     /// Files larger than what was left of the byte limit.
-    large: usize,
+    pub(crate) large: usize,
 }
 
 impl GrepSkipped {
-    fn note(&self, named_file: bool) -> Option<String> {
+    pub(crate) fn note(&self, named_file: bool) -> Option<String> {
         if named_file {
             return (self.binary > 0).then(|| "[not searched: a binary file]".to_string());
         }
@@ -2232,7 +2229,7 @@ const READ_FILE_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Reads the next line of `reader` into `line` (without its `\n`, and without the `\r` of a
 /// `\r\n`), keeping at most `cap` bytes and reading past the rest. Returns (a line was read,
 /// the line was cut).
-fn read_capped_line(
+pub(crate) fn read_capped_line(
     reader: &mut impl std::io::BufRead,
     line: &mut Vec<u8>,
     cap: usize,

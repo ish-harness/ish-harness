@@ -1,0 +1,1368 @@
+//! Containers on this machine as sandboxes, through the installed `docker` or `podman` command.
+//!
+//! A container is made at its first use and lives as long as its session, or as its `Sandbox` outside a session. It
+//! starts without network, host environment, capabilities or folders of this machine; what it gets is what the
+//! application names. Whatever goes wrong with the engine is an error of the call: nothing here runs a command of
+//! the agent on this machine.
+
+use super::engine::{Done, Engine, Facts};
+use super::records::{Held, Records};
+use super::script::{self, quote};
+use super::{
+    BackendCommand, BackendError, BackendOutput, FileError, SandboxBackend, SandboxPlaces, Upload,
+};
+use crate::file_tools::short_id;
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
+use tokio::sync::Notify;
+
+/// The label that names the installation a container belongs to.
+const LABEL: &str = "io.github.ish-harness.installation";
+/// The label that names the session a container belongs to.
+const SESSION_LABEL: &str = "io.github.ish-harness.session";
+/// How long a question to the engine may take.
+const ENGINE_ANSWER: Duration = Duration::from_secs(60);
+/// How long moving one file may take.
+const FILE_WORK: Duration = Duration::from_secs(300);
+/// The user a container runs as when nothing names another.
+const PLAIN_USER: &str = "1000:1000";
+/// Variables the engine's own settings may put into every container; none is wanted.
+const PROXY_VARIABLES: [&str; 5] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "FTP_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+];
+/// What the user's logins and keys lie in, in the home folder.
+const KEYS: [&str; 14] = [
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".config/gcloud",
+    ".kube",
+    ".config/gh",
+    ".docker/config.json",
+    ".netrc",
+    ".git-credentials",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+    ".pypirc",
+    ".gem/credentials",
+];
+/// What a writable folder keeps read-only: settings and programs that something on this machine runs later.
+const PROTECTED: [&str; 4] = [".ish", ".git/config", ".git/config.worktree", ".git/hooks"];
+
+/// Which engine drives the containers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EngineKind {
+    Docker,
+    Podman,
+}
+
+impl EngineKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            EngineKind::Docker => "docker",
+            EngineKind::Podman => "podman",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Result<Self, String> {
+        match name {
+            "docker" => Ok(EngineKind::Docker),
+            "podman" => Ok(EngineKind::Podman),
+            other => Err(format!(
+                "engine must be 'docker' or 'podman', not '{other}'"
+            )),
+        }
+    }
+}
+
+/// A folder or file of this machine a container sees.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mount {
+    pub source: PathBuf,
+    /// Where it lies inside: an absolute path.
+    pub target: String,
+    pub writable: bool,
+}
+
+/// What a container is made with.
+#[derive(Clone, Debug)]
+pub struct ContainerOptions {
+    pub image: String,
+    /// `None`: docker, else podman, whichever is installed.
+    pub engine: Option<EngineKind>,
+    pub network: bool,
+    /// Zero: no limit, here and below.
+    pub memory_bytes: u64,
+    /// `None`: 2, or what the engine has when that is less.
+    pub cpus: Option<f64>,
+    pub max_processes: u64,
+    /// `None`: the image's user when that is not root, else a plain one.
+    pub user: Option<String>,
+    pub environment: BTreeMap<String, String>,
+    pub mounts: Vec<Mount>,
+    pub working_dir: String,
+    /// One container for each session; else one for all.
+    pub per_session: bool,
+    /// Zero: never stopped for being idle.
+    pub idle_timeout: Duration,
+    pub start_timeout: Duration,
+}
+
+impl ContainerOptions {
+    pub fn new(image: impl Into<String>) -> Self {
+        ContainerOptions {
+            image: image.into(),
+            engine: None,
+            network: false,
+            memory_bytes: 2 * 1024 * 1024 * 1024,
+            cpus: None,
+            max_processes: 512,
+            user: None,
+            environment: BTreeMap::new(),
+            mounts: Vec::new(),
+            working_dir: "/workspace".into(),
+            per_session: true,
+            idle_timeout: Duration::from_secs(1800),
+            start_timeout: Duration::from_secs(600),
+        }
+    }
+
+    /// The options with every path settled, or what is wrong with them.
+    fn checked(mut self) -> Result<Self, String> {
+        // An image that starts with a dash would be read as an option of the engine.
+        let plain = |c: char| !c.is_whitespace() && !c.is_control();
+        if self.image.is_empty() || self.image.starts_with('-') || !self.image.chars().all(plain) {
+            return Err(format!(
+                "image must name a container image, not '{}'",
+                self.image
+            ));
+        }
+        if self.memory_bytes != 0 && self.memory_bytes < 6 * 1024 * 1024 {
+            return Err("memory_bytes must be at least 6291456 (6 MiB), or 0 for no limit".into());
+        }
+        if let Some(cpus) = self.cpus {
+            if !cpus.is_finite() || cpus < 0.0 || (cpus != 0.0 && cpus < 0.01) {
+                return Err("cpus must be a number of at least 0.01, or 0 for no limit".into());
+            }
+        }
+        if self.start_timeout.is_zero() {
+            return Err("start_timeout must be greater than 0".into());
+        }
+        if let Some(user) = &self.user {
+            let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':');
+            if user.is_empty() || user.starts_with('-') || !user.chars().all(plain) {
+                return Err(format!(
+                    "user must be a name or a number, with ':' and a group if wanted, not '{user}'"
+                ));
+            }
+        }
+        self.working_dir = super::path::checked("working_dir", &self.working_dir)?;
+        if self.working_dir == "/" {
+            return Err("working_dir must be a folder below '/'".into());
+        }
+        for (name, value) in &self.environment {
+            let first = name.chars().next().unwrap_or('0');
+            if first.is_ascii_digit()
+                || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return Err(format!(
+                    "environment holds '{name}', which is no name of a variable"
+                ));
+            }
+            if value.contains('\0') {
+                return Err(format!("the value of {name} holds a NUL character"));
+            }
+            if crate::shell::STANDARD_SECRET_VARIABLES
+                .iter()
+                .any(|secret| secret.eq_ignore_ascii_case(name))
+            {
+                return Err(format!(
+                    "environment must not hold {name}: ish reads a key from it, and keys stay outside a sandbox"
+                ));
+            }
+        }
+        let mut targets = HashSet::new();
+        let refused = refused_sources();
+        for mount in &mut self.mounts {
+            mount.target = super::path::checked("a mount's target", &mount.target)?;
+            if mount.target == "/" {
+                return Err("a mount's target must be a path below '/'".into());
+            }
+            if super::path::within(script::STATE_DIR, &mount.target)
+                || super::path::within(&mount.target, script::STATE_DIR)
+            {
+                return Err(format!(
+                    "a mount's target must not be '{}': ish keeps its own files at '{}'",
+                    mount.target,
+                    script::STATE_DIR
+                ));
+            }
+            if !targets.insert(mount.target.clone()) {
+                return Err(format!("two mounts have the target '{}'", mount.target));
+            }
+            mount.source = checked_source(&mount.source, &refused)?;
+        }
+        Ok(self)
+    }
+}
+
+/// A place no container gets, and what it is.
+struct Refused {
+    path: PathBuf,
+    what: &'static str,
+    /// What lies in it is refused too.
+    inside: bool,
+}
+
+/// The real path of a mount's source, or why it cannot be one.
+fn checked_source(source: &Path, refused: &[Refused]) -> Result<PathBuf, String> {
+    let given = source.display();
+    let unusable = |e: std::io::Error| format!("the mount source '{given}' cannot be used: {e}");
+    let real = ish_data_plane::paths::canonicalize(source).map_err(unusable)?;
+    let kind = std::fs::metadata(&real).map_err(unusable)?;
+    if !kind.is_dir() && !kind.is_file() {
+        return Err(format!(
+            "the mount source '{given}' is neither a folder nor a file"
+        ));
+    }
+    if real.parent().is_none() {
+        return Err(format!(
+            "the mount source '{given}' is a whole file system; name a folder in it"
+        ));
+    }
+    for place in refused {
+        if place.path.starts_with(&real) || (place.inside && real.starts_with(&place.path)) {
+            return Err(format!(
+                "the mount source '{given}' would give the sandbox {}: '{}'",
+                place.what,
+                place.path.display()
+            ));
+        }
+    }
+    Ok(real)
+}
+
+/// The places of this machine no container gets, as far as they are there.
+fn refused_sources() -> Vec<Refused> {
+    let mut found = Vec::new();
+    let mut add = |path: PathBuf, what: &'static str, inside: bool| {
+        // The place it is reached by and the place it lies in.
+        let real = ish_data_plane::paths::canonicalize(&path).ok();
+        if real.is_some() {
+            let named = path
+                .parent()
+                .and_then(|folder| ish_data_plane::paths::canonicalize(folder).ok())
+                .zip(path.file_name())
+                .map(|(folder, name)| folder.join(name));
+            for path in real.into_iter().chain(named) {
+                found.push(Refused { path, what, inside });
+            }
+        }
+    };
+    if let Some(data) = super::records::data_dir() {
+        add(data, "the files ish keeps for you", true);
+    }
+    let mut homes: Vec<PathBuf> = ["HOME", "USERPROFILE"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    homes.dedup();
+    for home in &homes {
+        for name in KEYS {
+            add(home.join(name), "your keys and logins", true);
+        }
+        add(home.join(".ish"), "the settings of ish", true);
+        for socket in [".docker/run/docker.sock", ".docker/desktop/docker.sock"] {
+            add(home.join(socket), "the container engine's socket", true);
+        }
+        let profiles = std::fs::read_dir(home.join(".colima"));
+        for profile in profiles.into_iter().flatten().flatten() {
+            let socket = profile.path().join("docker.sock");
+            add(socket, "the container engine's socket", true);
+        }
+        add(home.clone(), "your whole home folder", false);
+    }
+    let mut sockets: Vec<PathBuf> = [
+        "/var/run/docker.sock",
+        "/run/podman/podman.sock",
+        "/var/run/podman/podman.sock",
+        "/run/containerd/containerd.sock",
+    ]
+    .map(PathBuf::from)
+    .to_vec();
+    for name in ["DOCKER_HOST", "CONTAINER_HOST"] {
+        sockets.extend(
+            std::env::var(name)
+                .ok()
+                .and_then(|host| host.strip_prefix("unix://").map(PathBuf::from)),
+        );
+    }
+    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+        sockets.push(run.join("docker.sock"));
+        sockets.push(run.join("podman").join("podman.sock"));
+    }
+    for socket in sockets {
+        add(socket, "the container engine's socket", true);
+    }
+    found
+}
+
+/// The mounts with the read-only ones over what a writable folder keeps protected, each after the folder it lies in.
+fn with_protected(mounts: &[Mount]) -> Vec<Mount> {
+    let mut all = Vec::new();
+    for mount in mounts {
+        all.push(mount.clone());
+        if !mount.writable {
+            continue;
+        }
+        // The folder may itself be the `.git` of a repository.
+        let own = mount.source.join("HEAD").is_file() && mount.source.join("objects").is_dir();
+        let git = ["config", "config.worktree", "hooks"];
+        let names = PROTECTED.into_iter().chain(git.into_iter().filter(|_| own));
+        for name in names {
+            let source = mount.source.join(name);
+            // A link would be followed on this machine; what it leads to is not in this folder.
+            let there = std::fs::symlink_metadata(&source)
+                .is_ok_and(|kind| kind.is_file() || kind.is_dir());
+            if there {
+                all.push(Mount {
+                    source,
+                    target: format!("{}/{name}", mount.target),
+                    writable: false,
+                });
+            }
+        }
+    }
+    all
+}
+
+/// `KEY=VALUE` pairs of a mount as the engine reads them: comma-separated, quoted where a value holds a comma.
+fn mount_argument(mount: &Mount) -> String {
+    let field = |text: String| {
+        if text.contains([',', '"']) {
+            format!("\"{}\"", text.replace('"', "\"\""))
+        } else {
+            text
+        }
+    };
+    let mut fields = vec![
+        "type=bind".to_string(),
+        field(format!("source={}", mount.source.display())),
+        field(format!("target={}", mount.target)),
+    ];
+    if !mount.writable {
+        fields.push("readonly".into());
+    }
+    fields.join(",")
+}
+
+/// What is settled about a container when it starts.
+struct Start<'a> {
+    name: &'a str,
+    installation: &'a str,
+    session: Option<&'a str>,
+    kind: EngineKind,
+    facts: Facts,
+    user: &'a str,
+    /// Podman without root: the user inside is mapped to the one outside.
+    keep_id: bool,
+}
+
+/// The arguments that make and start a container.
+fn run_arguments(options: &ContainerOptions, start: &Start<'_>) -> Vec<String> {
+    let mut arguments: Vec<String> = vec!["run".into(), "--detach".into()];
+    if start.kind == EngineKind::Docker {
+        arguments.push("--init".into());
+    }
+    let mut add = |name: &str, value: String| {
+        arguments.push(name.to_string());
+        arguments.push(value);
+    };
+    add("--name", start.name.into());
+    add("--label", format!("{LABEL}={}", start.installation));
+    if let Some(session) = start.session {
+        add("--label", format!("{SESSION_LABEL}={session}"));
+    }
+    add(
+        "--network",
+        if options.network { "bridge" } else { "none" }.into(),
+    );
+    if options.memory_bytes != 0 {
+        add("--memory", options.memory_bytes.to_string());
+        add("--memory-swap", options.memory_bytes.to_string());
+    }
+    let cpus = options
+        .cpus
+        .unwrap_or(f64::from(start.facts.cpus.clamp(1, 2)));
+    if cpus != 0.0 {
+        add("--cpus", cpus.to_string());
+    }
+    if options.max_processes != 0 {
+        add("--pids-limit", options.max_processes.to_string());
+    } else {
+        // Podman has a limit of its own otherwise.
+        add("--pids-limit", "-1".into());
+    }
+    add("--cap-drop", "ALL".into());
+    add("--security-opt", "no-new-privileges".into());
+    if start.facts.selinux && !options.mounts.is_empty() {
+        // The user's own files are never given another label.
+        add("--security-opt", "label=disable".into());
+    }
+    if start.keep_id {
+        add("--userns", "keep-id".into());
+    }
+    add("--user", start.user.into());
+    add("--workdir", options.working_dir.clone());
+    for name in PROXY_VARIABLES {
+        add("--env", format!("{name}="));
+        add("--env", format!("{}=", name.to_ascii_lowercase()));
+    }
+    for mount in with_protected(&options.mounts) {
+        add("--mount", mount_argument(&mount));
+    }
+    add("--entrypoint", "sh".into());
+    arguments.push(options.image.clone());
+    arguments.push("-c".into());
+    let idle = options.idle_timeout.as_secs_f64().ceil() as u64;
+    arguments.push(script::wait(idle));
+    arguments
+}
+
+/// The arguments that run a shell text, which comes on the standard input, in container `name`.
+fn exec_arguments(name: &str, user: Option<&str>) -> Vec<String> {
+    let mut arguments: Vec<String> = ["exec", "--interactive"].map(String::from).to_vec();
+    if let Some(user) = user {
+        arguments.extend(["--user", user].map(String::from));
+    }
+    // Read whole before it runs, so no command of the text takes the rest of it as its input.
+    arguments.extend(["--workdir", "/", name, "sh", "-c", "eval \"$(cat)\""].map(String::from));
+    arguments
+}
+
+/// The variables of every command, as shell text. They are sent as input, so no process list shows them.
+fn environment(options: &ContainerOptions, more: &BTreeMap<String, String>) -> String {
+    let mut all = BTreeMap::new();
+    all.insert("HOME".to_string(), script::HOME_DIR.to_string());
+    if !options.environment.contains_key("GIT_CONFIG_COUNT") && !options.mounts.is_empty() {
+        // The files of a mount may belong to another user than the container's.
+        all.insert("GIT_CONFIG_COUNT".into(), options.mounts.len().to_string());
+        for (at, mount) in options.mounts.iter().enumerate() {
+            all.insert(format!("GIT_CONFIG_KEY_{at}"), "safe.directory".into());
+            all.insert(format!("GIT_CONFIG_VALUE_{at}"), mount.target.clone());
+        }
+    }
+    all.extend(options.environment.clone());
+    all.extend(more.clone());
+    all.iter()
+        .map(|(name, value)| format!("export {name}={}\n", quote(value)))
+        .collect()
+}
+
+/// What all containers of one `Sandbox` share.
+#[derive(Debug)]
+struct Shared {
+    options: ContainerOptions,
+    /// Found at the first use.
+    engine: OnceLock<Engine>,
+    /// Where ish keeps what it knows about containers; the user's own unless a test names another.
+    records: OnceLock<Records>,
+    /// Part of the name of a session's container, so other options make another container.
+    fingerprint: String,
+    closed: AtomicBool,
+}
+
+/// The containers of one `Sandbox`.
+#[derive(Debug)]
+pub struct ContainerPlaces {
+    shared: Arc<Shared>,
+    places: Mutex<HashMap<Option<String>, Arc<Container>>>,
+}
+
+impl ContainerPlaces {
+    /// Checks the options. Nothing is started, and no engine is looked for.
+    pub fn new(options: ContainerOptions) -> Result<Self, String> {
+        let options = options.checked()?;
+        let fingerprint = digest(&format!("{options:?}"));
+        Ok(ContainerPlaces {
+            shared: Arc::new(Shared {
+                options,
+                engine: OnceLock::new(),
+                records: OnceLock::new(),
+                fingerprint,
+                closed: AtomicBool::new(false),
+            }),
+            places: Mutex::default(),
+        })
+    }
+
+    /// Uses `program` as the engine and keeps the records in `records`.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn with_engine(self, kind: EngineKind, program: PathBuf, records: PathBuf) -> Self {
+        let _ = self.shared.engine.set(Engine { kind, program });
+        let _ = self.shared.records.set(Records::at(records));
+        self
+    }
+
+    /// Keeps the records in `records`, with the engine found as always.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn with_records(self, records: PathBuf) -> Self {
+        let _ = self.shared.records.set(Records::at(records));
+        self
+    }
+
+    pub fn options(&self) -> &ContainerOptions {
+        &self.shared.options
+    }
+
+    fn known(&self, session: &str) -> Option<Arc<Container>> {
+        if !self.shared.options.per_session {
+            return None;
+        }
+        self.places.lock().remove(&Some(session.to_string()))
+    }
+}
+
+/// The first 16 hexadecimal digits of the SHA-256 of `text`.
+fn digest(text: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[async_trait]
+impl SandboxPlaces for ContainerPlaces {
+    fn place(&self, session: Option<&str>) -> Arc<dyn SandboxBackend> {
+        let key = session
+            .filter(|_| self.shared.options.per_session)
+            .map(str::to_string);
+        self.places
+            .lock()
+            .entry(key.clone())
+            .or_insert_with(|| Arc::new(Container::new(self.shared.clone(), key)))
+            .clone()
+    }
+
+    fn per_session(&self) -> bool {
+        self.shared.options.per_session
+    }
+
+    async fn close_session(&self, session: &str) -> Vec<String> {
+        if let Some(place) = self.known(session) {
+            return place.close().await;
+        }
+        if !self.shared.options.per_session {
+            return Vec::new();
+        }
+        // Not used by this process: one an earlier process made is still this session's.
+        let place = Container::new(self.shared.clone(), Some(session.to_string()));
+        if place.has_record() {
+            place.close().await
+        } else {
+            Vec::new()
+        }
+    }
+
+    async fn rest_session(&self, session: &str) {
+        if let Some(place) = self.known(session) {
+            place.rest().await;
+        }
+    }
+
+    async fn close(&self) -> Vec<String> {
+        self.shared.closed.store(true, Ordering::SeqCst);
+        let places: Vec<_> = self.places.lock().drain().map(|(_, place)| place).collect();
+        let mut left = Vec::new();
+        for place in places {
+            left.extend(place.close().await);
+        }
+        left
+    }
+}
+
+/// Where a container stands, as far as this process knows.
+#[derive(Debug)]
+enum State {
+    /// Not looked for yet, or gone.
+    None,
+    Running(Held),
+    /// Stopped, with its files.
+    Stopped(Held),
+}
+
+/// One container, made at its first use.
+#[derive(Debug)]
+struct Container {
+    shared: Arc<Shared>,
+    session: Option<String>,
+    /// Settled at the first use: it holds the name of the installation.
+    name: OnceLock<String>,
+    state: tokio::sync::Mutex<State>,
+    /// When its use was last put on record.
+    noted: Mutex<Option<Instant>>,
+    /// The engine was asked to make it, so there may be one to remove.
+    asked: AtomicBool,
+    closed: AtomicBool,
+    closing: Notify,
+}
+
+fn unavailable(text: impl Into<String>) -> BackendError {
+    BackendError::Unavailable(text.into())
+}
+
+fn gone() -> BackendError {
+    BackendError::Gone(
+        "the sandbox's container is gone, with the files and processes in it. The next call starts a new, empty one."
+            .into(),
+    )
+}
+
+/// Whether the engine says that there is no such container.
+fn no_such(done: &Done) -> bool {
+    let said = done.stderr.to_ascii_lowercase();
+    [
+        "no such container",
+        "no such object",
+        "no container with name",
+    ]
+    .iter()
+    .any(|text| said.contains(text))
+}
+
+impl Container {
+    fn new(shared: Arc<Shared>, session: Option<String>) -> Self {
+        Container {
+            shared,
+            session,
+            name: OnceLock::new(),
+            state: tokio::sync::Mutex::new(State::None),
+            noted: Mutex::new(None),
+            asked: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            closing: Notify::new(),
+        }
+    }
+
+    fn records(&self) -> Result<&Records, BackendError> {
+        if let Some(records) = self.shared.records.get() {
+            return Ok(records);
+        }
+        let records = Records::of_user().map_err(BackendError::Unavailable)?;
+        Ok(self.shared.records.get_or_init(|| records))
+    }
+
+    fn engine(&self) -> Result<&Engine, BackendError> {
+        if let Some(engine) = self.shared.engine.get() {
+            return Ok(engine);
+        }
+        let engine = Engine::find(self.shared.options.engine).map_err(BackendError::Unavailable)?;
+        Ok(self.shared.engine.get_or_init(|| engine))
+    }
+
+    /// The container's name: a session's is the same in every process, any other's is its own.
+    fn name(&self, installation: &str) -> &str {
+        self.name.get_or_init(|| {
+            let short = &installation[..8];
+            match &self.session {
+                Some(session) => {
+                    let which = digest(&format!("{session}\n{}", self.shared.fingerprint));
+                    format!("ish-{short}-s-{which}")
+                }
+                None => format!("ish-{short}-r-{}", short_id()),
+            }
+        })
+    }
+
+    fn has_record(&self) -> bool {
+        let Ok(records) = self.records() else {
+            return false;
+        };
+        let Ok(installation) = records.installation() else {
+            return false;
+        };
+        let name = self.name(&installation);
+        records.has_made(name)
+    }
+
+    async fn ask(&self, arguments: &[&str], timeout: Duration) -> Result<Done, BackendError> {
+        let arguments: Vec<String> = arguments.iter().map(|text| text.to_string()).collect();
+        self.engine()?
+            .run(&arguments, None, timeout)
+            .await
+            .map_err(|why| unavailable(format!("{why}. Nothing was run.")))
+    }
+
+    /// The container's state in the engine's words; `None` when there is no such container.
+    async fn status(&self, name: &str) -> Result<Option<String>, BackendError> {
+        let question = [
+            "container",
+            "inspect",
+            "--format",
+            "{{.State.Status}}",
+            name,
+        ];
+        let done = self.ask(&question, ENGINE_ANSWER).await?;
+        if done.ok() {
+            return Ok(Some(done.text()));
+        }
+        if no_such(&done) {
+            return Ok(None);
+        }
+        Err(self.engine_failed(&done))
+    }
+
+    fn engine_failed(&self, done: &Done) -> BackendError {
+        let name = self
+            .shared
+            .engine
+            .get()
+            .map_or("the container engine", |engine| engine.kind.name());
+        unavailable(format!(
+            "{name} cannot be used: {}. Nothing was run.",
+            done.said()
+        ))
+    }
+
+    /// The name of the container, which runs when this returns.
+    async fn ready(&self) -> Result<&str, BackendError> {
+        let mut state = self.state.lock().await;
+        let closed =
+            || self.closed.load(Ordering::SeqCst) || self.shared.closed.load(Ordering::SeqCst);
+        if closed() {
+            return Err(BackendError::Failed("the sandbox is closed".into()));
+        }
+        if !matches!(*state, State::Running(_)) {
+            let closing = self.closing.notified();
+            tokio::pin!(closing);
+            // From here on a close is heard, one that came just before too.
+            closing.as_mut().enable();
+            if closed() {
+                return Err(BackendError::Failed("the sandbox is closed".into()));
+            }
+            tokio::select! {
+                ready = self.start(&mut state) => ready?,
+                _ = closing => return Err(BackendError::Failed("the sandbox is closed".into())),
+            }
+        }
+        if let State::Running(held) = &*state {
+            let mut noted = self.noted.lock();
+            if noted.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {
+                held.used(self.shared.options.idle_timeout);
+                *noted = Some(Instant::now());
+            }
+        }
+        Ok(self.name.get().map(String::as_str).unwrap_or_default())
+    }
+
+    /// Brings the container up: starts a stopped one, finds a session's, or makes a new one.
+    async fn start(&self, state: &mut State) -> Result<(), BackendError> {
+        let limit = self.shared.options.start_timeout;
+        let work = self.start_untimed(state);
+        tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
+            Err(unavailable(format!(
+                "the container of image '{}' did not start within {} s. Nothing was run.",
+                self.shared.options.image,
+                limit.as_secs_f64()
+            )))
+        })
+    }
+
+    async fn start_untimed(&self, state: &mut State) -> Result<(), BackendError> {
+        let options = &self.shared.options;
+        let engine = self.engine()?;
+        let records = self.records()?;
+        let installation = records.installation().map_err(BackendError::Unavailable)?;
+        let name = self.name(&installation);
+        // Asked first, so a stopped engine is named as the reason and not what fails after it.
+        let facts = engine.facts(ENGINE_ANSWER).await.map_err(|why| {
+            unavailable(format!(
+                "{} cannot be used: {why}. Nothing was run.",
+                engine.kind.name()
+            ))
+        })?;
+        sweep(engine, records, &installation).await;
+        let was_stopped = matches!(*state, State::Stopped(_));
+        let held = match std::mem::replace(state, State::None) {
+            State::Stopped(held) | State::Running(held) => held,
+            State::None => records.hold(name).map_err(BackendError::Unavailable)?,
+        };
+        let known = was_stopped || held.made();
+        // One is there after an idle stop, from an earlier process of the session, or from a start that was cut short.
+        if known || self.asked.load(Ordering::SeqCst) {
+            match self.status(name).await? {
+                Some(status) => {
+                    if let Err(error) = self.bring_back(name, &status).await {
+                        *state = State::Stopped(held);
+                        return Err(error);
+                    }
+                    held.set_made(true);
+                    *state = State::Running(held);
+                    return Ok(());
+                }
+                None if known => {
+                    held.set_made(false);
+                    self.asked.store(false, Ordering::SeqCst);
+                    return Err(gone());
+                }
+                None => {}
+            }
+        }
+        let user = self.user(engine, facts).await?;
+        let arguments = run_arguments(
+            options,
+            &Start {
+                name,
+                installation: &installation,
+                session: self.session.as_deref(),
+                kind: engine.kind,
+                facts,
+                user: &user,
+                keep_id: facts.rootless
+                    && engine.kind == EngineKind::Podman
+                    && own_user().as_deref() == Some(user.as_str()),
+            },
+        );
+        self.asked.store(true, Ordering::SeqCst);
+        let made = engine
+            .run(&arguments, None, options.start_timeout)
+            .await
+            .map_err(BackendError::Unavailable)?;
+        let trouble = if !made.ok() {
+            // Another sandbox of the same session was a moment faster.
+            let there = made.stderr.contains("already in use");
+            if there && self.status(name).await?.as_deref() == Some("running") {
+                None
+            } else {
+                Some(format!("could not start: {}", made.said()))
+            }
+        } else {
+            // The engine starts it all the same when the system cannot keep a limit.
+            made.stderr
+                .lines()
+                .find(|line| line.contains("discarded"))
+                .map(|line| {
+                    format!(
+                        "cannot keep a limit it was given: {}. Set that limit to 0 to go on without it",
+                        line.trim().trim_start_matches("WARNING: ").trim_end_matches('.')
+                    )
+                })
+        };
+        let trouble = match trouble {
+            Some(trouble) => Some(trouble),
+            None => self.settle(name).await?,
+        };
+        if let Some(trouble) = trouble {
+            // The engine keeps a container that was made and could not start.
+            let _ = self
+                .ask(&["rm", "--force", "--volumes", name], ENGINE_ANSWER)
+                .await;
+            self.asked.store(false, Ordering::SeqCst);
+            return Err(unavailable(format!(
+                "the container of image '{}' {trouble}. Nothing was run.",
+                options.image
+            )));
+        }
+        held.set_made(true);
+        *state = State::Running(held);
+        Ok(())
+    }
+
+    /// Starts the container again that `status` says is there.
+    async fn bring_back(&self, name: &str, status: &str) -> Result<(), BackendError> {
+        if status == "running" {
+            return Ok(());
+        }
+        let limit = self.shared.options.start_timeout;
+        let started = self.ask(&["start", name], limit).await?;
+        if started.ok() {
+            return Ok(());
+        }
+        Err(unavailable(format!(
+            "the sandbox's container could not be started again: {}. Nothing was run.",
+            started.said()
+        )))
+    }
+
+    /// The user the container runs as. Fetches the image when it is not there.
+    async fn user(&self, engine: &Engine, facts: Facts) -> Result<String, BackendError> {
+        let options = &self.shared.options;
+        let image = &options.image;
+        let question = ["image", "inspect", "--format", "{{.Config.User}}", image];
+        let mut found = self.ask(&question, ENGINE_ANSWER).await?;
+        if !found.ok() {
+            let pulled = self.ask(&["pull", image], options.start_timeout).await?;
+            if !pulled.ok() {
+                return Err(unavailable(format!(
+                    "{} could not download the image '{image}': {}. Nothing was run.",
+                    engine.kind.name(),
+                    pulled.said()
+                )));
+            }
+            found = self.ask(&question, ENGINE_ANSWER).await?;
+            if !found.ok() {
+                return Err(self.engine_failed(&found));
+            }
+        }
+        if let Some(user) = &options.user {
+            return Ok(user.clone());
+        }
+        if options.mounts.iter().any(|mount| mount.writable) {
+            if let Some(own) = own_user() {
+                // Root inside a docker without root is the user of this process outside.
+                let mapped = facts.rootless && engine.kind == EngineKind::Docker;
+                return Ok(if mapped { "0:0".into() } else { own });
+            }
+        }
+        let user = found.text();
+        let name = user.split(':').next().unwrap_or_default();
+        Ok(match name {
+            "" | "root" | "0" => PLAIN_USER.into(),
+            _ => user,
+        })
+    }
+
+    /// Checks once that the image can be used and makes the folders ish needs; what is wrong with it otherwise.
+    async fn settle(&self, name: &str) -> Result<Option<String>, BackendError> {
+        let folder = &self.shared.options.working_dir;
+        for last in [false, true] {
+            let id = short_id();
+            let done = self
+                .send(name, None, script::settle(&id, folder), ENGINE_ANSWER)
+                .await?;
+            let output = String::from_utf8_lossy(&done.stdout);
+            let Some(answer) = script::answer(&id, &output) else {
+                return Ok(Some(format!(
+                    "has no shell that runs commands: {}",
+                    done.said()
+                )));
+            };
+            if let Some(names) = answer
+                .lines
+                .iter()
+                .find_map(|line| line.strip_prefix("missing "))
+            {
+                return Ok(Some(format!("lacks programs ish needs: {names}")));
+            }
+            if answer.lines.contains(&"nostore") {
+                return Ok(Some(format!(
+                    "has no folder {} its user can write",
+                    script::STATE_DIR
+                )));
+            }
+            if !answer.lines.contains(&"closed") {
+                return Ok(None);
+            }
+            if last || self.mounted(folder) {
+                break;
+            }
+            // The engine made it, as root.
+            let open = format!("mkdir -p {0} && chmod 0777 {0}", quote(folder));
+            self.send(name, Some("0"), open, ENGINE_ANSWER).await?;
+        }
+        // A folder mounted read-only is the application's choice.
+        Ok((!self.mounted(folder))
+            .then(|| format!("has a working folder '{folder}' its user cannot write")))
+    }
+
+    fn mounted(&self, folder: &str) -> bool {
+        self.shared
+            .options
+            .mounts
+            .iter()
+            .any(|mount| super::path::within(&mount.target, folder))
+    }
+
+    async fn send(
+        &self,
+        name: &str,
+        user: Option<&str>,
+        text: String,
+        timeout: Duration,
+    ) -> Result<Done, BackendError> {
+        self.engine()?
+            .run(
+                &exec_arguments(name, user),
+                Some(text.into_bytes()),
+                timeout,
+            )
+            .await
+            .map_err(BackendError::Failed)
+    }
+
+    /// Why a command of the engine for this container failed: `None` when the container is there and runs, so it was
+    /// not the engine. `Ok` tells that it had stopped before, so nothing of the command ran.
+    async fn trouble(&self, name: &str, done: &Done) -> Option<Result<(), BackendError>> {
+        let said = done.stderr.to_ascii_lowercase();
+        let refused = done.stdout.is_empty()
+            && (said.contains("is not running") || said.contains("on running containers"));
+        let mut state = self.state.lock().await;
+        let status = self.status(name).await;
+        if matches!(&status, Ok(Some(status)) if status == "running") {
+            return None;
+        }
+        let held = match std::mem::replace(&mut *state, State::None) {
+            State::Running(held) | State::Stopped(held) => held,
+            State::None => return refused.then_some(Ok(())),
+        };
+        Some(match status {
+            Ok(None) => {
+                held.set_made(false);
+                self.asked.store(false, Ordering::SeqCst);
+                Err(gone())
+            }
+            Ok(Some(_)) => {
+                *state = State::Stopped(held);
+                if refused {
+                    Ok(())
+                } else {
+                    Err(BackendError::Failed(
+                        "the sandbox's container stopped, and the processes in it with it. The next call starts it again; its files are kept."
+                            .into(),
+                    ))
+                }
+            }
+            Err(error) => {
+                // Asked again by the next call.
+                *state = State::Stopped(held);
+                Err(error)
+            }
+        })
+    }
+
+    /// Runs the engine with the arguments `make` gives for the container, bringing the container up before; once more
+    /// when it had just stopped itself for being idle.
+    async fn with_container(
+        &self,
+        make: impl Fn(&str) -> Vec<String> + Send + Sync,
+        input: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Done, BackendError> {
+        for last in [false, true] {
+            let name = self.ready().await?;
+            let done = self
+                .engine()?
+                .run(&make(name), Some(input.clone()), timeout)
+                .await
+                .map_err(BackendError::Failed)?;
+            if done.ok() {
+                return Ok(done);
+            }
+            match self.trouble(name, &done).await {
+                None => return Ok(done),
+                Some(Err(error)) => return Err(error),
+                Some(Ok(())) if last => {
+                    return Err(BackendError::Failed(format!(
+                        "the sandbox's container does not stay up: {}",
+                        done.said()
+                    )))
+                }
+                Some(Ok(())) => {}
+            }
+        }
+        unreachable!("the second try returns")
+    }
+
+    async fn upload(&self, file: Upload) -> Result<Result<(), FileError>, BackendError> {
+        let Ok(path) = super::path::checked("a file", &file.path) else {
+            return Ok(Err(FileError::InvalidPath));
+        };
+        let text = format!(
+            r#"{}if [ -d "$2" ]; then echo directory; exit 0; fi
+if e=$( {{ mkdir -p "$1" && cat >"$2"; }} 2>&1 ); then echo ok; else echo "failed $e"; fi"#,
+            script::used(&short_id())
+        );
+        let make = |name: &str| {
+            let folder = super::path::split(&path).0;
+            [
+                "exec",
+                "--interactive",
+                "--workdir",
+                "/",
+                name,
+                "sh",
+                "-c",
+                &text,
+                "sh",
+                folder,
+                &path,
+            ]
+            .map(String::from)
+            .to_vec()
+        };
+        let done = self.with_container(make, file.content, FILE_WORK).await?;
+        if !done.ok() {
+            return Ok(Err(FileError::Other(done.said())));
+        }
+        let said = done.text();
+        Ok(match said.as_str() {
+            "ok" => Ok(()),
+            "directory" => Err(FileError::IsDirectory),
+            other => {
+                let why = other.strip_prefix("failed ").unwrap_or(other);
+                Err(if why.contains("ermission denied") {
+                    FileError::PermissionDenied
+                } else {
+                    FileError::Other(why.to_string())
+                })
+            }
+        })
+    }
+
+    async fn download(&self, path: &str) -> Result<Result<Vec<u8>, FileError>, BackendError> {
+        let Ok(path) = super::path::checked("a file", path) else {
+            return Ok(Err(FileError::InvalidPath));
+        };
+        // One line that says what is there, then the bytes.
+        let text = format!(
+            r#"{}p={}
+if [ -d "$p" ]; then echo directory
+elif [ -f "$p" ] && [ -r "$p" ]; then echo file; cat "$p"
+elif [ -f "$p" ]; then echo denied
+elif [ -e "$p" ]; then echo special
+else echo missing; fi"#,
+            script::used(&short_id()),
+            quote(&path)
+        );
+        let make = |name: &str| exec_arguments(name, None);
+        let done = self
+            .with_container(make, text.into_bytes(), FILE_WORK)
+            .await?;
+        let Some(end) = done.stdout.iter().position(|byte| *byte == b'\n') else {
+            return Ok(Err(FileError::Other(done.said())));
+        };
+        let (head, content) = (&done.stdout[..end], &done.stdout[end + 1..]);
+        Ok(match head {
+            b"file" if done.ok() => Ok(content.to_vec()),
+            b"file" => Err(FileError::Other(done.said())),
+            b"directory" => Err(FileError::IsDirectory),
+            b"denied" => Err(FileError::PermissionDenied),
+            b"special" => Err(FileError::Other("not a regular file".into())),
+            _ => Err(FileError::NotFound),
+        })
+    }
+
+    /// Stops the container and keeps its files; the next use starts it.
+    async fn rest(&self) {
+        let mut state = self.state.lock().await;
+        if let State::Running(held) = std::mem::replace(&mut *state, State::None) {
+            held.used(self.shared.options.idle_timeout);
+            if let Some(name) = self.name.get() {
+                let _ = self
+                    .ask(&["stop", "--time", "2", name], ENGINE_ANSWER)
+                    .await;
+            }
+        }
+    }
+
+    /// Removes the container; what could not be done.
+    async fn close(&self) -> Vec<String> {
+        self.closed.store(true, Ordering::SeqCst);
+        self.closing.notify_waiters();
+        let mut state = self.state.lock().await;
+        let held = match std::mem::replace(&mut *state, State::None) {
+            State::Running(held) | State::Stopped(held) => Some(held),
+            State::None => None,
+        };
+        let made = held.is_some() || self.asked.load(Ordering::SeqCst) || self.session.is_some();
+        let Some(name) = self.name.get().filter(|_| made) else {
+            return Vec::new();
+        };
+        let removed = self
+            .ask(&["rm", "--force", "--volumes", name], ENGINE_ANSWER)
+            .await;
+        let failed = match removed {
+            Ok(done) if done.ok() || no_such(&done) => None,
+            Ok(done) => Some(done.said()),
+            Err(error) => Some(error.to_string()),
+        };
+        drop(held);
+        if let Some(why) = failed {
+            // Its record stays: a later process removes it.
+            return vec![format!(
+                "the container '{name}' could not be removed: {why}"
+            )];
+        }
+        self.asked.store(false, Ordering::SeqCst);
+        // A session that is loaded again hears that its container is gone.
+        if self.session.is_none() {
+            if let Some(records) = self.shared.records.get() {
+                records.forget(name);
+            }
+        }
+        Vec::new()
+    }
+}
+
+impl Drop for Container {
+    /// A sandbox dropped without its close: its container goes too. A session's is left for the session.
+    fn drop(&mut self) {
+        if !*self.asked.get_mut() || self.session.is_some() || *self.closed.get_mut() {
+            return;
+        }
+        let (Some(name), Some(engine)) = (self.name.get().cloned(), self.shared.engine.get())
+        else {
+            return;
+        };
+        let program = engine.program.clone();
+        let _ = std::thread::Builder::new()
+            .name("ish-container-rm".into())
+            .spawn(move || {
+                let _ = std::process::Command::new(program)
+                    .args(["rm", "--force", "--volumes", &name])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            });
+    }
+}
+
+/// The ids of the user of this process, for files of this machine a container writes; `None` where the engine maps
+/// them itself, and for root.
+fn own_user() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: neither call can fail or touches memory.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        (uid != 0).then(|| format!("{uid}:{gid}"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Removes the containers earlier processes of this installation left, once in this process.
+async fn sweep(engine: &Engine, records: &Records, installation: &str) {
+    static SWEPT: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+    {
+        let this = (engine.program.clone(), installation.to_string());
+        let mut swept = SWEPT.lock();
+        if swept.contains(&this) {
+            return;
+        }
+        swept.push(this);
+    }
+    let now = SystemTime::now();
+    let filter = format!("label={LABEL}={installation}");
+    let question: Vec<String> = ["ps", "--all", "--filter", &filter, "--format", "{{.Names}}"]
+        .map(String::from)
+        .to_vec();
+    let Ok(listed) = engine.run(&question, None, ENGINE_ANSWER).await else {
+        return;
+    };
+    let ours = format!("ish-{}-", &installation[..8]);
+    for name in listed.text().lines().map(str::trim) {
+        // The label says whose it is, and the name has to agree.
+        let Some(rest) = name.strip_prefix(&ours) else {
+            continue;
+        };
+        let session = rest.starts_with("s-");
+        let Some(left) = records.left_behind(name, session, now) else {
+            continue;
+        };
+        if !left.removable {
+            continue;
+        }
+        let remove: Vec<String> = ["rm", "--force", "--volumes", name]
+            .map(String::from)
+            .to_vec();
+        let removed = engine.run(&remove, None, ENGINE_ANSWER).await;
+        drop(left);
+        // The record of a session's stays, so the session hears that it is gone.
+        if removed.is_ok_and(|done| done.ok()) && !session {
+            records.forget(name);
+        }
+    }
+    records.sweep(now);
+}
+
+#[async_trait]
+impl SandboxBackend for Container {
+    async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
+        let text = format!(
+            "{}{}cd {} || exit 1\n{}",
+            script::used(&short_id()),
+            environment(&self.shared.options, &command.env),
+            quote(&command.cwd),
+            command.command
+        );
+        let make = |name: &str| exec_arguments(name, None);
+        let done = self
+            .with_container(make, text.into_bytes(), command.timeout)
+            .await?;
+        Ok(BackendOutput {
+            output: String::from_utf8_lossy(&done.stdout).into_owned() + &done.stderr,
+            exit_code: done.status,
+            truncated: false,
+        })
+    }
+
+    async fn upload_files(
+        &self,
+        files: Vec<Upload>,
+    ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+        let mut answers = Vec::with_capacity(files.len());
+        for file in files {
+            answers.push(self.upload(file).await?);
+        }
+        Ok(answers)
+    }
+
+    async fn download_files(
+        &self,
+        paths: Vec<String>,
+    ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError> {
+        let mut answers = Vec::with_capacity(paths.len());
+        for path in paths {
+            answers.push(self.download(&path).await?);
+        }
+        Ok(answers)
+    }
+
+    async fn up(&self) -> Result<bool, BackendError> {
+        let _state = self.state.lock().await;
+        let installation = self
+            .records()?
+            .installation()
+            .map_err(BackendError::Unavailable)?;
+        let name = self.name(&installation);
+        if !self.asked.load(Ordering::SeqCst) && !self.records()?.has_made(name) {
+            return Ok(false);
+        }
+        Ok(self.status(name).await?.as_deref() == Some("running"))
+    }
+
+    async fn restart(&self) -> Result<bool, BackendError> {
+        let state = self.state.lock().await;
+        let (State::Running(_), Some(name)) = (&*state, self.name.get()) else {
+            return Ok(false);
+        };
+        let done = self
+            .ask(&["restart", "--time", "1", name], ENGINE_ANSWER)
+            .await?;
+        if done.ok() {
+            Ok(true)
+        } else {
+            Err(self.engine_failed(&done))
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "container_tests.rs"]
+mod tests;

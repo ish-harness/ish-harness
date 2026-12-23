@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 /// The tool set a Rust `Agent` builder mounts for a sandbox: the built-in tools of 0.2.1 (`bash`,
 /// `read`, `edit`, `write`) with `grep`, `glob`, `ls` and `delete`, plus `eval_code` when asked.
-fn selection(include_eval: bool) -> ToolSelection {
+pub(crate) fn selection(include_eval: bool) -> ToolSelection {
     ToolSelection {
         read_only_mode: false,
         ls: true,

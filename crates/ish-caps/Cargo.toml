@@ -41,6 +41,22 @@ uuid.workspace = true
 wasmtime = { workspace = true, optional = true }
 wasmtime-wasi = { workspace = true, optional = true }
 
+# What tests use in place of `docker` and `podman`; never part of a release build.
+[[bin]]
+name = "ish-stand-in-engine"
+path = "tests/support/stand_in_engine.rs"
+required-features = ["test-hooks"]
+test = false
+doc = false
+
+[[test]]
+name = "container_sandbox"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "container_engine"
+required-features = ["test-hooks"]
+
 # Uses the test hooks, which a package without its dev-dependencies (crates.io) does not enable.
 [[test]]
 name = "file_tool_safety"
