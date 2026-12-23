@@ -46785,6 +46785,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "tool": {
                       "type": "string",
                       "description": "The tool's name."
@@ -47064,6 +47068,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "question": {
                       "type": "string",
                       "description": "The question."
@@ -47134,6 +47142,10 @@
                   "tool_call_id": {
                     "type": "string",
                     "description": "The tool call that asks; absent for a request without one."
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "The name of the subagent that asks; absent: the session's own agent."
                   },
                   "revision": {
                     "type": "integer",
@@ -49165,6 +49177,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "tool": {
           "type": "string",
           "description": "The tool's name."
@@ -50145,6 +50161,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "question": {
           "type": "string",
           "description": "The question."
@@ -50249,6 +50269,10 @@
         "tool_call_id": {
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
+        },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
         },
         "revision": {
           "type": "integer",

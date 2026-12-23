@@ -924,6 +924,7 @@ fn commands_update(event: &CoreEvent) -> Value {
 /// What a permission request carries beside ACP's own members.
 const PERMISSION_EXTRA: &[&str] = &[
     "request_id",
+    "from",
     "title",
     "kind",
     "locations",
@@ -1909,7 +1910,7 @@ mod tests {
         let requested = event(
             kind::PERMISSION_REQUESTED,
             4,
-            json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash",
+            json!({"request_id": "r1", "tool_call_id": "c1", "from": "helper", "tool": "bash",
                    "arguments": {"command": "ls"}, "title": "bash ls", "kind": "execute",
                    "locations": [], "masked": true, "options": options}),
         );

@@ -1046,9 +1046,13 @@ async fn helped(
             let id = event.payload_str("request_id").unwrap();
             let own = event.payload["tool"] == "task";
             let answer = if own { "allow_once" } else { answer };
-            let open = session.pauses.pending();
-            let from = open.iter().find(|r| r.id == id).unwrap().from.as_deref();
-            assert_eq!(from, (!own).then_some("helper"));
+            // the event and the session's open requests say who asks
+            let from = (!own).then(|| json!("helper"));
+            assert_eq!(event.payload.get("from"), from.as_ref());
+            let info = json!(work.host.info(session.id()).unwrap());
+            let open = &info["pending"]["permissions"][0];
+            assert_eq!(open["request_id"], id);
+            assert_eq!(open.get("from"), from.as_ref());
             session.answer_permission(id, answer).unwrap();
         }
         events.push(event);

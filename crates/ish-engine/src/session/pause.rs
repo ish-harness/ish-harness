@@ -429,6 +429,9 @@ impl PauseRequest {
         if let Some(call) = self.call() {
             payload["tool_call_id"] = json!(call);
         }
+        if let Some(from) = &self.from {
+            payload["from"] = json!(from);
+        }
         if let Some(at) = &self.expires_at {
             payload["expires_at"] = json!(at);
         }

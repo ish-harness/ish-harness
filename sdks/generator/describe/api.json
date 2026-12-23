@@ -62574,6 +62574,18 @@
      "render": "optional"
     },
     {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "tool",
      "name": "tool",
      "type": {
@@ -63291,6 +63303,18 @@
      "render": "optional"
     },
     {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "question",
      "name": "question",
      "type": {
@@ -63450,6 +63474,18 @@
      "required": false,
      "nullable": false,
      "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
      "plain": false,
      "render": "optional"
     },
