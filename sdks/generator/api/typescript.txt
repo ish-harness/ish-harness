@@ -4638,7 +4638,6 @@ index.types: export interface HostPersistenceRequest
 index.types: export interface HostPrimitive
 index.types: export interface HostPrimitiveChoice
 index.types: export interface HostStateRequireRequest
-index.types: export interface HostStateRequireResponse
 index.types: export interface HostSubagentRequest
 index.types: export interface HostValueRequireRequest
 index.types: export interface HostValueRequireResponse

@@ -34969,7 +34969,7 @@
   "HostStateRequireRequest": {
    "kind": "struct",
    "name": "HostStateRequireRequest",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "fields": [
     {
      "key": "subject",
@@ -35101,20 +35101,6 @@
      "value": "unknown"
     }
    ],
-   "public": true
-  },
-  "HostStateRequireResponse": {
-   "kind": "struct",
-   "name": "HostStateRequireResponse",
-   "doc": "Never returned: the operation always fails with the coded error of the reported state.",
-   "fields": [],
-   "open": false,
-   "root": "response",
-   "string_shorthand": null,
-   "required_order": [],
-   "direction": "response",
-   "all_optional": false,
-   "extra": null,
    "public": true
   },
   "HostValueRequireRequest": {
@@ -77352,8 +77338,8 @@
   },
   "host.state.require": {
    "request": "HostStateRequireRequest",
-   "response": "HostStateRequireResponse",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "response": null,
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "required_order": [
     "subject",
     "state"
@@ -85043,8 +85029,8 @@
    "name": "host_state_require",
    "op": "host.state.require",
    "request": "HostStateRequireRequest",
-   "response": "HostStateRequireResponse",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "response": null,
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "required_order": [
     "subject",
     "state"
@@ -128523,7 +128509,6 @@
    "HostPrimitiveKind",
    "HostState",
    "HostStateRequireRequest",
-   "HostStateRequireResponse",
    "HostSubagentRequest",
    "HostSubject",
    "HostValueRequireRequest",

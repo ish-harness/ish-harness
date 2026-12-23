@@ -26287,20 +26287,22 @@
       "sdks": [
         "rust"
       ],
-      "description": "Operations that only Rust calls: statistics.percentiles summarises a list of values as count, p50, p95 and p99, and approval.snapshot.prepare builds the pending snapshot of a paused run (its history, pending actions and status). Both answer successfully, so their responses are checked against their closed schemas.",
+      "description": "Operations that only Rust calls: statistics.percentiles summarises a list of values as count, p50, p95 and p99, and approval.snapshot.prepare builds the pending snapshot of a paused run (its history, pending actions and status). Both answer successfully, so their responses are checked against their closed schemas. host.state.require, which always fails, fails with each of the codes it declares.",
       "suites": [
         {
           "package": "ish-core",
           "tests": [
             "ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
-            "ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot"
+            "ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot",
+            "ffi::host_argument_checks::tests::host_states_are_worded_and_coded_by_rust"
           ]
         }
       ],
       "expected": {
         "passed": [
           "ish-core/lib::ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
-          "ish-core/lib::ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot"
+          "ish-core/lib::ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot",
+          "ish-core/lib::ffi::host_argument_checks::tests::host_states_are_worded_and_coded_by_rust"
         ]
       }
     },

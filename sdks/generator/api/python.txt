@@ -1586,7 +1586,6 @@ ish.types: @dataclass(kw_only=True) class HostModelRequest()
 ish.types: @dataclass(kw_only=True) class HostOptionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class HostPersistenceRequest()
 ish.types: @dataclass(kw_only=True) class HostPrimitiveChoice()
-ish.types: @dataclass(kw_only=True) class HostStateRequireResponse()
 ish.types: @dataclass(kw_only=True) class HostSubagentRequest()
 ish.types: @dataclass(kw_only=True) class HostValueRequireResponse()
 ish.types: @dataclass(kw_only=True) class HttpRoutePlan()
@@ -2476,7 +2475,6 @@ ish.types: __all__ HostPrimitiveChoice
 ish.types: __all__ HostPrimitiveKind
 ish.types: __all__ HostState
 ish.types: __all__ HostStateRequireRequest
-ish.types: __all__ HostStateRequireResponse
 ish.types: __all__ HostSubagentRequest
 ish.types: __all__ HostSubject
 ish.types: __all__ HostValueRequireRequest
