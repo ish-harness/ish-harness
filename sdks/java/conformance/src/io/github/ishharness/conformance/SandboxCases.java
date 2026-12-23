@@ -183,8 +183,8 @@ final class SandboxCases {
       ObjectNode refused = failure(() -> agent.startSession(inFolder(folder, SandboxMode.OFF)));
       try (AgentSession session = agent.startSession(inFolder(folder, SandboxMode.CONTAINER))) {
         SandboxState state = session.info().getSandbox();
-        ObjectNode out = obj().put("mode", state.getMode().toString()).put("files", state.getFiles().toString()).put("network", state.getNetwork().toString())
-            .put("backend", state.getBackend().toString()).put("write_roots", state.getWriteRoots().size());
+        ObjectNode out = obj().put("mode", state.getMode().value()).put("files", state.getFiles().value()).put("network", state.getNetwork().value())
+            .put("backend", state.getBackend().value()).put("write_roots", state.getWriteRoots().size());
         out.set("refused", refused.get("code"));
         return out;
       }
