@@ -31754,13 +31754,23 @@
           "record": false
         },
         {
-          "key": "titled",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false,
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
+          },
           "fields": [
             "event.event_type"
           ]
@@ -31938,20 +31948,11 @@
           }
         },
         {
-          "key": "also_c0",
-          "operation": "agent.stream.advance",
-          "payload": {
-            "stream": "$ref:turn.stream",
-            "after": "$ref:e3.sequence"
-          },
-          "record": false
-        },
-        {
           "key": "c0",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:also_c0.sequence"
+            "after": "$ref:e3.sequence"
           },
           "fields": [
             "event.event_type",
@@ -32555,6 +32556,12 @@
           },
           "resumed_with_nothing": {
             "held": false
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -49421,14 +49428,6 @@
           }
         },
         {
-          "key": "on_close",
-          "operation": "handle.close",
-          "payload": {
-            "handle": "$ref:on.handle"
-          },
-          "record": false
-        },
-        {
           "key": "on_delete_again",
           "socket_exchange": {
             "port": "$ref:on_address.port",
@@ -49438,6 +49437,14 @@
               "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
             ]
           }
+        },
+        {
+          "key": "on_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
         },
         {
           "key": "store_closed",
