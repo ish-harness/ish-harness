@@ -5218,3 +5218,27 @@ async fn a_request_after_the_last_client_left_waits_for_whoever_holds_the_sessio
         }
     }
 }
+
+/// Two connections leave a session both follow at the same moment: it is closed, whoever is last.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_both_clients_leave_at_the_same_moment_is_closed() {
+    for round in 0..50 {
+        let s = setup(vec![], vec![], defaults());
+        let connect = || {
+            let mut config = AcpServerConfig::new(s.host.clone());
+            config.close_sessions = Some(WAIT);
+            MockClient::start(config)
+        };
+        let (opener, other) = (connect(), connect());
+        for client in [&opener, &other] {
+            client.initialize(no_caps()).await;
+        }
+        let id = opener.new_session(json!([])).await;
+        let load = json!({"sessionId": id, "cwd": tmp(), "mcpServers": []});
+        other.request("session/load", load).await.unwrap();
+
+        let leave = async { tokio::join!(opener.finish(), other.finish()) };
+        tokio::time::timeout(WAIT, leave).await.expect("both leave");
+        assert!(s.host.session(&id).is_err(), "round {round}");
+    }
+}
