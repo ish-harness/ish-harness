@@ -184,6 +184,9 @@ exit statuses.
 - `--models ID[,ID]` (repeatable) or `ISH_MODELS` names more models of the same provider that an ACP
   session can be switched to.
 
+- For HTTPS the `ish` binary trusts its built-in root certificates and the system's. `SSL_CERT_FILE` (a PEM file) or
+  `SSL_CERT_DIR` names other ones to trust in place of the system's, such as a company proxy's.
+
 ### Sign in
 
 `ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and

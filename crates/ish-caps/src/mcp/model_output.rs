@@ -20,8 +20,61 @@ pub const MCP_OUTPUT_READER: &str = "read_mcp_output";
 /// What the reader of stored MCP results tells a model about itself.
 pub const MCP_OUTPUT_READER_DESCRIPTION: &str = "Read the full text of an MCP tool result that was cut (the path its omission marker names) with line numbers from 1. Returns up to 2,000 lines or 51,200 bytes; when there is more it ends with `continue with offset=N` (or `offset=N byte_offset=B`).";
 
-/// Most bytes of cut results one store keeps; the oldest are removed to make room.
+/// Most bytes of cut results the store of a client without a session keeps; the oldest are
+/// removed to make room. A session's results stay until the session is deleted.
 pub const MCP_STORED_OUTPUT_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The free space of the disk under which no more results are stored.
+const MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// The free space of the disk that holds `path`, or `None` when the system does not say.
+#[cfg(unix)]
+fn free_bytes(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` ends in a NUL and `stat` is written whole when the call returns 0.
+    let stat = unsafe {
+        if libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
+            return None;
+        }
+        stat.assume_init()
+    };
+    // the types of both differ by system
+    #[allow(clippy::unnecessary_cast)]
+    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+#[cfg(windows)]
+fn free_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            folder: *const u16,
+            free_to_caller: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0_u64;
+    // SAFETY: `path` ends in a NUL, `free` is a valid place for the answer, the others may be null.
+    let done = unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (done != 0).then_some(free)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn free_bytes(_path: &Path) -> Option<u64> {
+    None
+}
 
 /// The file in a folder of stored results whose lock its owner holds while it lives.
 const OWNER_MARKER: &str = ".mcp-owner";
@@ -71,7 +124,9 @@ pub struct McpOutputStore {
     /// The stored files, oldest first, each with its size; `None` until the folder, which a
     /// session's earlier run may have filled, was looked at.
     files: Mutex<Option<VecDeque<(PathBuf, u64)>>>,
-    limit: u64,
+    /// The most bytes kept; `None` in a session's, where nothing is removed to make room.
+    limit: Option<u64>,
+    min_free: u64,
     session: Option<String>,
 }
 
@@ -89,7 +144,8 @@ impl McpOutputStore {
             swept: Default::default(),
             sandbox: LocalSandbox::new(&std::env::temp_dir().to_string_lossy()),
             files: Mutex::new(None),
-            limit,
+            limit: Some(limit),
+            min_free: MIN_FREE_BYTES,
             session: None,
         }
     }
@@ -101,6 +157,7 @@ impl McpOutputStore {
         store.sandbox = store
             .sandbox
             .with_session_output_dir(&session_output_id(id));
+        store.limit = None;
         store.session = Some(id.to_string());
         store
     }
@@ -172,12 +229,26 @@ impl McpOutputStore {
         true
     }
 
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    /// Stores nothing while the disk has less than `bytes` free (by default 1 GiB).
+    pub fn with_min_free(mut self, bytes: u64) -> Self {
+        self.min_free = bytes;
+        self
+    }
+
+    /// Stores `bytes` as `name`; `None` when the disk is nearly full.
+    fn write(&self, name: &str, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
         let folder = self.sandbox.output_folder()?;
         self.claim(&folder);
+        let needed = self.min_free.saturating_add(bytes.len() as u64);
+        if free_bytes(&folder).is_some_and(|free| free < needed) {
+            return Ok(None);
+        }
         let path = folder.join(name);
         crate::private::write(&path, bytes)
             .map_err(|error| format!("could not store the MCP tool result: {error}"))?;
+        let Some(limit) = self.limit else {
+            return Ok(Some(path));
+        };
         let mut files = self
             .files
             .lock()
@@ -189,13 +260,13 @@ impl McpOutputStore {
         });
         files.push_back((path.clone(), bytes.len() as u64));
         let mut total: u64 = files.iter().map(|(_, size)| size).sum();
-        while total > self.limit && files.len() > 1 {
+        while total > limit && files.len() > 1 {
             if let Some((oldest, size)) = files.pop_front() {
                 let _ = std::fs::remove_file(oldest);
                 total -= size;
             }
         }
-        Ok(path)
+        Ok(Some(path))
     }
 }
 
@@ -217,7 +288,8 @@ pub struct ModelToolOutput {
     /// The content in order. Text of more than 12,000 characters in all is one part: its first
     /// 4,000 characters, the omission marker and its last 8,000.
     pub parts: Vec<MessagePart>,
-    /// Where the whole text is when `parts` holds a cut view of it.
+    /// Where the whole text is when `parts` holds a cut view of it; `None` also when the disk was
+    /// too full to store it, which the omission marker says.
     pub stored: Option<ToolOutputRecord>,
 }
 
@@ -229,9 +301,9 @@ impl ModelToolOutput {
 }
 
 /// The first and last characters of `text` (over the cap) around a marker that names `full`
-/// and `reader`. The sandbox tools' marker also offers `grep` and `sed`; a run with MCP tools
+/// and `reader`, or says that the disk had no room for the whole text. The sandbox tools' marker also offers `grep` and `sed`; a run with MCP tools
 /// need not have a shell, and only the reader is sure to reach the stored file.
-fn marked_view(text: &str, full: &Path, reader: &str) -> String {
+fn marked_view(text: &str, full: Option<&Path>, reader: &str) -> String {
     use crate::output_cap::{OUTPUT_HEAD_CHARS, OUTPUT_TAIL_CHARS};
     let total = text.chars().count();
     let at = |count: usize| {
@@ -239,11 +311,17 @@ fn marked_view(text: &str, full: &Path, reader: &str) -> String {
             .nth(count)
             .map_or(text.len(), |(index, _)| index)
     };
+    let rest = match full {
+        Some(full) => format!(
+            "full output: {} \u{2014} use {reader} with offset to see more",
+            full.display()
+        ),
+        None => "the full output was not stored: the disk is nearly full".to_string(),
+    };
     format!(
-        "{}\n[\u{2026} {} characters omitted; full output: {} \u{2014} use {reader} with offset to see more]\n{}",
+        "{}\n[\u{2026} {} characters omitted; {rest}]\n{}",
         &text[..at(OUTPUT_HEAD_CHARS)],
         total - OUTPUT_HEAD_CHARS - OUTPUT_TAIL_CHARS,
-        full.display(),
         &text[at(total - OUTPUT_TAIL_CHARS)..]
     )
 }
@@ -326,8 +404,8 @@ impl NativeMcpClient {
         let (tool, reader) = (tool.to_string(), reader.to_string());
         let (view, stored) = tokio::task::spawn_blocking(move || {
             let path = store.write(&path, text.as_bytes())?;
-            let view = marked_view(&text, &path, &reader);
-            let record = ToolOutputRecord {
+            let view = marked_view(&text, path.as_deref(), &reader);
+            let record = path.map(|path| ToolOutputRecord {
                 tool,
                 raw_output_path: path,
                 raw_bytes: text.len() as u64,
@@ -336,12 +414,11 @@ impl NativeMcpClient {
                     - crate::output_cap::OUTPUT_HEAD_CHARS
                     - crate::output_cap::OUTPUT_TAIL_CHARS,
                 warnings: Vec::new(),
-            };
+            });
             Ok::<_, String>((view, record))
         })
         .await
         .map_err(|error| format!("could not store the MCP tool result: {error}"))??;
-        let stored = Some(stored);
         let mut view = Some(MessagePart::text(view));
         let parts = parts
             .into_iter()
@@ -372,7 +449,7 @@ impl NativeMcpClient {
         let Some(store) = stored else {
             return Err(format!(
                 "'{path}' is not a stored MCP tool result: it was removed (to make room, or \
-                 because it was old), or another session stored it; call the tool again."
+                 with its session), or another session stored it; call the tool again."
             ));
         };
         store
@@ -380,5 +457,31 @@ impl NativeMcpClient {
             .output_reader(MCP_OUTPUT_READER)
             .call(arguments)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// More than the limit of a client without a session: that store drops the oldest result, a
+    /// session's keeps it.
+    #[test]
+    fn only_a_store_without_a_session_removes_results_to_make_room() {
+        let id = format!("no-limit-{}", uuid::Uuid::new_v4());
+        for (store, kept) in [
+            (McpOutputStore::for_session(&id), true),
+            (McpOutputStore::default(), false),
+        ] {
+            let folder = store.sandbox.output_folder().unwrap();
+            let old = folder.join("mcp-old.out");
+            // takes no space on the disk
+            let file = std::fs::File::create(&old).unwrap();
+            file.set_len(MCP_STORED_OUTPUT_LIMIT_BYTES).unwrap();
+            let store = store.with_min_free(0);
+            store.write("mcp-new.out", b"new").unwrap().unwrap();
+            assert_eq!(old.exists(), kept);
+            store.remove().unwrap();
+        }
     }
 }

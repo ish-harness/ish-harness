@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start a released `ish` binary on the system it was built for (standard library only).
+"""Start a released `ish` binary on the system it was built for (standard library and the openssl command).
 
     python3 scripts/smoke_ish_binary.py PATH_TO_ISH --version 0.2.1
 
@@ -8,7 +8,9 @@ With no model key in the environment and a fresh home folder, it requires that
   * `ish code --help` exits 0 and names `serve-acp`,
   * `ish code serve-acp` answers an ACP `initialize` over stdio and exits 0 when its input ends,
   * one `ish code run` against the scripted stub model on the loopback address runs the `bash` tool through the job
-    supervisor the binary carries (on Windows the shell is Git Bash, as for any user).
+    supervisor the binary carries (on Windows the shell is Git Bash, as for any user),
+  * a model on the loopback address whose HTTPS certificate a throwaway root signed is refused, and answers when
+    SSL_CERT_FILE or SSL_CERT_DIR names that root; roots that cannot be read do not stop a run.
 No step needs the network. Exit status 0 only when all hold.
 """
 
@@ -19,11 +21,14 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import smoke_tls_model_call as tls  # noqa: E402
 SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CERTIFICATE|ENDPOINT|BASE_URL|PROXY|^ISH_|^OPENAI_|^ANTHROPIC_|^AZURE_", re.IGNORECASE)
 
 
@@ -89,6 +94,56 @@ def smoke(ish: pathlib.Path, version: str, root: pathlib.Path) -> None:
     if warnings != []:
         raise SystemExit(f"the run has warnings, so the embedded job supervisor may not have run the call: {warnings!r}")
     print("the bash call ran under the embedded job supervisor: the result has no fallback warning")
+    smoke_roots(ish, root, env, work)
+
+
+def smoke_roots(ish: pathlib.Path, root: pathlib.Path, env: dict[str, str], work: pathlib.Path) -> None:
+    """Which root certificates the binary trusts, against the stub model over HTTPS."""
+    env = {name: value for name, value in env.items() if name not in ("SSL_CERT_FILE", "SSL_CERT_DIR")}
+    git = shutil.which("git")
+    if shutil.which("openssl") is None and git:
+        # Git for Windows has one, in a folder that is not on PATH
+        os.environ["PATH"] += os.pathsep + str(pathlib.Path(git).resolve().parents[1] / "usr" / "bin")
+    folder, by_hash = root / "tls", root / "tls-roots"
+    folder.mkdir()
+    by_hash.mkdir()
+    ca, certificate, key = tls.make_certificates(folder)
+    # the name OpenSSL looks a root up by in a folder
+    name = subprocess.run(["openssl", "x509", "-hash", "-noout", "-in", str(ca)], capture_output=True, text=True, check=True)
+    shutil.copy(ca, by_hash / f"{name.stdout.strip()}.0")
+
+    def call(url: str, roots: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(ish), "code", "run", "Answer.", "--workspace", str(work), "--model", "stub-model", "--base-url", url,
+             "--api-key-env", "SMOKE_STUB_KEY", "--provider-api", "chat-completions", "--config-dir", str(root / "config")],
+            env=dict(env, SMOKE_STUB_KEY="stub-key", **roots), cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180)
+
+    def require_answer(what: str, done: subprocess.CompletedProcess) -> None:
+        if done.returncode != 0 or tls.stub_model_server.STUB_TEXT not in done.stdout:
+            raise SystemExit(f"{what}: exit status {done.returncode}\n{done.stdout}\n{done.stderr}")
+
+    server = tls.start_https_server(certificate, key)
+    try:
+        url = f"https://localhost:{server.server_address[1]}/v1"
+        refused = call(url, {})
+        said = refused.stdout + refused.stderr
+        if refused.returncode == 0 or tls.Counting.posts != 0 or not tls.TLS_FAILURE.search(said):
+            raise SystemExit(f"a certificate of an unknown root was not refused: exit status {refused.returncode}\n{said}")
+        require_answer("with the root in SSL_CERT_FILE", call(url, {"SSL_CERT_FILE": str(ca)}))
+        require_answer("with the root in SSL_CERT_DIR", call(url, {"SSL_CERT_DIR": str(by_hash)}))
+    finally:
+        server.shutdown()
+        server.server_close()
+    plain = tls.stub_model_server.make_server("127.0.0.1", 0)
+    tls.threading.Thread(target=plain.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{plain.server_address[1]}/v1"
+        require_answer("with roots that cannot be read", call(url, {"SSL_CERT_FILE": str(root / "missing.pem")}))
+    finally:
+        plain.shutdown()
+        plain.server_close()
+    print("HTTPS: a private root is refused, and trusted when SSL_CERT_FILE or SSL_CERT_DIR names it")
 
 
 def main() -> int:

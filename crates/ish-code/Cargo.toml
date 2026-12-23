@@ -16,6 +16,8 @@ default = ["native-tls"]
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
 native-tls = ["ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls"]
 rustls-tls = ["ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-engine/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 
 [dependencies]
 async-trait.workspace = true

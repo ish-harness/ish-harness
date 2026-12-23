@@ -1388,6 +1388,36 @@ async fn asking_for_the_folder_of_stored_results_does_not_make_it() {
     client.close().await;
 }
 
+/// With the disk nearly full the result is cut as ever, nothing is stored, and the text says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_is_cut_without_a_stored_copy_when_the_disk_is_nearly_full() {
+    let Some(server) = server() else { return };
+    let client = server.start("plain", 30.0).await.unwrap();
+    let full = McpOutputStore::default().with_min_free(u64::MAX);
+    client.share_output_store(Arc::new(full));
+    let output = client
+        .call_tool_for_model(
+            "echo",
+            &json!({"text": "carriage_returns"}),
+            "read_mcp_output",
+        )
+        .await
+        .unwrap();
+    assert!(output.stored.is_none());
+    let text = output.text();
+    assert!(text
+        .contains("characters omitted; the full output was not stored: the disk is nearly full"));
+    assert!(!text.contains("read_mcp_output"), "{text}");
+    assert!(text.chars().count() < 12_200);
+    let folder = client.stored_output_folder().unwrap();
+    let stored = std::fs::read_dir(folder).unwrap().flatten();
+    let stored: Vec<_> = stored
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".out"))
+        .collect();
+    assert!(stored.is_empty(), "{stored:?}");
+    client.close().await;
+}
+
 /// The results a session stored outlive its store and every sweep, however old they are, until
 /// the session is deleted.
 #[tokio::test(flavor = "multi_thread")]
