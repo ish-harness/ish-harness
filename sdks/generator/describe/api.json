@@ -67538,7 +67538,7 @@
   "SessionServeAcpRequest": {
    "kind": "struct",
    "name": "SessionServeAcpRequest",
-   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input.",
+   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again.",
    "fields": [
     {
      "key": "agent",
@@ -92291,7 +92291,7 @@
   "session.serve_acp": {
    "request": "SessionServeAcpRequest",
    "response": "SessionServeAcpResponse",
-   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input.",
+   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again.",
    "required_order": [
     "agent"
    ],
@@ -99237,7 +99237,7 @@
    "op": "session.serve_acp",
    "request": "SessionServeAcpRequest",
    "response": "SessionServeAcpResponse",
-   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input.",
+   "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again.",
    "required_order": [
     "agent"
    ],
@@ -106496,7 +106496,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input.",
+     "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again.",
      "carried": []
     },
     {
