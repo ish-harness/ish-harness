@@ -358,29 +358,30 @@ const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 func markedCaller(value reflect.Value, mark func(reflect.Value) any) any {
 	out := map[string]any{}
 	for _, field := range reflect.VisibleFields(value.Type()) {
-		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if !supplies(value.Type(), field) {
-			continue
-		}
-		if held, sent := memberValue(value, field.Index, options); sent {
-			out[memberName(field, name)] = written(held, options, mark(held))
+		key := memberKey(value.Type(), field)
+		_, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if held, sent := memberValue(value, field.Index, options); sent && key != "" {
+			out[key] = written(held, options, mark(held))
 		}
 	}
 	return out
 }
 
-// memberName is the name of a field's member: the one its tag gives, else the field's own.
-func memberName(field reflect.StructField, tagged string) string {
-	if tagged != "" {
-		return tagged
+// memberKey is the name of the member a field writes: the one its tag gives, else the field's own; "" for a field that is no member of
+// its own, or is inside an embedded struct that is a member itself.
+func memberKey(owner reflect.Type, field reflect.StructField) string {
+	if !supplies(field) || tagsAbove(owner, field.Index) != "" {
+		return ""
+	}
+	if name := tagName(field); name != "" {
+		return name
 	}
 	return field.Name
 }
 
-// supplies is whether the field is a member of its own: exported, not "-", not an embedded struct whose fields stand for it, and not
-// inside an embedded struct that is a member itself.
-func supplies(owner reflect.Type, field reflect.StructField) bool {
-	return field.IsExported() && field.Tag.Get("json") != "-" && !promotes(field) && !insideNamed(owner, field.Index)
+// supplies is whether the field can be a member: exported, not "-", not an embedded struct whose fields stand for it.
+func supplies(field reflect.StructField) bool {
+	return field.IsExported() && field.Tag.Get("json") != "-" && embedded(field) == nil
 }
 
 func tagName(field reflect.StructField) string {
@@ -388,23 +389,30 @@ func tagName(field reflect.StructField) string {
 	return name
 }
 
-// promotes is whether the field is an untagged embedded struct, by value or by pointer.
-func promotes(field reflect.StructField) bool {
-	t := field.Type
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
+// embedded is the struct whose fields stand for this field (an untagged embedded one, by value or by pointer), else nil.
+func embedded(field reflect.StructField) reflect.Type {
+	t := pointee(field.Type)
+	if field.Anonymous && tagName(field) == "" && t.Kind() == reflect.Struct {
+		return t
 	}
-	return field.Anonymous && tagName(field) == "" && t.Kind() == reflect.Struct
+	return nil
 }
 
-// insideNamed is whether an embedded struct on the way to the field has a tag (a name of its own, or "-").
-func insideNamed(owner reflect.Type, index []int) bool {
-	for depth := 1; depth < len(index); depth++ {
-		if owner.FieldByIndex(index[:depth]).Tag.Get("json") != "" {
-			return true
-		}
+func pointee(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
 	}
-	return false
+	return t
+}
+
+// tagsAbove is the text of the tags of the embedded structs on the way to the field: an embedded struct with one (a name of its own,
+// or "-") keeps its fields to itself.
+func tagsAbove(owner reflect.Type, index []int) string {
+	tags := ""
+	for depth := 1; depth < len(index); depth++ {
+		tags += owner.FieldByIndex(index[:depth]).Tag.Get("json")
+	}
+	return tags
 }
 
 // memberValue is the field's value and whether it is sent: not behind a nil embedded pointer, not left out by its tag.
