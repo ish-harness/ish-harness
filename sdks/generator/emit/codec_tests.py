@@ -153,6 +153,14 @@ def test_a_whole_float_where_rust_wants_an_integer_is_rusts_refusal():
     assert agent.run("x", max_turns=2).content == "done"
 
 
+def test_a_number_no_float_can_hold_is_refused_by_rust():
+    context = Context()
+    with pytest.raises(IshError) as caught:
+        context.set("k", 10**400)
+    assert caught.value.code == "invalid_argument"
+    context.close()
+
+
 def test_a_non_finite_float_is_refused_by_rust():
     context = Context()
     with pytest.raises(IshError) as caught:
@@ -286,6 +294,12 @@ test("a fraction where Rust wants an integer is Rust's refusal", () => {{
   const agent = new ish.Agent({{ model_handler: model }});
   assert.throws(() => agent.run("x", {{ max_turns: 2.5 }}), coded("invalid_argument"));
   assert.equal(agent.run("x", {{ max_turns: 2 }}).content, "done");
+}});
+
+test("a number no float can hold is refused by Rust", () => {{
+  const context = new ish.Context();
+  assert.throws(() => context.set("k", 10n ** 400n), coded("invalid_argument"));
+  context.close();
 }});
 
 test("a non-finite float is refused by Rust", () => {{
@@ -449,6 +463,79 @@ func TestADateInAnAnyJSONValueIsRefused(t *testing.T) {{
 	}}
 }}
 
+type codecNamed string
+
+func (n codecNamed) MarshalText() ([]byte, error) {{ return []byte("named " + string(n)), nil }}
+
+type codecID [4]byte
+
+type codecPointerText struct{{ part string }}
+
+func (p *codecPointerText) MarshalText() ([]byte, error) {{ return []byte(p.part), nil }}
+
+type CodecEmbedded struct {{
+	Inner  string
+	Hidden string `json:"-"`
+	Shadow int
+}}
+
+type codecCaller struct {{
+	CodecEmbedded
+	Name   string
+	Age    int
+	Tagged int     `json:"tagged"`
+	Empty  []int   `json:"empty,omitempty"`
+	Zero   int     `json:"zero,omitzero"`
+	Quoted int     `json:"quoted,string"`
+	Shadow float64 // the shallower of the two members of one name
+	ID     codecID
+	Text   codecNamed
+	hidden int
+}}
+
+// A caller's own type inside an any-JSON value goes with the members encoding/json writes, and keeps the codec's number and bytes rules.
+func TestACallersOwnTypeKeepsItsMembers(t *testing.T) {{
+	value := codecCaller{{CodecEmbedded: CodecEmbedded{{Inner: "i", Hidden: "h", Shadow: 1}}, Name: "a", Age: 3, Tagged: 4, Quoted: 5, Shadow: 2, ID: codecID{{97, 98}}, Text: "x"}}
+	for _, check := range []struct {{
+		value any
+		want  string
+	}}{{
+		{{value, `{{"Age":3,"ID":"YWIAAA==","Inner":"i","Name":"a","Shadow":2.0,"Text":"named x","quoted":"5","tagged":4}}`}},
+		{{map[string]any{{"sum": codecID{{97, 98, 99, 100}}}}, `{{"sum":"YWJjZA=="}}`}},
+		{{map[codecNamed]codecNamed{{"k": "v"}}, `{{"k":"named v"}}`}},
+		{{[]codecPointerText{{{{part: "p"}}}}, `["p"]`}},
+	}} {{
+		text, err := core.Encode(check.value)
+		if err != nil || text != check.want {{
+			t.Fatalf("encoded %s, %v, want %s", text, err, check.want)
+		}}
+	}}
+}}
+
+func TestASinglePrecisionFloatFollowsTheFloatRules(t *testing.T) {{
+	text, err := core.Encode(map[string]any{{"whole": float32(150)}})
+	if err != nil || text != `{{"whole":{WHOLE_FLOAT_TEXT}}}` {{
+		t.Fatalf("encoded %s, %v", text, err)
+	}}
+	context := codecContext(t)
+	if _, err := context.Set("k", float32(math.NaN())); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set NaN = %v", err)
+	}}
+}}
+
+func TestAMemberNameThatIsNotUnicodeIsRefusedByRust(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", map[string]any{{"a\\xff": 1}}); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set = %v", err)
+	}}
+}}
+
+func TestAKeptMemberThatCannotBeWrittenFailsTheEncoding(t *testing.T) {{
+	if out, err := core.MarshalKept(struct{{}}{{}}, map[string]any{{"at": time.Unix(0, 0)}}); err == nil {{
+		t.Fatalf("encoded %s", out)
+	}}
+}}
+
 func TestAWholeFloatKeepsItsFractionPart(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", map[string]any{{"whole": {WHOLE_FLOAT_TEXT}}}); err != nil {{
@@ -505,6 +592,13 @@ func TestANarrowerFloatFollowsTheSameRules(t *testing.T) {{
 		if _, err := context.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {{
 			t.Fatalf("set %v = %v", value, err)
 		}}
+    }}
+}}
+
+func TestANumberNoFloatCanHoldIsRefusedByRust(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", json.Number("1e400")); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set 1e400 = %v", err)
 	}}
 }}
 
@@ -666,6 +760,14 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
+    public static void ANumberNoFloatCanHoldIsRefusedByRust()
+    {{
+        using var context = new Context();
+        using var huge = System.Text.Json.JsonDocument.Parse("1e400");
+        Check.Equal("invalid_argument", Code(() => context.Set("k", huge.RootElement), "1e400"), "code");
+    }}
+
+    [Test]
     public static void ANonFiniteFloatIsRefusedByRust()
     {{
         using var context = new Context();
@@ -818,6 +920,23 @@ class GeneratedCodecTest {{
   }}
 
   @Test
+  void aNumberNoFloatCanHoldIsRefusedByRust() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      assertEquals("invalid_argument", code(() -> context.set("k", java.math.BigInteger.TEN.pow(400))));
+    }}
+  }}
+
+  @Test
+  void aSinglePrecisionFloatFollowsTheFloatRules() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", Map.of("whole", 150f));
+      Object value = ((Map<?, ?>) context.get("k").getValue()).get("whole");
+      assertTrue(value instanceof Double && (Double) value == {WHOLE_FLOAT_TEXT}, String.valueOf(value));
+      assertEquals("invalid_argument", code(() -> context.set("k", Float.NaN)));
+    }}
+  }}
+
+  @Test
   void aNonFiniteFloatIsRefusedByRust() {{
     try (Context context = new Context(new ContextOptions())) {{
       assertEquals("invalid_argument", code(() -> context.set("k", Double.NaN)));
@@ -918,6 +1037,13 @@ fn a_whole_float_keeps_its_fraction_part() {{
     assert!(value["whole"].is_f64(), "{{value}}");
     let typed = serde_json::to_string(&ContextSetRequest::new().timestamp({WHOLE_FLOAT_TEXT})).unwrap();
     assert!(typed.contains(r#""timestamp":{WHOLE_FLOAT_TEXT}"#), "{{typed}}");
+}}
+
+#[test]
+fn a_number_no_float_can_hold_is_refused_by_rust() {{
+    let context = Context::new(ContextOptions::new()).unwrap();
+    let huge: serde_json::Value = serde_json::from_str("1e400").unwrap();
+    assert_eq!(context.set("k", huge).unwrap_err().code(), Some("invalid_argument"));
 }}
 
 #[test]
