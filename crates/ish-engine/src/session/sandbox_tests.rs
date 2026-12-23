@@ -433,8 +433,16 @@ async fn a_turn_says_first_what_confines_its_commands_now() {
     turn(&session).await;
     assert_eq!(state(&host, &id).write_roots.len(), 2);
     let kinds = host.stored_events(&id, 0).unwrap();
-    let kinds: Vec<&str> = kinds.iter().take(3).map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["sandbox_state", "turn_start", "sandbox_state"]);
+    let kinds: Vec<&str> = kinds.iter().take(4).map(|e| e.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "sandbox_state",
+            "turn_start",
+            "checkpoint_created",
+            "sandbox_state"
+        ]
+    );
     // and again when it is asked to
     session.say_sandbox_again();
     let said = announced(&host, &id);

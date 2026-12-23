@@ -42,6 +42,8 @@ pub struct GatedTool {
     delegation: Option<super::delegate::Delegation>,
     /// See [`GatedCall::can_ask`].
     can_ask: bool,
+    /// See [`GatedCall::records_change`].
+    records_change: bool,
     /// The staged calls that were let through and have not ended, by the id of the call.
     records: Mutex<HashMap<String, CallRecord>>,
 }
@@ -116,6 +118,8 @@ pub(super) async fn admit_subagent(
     }
     let mut tool = GatedTool::over(tool.clone(), Gate::Session(session), None);
     tool.can_ask = can_ask;
+    // what a subagent changes is recorded with the call that runs the subagent
+    tool.records_change = false;
     let entered = Box::pin(tool.enter(arguments)).await;
     let record = entered.map_err(|error| message(&error))?;
     Ok(Some(Box::new(OfSubagent { tool, record })))
@@ -177,6 +181,7 @@ impl GatedTool {
             owner,
             delegation,
             can_ask: true,
+            records_change: true,
             records: Mutex::default(),
         }
     }
@@ -224,6 +229,8 @@ impl GatedTool {
                 owner: &self.owner,
                 rule: self.rule,
                 can_ask: self.can_ask,
+                records_change: self.records_change,
+                file: self.inner.written_file(arguments),
             })
             .await
             .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
@@ -310,6 +317,8 @@ impl ToolBackend for GatedTool {
             owner: &self.owner,
             rule: self.rule,
             can_ask: self.can_ask,
+            records_change: self.records_change,
+            file: self.inner.written_file(arguments),
         };
         session.before_policy(&call).await.is_ok()
     }

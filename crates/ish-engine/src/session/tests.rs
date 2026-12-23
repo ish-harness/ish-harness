@@ -49,6 +49,11 @@ pub(crate) struct ScriptModel {
 }
 
 impl ScriptModel {
+    /// Answers for the requests to come.
+    pub fn push(&self, more: impl IntoIterator<Item = ModelResponse>) {
+        self.script.lock().extend(more);
+    }
+
     pub fn new(script: Vec<ModelResponse>) -> Arc<Self> {
         Arc::new(Self {
             script: Mutex::new(script),

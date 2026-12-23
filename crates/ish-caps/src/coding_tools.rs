@@ -658,6 +658,28 @@ fn prefixed(text: &str, outside: Option<&std::path::Path>, per_line: bool) -> St
     }
 }
 
+/// The folder a sandbox operation that reads or changes files works in.
+pub fn sandbox_workspace(operation: &str, sandbox: &LocalSandbox) -> Option<std::path::PathBuf> {
+    match operation {
+        "sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash" => {
+            sandbox.tool_path(".").ok()
+        }
+        _ => None,
+    }
+}
+
+/// The file a call of `sandbox.write` or `sandbox.edit` writes; `None` for any other operation.
+pub fn sandbox_written_file(
+    operation: &str,
+    sandbox: &LocalSandbox,
+    arguments: &Value,
+) -> Option<std::path::PathBuf> {
+    if !matches!(operation, "sandbox.write" | "sandbox.edit") {
+        return None;
+    }
+    sandbox.tool_path(arguments.get("path")?.as_str()?).ok()
+}
+
 #[async_trait]
 impl ToolBackend for CodingTool {
     fn name(&self) -> &str {
@@ -740,6 +762,17 @@ impl ToolBackend for CodingTool {
             }
             _ => None,
         }
+    }
+
+    fn workspace(&self) -> Option<std::path::PathBuf> {
+        sandbox_workspace(self.descriptor["operation"].as_str()?, &self.sandbox)
+    }
+
+    fn written_file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
+        let schema = &self.descriptor["parameters"];
+        let arguments = own_tool_arguments(self.name_str(), schema, arguments.clone()).ok()?;
+        let operation = self.descriptor["operation"].as_str()?;
+        sandbox_written_file(operation, &self.sandbox, &arguments)
     }
 
     /// `bash` gives a command another host runs its own default timeout (300 s unless the

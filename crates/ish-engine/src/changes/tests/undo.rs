@@ -45,12 +45,11 @@ impl Drop for At {
 fn reason(file: &RestoredFile) -> String {
     match &file.outcome {
         Outcome::NotRestored {
-            why:
-                Decision::Leave { reason }
-                | Decision::Conflict { reason }
-                | Decision::Unavailable { reason }
-                | Decision::Blocked { reason },
+            why: Decision::Leave { reason } | Decision::Conflict { reason },
         } => reason.clone(),
+        Outcome::NotRestored {
+            why: Decision::Unavailable { reason } | Decision::Blocked { reason },
+        } => reason.to_string(),
         other => format!("{other:?}"),
     }
 }
@@ -252,15 +251,35 @@ fn die_at(what: &str) {
         if step == "saved" && now == "written" {
             std::fs::write(path, "user\n").unwrap();
         }
-        if now == step || step == "saved" && now == "exchanged" {
+        let second = step.starts_with("second") && now == "noted" && path.ends_with("b.txt");
+        if now == step || second || step == "saved" && now == "exchanged" {
             std::process::abort();
         }
     })));
     WITHOUT_EXCHANGE.set(parts[1] == "false");
     let root = PathBuf::from(parts[2]);
     let folders = std::slice::from_ref(&root);
-    let tracker =
-        ChangeTracker::open(Path::new(parts[3]), "s", folders, Limits::default()).unwrap();
+    let tracker = ChangeTracker::open(
+        &Space::sessions_of(Path::new(parts[3]), "s"),
+        "s",
+        folders,
+        Limits::default(),
+    )
+    .unwrap();
+    if parts[0] == "second both" {
+        let write = tracker.writer();
+        let restored = tracker.restore_files(
+            1,
+            &all(),
+            &mut Restoring {
+                scope: RestoreScope::Both,
+                end: &mut |_, writes| write(&writes),
+                add: &mut |new| write(&[CheckpointWrite::Add(Box::new(new))]),
+            },
+        );
+        restored.map(drop).unwrap();
+        return;
+    }
     tracker.restore(1, &all()).unwrap();
 }
 
@@ -272,7 +291,7 @@ fn survives(step: &str, way: Way, exchange: bool) -> bool {
     let what = format!(
         "{step}|{exchange}|{}|{}",
         space.root.display(),
-        space.store.display()
+        space.file().display()
     );
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -282,13 +301,12 @@ fn survives(step: &str, way: Way, exchange: bool) -> bool {
         .env(DIE_AT, what)
         .output()
         .unwrap();
-    let died = !output.status.success();
-    if !died {
+    if output.status.success() {
         assert_eq!(space.read("f.txt"), before(way), "{case}");
         return false;
     }
     let tracker = space.tracker("s");
-    tracker.checkpoints().unwrap();
+    ended_in_a_restore(&tracker, &output);
     assert_eq!(leftovers(&space), Vec::<PathBuf>::new(), "{case}");
     let now = space.read("f.txt");
     assert!(now == before(way) || now == after(way), "{case}: {now:?}");
@@ -313,6 +331,93 @@ fn survives(step: &str, way: Way, exchange: bool) -> bool {
     true
 }
 
+/// The process ended by itself and not by an error, after its restore had its checkpoint.
+fn ended_in_a_restore(tracker: &ChangeTracker, output: &std::process::Output) {
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!said.contains("panicked"), "{said}");
+    let checkpoints = tracker.checkpoints().unwrap();
+    let last = checkpoints.last().unwrap();
+    assert_eq!(last.kind, CheckpointKind::Restore { to: 1 }, "{said}");
+}
+
+/// A process dies (nothing is dropped in it) before the second file of a restore, a command's: the
+/// first is back, and the same restore, another one or the next turn goes on from there.
+#[test]
+fn a_restore_that_died_between_two_files_is_gone_on_with() {
+    for scope in [RestoreScope::Files, RestoreScope::Both] {
+        for next in ["the same", "another", "a turn"] {
+            let case = format!("{scope:?} {next}");
+            let space = plain();
+            space.write("a.txt", "old\n");
+            space.write("b.txt", "old\n");
+            let tracker = space.tracker("s");
+            let checkpoint = tracker.turn();
+            tracker.command(|| space.write("a.txt", "command\n"));
+            tracker.tool(&space, "b.txt", "agent\n");
+            drop(tracker);
+            let step = if scope == RestoreScope::Both {
+                "second both"
+            } else {
+                "second"
+            };
+            let what = format!(
+                "{step}|true|{}|{}",
+                space.root.display(),
+                space.file().display()
+            );
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "changes::tests::undo::a_restore_the_process_did_not_survive_is_finished_or_taken_back",
+                ])
+                .env(DIE_AT, what)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{case}");
+            let tracker = space.tracker("s");
+            ended_in_a_restore(&tracker, &output);
+            assert_eq!(space.read("a.txt").unwrap(), "old\n", "{case}");
+            assert_eq!(space.read("b.txt").unwrap(), "agent\n", "{case}");
+            let open = || {
+                let last = tracker.checkpoints().unwrap().remove(1);
+                (last.open.is_some(), last.incomplete.len())
+            };
+            assert_eq!(open(), (true, 1), "{case}");
+            let given_up = match next {
+                "the same" => {
+                    tracker.back(checkpoint, true);
+                    None
+                }
+                "another" => {
+                    // of the restore that was cut short: its first file
+                    tracker.back(2, true);
+                    Some("command\n")
+                }
+                _ => {
+                    let given_up = tracker.prepare_turn().unwrap().given_up;
+                    assert_eq!(given_up.len(), 1, "{case}");
+                    assert_eq!(given_up[0].scope, scope, "{case}");
+                    tracker.turn();
+                    Some("old\n")
+                }
+            };
+            let b = if given_up.is_some() {
+                "agent\n"
+            } else {
+                "old\n"
+            };
+            assert_eq!(
+                space.read("a.txt").unwrap(),
+                given_up.unwrap_or("old\n"),
+                "{case}"
+            );
+            assert_eq!(space.read("b.txt").unwrap(), b, "{case}");
+            assert_eq!(open(), (false, 0), "{case}");
+            assert_eq!(leftovers(&space), Vec::<PathBuf>::new(), "{case}");
+        }
+    }
+}
+
 /// Someone writes the file after a process died in its restore, before the journal is opened.
 #[test]
 fn a_file_written_after_the_process_died_is_left_alone() {
@@ -325,20 +430,20 @@ fn a_file_written_after_the_process_died_is_left_alone() {
         let what = format!(
             "{step}|{exchange}|{}|{}",
             space.root.display(),
-            space.store.display()
+            space.file().display()
         );
-        let status = Command::new(std::env::current_exe().unwrap())
+        let output = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "changes::tests::undo::a_restore_the_process_did_not_survive_is_finished_or_taken_back",
             ])
             .env(DIE_AT, what)
             .output()
-            .unwrap()
-            .status;
-        assert!(!status.success());
+            .unwrap();
+        assert!(!output.status.success());
         space.write("f.txt", "user\n");
         let tracker = space.tracker("s");
+        ended_in_a_restore(&tracker, &output);
         assert_eq!(tracker.back(1, true), pairs(&[("f.txt", "conflict")]));
         assert_eq!(space.read("f.txt").unwrap(), "user\n", "{step}");
         assert_eq!(leftovers(&space), Vec::<PathBuf>::new(), "{step}");
@@ -355,7 +460,7 @@ fn a_half_written_file_is_not_left_behind() {
         let what = format!(
             "written|true|{}|{}",
             space.root.display(),
-            space.store.display()
+            space.file().display()
         );
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -394,7 +499,7 @@ fn a_file_saved_just_before_the_process_died_is_put_back() {
     let what = format!(
         "saved|true|{}|{}",
         space.root.display(),
-        space.store.display()
+        space.file().display()
     );
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -422,7 +527,7 @@ fn a_file_saved_just_before_the_process_died_is_put_back() {
 #[test]
 fn a_file_that_cannot_be_kept_first_is_not_replaced() {
     let (space, tracker, checkpoint) = turned(Way::Rewrite);
-    let copies = space.store.join("copies/s");
+    let copies = space.copies().join("s");
     // the copy of what is there now is gone, and no other can be made
     let now = content_name(b"agent\n");
     std::fs::remove_dir_all(copies.join(&now[..2])).unwrap();
@@ -480,11 +585,7 @@ fn a_damaged_or_missing_copy_is_never_written() {
     for damage in [true, false] {
         let (space, tracker, checkpoint) = turned(Way::Rewrite);
         let name = content_name(b"old\n");
-        let copy = space
-            .store
-            .join("copies/s")
-            .join(&name[..2])
-            .join(&name[2..]);
+        let copy = space.copies().join("s").join(&name[..2]).join(&name[2..]);
         assert!(copy.is_file());
         if damage {
             std::fs::write(&copy, "bad\n").unwrap();
@@ -754,6 +855,27 @@ fn a_file_under_another_spelling_is_not_overwritten() {
     );
     OTHER_SPELLING.set(None);
     assert_eq!(space.read("f.txt").unwrap(), "agent\n");
+}
+
+/// The same on the disk of this machine, where it ignores case. (Windows and macOS do.)
+#[test]
+fn a_file_renamed_to_another_case_is_not_overwritten() {
+    let (space, tracker, checkpoint) = turned(Way::Rewrite);
+    let (path, other) = (space.root.join("f.txt"), space.root.join("F.TXT"));
+    if !other.exists() {
+        // this disk tells case apart: there is no such file
+        return;
+    }
+    std::fs::rename(&path, &other).unwrap();
+    assert!(path.exists());
+    assert_eq!(
+        tracker.back(checkpoint, true),
+        pairs(&[("f.txt", "conflict")])
+    );
+    let names = std::fs::read_dir(&space.root).unwrap();
+    let names: Vec<_> = names.map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(names, ["F.TXT"]);
+    assert_eq!(space.read("F.TXT").unwrap(), "agent\n");
 }
 
 /// Files moved over files the session made or changed.

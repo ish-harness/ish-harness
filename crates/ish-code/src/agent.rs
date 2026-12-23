@@ -1523,10 +1523,12 @@ mod preview_tests {
 
     #[test]
     fn prompt_expands_only_files_inside_workspace() {
-        let root = std::env::temp_dir().join(format!("ish-code-mentions-{}", std::process::id()));
+        // the workspace and the file outside it, in a folder of this process
+        let base = std::env::temp_dir().join(format!("ish-code-mentions-{}", std::process::id()));
+        let root = base.join("workspace");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("notes.txt"), "local note").unwrap();
-        let outside = root.parent().unwrap().join("ish-code-outside.txt");
+        let outside = base.join("ish-code-outside.txt");
         std::fs::write(&outside, "outside note").unwrap();
         let coding_agent = create_coding_agent(
             Arc::new(ish_models::MockModel::new(Vec::new())),
@@ -1539,8 +1541,7 @@ mod preview_tests {
         let expanded = coding_agent.expand_mentions("Read @notes.txt and @../ish-code-outside.txt");
         assert!(expanded.contains("local note"));
         assert!(expanded.contains("@../ish-code-outside.txt"));
-        std::fs::remove_file(outside).unwrap();
-        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

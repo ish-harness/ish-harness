@@ -14,11 +14,6 @@ use std::sync::Arc;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
-    "session.checkpoints",
-    "session.preview_checkpoint",
-    "session.restore_checkpoint",
-    "session.clear_checkpoint_files",
-    "session.changes",
     "session.compact",
     "session.job_output",
     "session.set_title",
@@ -130,37 +125,37 @@ impl Session {
     // ----- checkpoints and changed files -----
 
     pub async fn checkpoints(self: &Arc<Self>) -> Result<Checkpoints, UiError> {
-        Err(UiError::not_built("session.checkpoints"))
+        self.list_checkpoints().await
     }
 
     pub async fn preview_checkpoint(
         self: &Arc<Self>,
-        _checkpoint_id: &str,
-        _request: PreviewRequest,
+        checkpoint_id: &str,
+        request: PreviewRequest,
     ) -> Result<CheckpointPreview, UiError> {
-        Err(UiError::not_built("session.preview_checkpoint"))
+        self.preview_restore(checkpoint_id, request).await
     }
 
     pub async fn restore_checkpoint(
         self: &Arc<Self>,
-        _checkpoint_id: &str,
-        _request: RestoreRequest,
+        checkpoint_id: &str,
+        request: RestoreRequest,
     ) -> Result<CheckpointRestored, UiError> {
-        Err(UiError::not_built("session.restore_checkpoint"))
+        self.restore(checkpoint_id, request).await
     }
 
     pub async fn clear_checkpoint_files(
         self: &Arc<Self>,
-        _through_checkpoint_id: Option<&str>,
+        through_checkpoint_id: Option<&str>,
     ) -> Result<CheckpointFilesCleared, UiError> {
-        Err(UiError::not_built("session.clear_checkpoint_files"))
+        self.clear_copies(through_checkpoint_id).await
     }
 
     pub async fn changes(
         self: &Arc<Self>,
-        _request: ChangesRequest,
+        request: ChangesRequest,
     ) -> Result<SessionChanges, UiError> {
-        Err(UiError::not_built("session.changes"))
+        self.list_changes(request).await
     }
 
     // ----- the session itself -----
