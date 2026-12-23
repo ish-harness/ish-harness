@@ -2561,22 +2561,18 @@ async fn every_routes_database_work_waits_off_the_async_worker() {
     assert_eq!(status, 200, "{body}");
     // Another process holds the database for itself: every read and every write has to wait.
     let holder = lock_out_everyone(&state);
+    // One client: each reads the system's certificates when it is made, on this runtime's thread.
+    let client = reqwest::Client::new();
     let call = |key: &'static str, path: &'static str, body: Option<Value>| {
-        let base = base.clone();
+        let (base, client) = (base.clone(), client.clone());
         tokio::spawn(async move {
-            match body {
-                Some(body) => post(&base, key, path, body).await.0,
-                None => {
-                    let request = reqwest::Client::new().get(format!("{base}{path}"));
-                    request
-                        .bearer_auth(key)
-                        .send()
-                        .await
-                        .unwrap()
-                        .status()
-                        .as_u16()
-                }
-            }
+            let url = format!("{base}{path}");
+            let request = match body {
+                Some(body) => client.post(url).json(&body),
+                None => client.get(url),
+            };
+            let answer = request.bearer_auth(key).send().await.unwrap();
+            answer.status().as_u16()
         })
     };
     let waiting = [
@@ -2607,7 +2603,7 @@ async fn every_routes_database_work_waits_off_the_async_worker() {
     while Instant::now() < until {
         let answered = tokio::time::timeout(
             Duration::from_secs(2),
-            reqwest::Client::new().get(format!("{base}/")).send(),
+            client.get(format!("{base}/")).send(),
         )
         .await
         .expect("the server answers while database work waits")
