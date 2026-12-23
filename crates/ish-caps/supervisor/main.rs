@@ -1190,10 +1190,13 @@ mod unix {
             };
             let err_fd = ew.as_raw_fd();
 
+            // Tests only: the cgroup's files cannot be opened, so the shell runs outside it.
             #[cfg(target_os = "linux")]
-            let cg_dir_file = self.cg.as_ref().and_then(|c| File::open(&c.dir).ok());
+            let cg_opens = test_switch!("ISH_SUPERVISOR_TEST_CGROUP_UNOPENED").is_none();
             #[cfg(target_os = "linux")]
-            let cg_procs_file = self.cg.as_ref().and_then(|c| OpenOptions::new().write(true).open(c.dir.join("cgroup.procs")).ok());
+            let cg_dir_file = self.cg.as_ref().filter(|_| cg_opens).and_then(|c| File::open(&c.dir).ok());
+            #[cfg(target_os = "linux")]
+            let cg_procs_file = self.cg.as_ref().filter(|_| cg_opens).and_then(|c| OpenOptions::new().write(true).open(c.dir.join("cgroup.procs")).ok());
             #[cfg(target_os = "linux")]
             let cg_procs_fd = cg_procs_file.as_ref().map(|f| f.as_raw_fd()).unwrap_or(-1);
             // Tests only: placing the shell in its cgroup fails, as when the kernel refuses the move.
@@ -2097,8 +2100,9 @@ mod unix {
                 self.refresh();
             }
             // Without a cgroup all of them; with one, those it does not hold (a shell that could not be placed in it).
-            let set: Vec<i32> = self.entries.keys().copied().collect();
-            left.extend(self.stop_then_kill(set, true));
+            // What it holds and could not end is not tried again.
+            let set: Vec<i32> = self.entries.keys().copied().filter(|pid| !left.contains(pid)).collect();
+            left.extend(self.stop_then_kill(set, left.is_empty()));
             left.sort_unstable();
             left.dedup();
             // Only a job with nothing left was ended.
@@ -2899,7 +2903,10 @@ mod win {
             .map(|p| (p.pid, job_command(s.shell_line.as_deref(), &s.cmd, p.pid).map(|c| c.0).unwrap_or_default()))
             .collect();
         ending();
-        unsafe { TerminateJobObject(s.job as Handle, 1) };
+        // Tests only: the kill ends nothing, as when the system refuses it.
+        if test_switch!("ISH_SUPERVISOR_TEST_STOP_REFUSED").is_none() {
+            unsafe { TerminateJobObject(s.job as Handle, 1) };
+        }
     }
 
     /// Whether `p` is the call's shell: the process the supervisor started or, when that is a wrapper (Git's
@@ -3756,7 +3763,9 @@ mod win {
                     }
                     // A shell that outlived its end has no exit code, and one that cannot be read is not a success.
                     let mut code = 0u32;
-                    let read = r == 0 && GetExitCodeProcess(h, &mut code) != 0;
+                    // Tests only: the system does not tell the exit code.
+                    let told = test_switch!("ISH_SUPERVISOR_TEST_EXIT_UNREADABLE").is_none();
+                    let read = r == 0 && told && GetExitCodeProcess(h, &mut code) != 0;
                     CloseHandle(h);
                     s.exit = read.then_some(code as i32);
                     if r != 0 {

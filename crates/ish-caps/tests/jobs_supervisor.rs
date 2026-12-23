@@ -1544,6 +1544,40 @@ async fn cgroup_sticky_pid_makes_cleanup_return_after_the_deadline_with_cleanup_
     let _ = sticky.wait();
 }
 
+/// A shell that could not be placed in the call's cgroup (its files could not be opened) is ended with the rest: a kill
+/// of the cgroup alone would leave it running and say that it was ended.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn cgroup_end_all_ends_what_the_cgroup_does_not_hold() {
+    if !have_shell() || !need_cgroup() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_CGROUP_UNOPENED".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let hb = e.dir.path().join("hb");
+    let out = c
+        .run_call(req(&e, "c1", &hb_server(&hb), 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    assert!(out.cgroup, "the call has a cgroup");
+    let pid = out.jobs[0].pid;
+    let held = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
+    assert!(
+        !held.contains("ish-call-"),
+        "its shell is outside it: {held}"
+    );
+    assert!(growing(&hb).await);
+    c.end_all().await;
+    assert!(stops_growing(&hb).await, "the job runs on");
+    assert!(warned_pids(&log).is_empty(), "{:?}", warned_pids(&log));
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn cgroup_unavailable_still_controls_calls_exactly() {
