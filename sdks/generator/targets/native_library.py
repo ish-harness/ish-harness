@@ -113,6 +113,10 @@ LOADER_FILES = {
     "csharp": "sdks/csharp/native/Native.g.cs",
     "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java",
 }
+# A configured path Windows completes from nothing starts with a share (two separators) or has a drive with a root (the text after the
+# drive letter). The same texts in every loader.
+WINDOWS_SHARE_STARTS = ("\\\\", "//", "\\/", "/\\")
+WINDOWS_DRIVE_ROOTS = (":\\", ":/")
 # lookup: is-regular-file and same-file identity (and the environment read) the lookup needs; extract: Java and Go write the bundled copy (a jar
 # entry, an embedded file) to a content-addressed file, because the system loader cannot open either.
 LOADER_CAPABILITIES = {"python": ("lookup",), "typescript": ("lookup",), "go": ("lookup", "extract"), "csharp": ("lookup",), "java": ("lookup", "extract")}
@@ -139,6 +143,9 @@ CASES = [
     ("environment_byte_order_mark_is_not_trimmed", "\ufeff{file}", "not_found:\ufeff{file}"),
     ("environment_next_line_is_not_blank", "\u0085", "not_found:\u0085"),
     ("environment_relative_file_is_refused", "{relative}", "not_found:{relative}"),
+    # Windows completes these two from the current folder or drive, so they are refused there as everywhere else.
+    ("environment_drive_relative_is_refused", "C:ish_core.dll", "not_found:C:ish_core.dll"),
+    ("environment_rooted_without_drive_is_refused", "\\ish\\ish_core.dll", "not_found:\\ish\\ish_core.dll"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
     ("environment_nul_byte", "a\x00b", "nul_byte"),
