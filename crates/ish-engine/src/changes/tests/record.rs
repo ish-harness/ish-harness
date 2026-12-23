@@ -619,6 +619,7 @@ fn a_file_nothing_proves_unchanged_is_read_again() {
 /// also when the test passes.
 #[cfg(windows)]
 #[test]
+#[ignore = "a measurement that writes 50,000 files: run it on purpose"]
 fn looking_at_many_files_has_its_cost() {
     use super::super::scan::{each, Seen};
     use std::io::Write as _;
@@ -646,6 +647,153 @@ fn looking_at_many_files_has_its_cost() {
         out,
         "{FILES} files: {first:?} the first time, then {seen:?}; {dates:?} for their dates alone"
     );
+}
+
+/// What other file systems tell of a file, printed also when the test passes. The volumes are
+/// images made for it, which takes an administrator; the share is the machine's own.
+#[cfg(windows)]
+#[test]
+#[ignore = "a measurement that attaches disk images, as an administrator: run it on purpose"]
+fn what_other_volumes_tell_of_a_file() {
+    use super::super::scan::Seen;
+    use std::io::Write as _;
+    let space = plain();
+    let say = |name: &str, folder: &Path| {
+        let path = folder.join("told.txt");
+        let told = std::fs::write(&path, "x").and_then(|()| Seen::at(&path));
+        let _ = std::fs::remove_file(&path);
+        let told = told.map(|(_, seen)| (seen.proves(), seen));
+        let _ = writeln!(std::io::stderr(), "{name}: (proves, seen) = {told:?}");
+    };
+    let part = |script: String| {
+        let file = space.root.join("diskpart.txt");
+        std::fs::write(&file, script).unwrap();
+        let ran = Command::new("diskpart").arg("/s").arg(&file).output();
+        ran.is_ok_and(|ran| ran.status.success())
+    };
+    say("the workspace", &space.root);
+    let root = space.root.to_string_lossy().into_owned();
+    let plain_root = root.trim_start_matches(r"\\?\");
+    if let Some((drive, rest)) = plain_root.split_once(':') {
+        say(
+            "a share",
+            Path::new(&format!(r"\\localhost\{drive}${rest}")),
+        );
+    }
+    for system in ["fat32", "exfat"] {
+        let image = format!("{plain_root}\\{system}.vhd");
+        let mount = space.root.join(system);
+        std::fs::create_dir(&mount).unwrap();
+        let at = format!("{plain_root}\\{system}");
+        let made = part(format!(
+            "create vdisk file=\"{image}\" maximum=64\r\nattach vdisk\r\ncreate partition primary\r\nformat fs={system} quick\r\nassign mount=\"{at}\"\r\n"
+        ));
+        if made {
+            say(system, &mount);
+        } else {
+            let _ = writeln!(std::io::stderr(), "{system}: no such volume could be made");
+        }
+        part(format!("select vdisk file=\"{image}\"\r\ndetach vdisk\r\n"));
+    }
+}
+
+/// A tracked file the user replaced by another of the same length and date: git takes it for the
+/// one it holds, and going back must not.
+#[test]
+fn a_replaced_file_git_takes_for_its_own_goes_back_to_the_users_text() {
+    for by_rename in [true, false] {
+        let space = many(250);
+        // what git compares on Windows
+        run(&space.root, &["config", "core.trustctime", "false"]);
+        run(&space.root, &["config", "core.checkStat", "minimal"]);
+        let path = space.root.join("many/0007.txt");
+        let date = std::fs::metadata(&path).unwrap().modified().unwrap()
+            - std::time::Duration::from_secs(3600);
+        let set_date = |path: &Path| {
+            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(date).unwrap();
+        };
+        set_date(&path);
+        run(&space.root, &["add", "."]);
+        run(&space.root, &["update-index", "--refresh"]);
+        // git compares the time of a change by the second
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let text = "users!\n";
+        assert_eq!(text.len(), space.read("many/0007.txt").unwrap().len());
+        if by_rename {
+            let other = space.store.with_file_name("other.txt");
+            std::fs::write(&other, text).unwrap();
+            set_date(&other);
+            std::fs::rename(&other, &path).unwrap();
+        } else {
+            std::fs::write(&path, text).unwrap();
+            set_date(&path);
+        }
+        assert_eq!(run(&space.root, &["diff-files", "--name-only"]), "");
+        let tracker = space.tracker("s");
+        let checkpoint = tracker.turn();
+        tracker.command(|| {});
+        assert_eq!(tracker.files_bytes(), 7, "only that file is copied");
+        tracker.command(|| space.write("many/0007.txt", "agent\n"));
+        tracker.back(checkpoint, true);
+        assert_eq!(space.read("many/0007.txt").unwrap(), text);
+    }
+}
+
+/// On such a file system the notice says so, and an ignore file that looks the same does not
+/// count as the same.
+#[test]
+fn a_volume_that_proves_nothing_is_said_and_its_ignore_rules_are_read() {
+    use super::super::scan::Seen;
+    let space = repo();
+    let limits = Limits {
+        scan_bytes: 0,
+        ..Limits::default()
+    };
+    let number = |name: &str| Seen::at(&space.root.join(name)).unwrap().1.number();
+    let names = ["a.txt", "sub/b.txt", ".gitignore", ".git/info/exclude"];
+    let numbers = names.map(number);
+    hooks::UNPROVEN.lock().extend(numbers);
+    let tracker = space.tracker_with("s", limits);
+    tracker.turn();
+    tracker.command(|| {});
+    let said: Vec<String> = tracker
+        .take_notices()
+        .into_iter()
+        .map(|n| n.message)
+        .collect();
+    let rules = |tracker: &ChangeTracker| {
+        tracker.command(|| {});
+        let live = tracker.inner.lock().unwrap();
+        live.last.as_ref().unwrap().rules.clone()
+    };
+    let tracker = space.tracker("t");
+    tracker.turn();
+    let one = rules(&tracker);
+    let exclude = space.root.join(".git/info/exclude");
+    // what it holds counts, not what it looks like
+    std::fs::write(&exclude, std::fs::read(&exclude).unwrap()).unwrap();
+    let two = rules(&tracker);
+    let date = std::fs::metadata(&exclude).unwrap().modified().unwrap();
+    let mut text = std::fs::read(&exclude).unwrap();
+    text[0] = b'!';
+    std::fs::write(&exclude, text).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&exclude)
+        .unwrap();
+    file.set_modified(date).unwrap();
+    let three = rules(&tracker);
+    for number in numbers {
+        hooks::UNPROVEN.lock().remove(&number);
+    }
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("does not tell when a file changed"),
+        "{said:?}"
+    );
+    assert_eq!(one, two);
+    assert_ne!(one, three);
 }
 
 #[cfg(unix)]

@@ -20,6 +20,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const MOST_REPOSITORIES: usize = 64;
 /// How long ago a file must have been written for its time to tell the next write from it.
 const SETTLED_AFTER: Duration = Duration::from_secs(3);
+/// How long after a file's date it may have changed for git's word on it to be taken where git
+/// does not see that change: longer than writing one file at a checkout takes.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(2);
 /// Dependency and cache folders a folder without git (and so without ignore rules) is watched
 /// without. One with a `CACHEDIR.TAG` file is left out as well.
 const UNWATCHED: &[&str] = &["node_modules", ".venv", "venv", "__pycache__"];
@@ -116,6 +119,14 @@ impl Seen {
             return false;
         }
         cfg!(unix) || self.number != 0 && self.changed != 0
+    }
+
+    /// Whether git, which calls the file unchanged, would have noticed another in its place. On
+    /// Windows git knows its length and its date only, and a file put there with the date of the
+    /// one before (renamed into place, or its date set back) says so by the time it changed.
+    fn git_knows(&self) -> bool {
+        let within = i64::try_from(WRITTEN_WITHIN.as_nanos()).unwrap_or(i64::MAX);
+        cfg!(unix) || self.changed <= self.modified.saturating_add(within)
     }
 
     /// Whether the file seen as `now` is the one seen as this.
@@ -403,13 +414,15 @@ struct Budget<'a> {
 }
 
 impl Budget<'_> {
-    /// Whether a file of `size` bytes is still read.
-    fn allows(&self, size: u64) -> bool {
-        let size = size.min(self.limits.file_bytes);
+    /// Whether the file is still read.
+    fn allows(&self, seen: &Seen) -> bool {
+        let size = seen.len.min(self.limits.file_bytes);
         let allowed = self.began.elapsed() <= self.limits.scan_time
             && self.bytes.fetch_add(size, Ordering::Relaxed) + size <= self.limits.scan_bytes;
-        if !allowed {
+        if !allowed && seen.proves() {
             self.objects.slow();
+        } else if !allowed {
+            self.objects.read_again();
         }
         allowed
     }
@@ -544,7 +557,14 @@ pub(crate) fn scan(
         if path.ends_with(b"/.gitignore") {
             let rule = match &entry.state {
                 // the same bytes may be named by their git object or by their hash
-                State::File { size, .. } => format!("{size} {:?}", entry.seen),
+                State::File { size, .. } if entry.seen.is_some_and(|seen| seen.proves()) => {
+                    format!("{size} {:?}", entry.seen)
+                }
+                State::File {
+                    id: ContentId::Sha(name),
+                    ..
+                } if !entry.old => name.clone(),
+                State::File { .. } => unlike_any(),
                 other => format!("{other:?}"),
             };
             scanner
@@ -655,8 +675,8 @@ impl Scanner<'_> {
         self.rules.insert(paths::shown(&top));
         let excludes = excludes.unwrap_or_default();
         for file in ignore_files(&repo).into_iter().chain(excludes) {
-            let seen = Seen::through(&file).ok();
-            self.rules.insert(format!("{} {seen:?}", file.display()));
+            let rule = rule_of(&file);
+            self.rules.insert(format!("{} {rule}", file.display()));
         }
         self.scan.heads.insert(
             folder.to_string_lossy().into_owned(),
@@ -845,6 +865,7 @@ impl Scanner<'_> {
                 First::Read(seen) => seen,
             };
             if clean.contains(candidate.name.as_slice())
+                && seen.git_knows()
                 && !paths::holds_credentials(&candidate.path)
                 && seen.len <= limits.file_bytes
             {
@@ -864,7 +885,7 @@ impl Scanner<'_> {
                     });
                 }
             }
-            if paths::holds_credentials(&candidate.path) || budget.allows(seen.len) {
+            if paths::holds_credentials(&candidate.path) || budget.allows(seen) {
                 return entry_of(&path, limits, objects);
             }
             match before.get(&candidate.path) {
@@ -909,6 +930,25 @@ impl Scanner<'_> {
             .collect();
         self.look_at(missing, None);
     }
+}
+
+/// What changes when the ignore file does. Where its file system proves nothing, that is what it
+/// holds.
+fn rule_of(file: &Path) -> String {
+    let seen = match Seen::through(file) {
+        Ok(seen) if seen.proves() => return format!("{seen:?}"),
+        Ok(seen) => seen,
+        Err(_) => return "none".into(),
+    };
+    match std::fs::read(file) {
+        Ok(bytes) if seen.len <= PIECE as u64 => hash(&bytes),
+        _ => unlike_any(),
+    }
+}
+
+/// Stands for rules nobody can compare.
+fn unlike_any() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// The files besides `.gitignore` that decide what git ignores.

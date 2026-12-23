@@ -74,6 +74,8 @@ pub(crate) struct Objects {
     full_said: AtomicBool,
     /// That files are copied later was said in this session.
     slow_said: AtomicBool,
+    /// That files are read again before every command was said in this session.
+    again_said: AtomicBool,
     notices: Mutex<Vec<Notice>>,
 }
 
@@ -128,6 +130,7 @@ impl Objects {
             masker: Mutex::new(None),
             full_said: AtomicBool::new(false),
             slow_said: AtomicBool::new(false),
+            again_said: AtomicBool::new(false),
             notices: Mutex::new(Vec::new()),
         }
     }
@@ -172,6 +175,16 @@ impl Objects {
             self.notices.lock().push(Notice {
                 code: NoticeCode::CheckpointFilesPartial,
                 message: "copying the workspace's files before a command takes long: the rest is copied before the next commands; until then, what a command changes in a file not copied yet is listed and cannot be restored".into(),
+            });
+        }
+    }
+
+    /// Said once: the same on a file system that does not tell whether a file changed.
+    pub(crate) fn read_again(&self) {
+        if !self.again_said.swap(true, Ordering::Relaxed) {
+            self.notices.lock().push(Notice {
+                code: NoticeCode::CheckpointFilesPartial,
+                message: "the file system of the workspace does not tell when a file changed: its files are read again before and after every command, and there is no time for all of them; what a command changes in a file that was not read is listed and cannot be restored".into(),
             });
         }
     }

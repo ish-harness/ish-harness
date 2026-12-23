@@ -37,7 +37,9 @@
 //! configuration are never written. A folder without git is watched too, up to a number and size
 //! of files ([`Limits`]). What is not copied (a file over the limit, one whose name says it holds
 //! credentials or that holds a known key, any file while the disk is nearly full) is listed with
-//! the reason and cannot be restored. Nothing kept is deleted before the session is, unless
+//! the reason and cannot be restored. On a volume that does not tell when a file changed (Windows
+//! has such ones: FAT, some network shares) every file is read again around each command, for as
+//! long as a scan may take; the rest is listed without a copy. Nothing kept is deleted before the session is, unless
 //! [`ChangeTracker::clear_checkpoint_files`] is asked to.
 
 mod diff;

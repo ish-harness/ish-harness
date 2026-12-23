@@ -438,6 +438,11 @@ pub(crate) fn unconverted<'a>(
     };
     let pathspec = pathspec(repo);
     let mut args: Vec<&str> = without.iter().map(String::as_str).collect();
+    // Whatever the repository configures: another file with the same date is not the same file.
+    // (On Windows git has no such thing to compare.)
+    if cfg!(unix) {
+        args.extend(["-c", "core.trustctime=true", "-c", "core.checkStat=default"]);
+    }
     args.extend([
         "diff-files",
         "-z",
