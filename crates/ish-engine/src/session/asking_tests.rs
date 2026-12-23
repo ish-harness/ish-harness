@@ -162,6 +162,12 @@ async fn a_session_nobody_answers_offers_no_question_and_no_plan() {
     session.detach_client(forms);
     prompt(&session, "go").await;
     assert_eq!(offered(4), ["look", "write"]);
+    // With no client attached, whoever holds the session is asked again.
+    for client in 1..=3 {
+        session.detach_client(client);
+    }
+    prompt(&session, "go").await;
+    assert_eq!(offered(5), ["ask_user", "look", "write"]);
 }
 
 /// The last client that shows forms leaves: its question ends unanswered, and the turn goes on.

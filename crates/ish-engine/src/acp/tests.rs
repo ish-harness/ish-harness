@@ -5132,3 +5132,89 @@ async fn a_folder_the_agent_refuses_is_invalid_params_for_a_new_and_a_loaded_ses
     assert_eq!(kept().as_deref(), other.to_str());
     client.finish().await;
 }
+
+/// A client has left, and the application prompts: a question, a plan and a permission wait for
+/// whoever holds the session. A client that loads it is asked; with nobody there, the answer limit
+/// settles them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_after_the_last_client_left_waits_for_whoever_holds_the_session() {
+    let chosen = |option: &str| json!({"outcome": {"outcome": "selected", "optionId": option}});
+    let cases = [
+        (
+            "auto",
+            call("c1", "ask_user", json!({"question": "Which?"})),
+            "question_requested",
+            "question_resolved",
+            json!({"action": "accept", "content": {"text": "this"}}),
+        ),
+        (
+            "plan",
+            call("c1", "present_plan", json!({"plan": "1. x"})),
+            "plan_presented",
+            "plan_resolved",
+            chosen("approve_auto"),
+        ),
+        (
+            "ask",
+            call("c1", "bash", json!({"command": "x"})),
+            "permission_requested",
+            "permission_resolved",
+            chosen("allow_once"),
+        ),
+    ];
+    for (mode, tool_call, requested, resolved, answer) in cases {
+        for returns in [true, false] {
+            let script = vec![
+                response(None, vec![tool_call.clone()]),
+                response(Some("went on"), vec![]),
+            ];
+            let bash = FixedTool::new("bash", false, "ran") as Arc<dyn ToolBackend>;
+            let s = setup(script, vec![bash], defaults());
+            let forms = json!({"elicitation": {"form": {}}});
+            s.client.initialize(forms.clone()).await;
+            let id = s.client.new_session(json!([])).await;
+            let set = json!({"sessionId": id, "modeId": mode});
+            s.client.request("session/set_mode", set).await.unwrap();
+            let session = s.host.session(&id).unwrap();
+            if !returns {
+                session.state.lock().options.answer_timeout_seconds = Some(1.0);
+            }
+            s.client.finish().await;
+
+            let mut turn = session.prompt(text("go")).await.unwrap();
+            tokio::time::timeout(WAIT, async {
+                while turn.next().await.expect("the stream stays open").kind != requested {}
+            })
+            .await
+            .unwrap_or_else(|_| panic!("no {requested}"));
+            let back = returns.then(|| serve(&s.host, HashMap::new()));
+            if let Some(back) = &back {
+                let answer = answer.clone();
+                back.set_handler(move |_, _| Reply::Result(answer.clone()));
+                back.initialize(forms).await;
+                let load = json!({"sessionId": id, "cwd": tmp(), "mcpServers": []});
+                back.request("session/load", load).await.unwrap();
+            }
+            goes_on(turn).await;
+            let events = s.host.stored_events(&id, 0).unwrap().into_iter();
+            let outcome = events
+                .filter(|event| event.kind == resolved)
+                .map(|event| event.payload["outcome"].clone())
+                .collect::<Vec<_>>();
+            let expected = match (returns, resolved) {
+                (false, _) => "timed_out",
+                (true, "question_resolved") => "answered",
+                (true, "plan_resolved") => "approved",
+                (true, _) => "allow_once",
+            };
+            assert_eq!(
+                outcome,
+                [json!(expected)],
+                "{requested}, returns: {returns}"
+            );
+            if let Some(back) = back {
+                back.finish().await;
+            }
+        }
+    }
+}

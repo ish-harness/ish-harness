@@ -1661,7 +1661,7 @@ impl pause::PauseObserver for RequestLog {
 /// The ACP clients that follow a session.
 #[derive(Default)]
 struct Clients {
-    /// The number the last one got; 0: there never was one.
+    /// The number the last one got.
     last: u64,
     /// Whether each of them shows forms.
     here: HashMap<u64, bool>,
@@ -2900,11 +2900,11 @@ impl Session {
         clients.close.take_if(|_| last)
     }
 
-    /// Whether someone can answer a question now: one of the ACP clients shows forms. A session no
-    /// such client ever followed is asked about by its `interactive` option alone.
+    /// Whether the model may ask a question now: in an `interactive` session someone answers, unless
+    /// ACP clients are attached and none of them shows forms.
     pub fn can_ask_questions(&self) -> bool {
         let clients = self.clients.lock();
-        let shown = clients.last == 0 || clients.here.values().any(|forms| *forms);
+        let shown = clients.here.is_empty() || clients.here.values().any(|forms| *forms);
         drop(clients);
         shown && self.state.lock().options.interactive
     }
