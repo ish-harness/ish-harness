@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build, package and check the released `ish` archive of one target.
 
-    package_ish_release.py build --target TRIPLE                    cargo build of the released `ish`; prints the binary's path
+    package_ish_release.py build --target TRIPLE                    cargo build of the released macOS or Windows `ish`; prints the
+                                                                    binary's path
     package_ish_release.py package --binary PATH --target TRIPLE --version 0.2.1 --out DIR [--logo PATH]
     package_ish_release.py check ARCHIVE
     package_ish_release.py unpack ARCHIVE DIR                       check, then write the archive's folder into DIR
@@ -10,8 +11,8 @@ Targets: {x86_64,aarch64}-unknown-linux-musl and {x86_64,aarch64}-apple-darwin (
 {x86_64,aarch64}-pc-windows-msvc (`.zip`).
 
 `build` uses the settings of the bundled SDK libraries (build_native_library.py): on macOS the system's TLS and
-MACOSX_DEPLOYMENT_TARGET, on Windows the system's TLS and a statically linked C runtime; Linux is a static musl binary with
-rustls (install `musl-tools` first). The job supervisor is compiled for the same target and embedded in the binary. On macOS
+MACOSX_DEPLOYMENT_TARGET, on Windows the system's TLS and a statically linked C runtime. The static Linux binary (musl, rustls) is
+built by ci.yml's ish-release-tarball job. The job supervisor is compiled for the same target and embedded in the binary. On macOS
 the binary gets an ad-hoc signature; signing with the owner's certificates is sign_ish_release.py.
 
 `package` writes `ish-<version>-<target>.tar.gz` (or `.zip`) and its `.sha256` file (`<digest>  <name>`, as `sha256sum`
@@ -184,21 +185,15 @@ def build(args):
     for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
         if env.get(name):
             raise SystemExit(f"{name} is set; it would replace the flags of the released build. Unset it.")
-    command = ["cargo", "build", "-p", "ish-cli", "--release", "--locked", "--target", target]
+    command = ["cargo", "build", "-p", "ish-cli", "--release", "--locked", "--target", target,
+               "--no-default-features", "--features", "native-tls"]
     triple = target.upper().replace("-", "_")
-    if system == "linux":
-        env["ISH_PORTABLE_SUPERVISOR"] = "1"
-        env[f"CC_{target.replace('-', '_')}"] = "musl-gcc"
-    else:
-        command += ["--no-default-features", "--features", "native-tls"]
     if system == "macos":
         env["MACOSX_DEPLOYMENT_TARGET"] = native.macos_minimum()
     if system == "windows":
         env[f"CARGO_TARGET_{triple}_RUSTFLAGS"] = "-C target-feature=+crt-static"
     subprocess.run(command, cwd=ROOT, env=env, check=True, stdout=sys.stderr)
     built = pathlib.Path(env.get("CARGO_TARGET_DIR") or ROOT / "target").resolve() / target / "release" / binary_name(target)
-    if system == "linux":
-        subprocess.run(["strip", "--strip-unneeded", str(built)], check=True)
     if system == "macos":
         # Apple silicon starts only signed code; the linker signs arm64 output ad hoc and leaves x86_64 unsigned.
         subprocess.run(["codesign", "--force", "--sign", "-", str(built)], check=True)
@@ -390,7 +385,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     b = sub.add_parser("build")
-    b.add_argument("--target", required=True, choices=TARGETS)
+    b.add_argument("--target", required=True, choices=[target for target in TARGETS if system_of(target) != "linux"])
     b.set_defaults(run=build)
     p = sub.add_parser("package")
     p.add_argument("--binary", required=True)

@@ -60,10 +60,30 @@ class SignTest(Base):
         self.assertNotIn("hunter2", str(failed.exception))
 
     def test_a_certificate_that_is_not_base64_stops(self):
-        with mock.patch.object(signer, "find_signtool", return_value="signtool"):
-            done = run("sign", "--binary", self.root / "ish", "--target", "x86_64-pc-windows-msvc",
-                       WINDOWS_CERTIFICATE_PFX_BASE64="!!!", WINDOWS_CERTIFICATE_PASSWORD="x")
+        # The value is decoded before any signing tool is looked for, so this needs no signtool.
+        done = run("sign", "--binary", self.root / "ish", "--target", "x86_64-pc-windows-msvc",
+                   WINDOWS_CERTIFICATE_PFX_BASE64="!!!", WINDOWS_CERTIFICATE_PASSWORD="x")
+        self.assertNotEqual(done.returncode, 0)
         self.assertIn("is not base64", done.stderr)
+
+
+    def windows_commands(self, *options):
+        """The tools `sign` runs for a Windows binary, with the tools themselves replaced."""
+        ran = []
+        values = {"WINDOWS_CERTIFICATE_PFX_BASE64": "eA==", "WINDOWS_CERTIFICATE_PASSWORD": "x"}
+        with mock.patch.dict(os.environ, values), mock.patch.object(signer, "find_signtool", return_value="signtool"), \
+                mock.patch.object(signer, "tool", lambda step, command, env=None: ran.append(command) or ""):
+            os.environ.pop("GITHUB_OUTPUT", None)
+            signer.main(["sign", "--binary", str(self.root / "ish"), "--target", "x86_64-pc-windows-msvc", *options])
+        return ran
+
+    def test_only_the_self_test_accepts_an_untrusted_windows_certificate(self):
+        signing, verifying = self.windows_commands()
+        self.assertIn("/tr", signing)
+        self.assertEqual(verifying[:4], ["signtool", "verify", "/pa", "/tw"])
+        signing, checking = self.windows_commands("--self-test")
+        self.assertNotIn("/tr", signing)
+        self.assertEqual(checking[0], "pwsh")
 
 
 class AssembleTest(Base):

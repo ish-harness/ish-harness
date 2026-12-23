@@ -83,12 +83,12 @@ def smoke(ish: pathlib.Path, version: str, root: pathlib.Path) -> None:
     run([sys.executable, str(SCRIPTS / "check_headless_run.py"), "--stdout", str(root / "stdout.json"),
          "--log-dir", str(root / "logs"), "--trajectory", str(root / "logs/trajectory.json"), "--answer", "stub answer",
          "--tool", "bash", "--tool-output", "hi", "--exit-code", "0"], env, work)
-    # The supervisor is written under the cache folder when it is first used: without it the call falls back to plain
-    # process control, which would still print `hi`.
-    supervisors = [path for path in (home / "cache").rglob("*") if path.is_file() and "supervisor" in path.name]
-    if not supervisors:
-        raise SystemExit("the bash call left no job supervisor in the cache folder: the embedded one was not used")
-    print(f"job supervisor used: {supervisors[0].name}")
+    # Without a supervisor that starts, the call runs under plain process control: it prints `hi` all the same, and the result
+    # carries a warning that says so. The supervisor's file in the cache folder proves nothing: it is written before any start.
+    warnings = json.loads(done.stdout).get("warnings")
+    if warnings != []:
+        raise SystemExit(f"the run has warnings, so the embedded job supervisor may not have run the call: {warnings!r}")
+    print("the bash call ran under the embedded job supervisor: the result has no fallback warning")
 
 
 def main() -> int:

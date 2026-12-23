@@ -52,7 +52,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build, package and check the archive
         run: |
           set -euo pipefail
@@ -102,6 +102,74 @@ jobs:
           if sh scripts/install_ish.sh 2> "$RUNNER_TEMP/refusal.txt"; then echo "the script installed on Windows" >&2; exit 1; fi
           cat "$RUNNER_TEMP/refusal.txt"
           grep -q "ish-${ISH_VERSION}-x86_64-pc-windows-msvc.zip" "$RUNNER_TEMP/refusal.txt"
+      # The release signs with the owner's certificates (release-all.yml). The same code runs here on a copy of the binary, with a
+      # certificate made for this run and thrown away with the runner; the archive uploaded below stays unsigned.
+      - name: Signing works with a throw-away certificate, on a copy (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mkdir -p dist/selftest
+          copy="dist/selftest/$(basename "$BINARY")"
+          cp "$BINARY" "$copy"
+          cat > "$RUNNER_TEMP/certificate.cnf" <<'CNF'
+          [req]
+          distinguished_name = dn
+          x509_extensions = ext
+          prompt = no
+          [dn]
+          CN = ish signing self-test
+          [ext]
+          basicConstraints = critical,CA:false
+          keyUsage = critical,digitalSignature
+          extendedKeyUsage = critical,codeSigning
+          CNF
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$RUNNER_TEMP/certificate.cnf" \
+            -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/certificate.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$RUNNER_TEMP/key.pem" -in "$RUNNER_TEMP/certificate.pem" \
+            -out "$RUNNER_TEMP/certificate.p12" -passout pass:throw-away
+          MACOS_CERTIFICATE_P12_BASE64="$(base64 -i "$RUNNER_TEMP/certificate.p12")"
+          export MACOS_CERTIFICATE_P12_BASE64
+          sign() { python3 scripts/sign_ish_release.py sign --binary "$copy" --target "$TARGET" "$@"; }
+          refused() {
+            local words="$1"; shift
+            if "$@" > "$RUNNER_TEMP/refusal.txt" 2>&1; then echo "signing was not refused: expected '$words'" >&2; exit 1; fi
+            cat "$RUNNER_TEMP/refusal.txt"
+            grep -q "$words" "$RUNNER_TEMP/refusal.txt"
+          }
+          export MACOS_CERTIFICATE_PASSWORD=wrong
+          refused "import the certificate" sign --self-test
+          export MACOS_CERTIFICATE_PASSWORD=throw-away
+          refused "half configured" sign
+          # As in a release, with notary values that are never used: the certificate is refused before anything is sent.
+          MACOS_NOTARY_KEY_P8_BASE64=bm9uZQ== MACOS_NOTARY_KEY_ID=none MACOS_NOTARY_ISSUER_ID=none \
+            refused "is not a Developer ID Application certificate" sign
+          sign --self-test
+          codesign -dvv "$copy" 2> "$RUNNER_TEMP/signed.txt"
+          cat "$RUNNER_TEMP/signed.txt"
+          grep -q '^Authority=ish signing self-test$' "$RUNNER_TEMP/signed.txt"
+          grep -q 'flags=.*runtime' "$RUNNER_TEMP/signed.txt"
+          python3 scripts/smoke_ish_binary.py "$copy" --version "$ISH_VERSION"
+      - name: Signing works with a throw-away certificate, on a copy (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist/selftest | Out-Null
+          $copy = 'dist/selftest/ish.exe'
+          Copy-Item $env:BINARY $copy
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ish signing self-test' -CertStoreLocation Cert:\CurrentUser\My
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          $password = ConvertTo-SecureString 'throw-away' -AsPlainText -Force
+          Export-PfxCertificate -Cert $certificate -FilePath $pfx -Password $password | Out-Null
+          $env:WINDOWS_CERTIFICATE_PFX_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx))
+          $env:WINDOWS_CERTIFICATE_PASSWORD = 'wrong'
+          python scripts/sign_ish_release.py sign --binary $copy --target $env:TARGET --self-test
+          if ($LASTEXITCODE -eq 0) { throw 'a wrong password was accepted' }
+          $env:WINDOWS_CERTIFICATE_PASSWORD = 'throw-away'
+          python scripts/sign_ish_release.py sign --binary $copy --target $env:TARGET --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+          python scripts/smoke_ish_binary.py $copy --version $env:ISH_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'the signed binary does not start' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-tarball-${{ matrix.platform }}

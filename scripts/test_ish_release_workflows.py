@@ -12,6 +12,8 @@ import package_ish_release as packager  # noqa: E402
 WORKFLOWS = HERE.parent / ".github/workflows"
 BUILD = (WORKFLOWS / "ish-binaries.yml").read_text(encoding="utf-8")
 RELEASE = (WORKFLOWS / "release-all.yml").read_text(encoding="utf-8")
+CI = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+PARITY = (WORKFLOWS / "parity.yml").read_text(encoding="utf-8")
 MATRIX = re.compile(r"- \{ platform: (\S+), os: (\S+), target: (\S+) \}")
 
 
@@ -20,7 +22,40 @@ def job(text, name):
     return re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  \S|\Z)", text).group(1)
 
 
+def jobs(text):
+    return re.findall(r"(?m)^  ([\w-]+):$", text[re.search(r"(?m)^jobs:$", text).end():])
+
+
+def uploaded(text):
+    """The names of the artifacts a workflow uploads, one for each value of a matrix key the name holds."""
+    names = set()
+    for name in jobs(text):
+        body = job(text, name)
+        for step in re.split(r"(?m)^ {4,6}- (?=\w+:)", body)[1:]:
+            if not re.search(r"(?m)^\s*(?:- )?uses: actions/upload-artifact@", step):
+                continue
+            artifact = re.search(r"(?m)^ {8,}name: (\S.*)$", step).group(1)
+            key = re.search(r"\$\{\{ matrix\.([\w-]+) \}\}", artifact)
+            values = re.findall(rf"(?m)(?:^\s*(?:- )?|[{{,] *){key.group(1)}: ([\w.-]+)", body) if key else [None]
+            names.update(artifact.replace(key.group(0), value) if key else artifact for value in values)
+    return names
+
+
 class IshReleaseWorkflowsTest(unittest.TestCase):
+    def test_ci_builds_the_macos_and_windows_binaries(self):
+        self.assertRegex(CI, r"(?m)^    uses: \./\.github/workflows/ish-binaries\.yml$")
+
+    def test_ci_runs_the_release_script_tests_where_the_linux_archives_are_built(self):
+        linux = job(CI, "ish-release-tarball")
+        for name in ("test_package_ish_release.py", "test_sign_ish_release.py", "test_ish_release_workflows.py"):
+            with self.subTest(name):
+                self.assertRegex(linux, rf"python3 -m unittest [^\n]*scripts/{re.escape(name)}")
+
+    def test_every_artifact_the_release_requires_is_made_by_ci(self):
+        required = re.findall(r"(?m)^ {14}'([\w-]+)',$", re.search(r"(?s)const required = \[(.*?)\];", RELEASE).group(1))
+        self.assertGreater(len(required), 15)
+        self.assertEqual(sorted(set(required) - uploaded(CI) - uploaded(BUILD)), [])
+
     def test_every_macos_and_windows_target_is_built_and_signed_on_the_same_runners(self):
         built, signed = MATRIX.findall(job(BUILD, "build")), MATRIX.findall(job(RELEASE, "sign-binaries"))
         self.assertEqual(sorted(target for _, _, target in built),
@@ -45,9 +80,10 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
                 needs = re.search(r"(?m)^    needs: \[(.*)\]$", job(RELEASE, name)).group(1).split(", ")
                 self.assertIn("binaries", needs)
 
-    def test_the_binaries_are_built_with_the_release_toolchain(self):
-        pin = r'(?m)^  RUST_TOOLCHAIN: "([^"]+)"$'
-        self.assertEqual(re.findall(pin, BUILD), re.findall(pin, RELEASE))
+    def test_every_workflow_sets_the_same_toolchain_once(self):
+        found = [re.findall(r'(?m)^  RUST_TOOLCHAIN: "([^"]+)"$', text) for text in (CI, PARITY, BUILD, RELEASE)]
+        self.assertEqual(found, [found[0]] * 4)
+        self.assertEqual(len(found[0]), 1)
 
 
 if __name__ == "__main__":

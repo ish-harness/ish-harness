@@ -105,10 +105,12 @@ Publicly trusted code signing certificates issued since June 2023 keep their key
 exported to a `.pfx`. For such a certificate the Windows branch of `scripts/sign_ish_release.py` must call the issuer's signing
 tool instead.
 
-Without the secrets of a platform its binaries are published as CI built them (macOS: ad-hoc signed; Windows: unsigned), and
-the job summary, the release notes and the file listing of the release ("not signed" after the file's name) say so. With some but not all of a platform's secrets, or when signing or notarization
-fails, the release stops before anything is published. The signature is made before the published sha256. The job supervisor
-embedded in `ish` is not signed with these certificates.
+Without the secrets of a platform its binaries are published as CI built them (macOS: ad-hoc signed; Windows: unsigned), and the
+job summary, the release notes and the file listing of the release ("not signed" after the file's name) say so. With some but
+not all of a platform's secrets, or when signing or notarization fails, the release stops before anything is published. Each CI
+run exercises the same signing code on a copy of the binary, with a throw-away certificate and no secrets; notarization,
+timestamps and a trusted certificate are first used in a release. The signature is made before the published sha256. The job
+supervisor embedded in `ish` is not signed with these certificates.
 
 ## When a release fails part-way
 

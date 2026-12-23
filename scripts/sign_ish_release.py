@@ -15,8 +15,9 @@
 
 With none of its platform's variables set the binary is left as built (ad-hoc signed on macOS, unsigned on Windows) and
 the result says so. With some but not all of them set, or when any step of signing fails, it exits non-zero. `--self-test`
-is for a throw-away self-signed certificate in a test run: it needs no notary key, asks no timestamp server and notarizes
-nothing. It prints `signed=true|false` and `notarized=true|false`, also into $GITHUB_OUTPUT.
+is for a throw-away self-signed certificate in a test run (ish-binaries.yml): it needs no notary key, asks no timestamp server
+and notarizes nothing. On Windows no system trusts such a certificate, so there it requires an intact signature made with
+exactly that certificate; without --self-test the signature must be trusted and timestamped. It prints `signed=true|false` and `notarized=true|false`, also into $GITHUB_OUTPUT.
 
 `assemble` takes the prepared release archives (`<prepared>/ish-*`) and, from `<signed>`, one `status-<target>.json` per
 macOS and Windows target (with the new archive and its sha256 beside it when that binary was signed), and writes
@@ -52,11 +53,25 @@ VARIABLES = {
 NOTARY_VARIABLES = VARIABLES["macos"][2:]
 SIGNED_TARGETS = [target for target in packager.TARGETS if packager.system_of(target) != "linux"]
 TIMESTAMP_SERVER = "http://timestamp.digicert.com"
+# Self-test on Windows. The certificate chain is not trusted, which PowerShell reports as UnknownError; a missing signature is
+# NotSigned and a changed file HashMismatch.
+SELF_TEST_CHECK = """
+$ErrorActionPreference = 'Stop'
+$expected = [Security.Cryptography.X509Certificates.X509Certificate2]::new($env:ISH_CHECK_PFX, $env:WINDOWS_CERTIFICATE_PASSWORD)
+$signature = Get-AuthenticodeSignature -LiteralPath $env:ISH_CHECK_BINARY
+"status $($signature.Status), signer $($signature.SignerCertificate.Thumbprint), expected $($expected.Thumbprint)"
+if ("$($signature.Status)" -notin 'Valid', 'UnknownError') { exit 1 }
+if ($signature.SignerCertificate.Thumbprint -ne $expected.Thumbprint) { exit 1 }
+"""
 
 
-def tool(step: str, command: list[str]) -> str:
-    """Run one signing tool. A failure names the step and shows the tool's output, never the command: it holds passwords."""
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace")
+def tool(step: str, command: list[str], env: dict[str, str] | None = None) -> str:
+    """Run one signing tool. A failure names the step and shows the tool's output, never the command: it holds passwords.
+
+    `security` and `signtool` take a password only as an argument, which every process of the machine can read while the tool
+    runs. That is acceptable only on a single-use runner such as GitHub's: do not sign on a shared or self-hosted machine.
+    """
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env)
     if done.returncode != 0:
         raise SystemExit(f"signing failed: {step} (exit status {done.returncode})\n{done.stdout}\n{done.stderr}")
     return done.stdout
@@ -143,7 +158,12 @@ def sign_windows(binary: pathlib.Path, values: dict[str, str], scratch: pathlib.
     stamp = [] if self_test else ["/tr", TIMESTAMP_SERVER, "/td", "SHA256"]
     tool("signtool sign", [signtool, "sign", "/fd", "SHA256", *stamp, "/f", str(certificate),
                            "/p", values["WINDOWS_CERTIFICATE_PASSWORD"], str(binary)])
-    tool("signtool verify", [signtool, "verify", "/pa", *([] if self_test else ["/tw"]), str(binary)])
+    if self_test:
+        env = dict(os.environ, ISH_CHECK_PFX=str(certificate), ISH_CHECK_BINARY=str(binary))
+        script = base64.b64encode(SELF_TEST_CHECK.encode("utf-16-le")).decode()  # no quoting on the way to PowerShell
+        print(tool("check the self-test signature", ["pwsh", "-NoProfile", "-NonInteractive", "-EncodedCommand", script], env))
+    else:
+        tool("signtool verify", [signtool, "verify", "/pa", "/tw", str(binary)])
 
 
 def sign(args) -> int:

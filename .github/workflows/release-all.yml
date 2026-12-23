@@ -1165,7 +1165,8 @@ jobs:
             for f in dist/release/ish/*.sha256; do
               archive="$(basename "$f" .sha256)"
               # A signature holds its time, so signing again gives other bytes: a signed archive is checked against its own
-              # published sha256 instead of this run's.
+              # published sha256 instead of this run's. That proves only that the two published files belong together, not that
+              # the archive holds the binary this run tested.
               if python3 -c 'import json, sys; sys.exit(not any(s["signed"] and s["target"] in sys.argv[1] for s in json.load(open("dist/release/signing.json"))))' "$archive"; then
                 gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist/existing --pattern "$archive" --clobber
                 (cd dist/existing && sha256sum -c "$archive.sha256")
