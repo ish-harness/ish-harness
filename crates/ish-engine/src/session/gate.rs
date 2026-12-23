@@ -224,15 +224,6 @@ impl ToolBackend for GatedTool {
     fn description(&self) -> &str {
         self.inner.description()
     }
-    fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
-        self.inner.delegable_path(path)
-    }
-    fn workspace(&self) -> Option<std::path::PathBuf> {
-        self.inner.workspace()
-    }
-    fn written_file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
-        self.inner.written_file(arguments)
-    }
     async fn before_policy(&self, call_id: &str, arguments: &Value) -> bool {
         let Ok(session) = self.session() else {
             return false;
