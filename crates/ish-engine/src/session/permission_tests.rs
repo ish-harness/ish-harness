@@ -3,6 +3,7 @@
 use super::call::call as operation;
 use super::tests::{asking, call, response, text, FixedTool, ScriptModel};
 use super::*;
+use ish_data_plane::events::RuleKind;
 use ish_data_plane::events::{CoreEvent, RuleScope, SetTrust, TrustDecision, TrustState};
 use serde_json::json;
 use std::path::Path;
@@ -428,6 +429,18 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
     let turn = work.bash(&session, "ls", "allow_session").await;
     assert_eq!(turn.asked(), 1);
     assert_eq!(app.calls.load(Ordering::SeqCst), 1);
+    let rules = session.rules().unwrap();
+    assert_eq!(
+        (
+            rules.last().unwrap().kind,
+            rules.last().unwrap().tool.as_deref()
+        ),
+        (RuleKind::AppTool, Some("bash"))
+    );
+    // what was allowed is not asked again
+    let turn = work.bash(&session, "ls", "reject_once").await;
+    assert_eq!(turn.asked(), 0);
+    assert_eq!(app.calls.load(Ordering::SeqCst), 2);
     // and the other way round: what is said of the function is not said of ish's own
     let id = session.id().to_string();
     session.close().await;
@@ -443,6 +456,104 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
     let session = work.host.load_session(&id, None).await.unwrap().session;
     let turn = work.bash(&session, "touch made", "reject_once").await;
     assert_eq!(turn.asked(), 1);
+}
+
+/// No tool but the app's function `bash` is what a rule about it covers: not another function of the app, whatever
+/// its name. A fork has the rules of its source.
+#[tokio::test]
+async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
+    let mut work = work();
+    let names = ["bash", "app:bash", "tool:app:bash", "mcp:app:bash"];
+    let apps: Vec<_> = names
+        .iter()
+        .map(|name| FixedTool::new(name, false, "ran"))
+        .collect();
+    work.factory = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: apps
+            .iter()
+            .map(|app| app.clone() as Arc<dyn ToolBackend>)
+            .collect(),
+        options: Vec::new(),
+        helper: false,
+        given: &[],
+        rewrites: false,
+    });
+    work.host = host(&work.root, work.factory.clone());
+    let session = work.start(Some("ask"), false).await;
+    let kept = work
+        .turn(&session, "bash", json!({}), "allow_session")
+        .await;
+    assert_eq!(kept.asked(), 1);
+    for name in &names[1..] {
+        let turn = work.turn(&session, name, json!({}), "reject_once").await;
+        assert_eq!(turn.asked(), 1, "{name}");
+    }
+    let fork = work.host.fork_session(session.id()).unwrap();
+    let fork = work.host.load_session(&fork, None).await.unwrap().session;
+    let turn = work.turn(&fork, "bash", json!({}), "reject_once").await;
+    assert_eq!(turn.asked(), 0, "the rule came with the fork");
+    assert_eq!(apps[0].calls.load(Ordering::SeqCst), 2);
+}
+
+/// An allowing rule of the settings file, too, is about the tool it says.
+#[tokio::test]
+async fn an_allowing_rule_about_a_tool_of_ish_does_not_allow_the_app_function_of_its_name() {
+    let mut work = work();
+    let app = FixedTool::new("deploy", false, "ran");
+    work.factory = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: vec![app.clone()],
+        options: Vec::new(),
+        helper: false,
+        given: &[],
+        rewrites: false,
+    });
+    work.host = host(&work.root, work.factory.clone());
+    for (kind, asked) in [("tool", 1), ("app_tool", 0)] {
+        work.write(
+            "data/settings.json",
+            &json!({"rules": [{"kind": kind, "tool": "deploy", "effect": "allow"}]}),
+        );
+        let session = work.start(Some("ask"), true).await;
+        let turn = work
+            .turn(&session, "deploy", json!({}), "reject_once")
+            .await;
+        assert_eq!(turn.asked(), asked, "{kind}");
+    }
+}
+
+/// A rule that rejects holds for the tool it names and no other: ish's `bash` and an app's function of that name are
+/// two tools.
+#[tokio::test]
+async fn a_rejecting_rule_about_a_tool_says_nothing_of_the_app_function_of_its_name() {
+    let mut work = work();
+    let app = FixedTool::new("bash", false, "of the application");
+    for (kind, of_app) in [("tool", false), ("app_tool", true)] {
+        work.write(
+            "data/settings.json",
+            &json!({"rules": [{"kind": kind, "tool": "bash", "effect": "reject"}]}),
+        );
+        for app_runs in [false, true] {
+            work.factory = Arc::new(Factory {
+                model: Mutex::new(ScriptModel::new(vec![])),
+                apps: if app_runs { vec![app.clone()] } else { vec![] },
+                options: Vec::new(),
+                helper: false,
+                given: &[],
+                rewrites: false,
+            });
+            work.host = host(&work.root, work.factory.clone());
+            let session = work.start(Some("ask"), true).await;
+            let turn = work.bash(&session, "ls", "reject_once").await;
+            let refused = turn.of("tool_end")[0]["refused"].clone();
+            assert_eq!(
+                refused == "rule",
+                app_runs == of_app,
+                "{kind}, app: {app_runs}: {refused}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

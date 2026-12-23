@@ -243,7 +243,8 @@ fn may_be_kept(folder: &Folder, rule: &events::Rule) -> Result<(), String> {
     if read.effect == Effect::Ask {
         return Err("a rule kept for a project allows or rejects".into());
     }
-    if read.subject == Subject::Tool("bash".into()) {
+    // Nor does an app's function of that name get one.
+    if matches!(&read.subject, Subject::Tool(name) | Subject::AppTool(name) if name == "bash") {
         return Err("a rule kept for a project names the command".into());
     }
     let mut bound = rule.cwd.iter().chain(&rule.folder);

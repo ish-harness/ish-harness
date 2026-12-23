@@ -550,9 +550,14 @@ fn close_unpinned(
     left: &mut Vec<u32>,
 ) -> Result<bool, String> {
     if let Some(stopped) = super::http_listener::close(handle) {
+        super::uses::forget(handle);
         return Ok(stopped);
     }
-    close_registered_reporting(reg, handle, left)
+    close_registered_reporting(reg, handle, left).inspect(|closed| {
+        if *closed {
+            super::uses::forget(handle);
+        }
+    })
 }
 
 /// `handle.release`: the SDK object that owned `handle` was collected (or dropped without `close()`).
@@ -1431,6 +1436,26 @@ mod tests {
             assert_eq!(closed, false, "{handle}");
         }
         invoke("handle.close", serde_json::json!({"handle": logged}));
+    }
+
+    /// A closed HTTP server is in no relation of handles any more, as a closed handle of any other kind.
+    #[test]
+    fn a_closed_http_server_is_forgotten() {
+        use super::super::{http_listener, uses};
+        let opened = http_listener::open(
+            &serde_json::json!({"handlers": ["run"]}),
+            http_listener::Callbacks::new(Arc::new(NoHandlers), true, Box::new(|| {})),
+        )
+        .unwrap();
+        let server = [opened["handle"].as_str().unwrap().to_string()];
+        let host = (8_800_101, 8_800_102);
+        let served = "a handle the server uses".to_string();
+        uses::serves(host, vec![served.clone()]);
+        uses::record(&[served], &opened.to_string());
+        assert!(uses::needed(&server, host));
+        invoke("handle.close", serde_json::json!({"handle": server[0]}));
+        assert!(!uses::needed(&server, host));
+        uses::served(host);
     }
 
     /// A released handle a call holds stays open for it; releasing or closing it again closes

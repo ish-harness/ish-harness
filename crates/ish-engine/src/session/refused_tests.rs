@@ -115,7 +115,7 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         let folder = tempfile::tempdir().unwrap();
         let settings = match by {
             RefusedBy::Rule => json!({"rules": [
-                {"kind": "tool", "tool": "bash", "effect": "reject"}]}),
+                {"kind": "app_tool", "tool": "bash", "effect": "reject"}]}),
             RefusedBy::Hook => {
                 json!({"hooks": [{"event": "before_tool", "command": ["sh", "-c", "echo not here >&2; exit 2"]}]})
             }

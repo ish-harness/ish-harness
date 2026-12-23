@@ -185,6 +185,37 @@ func TestAnEvalRunWorksAfterItsPersistenceIsUnreachable(t *testing.T) {
 	}
 }
 
+func TestAReleasedRunClaimLetsTheRunIDBePreparedAgain(t *testing.T) {
+	load(t)
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = persistence.Close() }()
+	prepare := func() (*ish.EvalRun, error) {
+		return ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: "run-1"})
+	}
+	abandoned, err := prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = abandoned.Close() }()
+	if _, err := prepare(); err == nil {
+		t.Fatal("a claimed run was prepared a second time")
+	}
+	for _, want := range []bool{true, false} { // the second release finds nothing claimed
+		answer, err := ish.Evaluation.ReleaseRunClaimWith("run-1", types.EvalRunReleaseRequest{Persistence: persistence})
+		if err != nil || answer.Released != want || answer.RunID != "run-1" {
+			t.Fatalf("release = %+v, %v; want released %v", answer, err, want)
+		}
+	}
+	again, err := prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = again.Close()
+}
+
 func TestClosingAContextASessionUsesTakesEffectAtOnce(t *testing.T) {
 	load(t)
 	context, err := ish.NewContext(ish.ContextOptions{})

@@ -1245,7 +1245,7 @@ fn get_weather(args: Args, _: Cancellation) -> Result<String, Error> { Ok(format
 async fn fetch_page(args: Args, _: Cancellation) -> Result<String, Error> {
     Web::fetch_page_async(args["url"].as_str().unwrap_or_default()).await
 }
-fn research(args: Args, _: Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"])) }
+fn research(args: Args, _: Cancellation) -> Result<String, Error> { Ok(format!("Notes on {}", args["prompt"].as_str().unwrap_or_default())) }
 async fn edit(_: Args, _: Cancellation) -> Result<&'static str, Error> { Ok("Looks good.") }
 fn plan_step(args: Args, _: Cancellation) -> Result<Value, Error> { Ok(json!({"city": args["city"], "days": 3})) }
 

@@ -283,8 +283,10 @@ words! {
         CommandExact = "command_exact",
         /// `folder`: `write` and `edit` of files in that folder and below.
         Edit = "edit",
-        /// `tool`: any other tool by name.
+        /// `tool`: any other of ish's tools by name.
         Tool = "tool",
+        /// `tool`: a function of the application, by name.
+        AppTool = "app_tool",
         /// `server` and `tool`: one tool of one MCP server.
         McpTool = "mcp_tool",
     }

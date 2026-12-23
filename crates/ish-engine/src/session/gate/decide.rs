@@ -428,6 +428,10 @@ mod tests {
         let value = json!({"kind": "tool", "tool": name, "effect": effect});
         rule(value, source)
     }
+    fn app_tool(name: &str, effect: &str, source: RuleSource) -> Rule {
+        let value = json!({"kind": "app_tool", "tool": name, "effect": effect});
+        rule(value, source)
+    }
     fn app(tool: &str, read_only: bool) -> Call {
         Call::new(tool, &json!({}), ToolOwner::App { read_only }, false)
     }
@@ -871,7 +875,7 @@ mod tests {
         ] {
             let rules = [
                 tool("delete", "allow", source.clone()),
-                tool("send", "allow", source.clone()),
+                app_tool("send", "allow", source.clone()),
             ];
             let state = now(Mode::Ask, &rules);
             for (path, wanted) in [("src/a.rs", main_runs), ("../extra/b", extra_runs)] {
@@ -969,7 +973,7 @@ mod tests {
                 format!("exactly the command `cd ../extra && make x` in {main}"),
             ),
             (write("src/a.rs"), format!("edits of files in {main}")),
-            (app("send", false), "the tool `send`".to_string()),
+            (app("send", false), "the app's tool `send`".to_string()),
         ] {
             let decision = work.decide(&call, &state);
             assert_eq!(

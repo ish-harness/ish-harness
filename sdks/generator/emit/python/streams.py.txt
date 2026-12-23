@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, AsyncIterator, Iterator
 
 from . import _ops, types
-from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call, run_operation
+from ._kernel import Cancellation, HandleCell, Pulls, Session, decode, encode, in_thread, native_call
 from .types import AgentRunResponse, StreamEvent
 
 
@@ -15,22 +15,26 @@ class AgentStream:
     _stream: HandleCell
     _session: Session | None
     _ended: bool
+    _pulls: Pulls
 
     @classmethod
     def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
         started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
+        started._pulls = Pulls(_ops.AGENT_STREAM_ADVANCE, started._stream)
         return started
 
-    def next(self) -> StreamEvent | None:
-        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure)."""
-        response = decode(types.AgentStreamAdvanceResponse, run_operation(_ops.AGENT_STREAM_ADVANCE, {"stream": self._stream.id()}, None, None))
-        self._ended = response.event is None
-        return response.event
+    def next(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure). Cancelling a pull (`cancellation`) ends only the wait."""
+        return self._read(self._pulls.next(types.AgentStreamAdvanceResponse, cancellation))
 
-    async def next_async(self) -> StreamEvent | None:
-        """The async version of `next`."""
-        return await in_thread(self.next)
+    async def next_async(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
+        """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
+        return self._read(await self._pulls.next_async(types.AgentStreamAdvanceResponse, cancellation))
+
+    def _read(self, event: StreamEvent | None) -> StreamEvent | None:
+        self._ended = event is None
+        return event
 
     def demand(self, n: int, /) -> types.AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
@@ -112,22 +116,26 @@ class SessionEventStream:
 
     _stream: HandleCell
     _ended: bool
+    _pulls: Pulls
 
     @classmethod
     def _start(cls, stream: str) -> SessionEventStream:
         started = cls.__new__(cls)
         started._stream, started._ended = HandleCell(stream, True, "", "stream"), False
+        started._pulls = Pulls(_ops.SESSION_EVENTS_ADVANCE, started._stream)
         return started
 
-    def next(self) -> types.CoreEvent | None:
-        """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed."""
-        response = decode(types.SessionEventsAdvanceResponse, run_operation(_ops.SESSION_EVENTS_ADVANCE, {"stream": self._stream.id()}, None, None))
-        self._ended = response.event is None
-        return response.event
+    def next(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
+        """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed. Cancelling a pull (`cancellation`) ends only the wait."""
+        return self._read(self._pulls.next(types.SessionEventsAdvanceResponse, cancellation))
 
-    async def next_async(self) -> types.CoreEvent | None:
-        """The async version of `next`."""
-        return await in_thread(self.next)
+    async def next_async(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
+        """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
+        return self._read(await self._pulls.next_async(types.SessionEventsAdvanceResponse, cancellation))
+
+    def _read(self, event: types.CoreEvent | None) -> types.CoreEvent | None:
+        self._ended = event is None
+        return event
 
     def close(self) -> None:
         """Releases the stream (`handle.close`). Idempotent."""

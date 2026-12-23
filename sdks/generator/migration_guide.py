@@ -54,7 +54,7 @@ This guide maps the 0.2.0 Python API to the 0.2.1 surface. Python is shown; the 
 (TypeScript, Go, C#, Java and the Rust crate) change identically, spelled per the
 [host-ergonomics table]({HOST_ERGONOMICS}). The [0.2.0 guide](MIGRATING-0.2.md) maps 0.1.8 to 0.2.0.
 
-The summary lists every change. Section 2 shows the construction call of each language. Section 5 lists every method of each class that changes, and section 6 the operations that are removed. Async forms follow the blocking forms. Signatures below use Python spelling.
+The summary lists every change. Section 2 shows the construction call of each language. Section 5 lists every method of each class that changes, and section 6 the operations that are removed. Section 7 names every other declaration of the six SDKs that is gone or changed. Async forms follow the blocking forms. Signatures below use Python spelling.
 
 """
 

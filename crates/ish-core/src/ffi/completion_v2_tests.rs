@@ -1058,7 +1058,10 @@ fn a_stream_without_on_event_is_pulled_to_the_end_and_has_a_result() {
     assert_eq!(early["code"], "stream_not_finished", "{early}");
     let mut events = 0;
     loop {
-        let page = call("agent.stream.advance", json!({"stream": stream}));
+        let page = call(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert_eq!(page["ok"], true, "{page}");
         if page["data"]["event"].is_null() {
             break;
@@ -1131,7 +1134,12 @@ fn the_stream_result_has_the_shape_of_the_run_response() {
             )
         })
     });
-    while !call("agent.stream.advance", json!({"stream": stream}))["data"]["event"].is_null() {}
+    while !call(
+        "agent.stream.advance",
+        crate::ffi::stream::behind(stream.clone()),
+    )["data"]["event"]
+        .is_null()
+    {}
     let streamed_response = runner.join().unwrap();
     let result = call("agent.stream.result", json!({"stream": stream}));
     assert_eq!(result["ok"], true, "{result}");
@@ -1296,7 +1304,7 @@ fn the_catalog_built_from_skill_paths_is_released_at_the_end_of_every_run() {
     loop {
         let page: Value = serde_json::from_str(&ish_invoke_json(
             "agent.stream.advance",
-            &json!({"stream": stream}).to_string(),
+            &super::stream::behind(stream.as_str()).to_string(),
         ))
         .unwrap();
         if page["data"]["event"].is_null() {
@@ -1400,7 +1408,7 @@ fn closing_a_stream_tells_a_mutating_host_tool_its_run_was_cancelled() {
         std::thread::spawn(move || {
             let page: Value = serde_json::from_str(&ish_invoke_json(
                 "agent.stream.advance",
-                &json!({"stream": stream}).to_string(),
+                &super::stream::behind(stream.as_str()).to_string(),
             ))
             .unwrap();
             let _ = pulled_tx.send(page);
@@ -1491,7 +1499,7 @@ fn open_stream() -> String {
 /// Pull `stream` once on a thread of its own; the page, or a failure when the pull did not return.
 fn pull_returns(stream: &str) -> Value {
     let (sender, receiver) = std::sync::mpsc::channel();
-    let asked = json!({"stream": stream}).to_string();
+    let asked = super::stream::behind(stream).to_string();
     let puller = std::thread::spawn(move || {
         let _ = sender.send(ish_invoke_json("agent.stream.advance", &asked));
     });
@@ -2129,4 +2137,36 @@ unsafe extern "C" fn held_model_notify(
     if id != 0 {
         log.held = Some(id);
     }
+}
+
+/// An entry point that builds its own envelope refuses a number no 64-bit float can hold, as
+/// `ish_invoke_json` does.
+#[test]
+fn a_step_output_no_float_can_hold_is_decode_failed() {
+    unsafe extern "C" fn huge(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+        if id != 0 {
+            assert_eq!(
+                unsafe { ish_ffi_callback_complete(id, c"{\"n\":1e400}".as_ptr()) },
+                COMPLETION_OK
+            );
+        }
+    }
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
+    let handle = created["data"]["handle"].as_str().unwrap().to_string();
+    let request = CString::new(
+        json!({"handle": handle, "workflow_id": "wf_huge", "step_name": "fetch",
+               "step_key": "k1", "input": {}})
+        .to_string(),
+    )
+    .unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_workflow_callback_step_run_completion(
+            request.as_ptr(),
+            Some(huge),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+        )
+    });
+    assert_eq!(out["code"], "decode_failed", "{out}");
 }

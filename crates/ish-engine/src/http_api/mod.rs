@@ -12,7 +12,9 @@
 
 use crate::session::{AddressGuard, ClientOrigin, LoadOptions, Session, SessionHost, SessionState};
 use crate::sse::SseStream;
-use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError};
+use ish_data_plane::events::{
+    kind, ContentPart, CoreEvent, McpServerSpec, SessionOptions, SettingsChange, UiError,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -130,8 +132,8 @@ pub struct ClientLimits {
     /// Session options and loads may name HTTP MCP servers whose URL is, or resolves to, an
     /// address that is not public (loopback, private, link-local, ...). Refused with 403 otherwise.
     pub allow_private_mcp_servers: bool,
-    /// Session options may set `cwd`, and a session may be given additional folders. Refused with
-    /// 403 otherwise.
+    /// Session options and loads may set `cwd`, and a session may be given additional folders.
+    /// Refused with 403 otherwise.
     pub allow_cwd: bool,
     /// Clients may change which folders are trusted: the settings of a trusted folder can name
     /// programs that then run, so the option that allows it is `allow_stdio_mcp_servers`.
@@ -216,12 +218,16 @@ impl Drop for Reservation {
     }
 }
 
+/// Told of each `permission_requested` event of the turns the clients of a server start.
+pub type PermissionNotice = Arc<dyn Fn(CoreEvent) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct SessionApi {
     host: SessionHost,
     policy: ApiPolicy,
     limits: ClientLimits,
     owned: Arc<Owned>,
+    permission_notice: Option<PermissionNotice>,
     /// In place of [`ish_data_plane::net::public_addresses`] (tests: no name is resolved).
     public_addresses: Option<AddressGuard>,
 }
@@ -530,8 +536,15 @@ impl SessionApi {
             policy,
             limits,
             owned: Arc::default(),
+            permission_notice: None,
             public_addresses: None,
         }
+    }
+
+    /// The same API, telling `notice` of every tool call that waits for a permission.
+    pub fn with_permission_notice(mut self, notice: PermissionNotice) -> Self {
+        self.permission_notice = Some(notice);
+        self
     }
 
     /// The same API with `guard` deciding which addresses are public.
@@ -898,6 +911,19 @@ impl SessionApi {
             (None, None) => return Err(bad("send 'text' or 'parts'")),
         };
         let turn = session.prompt(parts).await?;
+        if let Some(notice) = self.permission_notice.clone() {
+            // A cursor of its own, for as long as the turn: the client may leave its stream.
+            let mut events = session.events(Some(turn.before_start()));
+            tokio::spawn(async move {
+                while let Some(event) = events.next().await {
+                    match event.kind.as_str() {
+                        kind::PERMISSION_REQUESTED => notice(event),
+                        kind::TURN_END => return,
+                        _ => {}
+                    }
+                }
+            });
+        }
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 
@@ -905,6 +931,11 @@ impl SessionApi {
         let mut body = object_body(request, None, true)?;
         let servers = mcp_servers_member(&body)?;
         body.remove("mcp_servers");
+        let cwd = match body.remove("cwd") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(cwd)) => Some(cwd),
+            Some(_) => return Err(bad("'cwd' must be a string")),
+        };
         if let Some(unknown) = body.keys().find(|key| !SETTINGS.contains(&key.as_str())) {
             return Err(bad(format!("unknown member '{unknown}'")));
         }
@@ -913,7 +944,7 @@ impl SessionApi {
         let asked = ClientAsk {
             servers: servers.as_deref().unwrap_or_default(),
             servers_field: "mcp_servers",
-            cwd: None,
+            cwd: cwd.as_deref(),
             cwd_field: "cwd",
             folders: settings.additional_folders.as_deref(),
             under: "",
@@ -949,7 +980,7 @@ impl SessionApi {
             }
         };
         let options = LoadOptions {
-            cwd: None,
+            cwd,
             mcp_servers: servers,
             settings,
         };

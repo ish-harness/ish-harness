@@ -31,14 +31,13 @@ pub(super) struct AgentHost {
 
 impl Drop for AgentHost {
     fn drop(&mut self) {
-        // The last share may go with a task of the runtime: its worker does not wait for the host.
-        super::off_runtime_worker(|| {
-            completion::send_notice(
-                self.notify,
-                self.user_data,
-                completion::AGENT_HOST_CLOSED_NOTICE,
-            )
-        });
+        // From the notifier thread: the last share may go with a call the host's only thread waits in
+        // (Node), or with a task of the runtime, and neither waits for the host.
+        super::notifier::send(
+            self.notify,
+            self.user_data,
+            completion::AGENT_HOST_CLOSED_NOTICE,
+        );
     }
 }
 

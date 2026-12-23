@@ -459,6 +459,12 @@ impl Mapper {
             meta["session_id"] = json!(event.session_id);
         }
         ish.insert("event".into(), meta);
+        if event.kind == kind::TOOL_END {
+            // ACP has only `completed` and `failed`: how the call really ended
+            if let Some(status) = event.payload.get("status") {
+                ish.insert("outcome".into(), status.clone());
+            }
+        }
         if !self.pending_ext.is_empty() {
             ish.insert("ext".into(), Value::Array(self.take_pending()));
         }
@@ -599,7 +605,6 @@ fn standard_extra(event: &CoreEvent) -> Value {
         kind::TOKEN | kind::THOUGHT => pick(&["attempt"]),
         kind::TOOL_START => pick(&["allowed_by", "confinement"]),
         kind::TOOL_END => pick(&[
-            "status",
             "name",
             "kind",
             "raw_output_path",
@@ -987,37 +992,47 @@ fn diff_item(diff: &Value, cwd: Option<&std::path::Path>) -> Option<Value> {
 }
 
 /// The `session/prompt` response for a turn that ended with `turn_end` (`None` when the stop
-/// reason maps to a JSON-RPC error: see [`StopReason::acp`]).
+/// reason maps to a JSON-RPC error: see [`StopReason::acp`]). `ext` holds the turn's extension events
+/// that no update carried: `_meta.ish.ext` of the response, or `ext` in the error's details.
 pub fn prompt_response(turn_end: &CoreEvent, ext: Vec<Value>) -> Result<Value, UiError> {
     let reason_text = turn_end.payload_str("stop_reason").unwrap_or("end_turn");
     let reason = StopReason::parse(reason_text).unwrap_or(StopReason::EndTurn);
-    let stop = reason.acp().map_err(|code| {
-        let message = turn_end
-            .payload
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or(match code {
-                UiErrorCode::ContextOverflow => "the context window overflowed",
-                UiErrorCode::Interrupted => "the turn was interrupted",
-                _ => "the model call failed",
-            })
-            .to_string();
-        // The turn's own error says what failed; the stop reason only that it did.
-        let error = &turn_end.payload["error"];
-        let code = error["code"]
-            .as_str()
-            .and_then(UiErrorCode::parse)
-            .unwrap_or(code);
-        let mut details = error["details"].as_object().cloned().unwrap_or_default();
-        details.insert("stop_reason".into(), json!(reason.as_str()));
-        details.insert("event".into(), turn_end.to_json());
-        UiError::new(code, message).with_details(Value::Object(details))
-    })?;
-    let mut ish = json!({"stop_reason": reason.as_str(), "event": turn_end.to_json()});
+    let code = match reason.acp() {
+        Ok(stop) => {
+            let mut ish = json!({"stop_reason": reason.as_str(), "event": turn_end.to_json()});
+            if !ext.is_empty() {
+                ish["ext"] = Value::Array(ext);
+            }
+            return Ok(json!({"stopReason": stop, "_meta": {"ish": ish}}));
+        }
+        Err(code) => code,
+    };
+    let message = turn_end
+        .payload
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or(match code {
+            UiErrorCode::ContextOverflow => "the context window overflowed",
+            UiErrorCode::Interrupted => "the turn was interrupted",
+            _ => "the model call failed",
+        })
+        .to_string();
+    // The turn's own error says what failed; the stop reason only that it did.
+    let error = &turn_end.payload["error"];
+    let own = error["code"].as_str().and_then(UiErrorCode::parse);
+    // Another code's details are not this code's: a code no client knows stays in `event`.
+    let mut details = match own {
+        Some(_) => error["details"].as_object().cloned().unwrap_or_default(),
+        None if code == UiErrorCode::Interrupted => Map::new(),
+        None => Map::from_iter([("message".to_string(), json!(message))]),
+    };
+    let code = own.unwrap_or(code);
+    details.insert("stop_reason".into(), json!(reason.as_str()));
+    details.insert("event".into(), turn_end.to_json());
     if !ext.is_empty() {
-        ish["ext"] = Value::Array(ext);
+        details.insert("ext".into(), Value::Array(ext));
     }
-    Ok(json!({"stopReason": stop, "_meta": {"ish": ish}}))
+    Err(UiError::new(code, message).with_details(Value::Object(details)))
 }
 
 // ----- reverse mapping (checks, clients) -----
@@ -1032,11 +1047,11 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
         .get("update")
         .or_else(|| params.get("toolCall"))
         .unwrap_or(params);
-    let meta = update
+    let ish = update
         .get("_meta")
         .or_else(|| params.get("_meta"))?
-        .get("ish")?
-        .get("event")?;
+        .get("ish")?;
+    let meta = ish.get("event")?;
     let extra = meta.get("extra").cloned().unwrap_or(Value::Null);
     let extra_get = |key: &str| extra.get(key).cloned();
     let kind = meta.get("kind")?.as_str()?.to_string();
@@ -1099,6 +1114,10 @@ pub fn update_to_core(params: &Value) -> Option<CoreEvent> {
             }
             if let Some(kind) = update.get("kind") {
                 payload.insert("kind".into(), kind.clone());
+            }
+            let status = || update.get("status").filter(|_| kind == kind::TOOL_END);
+            if let Some(status) = ish.get("outcome").or_else(status) {
+                payload.insert("status".into(), status.clone());
             }
             if let (false, Some(locations)) =
                 (payload.contains_key("locations"), update.get("locations"))
@@ -1905,6 +1924,31 @@ mod tests {
     }
 
     #[test]
+    fn how_a_call_ended_is_the_updates_outcome() {
+        for (status, shown) in [
+            ("completed", "completed"),
+            ("failed", "failed"),
+            ("cancelled", "failed"),
+            ("interrupted", "failed"),
+        ] {
+            let end = event(
+                kind::TOOL_END,
+                1,
+                json!({"id": "c", "name": "bash", "status": status, "kind": "execute",
+                       "locations": [], "result": "x"}),
+            );
+            let Outbound::Update(params) = &Mapper::live().map(&end)[0] else {
+                panic!()
+            };
+            let update = &params["update"];
+            assert_eq!(update["status"], shown);
+            assert_eq!(update["_meta"]["ish"]["outcome"], status);
+            assert!(update["_meta"]["ish"]["event"]["extra"]["status"].is_null());
+            assert_eq!(update_to_core(params), Some(end));
+        }
+    }
+
+    #[test]
     fn permission_request_is_an_agent_request_and_replay_is_a_tool_update() {
         let options = json!(PermissionOption::once_options());
         let requested = event(
@@ -1947,6 +1991,18 @@ mod tests {
         assert_eq!(ok["_meta"]["ish"]["stop_reason"], "max_turns");
         let err = prompt_response(&end("interrupted"), vec![]).unwrap_err();
         assert_eq!(err.code, UiErrorCode::Interrupted);
+        // The turn's extension events ride along, in an answer and in an error alike.
+        let ext = vec![event(kind::TURN_START, 1, json!({})).to_json()];
+        assert!(ok["_meta"]["ish"].get("ext").is_none());
+        let ok = prompt_response(&end("max_turns"), ext.clone()).unwrap();
+        assert_eq!(ok["_meta"]["ish"]["ext"], json!(ext));
+        for reason in ["error", "interrupted", "context_overflow"] {
+            let without = prompt_response(&end(reason), vec![]).unwrap_err();
+            assert!(without.details.get("ext").is_none(), "{reason}");
+            let with = prompt_response(&end(reason), ext.clone()).unwrap_err();
+            assert_eq!(with.details["ext"], json!(ext), "{reason}");
+            assert_eq!(with.details["event"]["kind"], "turn_end", "{reason}");
+        }
     }
 
     /// Every core event kind has a defined ACP form (standard message, `_meta.ish` extension or
@@ -2001,8 +2057,9 @@ mod tests {
             ),
             (
                 kind::COMPACTION,
-                json!({"compaction_id": "k", "status": "completed", "summary": "s", "archive_id": "a",
-                       "messages_before": 9, "messages_after": 3, "context_used_before": 90, "context_used": 20}),
+                json!({"compaction_id": "k", "status": "completed", "kind": "summary", "summary": "s",
+                       "archive_id": "a", "messages_before": 9, "messages_after": 3, "removed_messages": 7,
+                       "kept_messages": 1, "summary_calls": 1, "context_used_before": 90, "context_used": 20}),
             ),
             (kind::STREAM_RETRY, json!({"attempt": 2})),
             (

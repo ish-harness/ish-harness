@@ -29,6 +29,16 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
         .instructions("Help.")]);
     let _ = agent.run("hello");
 
+    // a session, its load and a validation layer the agent's own members alone: no prompt and no run option
+    let alone = Agent::new()
+        .model_config(json!({"provider": "openai_chat", "name": "fixture", "base_url": "http://127.0.0.1:9/v1", "api_key": "fixture"}))
+        .instructions("alone");
+    alone.validate().unwrap();
+    let session = alone.start_session().unwrap();
+    let id = session.id().unwrap();
+    session.close().unwrap();
+    alone.load_session(&id).unwrap().close().unwrap();
+
     let seen = std::fs::read_to_string(&trace).expect("the core wrote its trace");
     let line = |operation: &str| {
         seen.lines()
@@ -52,5 +62,15 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
         "the definition did not reach Rust as `subagents`:\n{seen}"
     );
     assert!(!sent.contains("subagent_definitions"), "{sent}");
+    let layers: Vec<usize> = seen
+        .lines()
+        .filter_map(|line| line.strip_prefix("agent.request.layer\t"))
+        .filter(|sent| sent.contains("\"instructions\":\"alone\""))
+        .map(|sent| {
+            let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+            sent["layers"].as_array().unwrap().len()
+        })
+        .collect();
+    assert_eq!(layers, [1, 1, 1], "{seen}");
     let _ = std::fs::remove_file(&trace);
 }

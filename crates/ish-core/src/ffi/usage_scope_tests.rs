@@ -486,7 +486,12 @@ fn session_turn_with_a_fleet_job(budget: Option<u64>) -> (Value, Value) {
         json!({"handle": session, "text": "start the work"}),
     );
     let stream = turn["stream"].as_str().unwrap().to_string();
-    while !op("agent.stream.advance", json!({"stream": stream}))["event"].is_null() {}
+    while !op(
+        "agent.stream.advance",
+        crate::ffi::stream::behind(stream.clone()),
+    )["event"]
+        .is_null()
+    {}
     let result: Value = serde_json::from_str(&super::ish_invoke_json(
         "agent.stream.result",
         &json!({"stream": stream}).to_string(),
@@ -555,7 +560,12 @@ fn a_session_turn_started_with_a_forwarded_delegation_counts_in_the_delegating_r
                 json!({"handle": session, "text": "review"}),
             );
             let stream = turn["stream"].as_str().unwrap().to_string();
-            while !op("agent.stream.advance", json!({"stream": stream}))["event"].is_null() {}
+            while !op(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            )["event"]
+                .is_null()
+            {}
             let result = op("agent.stream.result", json!({"stream": stream}));
             op("handle.close", json!({"handle": session}));
             op("handle.close", json!({"handle": persistence}));
@@ -741,7 +751,18 @@ fn a_history_may_have_null_content_only_on_an_assistant_message_that_calls_tools
         .iter()
         .any(|message| message["tool_calls"] == calls && message["content"] == json!([])));
 
+    // Content that is left out is null content: an SDK may drop a null member.
+    let without_content = |role: &str, calls: Value| {
+        let mut messages = history(role, calls);
+        messages[1].as_object_mut().unwrap().remove("content");
+        messages
+    };
+    let result = run(without_content("assistant", calls.clone())).unwrap();
+    assert_eq!(result["content"], "done");
+
     for broken in [
+        without_content("user", Value::Null),
+        without_content("assistant", Value::Null),
         history("user", Value::Null),
         history("assistant", Value::Null),
         history("assistant", json!([])),
@@ -796,7 +817,10 @@ fn a_streamed_runs_history_follows_the_same_null_content_rule() {
         });
         let reader = stream.clone();
         std::thread::spawn(move || loop {
-            let page = invoke("agent.stream.advance", json!({"stream": reader}));
+            let page = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(reader.clone()),
+            );
             if page["ok"] != true || page["data"]["event"].is_null() {
                 break;
             }

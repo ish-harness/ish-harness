@@ -50,6 +50,12 @@ Every setting has a flag and an `ISH_*` variable of the same meaning; the flag w
 | `--max-turns` | | none | The last allowed turn tells the model to summarise. |
 | `--planner`, `--subagents`, `--skills`, `--context-tools` | | off | Extra tools; the default request carries only `bash`, `read`, `edit` and `write`. |
 
+With `--provider-api chat-completions`, images that tools return are sent in a user message after the tool results,
+because a tool message of that API carries text only. The request then ends with a user message. Some chat templates of
+self-hosted models drop the reasoning of the turns before the last user message, so the model may not see its earlier
+reasoning after it read an image, although ish sends it. The other wire APIs carry the images in the tool result or beside it in
+the same message.
+
 `ish code settings --format json` takes the same flags and variables and prints what the run would do: preset, prompt
 and its hash, tools, every default with its value, the wire API, network use and trajectory format, each entry with a
 `file:line` reference into this repository. The references are read from the source files the binary embeds when it

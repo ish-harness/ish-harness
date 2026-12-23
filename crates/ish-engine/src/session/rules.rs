@@ -70,8 +70,10 @@ pub enum Subject {
         folder: Option<PathBuf>,
         path: String,
     },
-    /// A tool by its name, of ish or of the app.
+    /// One of ish's tools by its name.
     Tool(String),
+    /// A function of the application by its name: it may have the name of one of ish's tools, and is another tool.
+    AppTool(String),
     /// A tool of an MCP server, or all of them. `identity`: the very server ([`McpCall::identity`]).
     Server {
         server: String,
@@ -127,18 +129,18 @@ impl Rule {
             "a rule is an object, such as {\"kind\": \"tool\", \"tool\": \"fetch_page\", \"effect\": \"ask\"}",
         )?;
         let kind = text(map, "kind")?.ok_or("a rule has a `kind`")?;
-        let mut known = match kind.as_str() {
-            "command_prefix" => vec!["words", "folder", "unconfined"],
-            "command_exact" => vec!["command", "folder", "unconfined"],
-            "edit" => vec!["path", "folder"],
-            "tool" => vec!["tool"],
-            "server" => vec!["server", "tool", "identity"],
-            _ => {
-                return Err(
-                    "`kind` must be command_prefix, command_exact, edit, tool or server".into(),
-                )
-            }
-        };
+        let mut known =
+            match kind.as_str() {
+                "command_prefix" => vec!["words", "folder", "unconfined"],
+                "command_exact" => vec!["command", "folder", "unconfined"],
+                "edit" => vec!["path", "folder"],
+                "tool" | "app_tool" => vec!["tool"],
+                "server" => vec!["server", "tool", "identity"],
+                _ => return Err(
+                    "`kind` must be command_prefix, command_exact, edit, tool, app_tool or server"
+                        .into(),
+                ),
+            };
         // A project's rules hold in its folder, and only an answer knows the very server or ends the confinement.
         match source {
             RuleSource::Project(_) => {
@@ -211,6 +213,7 @@ impl Rule {
                 }
                 Subject::Tool(tool)
             }
+            "app_tool" => Subject::AppTool(text(map, "tool")?.ok_or("the rule lacks `tool`")?),
             "server" => Subject::Server {
                 server: text(map, "server")?.ok_or("the rule lacks `server`")?,
                 tool: text(map, "tool")?,
@@ -261,6 +264,7 @@ impl Rule {
             },
             Subject::Edit { path, .. } => json!({"kind": "edit", "path": path}),
             Subject::Tool(tool) => json!({"kind": "tool", "tool": tool}),
+            Subject::AppTool(tool) => json!({"kind": "app_tool", "tool": tool}),
             Subject::Server {
                 server,
                 tool,
@@ -358,6 +362,7 @@ impl Subject {
                 }
             }
             Subject::Tool(name) => format!("the tool `{}`", shown(name)),
+            Subject::AppTool(name) => format!("the app's tool `{}`", shown(name)),
             Subject::Server {
                 server,
                 tool: Some(tool),
@@ -443,6 +448,22 @@ pub struct Call {
 }
 
 impl Call {
+    /// The call's tool as a rule names it.
+    fn by_name(&self) -> Subject {
+        match self.owner {
+            ToolOwner::App { .. } => Subject::AppTool(self.tool.clone()),
+            _ => Subject::Tool(self.tool.clone()),
+        }
+    }
+
+    fn named_by(&self, subject: &Subject) -> bool {
+        match (subject, &self.owner) {
+            (Subject::Tool(name), ToolOwner::Ish)
+            | (Subject::AppTool(name), ToolOwner::App { .. }) => *name == self.tool,
+            _ => false,
+        }
+    }
+
     /// `arguments` are the call's under the names the tool declares
     /// (`ish_data_plane::tool_arguments::own_tool_arguments`), so that the rules judge what the tool runs. `secret`:
     /// the session's masker found a secret in them.
@@ -635,7 +656,10 @@ pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
                 && identity.as_ref().is_none_or(|known| *known == mcp.identity),
         ),
         (Subject::Server { .. }, _) | (_, ToolOwner::Mcp(_)) => Match::No,
-        (Subject::Tool(name), _) => when(call.tool.eq_ignore_ascii_case(name)),
+        (Subject::Tool(name), ToolOwner::Ish) | (Subject::AppTool(name), ToolOwner::App { .. }) => {
+            when(call.tool.eq_ignore_ascii_case(name))
+        }
+        (Subject::Tool(_) | Subject::AppTool(_), _) => Match::No,
         (Subject::Command(wanted), _) => match &call.target {
             Target::Command { command, .. } => {
                 command_rule::restricts(wanted, command, place.shell)
@@ -758,10 +782,7 @@ pub(crate) fn allowed_by(
     match &call.target {
         Target::Unclear => None,
         Target::Other | Target::Path(_) | Target::Remove(_) => allowing
-            .find(|rule| {
-                matches!(&rule.subject, Subject::Tool(name) if *name == call.tool)
-                    && tool_rule_holds(&rule.source, call, place)
-            })
+            .find(|rule| call.named_by(&rule.subject) && tool_rule_holds(&rule.source, call, place))
             .map(|rule| vec![rule.id()]),
         Target::Command { command, cwd } => {
             let runs = command_place(command, cwd.as_deref(), place)?;
@@ -829,12 +850,12 @@ pub(crate) fn offer(rules: &[Rule], call: &Call, place: &Place<'_>) -> Option<Of
     match &call.target {
         Target::Unclear => None,
         Target::Other => Some(Offer {
-            subjects: vec![Subject::Tool(call.tool.clone())],
+            subjects: vec![call.by_name()],
             folder: working,
             at: None,
         }),
         Target::Path(path) | Target::Remove(path) => Some(Offer {
-            subjects: vec![Subject::Tool(call.tool.clone())],
+            subjects: vec![call.by_name()],
             folder: place
                 .folders
                 .locate(path)

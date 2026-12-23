@@ -133,6 +133,8 @@ MEASURED: dict[str, frozenset] = {
     # the spans otel.lifecycle_span built from its clock reading
     "otel.export_payload": frozenset({"/spans[]/startTimeUnixNano", "/spans[]/endTimeUnixNano"}),
     "server.stream_record": frozenset({"/data/data/duration_ms", "/data/data/model_usages[]/latency_ms"}),
+    # the result of a run, whose times are this run's own
+    "trace.trajectory": frozenset({"/run/duration_ms", "/run/model_usages[]/latency_ms"}),
     "workflow.callback_step.finish": frozenset({"/duration_ms"}),
 }
 
@@ -152,6 +154,10 @@ def _fields_of(shape_: dict, types: dict) -> dict:
         return {key: field for variant in shape_["variants"] for key, field in _fields_of(types[variant], types).items()}
     return {field["key"]: field for field in shape_.get("fields", [])}
 
+
+# Members for which Rust reads null and "left out" as one thing (its `ReceivedMessage`), so the SDK whose encoding drops a null
+# (Python) sends the request the others send. Each entry needs a Rust test of that.
+NULL_IS_LEFT_OUT = frozenset({("ChatMessage", "content")})  # a_message_without_content_is_refused_like_one_with_null
 
 INVALID = "<invalid request>"  # a request Rust refuses: the refusal and the request stay in the comparison
 
@@ -193,6 +199,8 @@ def typed_equivalent(value, ref: dict, types: dict):
         field = fields.get(key)
         if field is None:
             out[key] = item
+        elif item is None and (ref["name"], key) in NULL_IS_LEFT_OUT:
+            continue
         elif field.get("plain") and _is_zero(item):
             continue
         else:

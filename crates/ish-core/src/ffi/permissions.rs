@@ -117,6 +117,23 @@ fn find_forged_secret_path(
     }
 }
 
+/// The access modes of a permission or data-policy rule.
+const ACCESS_MODES: [&str; 2] = ["allow", "deny"];
+
+/// The access mode in `field`; unset or blank is `allow`. A misspelled mode is refused: it would
+/// deny in a plain rule and allow in one whose path starts with `!`.
+fn rule_mode(args: &Value, field: &str) -> Result<String, String> {
+    let blank = args
+        .get(field)
+        .and_then(Value::as_str)
+        .is_some_and(|mode| mode.trim().is_empty());
+    if blank {
+        return Ok("allow".to_string());
+    }
+    let mode = super::overrides::choice(args, field, &ACCESS_MODES)?;
+    Ok(mode.unwrap_or("allow").to_string())
+}
+
 /// `security.masker.unmask_nested`; `ignore_policy` drops `policy_handle` (a host sanitizes instead).
 /// A refusal of the secret-unmasking policy (`SecurityPolicyError: ...`) carries the stable code
 /// `security_policy_violation`; other errors keep their text.
@@ -393,11 +410,7 @@ pub(super) fn dispatch(
 
     Some((|| match op {
         "permissions.create" => {
-            let default_mode = args
-                .get("default_mode")
-                .and_then(|v| v.as_str())
-                .filter(|mode| !mode.trim().is_empty())
-                .unwrap_or("allow");
+            let default_mode = &rule_mode(args, "default_mode")?;
             let mut rules = Vec::new();
             if let Some(arr) = args.get("rules").and_then(|v| v.as_array()) {
                 for r in arr {
@@ -420,12 +433,7 @@ pub(super) fn dispatch(
                         })
                         .filter(|operations| !operations.is_empty())
                         .unwrap_or_else(|| vec!["*".to_string()]);
-                    let mode = r
-                        .get("mode")
-                        .and_then(|v| v.as_str())
-                        .filter(|mode| !mode.trim().is_empty())
-                        .unwrap_or("allow")
-                        .to_string();
+                    let mode = rule_mode(r, "mode")?;
                     rules.push(PermissionRule {
                         paths,
                         operations,
@@ -511,38 +519,34 @@ pub(super) fn dispatch(
             Ok(described)
         }
         "data_policy.create" => {
-            let default_mode = args
-                .get("default_mode")
-                .and_then(Value::as_str)
-                .filter(|mode| !mode.trim().is_empty())
-                .unwrap_or("allow");
+            let default_mode = &rule_mode(args, "default_mode")?;
             let rules = args
                 .get("rules")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .map(|rule| RegisterAccessRule {
-                    agent_pattern: rule
-                        .get("agent_pattern")
-                        .and_then(Value::as_str)
-                        .unwrap_or("*")
-                        .to_string(),
-                    source_tool_pattern: rule
-                        .get("source_tool_pattern")
-                        .and_then(Value::as_str)
-                        .unwrap_or("*")
-                        .to_string(),
-                    target_tool_pattern: rule
-                        .get("target_tool_pattern")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    mode: rule
-                        .get("mode")
-                        .and_then(Value::as_str)
-                        .unwrap_or("allow")
-                        .to_string(),
+                .map(|rule| {
+                    Ok(RegisterAccessRule {
+                        agent_pattern: rule
+                            .get("agent_pattern")
+                            .and_then(Value::as_str)
+                            .unwrap_or("*")
+                            .to_string(),
+                        source_tool_pattern: rule
+                            .get("source_tool_pattern")
+                            .and_then(Value::as_str)
+                            .unwrap_or("*")
+                            .to_string(),
+                        target_tool_pattern: rule
+                            .get("target_tool_pattern")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        mode: super::overrides::choice(rule, "mode", &ACCESS_MODES)?
+                            .unwrap_or("allow")
+                            .to_string(),
+                    })
                 })
-                .collect::<Vec<_>>();
+                .collect::<Result<Vec<_>, String>>()?;
             let mask_secrets = args
                 .get("mask_secrets")
                 .and_then(Value::as_bool)

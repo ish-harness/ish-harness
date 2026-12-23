@@ -58,6 +58,10 @@ impl Rule {
                 });
             }
             Subject::Tool(name) => rule.tool = Some(name.clone()),
+            Subject::AppTool(name) => {
+                rule.kind = RuleKind::AppTool;
+                rule.tool = Some(name.clone());
+            }
             Subject::Server {
                 server,
                 tool,
@@ -98,6 +102,9 @@ impl Rule {
                 path: ".".into(),
             },
             RuleKind::Tool => Subject::Tool(stored.tool.clone().ok_or_else(|| lacks("tool"))?),
+            RuleKind::AppTool => {
+                Subject::AppTool(stored.tool.clone().ok_or_else(|| lacks("tool"))?)
+            }
             RuleKind::McpTool => {
                 let server = stored.server.clone().ok_or_else(|| lacks("server"))?;
                 let (name, _) = server
@@ -140,6 +147,7 @@ mod tests {
             json!({"kind": "command_exact", "command": "make a", "folder": "/w", "effect": "reject"}),
             json!({"kind": "edit", "path": ".", "folder": "/w/src", "effect": "allow"}),
             json!({"kind": "tool", "tool": "fetch_page", "effect": "reject"}),
+            json!({"kind": "app_tool", "tool": "bash", "effect": "allow"}),
             json!({"kind": "server", "server": "do#cs", "tool": "search", "identity": format!("do#cs#{hash}"), "effect": "allow"}),
         ] {
             let rule = Rule::from_json(&value, RuleSource::Session).unwrap();

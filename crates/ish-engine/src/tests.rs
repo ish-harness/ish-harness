@@ -2540,6 +2540,77 @@ mod structured_output_tests {
         assert_eq!(result.model_usages[0].estimated_cost_usd, Some(expected));
     }
 
+    /// Cancels the run and answers in the same poll, as a model on another thread can.
+    struct CancellingModel {
+        cancellation: tokio_util::sync::CancellationToken,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::models::ModelBackend for CancellingModel {
+        async fn generate(
+            &self,
+            _history: &[crate::types::ChatMessage],
+        ) -> Result<crate::types::ModelResponse, String> {
+            self.cancellation.cancel();
+            if self.fails {
+                Err("the connection was cut".into())
+            } else {
+                Ok(response("done", 3, 2))
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_cancelled_while_its_model_answers_ends_cancelled_with_the_usage_of_the_answer() {
+        for fails in [false, true] {
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let core = CoreRunner::with_config(
+                Arc::new(CancellingModel {
+                    cancellation: cancellation.clone(),
+                    fails,
+                }),
+                vec![],
+                3,
+                ArtifactBarrierConfig::default(),
+                RunnerConfig::default(),
+            );
+            let mut events = Vec::new();
+            let mut record = |event: crate::types::StreamEvent| events.push(event);
+            let result = core
+                .run_with_history_events_typed(
+                    "cancelled-while-answering".into(),
+                    None,
+                    "hello".into(),
+                    None,
+                    None,
+                    Some(&mut record),
+                    Some(cancellation),
+                    None,
+                    None,
+                )
+                .await
+                .expect("a cancelled run has a result");
+            assert_eq!(
+                result.stop_reason,
+                crate::types::StopReason::Cancelled,
+                "fails: {fails}"
+            );
+            assert_eq!(result.content, "", "the answer came after the cancel");
+            let (prompt, completion) = if fails { (0, 0) } else { (3, 2) };
+            assert_eq!(
+                (result.prompt_tokens, result.completion_tokens),
+                (prompt, completion)
+            );
+            let reported: i64 = events
+                .iter()
+                .filter(|event| event.event_type == "usage")
+                .filter_map(|event| event.data["prompt_tokens"].as_i64())
+                .sum();
+            assert_eq!(reported, prompt as i64, "{events:?}");
+        }
+    }
+
     struct RetriedModel {
         attempt_cost: Option<f64>,
     }

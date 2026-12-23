@@ -375,12 +375,14 @@ impl SubagentDispatchTool {
         let mut child_sequence = 0u64;
         let parent_call = scope.as_ref().map(|scope| scope.call_id.clone());
         let mut child_attempts = crate::turn_loop::ChunkAttempts::default();
+        let mut edits = crate::session::ChildEdits::default();
         let mut on_child_event = |mut event: crate::types::StreamEvent| {
             event.sequence = Some(child_sequence);
             child_sequence += 1;
             // The session's copy numbers the child's chunks with their attempt, as its own.
-            let numbered = child_attempts.number(event.clone());
+            let mut numbered = child_attempts.number(event.clone());
             if let Some(parent_call) = parent_call.as_deref() {
+                edits.note(&mut numbered);
                 crate::session::forward_child_event(parent_call, numbered);
             }
             child_events.push(event);
@@ -517,6 +519,25 @@ pub(crate) struct SubagentRecord {
     pub(crate) events: Vec<crate::types::StreamEvent>,
 }
 
+/// Adds the readers of the stored full outputs of `tools`, where the definition's tool list leaves them
+/// out: a cut result names a file, and the subagent must be able to open it. With ish's own `bash` it can
+/// open the files of the other own tools without one.
+fn mount_output_readers(tools: &mut Vec<Arc<dyn ToolBackend>>) {
+    let has_shell = tools
+        .iter()
+        .any(|tool| tool.own_tool() && tool.name() == "bash");
+    let readers: Vec<_> = tools
+        .iter()
+        .filter(|tool| !(has_shell && tool.own_tool()))
+        .filter_map(|tool| tool.output_reader())
+        .collect();
+    for reader in readers {
+        if tools.iter().all(|tool| tool.name() != reader.name()) {
+            tools.push(reader);
+        }
+    }
+}
+
 /// Build a nested Rust-owned subagent dispatcher from the portable JSON
 /// contract accepted by every SDK. Tool implementations are shared by Arc,
 /// while each child receives its own runner configuration and tool allowlist.
@@ -641,6 +662,9 @@ pub fn build_dispatch_tool(
             })
             .cloned()
             .collect::<Vec<_>>();
+        if selected.is_some() {
+            mount_output_readers(&mut child_tools);
+        }
 
         let mut config = parent_config.clone();
         config.agent_name = name.to_string();
@@ -651,6 +675,8 @@ pub fn build_dispatch_tool(
         config.safe_points = None;
         // The child has a context of its own.
         config.meter = None;
+        // The parent's run reports the warnings of its settings once.
+        config.startup_warnings.clear();
         // The child inherits the shared ContextStore, but its publication
         // exclusions must describe its own dispatcher, not its parent's.
         config.context_publish_excluded_tools = definition
@@ -1968,6 +1994,142 @@ mod tests {
             !result.contains("private notes unrelated to this invoice"),
             "unrelated source payload must not be disclosed to the child"
         );
+    }
+
+    /// A child that lists a tool whose results can be cut can open the file the cut names, and only that.
+    #[tokio::test]
+    async fn a_child_with_grep_and_no_read_can_open_the_stored_output() {
+        use ish_caps::coding_tools::ToolSelection;
+        let dir = tempfile::tempdir().unwrap();
+        let line = format!("needle {}\n", "x".repeat(200));
+        std::fs::write(dir.path().join("big.txt"), line.repeat(200)).unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap());
+        let available = sandbox
+            .coding_tools(&ToolSelection {
+                grep: true,
+                ..ToolSelection::default()
+            })
+            .tools;
+        let mounted = |names: &[&str]| {
+            let mut tools: Vec<_> = available
+                .iter()
+                .filter(|tool| names.contains(&tool.name()))
+                .cloned()
+                .collect();
+            super::mount_output_readers(&mut tools);
+            tools
+        };
+        let names = |tools: &[std::sync::Arc<dyn crate::ToolBackend>]| {
+            tools
+                .iter()
+                .map(|tool| tool.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&mounted(&["read", "grep"])), ["read", "grep"]);
+        assert_eq!(names(&mounted(&["bash", "grep"])), ["bash", "grep"]);
+        assert_eq!(names(&mounted(&["edit"])), ["edit"]);
+        let tools = mounted(&["grep"]);
+        assert_eq!(names(&tools), ["grep", "read"]);
+        let cut = tools[0].call(json!({"pattern": "needle"})).await.unwrap();
+        let path = cut
+            .split(|c: char| c.is_whitespace() || "'\"`,;:[]()".contains(c))
+            .find(|word| {
+                let path = std::path::Path::new(word);
+                path.is_absolute() && path.is_file()
+            })
+            .expect("the cut result names its file");
+        let page = tools[1].call(json!({"path": path})).await.unwrap();
+        assert!(page.contains("needle"), "{page}");
+        let other = dir.path().join("big.txt");
+        assert!(tools[1].call(json!({"path": other})).await.is_err());
+
+        // the model of a dispatched child sees it
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let model: std::sync::Arc<dyn crate::ModelBackend> =
+            std::sync::Arc::new(ToolCaptureModel(std::sync::Arc::clone(&captured)));
+        let dispatch = super::build_dispatch_tool(
+            &json!([{"name": "finder", "tools": ["grep"]}]),
+            &model,
+            &available,
+            &crate::RunnerConfig::default(),
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        dispatch
+            .call(json!({"subagent_name": "finder", "prompt": "Find it"}))
+            .await
+            .unwrap();
+        let captured = captured.lock().unwrap();
+        assert_eq!(captured[0], ["grep", "read"]);
+    }
+
+    /// The session shows what a subagent's edit changed, as it does for its own; a failed edit has no diff.
+    #[tokio::test]
+    async fn a_subagents_edit_carries_its_diff_in_the_session() {
+        use crate::session::tests::{call, host_with, response, text, ScriptModel, TestFactory};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "old\n").unwrap();
+        let write = |id: &str, path: &str| {
+            let path = dir.path().join(path);
+            let content = json!({"path": path, "content": "new\n"});
+            response(None, vec![call(id, "write", content)])
+        };
+        let model = ScriptModel::new(vec![
+            response(
+                None,
+                vec![call(
+                    "c1",
+                    "task",
+                    json!({"subagent_name": "writer", "prompt": "Write it"}),
+                )],
+            ),
+            write("w1", "a.txt"),
+            write("w2", "missing/b.txt"),
+            response(Some("written"), vec![]),
+            response(Some("ok"), vec![]),
+        ]);
+        let write_tool: std::sync::Arc<dyn crate::ToolBackend> =
+            std::sync::Arc::new(crate::session::tests::WriteTool);
+        let shared: std::sync::Arc<dyn crate::ModelBackend> = model.clone();
+        let dispatch = super::build_dispatch_tool(
+            &json!([{"name": "writer", "tools": ["write"]}]),
+            &shared,
+            &[write_tool],
+            &crate::RunnerConfig {
+                // the parent's own run says it
+                startup_warnings: vec![crate::types::Warning::new("said_once", "x")],
+                ..Default::default()
+            },
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        let (host, _) = host_with(TestFactory::new(model, vec![dispatch]));
+        let session = host.start_session(Default::default()).await.unwrap();
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        let mut ends = Vec::new();
+        while let Some(event) = turn.next().await {
+            assert_ne!(event.payload["code"], "said_once", "{event:?}");
+            if event.kind == "tool_end" && event.parent_tool_call_id.is_some() {
+                ends.push(event.payload);
+            }
+        }
+        assert_eq!(ends.len(), 2, "{ends:?}");
+        assert_eq!(
+            ends[0]["diff"],
+            json!({"path": dir.path().join("a.txt"), "old_text": "old\n", "new_text": "new\n"})
+        );
+        assert_eq!(ends[1]["status"], "failed");
+        assert!(ends[1].get("diff").is_none());
     }
 
     #[tokio::test]

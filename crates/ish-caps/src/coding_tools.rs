@@ -28,6 +28,21 @@ pub struct ToolSelection {
     pub glob: bool,
 }
 
+impl ToolSelection {
+    /// The warnings naming the toggled tools that read-only mode leaves out.
+    pub fn refused(&self) -> Vec<String> {
+        [
+            ("ls", self.ls),
+            ("delete", self.delete),
+            ("eval_code", self.eval_code),
+        ]
+        .into_iter()
+        .filter(|(_, on)| self.read_only_mode && *on)
+        .map(|(name, _)| format!("tool '{name}' is not mounted in read-only mode"))
+        .collect()
+    }
+}
+
 /// Tools to mount and the warnings (`Warning` events) that mounting produced.
 #[derive(Default)]
 pub struct MountedTools {
@@ -214,21 +229,7 @@ impl LocalSandbox {
     /// tools that read-only mode leaves out.
     pub fn coding_tools(&self, selection: &ToolSelection) -> MountedTools {
         let shared = Arc::new(self.clone());
-        let mut mounted = MountedTools::default();
-        if selection.read_only_mode {
-            for (name, on) in [
-                ("ls", selection.ls),
-                ("delete", selection.delete),
-                ("eval_code", selection.eval_code),
-            ] {
-                if on {
-                    mounted
-                        .warnings
-                        .push(format!("tool '{name}' is not mounted in read-only mode"));
-                }
-            }
-        }
-        mounted.tools = coding_tool_catalog(selection)
+        let tools = coding_tool_catalog(selection)
             .into_iter()
             .map(|descriptor| {
                 Arc::new(CodingTool {
@@ -238,7 +239,10 @@ impl LocalSandbox {
                 }) as Arc<dyn ToolBackend>
             })
             .collect();
-        mounted
+        MountedTools {
+            tools,
+            warnings: selection.refused(),
+        }
     }
 
     /// Adds the output-folder `read` when `tools`, the tools this sandbox mounted, hold neither
@@ -263,36 +267,6 @@ impl LocalSandbox {
             descriptor,
         })
     }
-}
-
-/// Whether a host-tool or MCP-tool descriptor declares itself read-only: `read_only: true` (a host
-/// tool) or `annotations.readOnlyHint: true` (an MCP tool). The declaration is the host's promise;
-/// ish cannot see inside such a tool.
-pub fn declares_read_only(descriptor: &Value) -> bool {
-    let host = descriptor.get("read_only").and_then(Value::as_bool) == Some(true)
-        && descriptor.get("mutates").and_then(Value::as_bool) != Some(true);
-    let mcp = descriptor
-        .pointer("/annotations/readOnlyHint")
-        .and_then(Value::as_bool)
-        == Some(true);
-    host || mcp
-}
-
-/// Read-only mode over tools that are not ish's own: keeps those declaring themselves read-only,
-/// leaves out the rest and says which.
-pub fn read_only_foreign_tools(tools: Vec<Arc<dyn ToolBackend>>) -> MountedTools {
-    let mut mounted = MountedTools::default();
-    for tool in tools {
-        if tool.read_only() && !tool.mutates() {
-            mounted.tools.push(tool);
-        } else {
-            mounted.warnings.push(format!(
-                "tool '{}' is not mounted in read-only mode: it is not declared read-only",
-                tool.name()
-            ));
-        }
-    }
-    mounted
 }
 
 // ---- argument parsing -------------------------------------------------------------------
@@ -673,6 +647,14 @@ impl ToolBackend for CodingTool {
         self.descriptor["parallel_safe"].as_bool().unwrap_or(false)
     }
 
+    /// `bash` opens the files itself.
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        matches!(self.name_str(), "grep" | "glob" | "ls").then(|| {
+            let name = self.sandbox.output_reader_name.as_deref();
+            self.sandbox.output_reader(name.unwrap_or("read"))
+        })
+    }
+
     async fn call_parts(
         &self,
         arguments: Value,
@@ -867,21 +849,6 @@ mod tests {
         assert_eq!(mounted.tools.len(), 3);
         assert_eq!(mounted.warnings.len(), 3);
         assert!(mounted.tools.iter().all(|t| t.read_only() && !t.mutates()));
-    }
-
-    #[test]
-    fn foreign_tools_need_a_read_only_declaration() {
-        assert!(declares_read_only(&json!({"read_only": true})));
-        assert!(!declares_read_only(
-            &json!({"read_only": true, "mutates": true})
-        ));
-        assert!(!declares_read_only(&json!({"name": "x"})));
-        assert!(declares_read_only(
-            &json!({"annotations": {"readOnlyHint": true}})
-        ));
-        assert!(!declares_read_only(
-            &json!({"annotations": {"readOnlyHint": false}})
-        ));
     }
 
     #[test]

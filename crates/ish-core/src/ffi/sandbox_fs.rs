@@ -84,6 +84,32 @@ fn refuse_when_read_only(
     Ok(())
 }
 
+/// The folder a session's turn works in, in the fixed payload of its sandbox tools.
+pub(super) const WORKING_DIR: &str = "working_dir";
+
+/// Whether the tool of `operation` takes paths of, or starts in, the working folder.
+pub(super) fn works_in_folder(operation: &str) -> bool {
+    matches!(
+        operation,
+        "sandbox.bash"
+            | "sandbox.read"
+            | "sandbox.edit"
+            | "sandbox.write"
+            | "sandbox.grep"
+            | "sandbox.glob"
+            | "sandbox.ls"
+            | "sandbox.delete"
+    )
+}
+
+/// `sandbox` in the working folder its tool's fixed payload names.
+fn in_folder(sandbox: LocalSandbox, folder: Option<&Value>) -> Result<LocalSandbox, String> {
+    match folder.and_then(Value::as_str) {
+        Some(folder) => sandbox.with_working_dir(folder),
+        None => Ok(sandbox),
+    }
+}
+
 /// Run one of the agent's built-in tools against `sandbox` with the model-facing argument parsing
 /// ish-caps owns: the same code path as a model's call to that tool. The answer is `{output}`; a
 /// `read` of an image also carries `parts` (its text, then the image), which the `read` tool's
@@ -98,6 +124,7 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         if let Some(Value::String(reader)) = object.remove("output_reader") {
             sandbox = sandbox.with_output_reader_name(reader);
         }
+        sandbox = in_folder(sandbox, object.remove(WORKING_DIR).as_ref())?;
         // `sandbox.glob`'s pattern defaults to every file, as in 0.2.0.
         if tool == "glob" && object.get("pattern").is_none_or(Value::is_null) {
             object.insert("pattern".into(), json!("*"));
@@ -116,11 +143,13 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts.
+    // The call runs on the shared runtime: it keeps what the session gives its tools, the owner (the session) and the
+    // run of the jobs it starts.
+    let reach = crate::caps::session_reach::carried();
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
     if tool == "read" {
-        let output = super::run_on_shared_ffi_runtime_no_enter(async move {
+        let call = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
                 source_data: None,
                 cancellation: None,
@@ -128,12 +157,14 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
                 parent_span_id: None,
             };
             backend.call_parts(arguments, context).await
-        })?
-        .map_err(|error| match error {
-            ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
-            | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
-            | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
-        })?;
+        };
+        let call = crate::caps::session_reach::within(reach, call);
+        let output =
+            super::run_on_shared_ffi_runtime_no_enter(call)?.map_err(|error| match error {
+                ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
+                | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+                | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
+            })?;
         let text = output
             .parts
             .iter()
@@ -153,10 +184,12 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
             json!({"output": text})
         });
     }
-    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+    let call = crate::caps::jobs::with_job_owner(
         owner,
         crate::caps::jobs::with_job_run(run, async move { backend.call(arguments).await }),
-    ))??;
+    );
+    let call = crate::caps::session_reach::within(reach, call);
+    let output = super::run_on_shared_ffi_runtime_no_enter(call)??;
     Ok(json!({"output": output}))
 }
 
@@ -510,6 +543,7 @@ pub(super) fn dispatch(
                     glob: toggle("glob"),
                 }
             };
+            let warnings = selection.refused();
             let mut tools = coding_tool_catalog(&selection);
             if requested == Some("eval_code") {
                 tools.retain(|tool| tool["name"] == "eval_code");
@@ -525,7 +559,11 @@ pub(super) fn dispatch(
                     }
                 }
             }
-            Ok(json!({"tools": tools}))
+            let mut answer = json!({"tools": tools});
+            if !warnings.is_empty() {
+                answer["warnings"] = json!(warnings);
+            }
+            Ok(answer)
         }
         "sandbox.bash" | "sandbox.read" | "sandbox.edit" | "sandbox.write" | "sandbox.grep"
         | "sandbox.glob" | "sandbox.ls" => {
@@ -780,6 +818,7 @@ pub(super) fn dispatch(
                 .get("recursive")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let sb = in_folder(sb.clone(), args.get(WORKING_DIR))?;
             Ok(json!({"output": sb.delete(path, recursive)?}))
         }
         "sandbox.process.execute" => {
@@ -2048,6 +2087,13 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["read", "grep", "glob"]);
+        // The toggled tools it leaves out are named; without one there is nothing to say.
+        let told = catalog["warnings"].to_string();
+        for name in ["ls", "delete", "eval_code"] {
+            assert!(told.contains(&format!("'{name}'")), "{name}: {told}");
+        }
+        let plain = call(&registry, "sandbox.tools", json!({"handle": h})).unwrap();
+        assert!(plain.get("warnings").is_none(), "{plain}");
         assert!(call(
             &registry,
             "sandbox.read",

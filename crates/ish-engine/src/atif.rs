@@ -1,4 +1,4 @@
-//! ATIF trajectory writer (the Agent Trajectory Interchange Format, readable by any runner that drives a CLI agent).
+//! ATIF trajectories (the Agent Trajectory Interchange Format, readable by any runner that drives a CLI agent).
 //!
 //! The writer turns the run's [`StreamEvent`]s into ATIF-v1.7 steps, one agent step per model reply: the reply's text,
 //! reasoning and metrics, every tool call it made and every call's result. A step is closed when the next model call
@@ -22,14 +22,16 @@
 //! - `reasoning` (string or `{text}`): the model's reasoning for the step.
 //! - `tool_start` `{id, name, arguments}`: a call, with its full arguments.
 //! - `tool_end` `{id, result, raw_output_path?}`: its result; the file at `raw_output_path` wins over `result`.
-//! - `usage` `{prompt_tokens, completion_tokens, cached_tokens?, cost_usd?}`: metrics of the model reply.
+//! - `usage` `{prompt_tokens, completion_tokens, cached_tokens?, cost_usd?, reasoning_tokens?, cache_write_tokens?}`:
+//!   metrics of the model reply (the last two under the metrics' `extra`).
 //! - `compaction` `{summary, ...}`: a context compaction, stored as a system step with its summary.
 //! - `subagent` `{parent_call_id, name, history, events, ...}` or `{parent_call_id, trajectory}`: a finished
 //!   subagent. Its own trajectory is embedded in the top-level `subagent_trajectories` list with a `trajectory_id`,
 //!   and the result of the call that started it refers to it (`subagent_trajectory_ref: [{trajectory_id}]`).
 
 use chrono::{SecondsFormat, Utc};
-use ish_data_plane::types::StreamEvent;
+use ish_data_plane::events::{kind, ContentPart, CoreEvent};
+use ish_data_plane::types::{ChatMessage, MessagePart, StreamEvent};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -196,6 +198,29 @@ struct StepBuilder {
     /// A subagent's own steps: a stored output stays the view the model saw, so that a run with
     /// many subagents does not hold every output.
     child: bool,
+    /// When what is recorded now happened.
+    clock: Clock,
+}
+
+/// When the steps being recorded happened.
+#[derive(Clone)]
+enum Clock {
+    /// As they are recorded.
+    Live,
+    /// At this time (an event read back from a log).
+    At(String),
+    /// Not known: the steps get no time.
+    Unknown,
+}
+
+impl Clock {
+    fn stamp(&self) -> Option<String> {
+        match self {
+            Clock::Live => Some(now()),
+            Clock::At(time) => Some(time.clone()),
+            Clock::Unknown => None,
+        }
+    }
 }
 
 fn now() -> String {
@@ -224,17 +249,17 @@ impl StepBuilder {
             subagent_folder: None,
             unwritten: Vec::new(),
             child: false,
+            clock: Clock::Live,
         }
     }
 
     fn push_step(&mut self, mut step: Value) {
         let object = step.as_object_mut().expect("step is an object");
         object.insert("step_id".into(), json!(self.finished + 1));
-        // A replayed step's time is not known.
-        if !self.child {
+        if let Some(time) = self.clock.stamp() {
             object
                 .entry("timestamp")
-                .or_insert_with(|| Value::String(now()));
+                .or_insert_with(|| Value::String(time));
         }
         self.finished += 1;
         self.committed.push(encode(&step));
@@ -249,11 +274,20 @@ impl StepBuilder {
     }
 
     fn open_mut(&mut self) -> &mut OpenStep {
-        let child = self.child;
+        let clock = &self.clock;
         self.open.get_or_insert_with(|| OpenStep {
-            started: if child { String::new() } else { now() },
+            started: clock.stamp().unwrap_or_default(),
             ..OpenStep::default()
         })
+    }
+
+    /// Feeds one event built here.
+    fn feed(&mut self, event_type: &str, data: Value) {
+        self.on_event(&StreamEvent {
+            event_type: event_type.to_string(),
+            data,
+            ..Default::default()
+        });
     }
 
     fn take_committed(&mut self) -> Vec<String> {
@@ -358,6 +392,16 @@ impl StepBuilder {
                     if let Some(value) = data.get(key).filter(|value| value.is_number()) {
                         metrics.insert(key.into(), value.clone());
                     }
+                }
+                let extra: Map<String, Value> = ["reasoning_tokens", "cache_write_tokens"]
+                    .into_iter()
+                    .filter_map(|key| {
+                        let value = data.get(key).filter(|value| value.as_u64() > Some(0))?;
+                        Some((key.to_string(), value.clone()))
+                    })
+                    .collect();
+                if !extra.is_empty() {
+                    metrics.insert("extra".into(), Value::Object(extra));
                 }
                 self.open_mut().metrics = Some(Value::Object(metrics));
                 next_reply
@@ -568,6 +612,8 @@ impl StepBuilder {
         // The child belongs to the same run, so it shares the run's session id.
         let mut child = StepBuilder::new(&self.model, &self.session_id);
         child.child = true;
+        // A replayed step's time is not known.
+        child.clock = Clock::Unknown;
         child.push_step(json!({"source": "user", "message": task}));
         for event in &events {
             child.on_event(event);
@@ -585,11 +631,15 @@ impl StepBuilder {
         if let Some(content) = data.get("content") {
             extra["content"] = content.clone();
         }
-        let mut text = child.head(Some(trajectory_id)).into_bytes();
-        text.extend_from_slice(child.committed.join(",").as_bytes());
-        // A child writes no file, so all it embeds is inline.
-        child
-            .tail(Some(json!({"extra": extra})))
+        child.document(Some(trajectory_id), json!({"extra": extra}))
+    }
+
+    /// The whole document of a builder that writes no file (all it embeds is inline).
+    fn document(&mut self, trajectory_id: Option<&str>, final_metrics: Value) -> Option<Value> {
+        self.close_open();
+        let mut text = self.head(trajectory_id).into_bytes();
+        text.extend_from_slice(self.committed.join(",").as_bytes());
+        self.tail(Some(final_metrics))
             .write(&mut text, Path::new(""))
             .ok()?;
         serde_json::from_slice(&text).ok()
@@ -970,6 +1020,284 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .and_then(|mut file| file.write_all(bytes))
         .map_err(|e| format!("could not write {}: {e}", temp.display()))?;
     std::fs::rename(&temp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+}
+
+fn count(run: &Value, key: &str) -> u64 {
+    run.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// The `final_metrics` of a run from its result (`agent.run`'s response, or what a failed run's events counted).
+pub fn final_metrics(run: &Value, stop_reason: &str, tool_calls: u64) -> Value {
+    json!({
+        "total_prompt_tokens": count(run, "prompt_tokens"),
+        "total_completion_tokens": count(run, "completion_tokens"),
+        "total_cached_tokens": run.get("cached_tokens").and_then(Value::as_u64).unwrap_or_else(|| {
+            run.get("model_usages")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|usage| count(usage, "cached_prompt_tokens"))
+                .sum()
+        }),
+        "total_cost_usd": run.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0),
+        "extra": {"stop_reason": stop_reason, "tool_calls": tool_calls},
+    })
+}
+
+/// The trajectory of a finished run, from its result (`AgentResult` as JSON): the messages of its `history` as steps,
+/// its totals as the final metrics. `model` names the model where the result does not.
+///
+/// It holds what the result holds: a tool result as the model saw it, no times, and after a compaction the summary
+/// in place of the turns it removed. Each reply gets its own metrics when the result has one usage per reply.
+pub fn run_trajectory(result: &Value, model: Option<&str>) -> Result<Value, String> {
+    let history: Vec<ChatMessage> = match result.get("history") {
+        Some(history @ Value::Array(_)) => serde_json::from_value(history.clone())
+            .map_err(|error| format!("result.history is not a list of messages: {error}"))?,
+        _ => return Err("result has no history: pass the whole result of the run".into()),
+    };
+    let usages = result
+        .get("model_usages")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let model = usages
+        .iter()
+        .rev()
+        .find_map(|usage| usage.get("model").and_then(Value::as_str))
+        .or(model)
+        .unwrap_or("");
+    let session = result.get("trace_id").and_then(Value::as_str).unwrap_or("");
+    let mut builder = StepBuilder::new(model, session);
+    builder.clock = Clock::Unknown;
+    let replies = history.iter().filter(|m| m.role == "assistant").count();
+    let mut metrics = usages.iter().filter(|_| usages.len() == replies);
+    for message in &history {
+        let text = parts_note(&message.content);
+        match message.role.as_str() {
+            "assistant" => {
+                builder.close_open();
+                let reasoning: String = message
+                    .content
+                    .iter()
+                    .filter_map(|part| match part {
+                        MessagePart::Reasoning { text, .. } => text.as_deref(),
+                        _ => None,
+                    })
+                    .collect();
+                builder.feed("reasoning", json!(reasoning));
+                builder.feed("token", json!(text));
+                if let Some(usage) = metrics.next() {
+                    builder.feed("usage", usage_event(usage));
+                }
+                for call in message.tool_calls.iter().flatten() {
+                    builder.feed(
+                        "tool_start",
+                        json!({"id": call.id, "name": call.name, "arguments": call.arguments}),
+                    );
+                }
+            }
+            "tool" => builder.feed(
+                "tool_end",
+                json!({"id": message.tool_call_id, "name": message.name, "result": text}),
+            ),
+            role => {
+                builder.close_open();
+                if crate::compaction::is_compaction_message(message) {
+                    builder.push_step(json!({
+                        "source": "system", "message": text, "extra": {"compaction": {}},
+                    }));
+                } else {
+                    let source = if role == "system" { "system" } else { "user" };
+                    builder.push_step(json!({"source": source, "message": text}));
+                }
+            }
+        }
+    }
+    // The answer of a run whose history ends before it (an artifact check, a budget stop).
+    let answer = result.get("content").and_then(Value::as_str).unwrap_or("");
+    let answered = history
+        .iter()
+        .rfind(|message| message.role == "assistant")
+        .is_some_and(|message| message.text() == answer);
+    builder.close_open();
+    if !answer.is_empty() && !answered {
+        builder.push_step(json!({"source": "agent", "model_name": model, "message": answer}));
+    }
+    let metrics = final_metrics(
+        result,
+        result
+            .get("stop_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("end_turn"),
+        count(result, "tool_calls_count"),
+    );
+    builder
+        .document(None, metrics)
+        .ok_or_else(|| "the trajectory could not be built".into())
+}
+
+/// A `model_usages` entry of a result as the `usage` event carries it.
+fn usage_event(usage: &Value) -> Value {
+    let mut event = usage.clone();
+    if let Some(event) = event.as_object_mut() {
+        for (from, to) in [
+            ("cached_prompt_tokens", "cached_tokens"),
+            ("estimated_cost_usd", "cost_usd"),
+        ] {
+            if let Some(value) = event.remove(from) {
+                event.entry(to).or_insert(value);
+            }
+        }
+    }
+    event
+}
+
+/// The text of a message, with a note in place of each image.
+fn parts_note(parts: &[MessagePart]) -> String {
+    let mut out = String::new();
+    for part in parts {
+        match part {
+            MessagePart::Text { text } => out.push_str(text),
+            MessagePart::Image { media_type, .. } => out.push_str(&image_note(media_type)),
+            MessagePart::Reasoning { .. } => {}
+        }
+    }
+    out
+}
+
+fn image_note(media_type: &str) -> String {
+    format!("[image: {media_type}]")
+}
+
+/// Builds the trajectory of a session from its event log, one event at a time and in order.
+///
+/// Each turn's prompt is a user step. A subagent's events reach the log twice, as they happen (with
+/// `parent_tool_call_id`) and whole in its `subagent` event: only the latter is used.
+pub struct SessionTrajectory {
+    builder: StepBuilder,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+    cost_usd: f64,
+    /// The usage of the turn in progress, which its result replaces.
+    turn: [u64; 3],
+    turn_cost: f64,
+    tool_calls: u64,
+    turn_tool_calls: u64,
+    stop_reason: Value,
+}
+
+impl SessionTrajectory {
+    pub fn new(session_id: &str, model: &str) -> Self {
+        Self {
+            builder: StepBuilder::new(model, session_id),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cached_tokens: 0,
+            cost_usd: 0.0,
+            turn: [0; 3],
+            turn_cost: 0.0,
+            tool_calls: 0,
+            turn_tool_calls: 0,
+            stop_reason: Value::Null,
+        }
+    }
+
+    pub fn push(&mut self, event: &CoreEvent) {
+        if event.parent_tool_call_id.is_some() {
+            return;
+        }
+        self.builder.clock = chrono::DateTime::from_timestamp_millis(event.time_ms)
+            .map(|time| Clock::At(time.to_rfc3339_opts(SecondsFormat::Millis, true)))
+            .unwrap_or(Clock::Unknown);
+        match event.kind.as_str() {
+            kind::TURN_START => {
+                self.builder.close_open();
+                let parts: Vec<ContentPart> = event
+                    .payload
+                    .get("prompt")
+                    .and_then(|prompt| serde_json::from_value(prompt.clone()).ok())
+                    .unwrap_or_default();
+                let text: Vec<String> = parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentPart::Image { mime_type, .. } => Some(image_note(mime_type)),
+                        other => other.model_text(),
+                    })
+                    .collect();
+                self.builder
+                    .push_step(json!({"source": "user", "message": text.join("\n\n")}));
+            }
+            kind::CONFIG_CHANGED => {
+                if event.payload_str("key") == Some("model") {
+                    if let Some(model) = event.payload_str("value") {
+                        self.builder.close_open();
+                        self.builder.model = model.to_string();
+                    }
+                }
+            }
+            kind::TURN_END => self.end_turn(&event.payload),
+            name => {
+                if name == kind::USAGE {
+                    for (total, key) in self.turn.iter_mut().zip([
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "cached_tokens",
+                    ]) {
+                        *total += count(&event.payload, key);
+                    }
+                    self.turn_cost += event.payload["cost_usd"].as_f64().unwrap_or(0.0);
+                }
+                self.turn_tool_calls += u64::from(name == kind::TOOL_END);
+                self.builder.on_event(&StreamEvent {
+                    event_type: name.to_string(),
+                    data: event.payload.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    fn end_turn(&mut self, payload: &Value) {
+        self.builder.close_open();
+        self.stop_reason = payload.get("stop_reason").cloned().unwrap_or(Value::Null);
+        let result = &payload["result"];
+        // The result counts what no event does (a compaction's summary, a failed attempt).
+        if result.get("prompt_tokens").is_some() {
+            let totals = final_metrics(result, "", 0);
+            self.turn = [
+                count(&totals, "total_prompt_tokens"),
+                count(&totals, "total_completion_tokens"),
+                count(&totals, "total_cached_tokens"),
+            ];
+            self.turn_cost = totals["total_cost_usd"].as_f64().unwrap_or(0.0);
+        }
+        self.settle_turn();
+    }
+
+    fn settle_turn(&mut self) {
+        let [prompt, completion, cached] = std::mem::take(&mut self.turn);
+        self.prompt_tokens += prompt;
+        self.completion_tokens += completion;
+        self.cached_tokens += cached;
+        self.cost_usd += std::mem::take(&mut self.turn_cost);
+        self.tool_calls += std::mem::take(&mut self.turn_tool_calls);
+    }
+
+    /// The trajectory of the events so far: the latest turn's stop reason and the session's totals.
+    pub fn finish(mut self) -> Result<Value, String> {
+        self.settle_turn();
+        let metrics = json!({
+            "total_prompt_tokens": self.prompt_tokens,
+            "total_completion_tokens": self.completion_tokens,
+            "total_cached_tokens": self.cached_tokens,
+            "total_cost_usd": self.cost_usd,
+            "extra": {"stop_reason": self.stop_reason, "tool_calls": self.tool_calls},
+        });
+        self.builder
+            .document(None, metrics)
+            .ok_or_else(|| "the trajectory could not be built".into())
+    }
 }
 
 #[cfg(test)]
@@ -1962,5 +2290,174 @@ mod tests {
         let child = &doc["subagent_trajectories"][0];
         assert_eq!(child["trajectory_id"], "s-o/worker-c1");
         assert_eq!(child["extra"]["parent_call_id"], "c1");
+    }
+
+    #[test]
+    fn a_runs_result_becomes_a_trajectory_of_its_history() {
+        let result = json!({
+            "trace_id": "t1", "content": "done", "stop_reason": "end_turn", "tool_calls_count": 1,
+            "prompt_tokens": 30, "completion_tokens": 7, "total_cost_usd": 0.5,
+            "model_usages": [
+                {"prompt_tokens": 10, "cached_prompt_tokens": 4, "cache_write_tokens": 2,
+                 "completion_tokens": 5, "reasoning_tokens": 3, "total_tokens": 15,
+                 "model": "m", "estimated_cost_usd": 0.2},
+                {"prompt_tokens": 20, "cached_prompt_tokens": 0, "completion_tokens": 2,
+                 "total_tokens": 22, "model": "m", "estimated_cost_usd": 0.3},
+            ],
+            "history": [
+                {"role": "system", "content": [{"type": "text", "text": "rules"}]},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "look "},
+                    {"type": "image", "media_type": "image/png", "data": "AAAA"},
+                ]},
+                {"role": "assistant",
+                 "content": [{"type": "reasoning", "text": "hm"}, {"type": "text", "text": "reading"}],
+                 "tool_calls": [{"id": "c1", "name": "read", "arguments": {"path": "a"}}]},
+                {"role": "tool", "tool_call_id": "c1", "name": "read",
+                 "content": [{"type": "text", "text": "body"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+            ],
+        });
+        let doc = run_trajectory(&result, None).unwrap();
+        assert_eq!(doc["schema_version"], SCHEMA_VERSION);
+        assert_eq!(doc["session_id"], "t1");
+        assert_eq!(doc["agent"]["model_name"], "m");
+        let steps = doc["steps"].as_array().unwrap();
+        let sources: Vec<_> = steps.iter().map(|step| &step["source"]).collect();
+        assert_eq!(sources, ["system", "user", "agent", "agent"]);
+        assert_eq!(steps[1]["message"], "look [image: image/png]");
+        assert_eq!(steps[2]["reasoning_content"], "hm");
+        assert_eq!(steps[2]["tool_calls"][0]["arguments"]["path"], "a");
+        assert_eq!(steps[2]["observation"]["results"][0]["content"], "body");
+        assert_eq!(
+            steps[2]["metrics"],
+            json!({"prompt_tokens": 10, "completion_tokens": 5, "cached_tokens": 4, "cost_usd": 0.2,
+                   "extra": {"reasoning_tokens": 3, "cache_write_tokens": 2}})
+        );
+        assert_eq!(steps[3]["metrics"]["prompt_tokens"], 20);
+        assert!(steps.iter().all(|step| step.get("timestamp").is_none()));
+        assert_eq!(doc["final_metrics"]["total_steps"], 4);
+        assert_eq!(doc["final_metrics"]["total_prompt_tokens"], 30);
+        assert_eq!(doc["final_metrics"]["total_cached_tokens"], 4);
+        assert_eq!(doc["final_metrics"]["extra"]["stop_reason"], "end_turn");
+
+        // Usages that do not match the replies one to one are given to none of them.
+        let mut compacted = result.clone();
+        compacted["history"][1]["name"] = json!("ish_compaction");
+        compacted["model_usages"].as_array_mut().unwrap().pop();
+        let doc = run_trajectory(&compacted, None).unwrap();
+        assert_eq!(doc["steps"][1]["source"], "system");
+        assert!(doc["steps"][2].get("metrics").is_none());
+        assert!(run_trajectory(&json!({"content": "x"}), None)
+            .unwrap_err()
+            .contains("history"));
+    }
+
+    #[test]
+    fn a_sessions_log_becomes_a_trajectory_of_its_turns() {
+        let mut sequence = 0;
+        let mut core = |kind: &str, payload: Value, parent: Option<&str>| {
+            sequence += 1;
+            CoreEvent {
+                event_id: String::new(),
+                session_id: "s1".into(),
+                sequence,
+                kind: kind.into(),
+                payload,
+                time_ms: 1_700_000_000_000 + sequence as i64,
+                parent_tool_call_id: parent.map(str::to_string),
+                child_sequence: None,
+            }
+        };
+        let events = [
+            core(
+                "turn_start",
+                json!({"prompt": [{"type": "text", "text": "first"}]}),
+                None,
+            ),
+            core("token", json!({"text": "looking", "attempt": 1}), None),
+            core(
+                "usage",
+                json!({"prompt_tokens": 9, "completion_tokens": 1}),
+                None,
+            ),
+            core(
+                "tool_start",
+                json!({"id": "c", "name": "task", "arguments": {}}),
+                None,
+            ),
+            core("token", json!({"text": "a child speaks"}), Some("c")),
+            core("tool_end", json!({"id": "c", "result": "answer"}), None),
+            core(
+                "subagent",
+                json!({"parent_call_id": "c", "name": "helper", "history": [], "events": [],
+                       "content": "answer"}),
+                None,
+            ),
+            core(
+                "turn_end",
+                json!({"stop_reason": "end_turn", "result": {
+                    "prompt_tokens": 12, "completion_tokens": 2, "total_cost_usd": 0.25}}),
+                None,
+            ),
+            core(
+                "config_changed",
+                json!({"key": "model", "value": "second-model"}),
+                None,
+            ),
+            core(
+                "turn_start",
+                json!({"prompt": [{"type": "text", "text": "second"}]}),
+                None,
+            ),
+            core("token", json!({"text": "cut"}), None),
+            core(
+                "usage",
+                json!({"prompt_tokens": 5, "completion_tokens": 1, "cost_usd": 0.5}),
+                None,
+            ),
+            core(
+                "turn_end",
+                json!({"stop_reason": "error", "result": {"content": "cut"}}),
+                None,
+            ),
+        ];
+        let mut session = SessionTrajectory::new("s1", "first-model");
+        events.iter().for_each(|event| session.push(event));
+        let doc = session.finish().unwrap();
+        let steps = doc["steps"].as_array().unwrap();
+        let said: Vec<_> = steps
+            .iter()
+            .map(|step| {
+                (
+                    step["source"].as_str().unwrap(),
+                    step["message"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("user", "first"),
+                ("agent", "looking"),
+                ("user", "second"),
+                ("agent", "cut")
+            ]
+        );
+        assert_eq!(steps[0]["timestamp"], "2023-11-14T22:13:20.001Z");
+        assert_eq!(steps[1]["model_name"], "first-model");
+        assert_eq!(steps[3]["model_name"], "second-model");
+        let reference = &steps[1]["observation"]["results"][0]["subagent_trajectory_ref"][0];
+        assert_eq!(
+            doc["subagent_trajectories"][0]["trajectory_id"],
+            reference["trajectory_id"]
+        );
+        // The first turn's result, and what the second turn's events counted before it failed.
+        assert_eq!(doc["final_metrics"]["total_prompt_tokens"], 17);
+        assert_eq!(doc["final_metrics"]["total_cost_usd"], 0.75);
+        assert_eq!(
+            doc["final_metrics"]["extra"],
+            json!({"stop_reason": "error", "tool_calls": 1})
+        );
     }
 }

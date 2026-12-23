@@ -143,7 +143,9 @@ FAILURES = {
 }
 # The lookup tests: (name, configured, outcome), `configured` being the value of ISH_NATIVE_LIBRARY (None: unset). `{file}` is an
 # existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist, `{relative}` the relative name of an
-# existing regular file in the current folder. An outcome is `path:<text>` (that
+# existing regular file in the current folder,
+# `{drive_relative}` that name behind the current drive (nothing where there are no drives) and `{rooted}` the absolute path of the `{relative}`
+# file without its drive, with backslashes (on Windows the current drive completes it, so it names that file). An outcome is `path:<text>` (that
 # path), `not_found:<text>` (library_not_found with that `path` detail), `nul_byte` (the catalogue's nul_byte) or `platform` (the bundled copy or the platform file name: the
 # file name of this platform).
 CASES = [
@@ -156,9 +158,10 @@ CASES = [
     ("environment_byte_order_mark_is_not_trimmed", "\ufeff{file}", "not_found:\ufeff{file}"),
     ("environment_next_line_is_not_blank", "\u0085", "not_found:\u0085"),
     ("environment_relative_file_is_refused", "{relative}", "not_found:{relative}"),
-    # Windows completes these two from the current folder or drive, so they are refused there as everywhere else.
-    ("environment_drive_relative_is_refused", "C:ish_core.dll", "not_found:C:ish_core.dll"),
-    ("environment_rooted_without_drive_is_refused", "\\ish\\ish_core.dll", "not_found:\\ish\\ish_core.dll"),
+    # Windows completes these two from the current folder or drive, so they are refused there as everywhere else. Both are
+    # made from files the test writes, so on Windows each names an existing file.
+    ("environment_drive_relative_is_refused", "{drive_relative}", "not_found:{drive_relative}"),
+    ("environment_rooted_without_drive_is_refused", "{rooted}", "not_found:{rooted}"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
     ("environment_nul_byte", "a\x00b", "nul_byte"),

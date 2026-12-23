@@ -39,6 +39,12 @@ Each session has a `model` option (category `model`): the model of `--model` and
 model is still configured; when it is not, the session has the model of `--model` again and the answer
 of `session/load` and a `config_changed` event say so.
 
+### Failed prompts
+
+When a turn fails, `session/prompt` answers with a JSON-RPC error. Its `data.details` has the `stop_reason`, the turn's
+last event (`event`) and, in `ext`, the events of the turn that no update carried, such as `turn_start` and `error`.
+A successful answer has them in `_meta.ish.ext`.
+
 ### Stored sessions
 
 A session stays until the client deletes it with `session/delete`, which also removes its stored tool outputs. ish

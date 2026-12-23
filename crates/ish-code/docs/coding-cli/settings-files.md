@@ -37,6 +37,7 @@ the project's file, then yours. For rules the strictest wins, wherever it stands
     {"kind": "command_exact", "command": "make deploy", "effect": "reject"},
     {"kind": "edit", "path": "vendor", "effect": "reject"},
     {"kind": "tool", "tool": "fetch_page", "effect": "ask"},
+    {"kind": "app_tool", "tool": "deploy", "effect": "ask"},
     {"kind": "server", "server": "docs", "tool": "search", "effect": "allow"}
   ],
   "hooks": [
@@ -57,6 +58,9 @@ time limit of a hook and of an MCP server is `timeout_seconds`.
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,
 `cargo test && rm -r x` is asked. What cannot be read for certain (a substitution, a wrapper that runs another command,
 an interpreter given its program) is asked too.
+
+A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
+may have one name and are different tools: neither rule says anything about the other.
 
 A permission request offers such a rule in words, for the session or for the project. The client lists the rules and
 removes the ones it kept; a rule of a file is removed in the file. No answer offers to keep a rule for the project when
