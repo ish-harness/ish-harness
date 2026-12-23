@@ -599,6 +599,11 @@ export function typedFunction<A, R>(run: (request: A) => R | Promise<R>, asked: 
   };
 }
 
+/** Puts the handler of a function that was given into the table, under its callback name. */
+export function serveGiven<F>(handlers: Handlers, name: string, run: F | undefined, handler: (run: F) => Routable): void {
+  if (run !== undefined) handlers[name] = handler(run);
+}
+
 /** One request of Rust to the host. */
 export interface Ctx { name: string; args: unknown; cancellation: Cancellation; id: Id; core: Core }
 /** Serves one request under the callback name `name` (the table or selector route that chose the handler gives it). */

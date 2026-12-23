@@ -191,7 +191,7 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
+                "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
                 "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withHandle, withHandleAsync, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
@@ -477,8 +477,9 @@ class ClassesMixin(AgentMixin):
             table = "    const handlers: Handlers = {};\n"
             for m in (m for m in c["members"] if m.get("host")):
                 given = f"this.m.{prop(m['name'])}"
-                put = f"handlers[{lit(m['host']['route'])}] = {self.wrap_function({'signature': m['host']['signature']}, given, False)};"
-                table += f"    {put}\n" if m["positional"] else f"    if ({given} !== undefined) {put}\n"
+                handler = lambda run: self.wrap_function({'signature': m['host']['signature']}, run, False)
+                table += (f"    handlers[{lit(m['host']['route'])}] = {handler(given)};\n" if m["positional"]
+                          else f"    serveGiven(handlers, {lit(m['host']['route'])}, {given}, (run) => {handler('run')});\n")
         body += (table +
                  f"    request[{lit(names_field)}] = namesOf(handlers);\n"
                  f"    const session = new Session(core(), new Map(), tableRoute(handlers), [{lit(cr['close_notice'])}]);\n"
