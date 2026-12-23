@@ -690,9 +690,25 @@ impl HostInner {
         };
         for id in ids {
             if let Err(error) = self.finish_delete(&id) {
-                report(format_args!("cannot finish the delete of {id}: {error}"));
+                report(format_args!(
+                    "cannot finish the delete of {id}: {error}{}",
+                    self.why_marked(&id, &error)
+                ));
             }
         }
+    }
+
+    /// What to add when a restore holds up the delete of a session that nobody can open any more.
+    fn why_marked(&self, id: &str, error: &UiError) -> String {
+        if error.details["reason"] != checkpoints::RESTORE_INCOMPLETE {
+            return String::new();
+        }
+        format!(
+            ". The session is marked as deleted: it cannot be opened, and its delete is tried again \
+             each time the store is opened. Look at {} and at the files beside it whose names begin \
+             with .ish-restore-",
+            crate::changes::restoring_files(&self.store, id).join(", ")
+        )
     }
 
     fn finish_delete(&self, id: &str) -> Result<(), UiError> {
@@ -728,7 +744,7 @@ impl HostInner {
         }
         let left = self.remove_files(id);
         for what in restored?.iter().chain(&left) {
-            report(format_args!("{what}"));
+            report(format_args!("the delete of {id}: {what}"));
         }
         self.end_delete(id, mark, !left.is_empty());
         Ok(())
@@ -864,10 +880,16 @@ fn open_turn(
     Ok(Some(turn))
 }
 
+/// The lines of [`report`] in this process.
+#[cfg(test)]
+pub(crate) static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// A line on standard error about a store failure nobody is waiting to be told of. A standard
 /// error that cannot be written to (a closed pipe) is not a reason to stop.
 fn report(line: std::fmt::Arguments<'_>) {
     use std::io::Write;
+    #[cfg(test)]
+    REPORTED.lock().push(line.to_string());
     let _ = writeln!(std::io::stderr(), "ish session store: {line}");
 }
 
@@ -1674,10 +1696,12 @@ impl SessionHost {
             let deleted = host.store.delete_record(id, &host.owner.host);
             deleted.map(|()| notes).map_err(ui_store_error)
         });
+        // once the record is gone, the owner row says that the delete is not done: it stays until
+        // the files are removed, here or by the next host that opens the store
+        unlisted.0 = None;
         let notes = match removed {
             Ok(notes) => notes,
             Err(error) => {
-                unlisted.0 = None;
                 // closed as any other: a later host must not finish a delete that was said to have failed
                 let state = {
                     let mut state = session.state.lock();
@@ -1710,7 +1734,6 @@ impl SessionHost {
         let files_left = !warnings.is_empty();
         warnings.extend(notes);
         warnings.extend(unread_jobs);
-        unlisted.0 = None;
         if !left.is_empty() {
             warnings.push(format!("processes could not be ended: {left:?}"));
         }

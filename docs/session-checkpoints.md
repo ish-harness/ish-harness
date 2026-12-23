@@ -69,8 +69,8 @@ prompt or another restore gives it up, with a `checkpoint_restored` event that s
 reason `interrupted`.
 
 A delete of the session first ends such a restore, file by file. When it cannot tell what became of a file, the delete is
-refused with the reason `restore_incomplete`. When the record of the file is damaged, the delete goes on, leaves the file as it
-is and names it in `warnings`.
+refused with the reason `restore_incomplete`. When the record of the file is damaged, the delete goes on, leaves the files as
+they are and names them in `warnings`, also those the restore left beside it.
 
 ## Whose change it is
 

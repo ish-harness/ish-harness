@@ -832,12 +832,12 @@ async fn cut_short(then: impl FnOnce(&Path)) -> (Bench, String) {
     let bench = Bench::new([write("sub/a.txt", "one\n")]);
     std::fs::create_dir(bench.root.join("sub")).unwrap();
     bench.put("sub/a.txt", "zero\n");
-    cut_short_at("a.txt", RestoreScope::Files, bench, then).await
+    cut_short_at(("noted", "a.txt"), RestoreScope::Files, bench, then).await
 }
 
-/// The process dies when a restore of `bench`'s first turn gets to `file`.
+/// The process dies when a restore of `bench`'s first turn gets to `point` of `file`.
 async fn cut_short_at(
-    file: &'static str,
+    (point, file): (&'static str, &'static str),
     scope: RestoreScope,
     bench: Bench,
     then: impl FnOnce(&Path),
@@ -853,7 +853,7 @@ async fn cut_short_at(
         let tracker =
             ChangeTracker::open(&store, &id, &folders, changes::Limits::default()).unwrap();
         hooks::set(Some(Box::new(move |step, path| {
-            assert!(step != "noted" || !path.ends_with(file), "died");
+            assert!(step != point || !path.ends_with(file), "died");
         })));
         let mut add = |row: changes::NewCheckpoint| {
             let write = [CheckpointWrite::Add(Box::new(row))];
@@ -996,7 +996,8 @@ async fn a_delete_leaves_the_files_of_a_restore_whose_record_is_damaged() {
         "{:?}",
         deleted.warnings
     );
-    assert!(deleted.warnings[0].contains(".ish-restore-"));
+    let none = "No file of a restore is beside it";
+    assert!(deleted.warnings[0].contains(none), "{:?}", deleted.warnings);
     assert_eq!(files_in(&bench), before);
     assert_gone(&bench, &id);
 }
@@ -1011,6 +1012,152 @@ async fn a_delete_cut_short_is_finished_over_a_damaged_restore() {
     let bench = bench.restart().await;
     assert_eq!(files_in(&bench), before);
     assert_gone(&bench, &id);
+    let said = reported(&id);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    assert!(said[0].contains(&path), "{said:?}");
+}
+
+/// The lines the store reported that name session `id`.
+fn reported(id: &str) -> Vec<String> {
+    let lines = REPORTED.lock();
+    lines
+        .iter()
+        .filter(|line| line.contains(id))
+        .cloned()
+        .collect()
+}
+
+/// The process died with the file under its side name only: a delete that cannot read the record
+/// removes neither, and says where the file is.
+#[tokio::test]
+async fn a_delete_names_the_file_a_damaged_restore_took_aside() {
+    let bench = Bench::new([write("sub/a.txt", "one\n")]);
+    std::fs::create_dir(bench.root.join("sub")).unwrap();
+    let at = ("moved", "a.txt");
+    let (bench, id) = cut_short_at(at, RestoreScope::Files, bench, |_| {}).await;
+    let before = files_in(&bench);
+    let [(aside, content)] = &before[..] else {
+        panic!("{before:?}");
+    };
+    assert_eq!(content, "one\n");
+    let aside = aside.display().to_string();
+    assert!(aside.contains(".ish-restore-") && aside.ends_with(".old"));
+    damage(&bench, "UPDATE ui_file_changes SET detail_json='{'");
+    let warnings = bench.host.delete_session(&id).await.unwrap().warnings;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    assert!(warnings[0].contains(&path), "{warnings:?}");
+    assert!(warnings[0].contains(&aside), "{warnings:?}");
+    assert_eq!(files_in(&bench), before);
+    assert_gone(&bench, &id);
+}
+
+/// A host that cannot finish a delete says that the session is out of reach, and which file it
+/// waits for; it is finished once that is settled.
+#[tokio::test]
+async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
+    let (bench, id) = cut_short(|root| {
+        std::fs::rename(root.join("sub"), root.join("moved")).unwrap();
+        std::fs::write(root.join("sub"), "a file").unwrap();
+    })
+    .await;
+    damage(&bench, "UPDATE ui_sessions SET closed_reason='deleted'");
+    let bench = bench.restart().await;
+    let said = reported(&id);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    for part in ["marked as deleted", "each time the store is opened", &path] {
+        assert!(said[0].contains(part), "{part}: {said:?}");
+    }
+    assert_eq!(bench.copies(), 1);
+    std::fs::remove_file(bench.root.join("sub")).unwrap();
+    let bench = bench.restart().await;
+    assert_gone(&bench, &id);
+}
+
+/// The process ends when the record of a deleted session is gone and its files are not: the next
+/// host removes the copies, the outputs and the log, also of a session that has no event.
+#[test]
+fn a_delete_stopped_before_the_files_is_finished_by_the_next_host() {
+    for events in [true, false] {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (bench, id) = runtime.block_on(async {
+            let bench = Bench::new([write("a.txt", "one\n")]);
+            let session = bench.session().await;
+            let id = session.id().to_string();
+            turn(&session, "go").await;
+            session.close().await;
+            (bench, id)
+        });
+        let output = ish_caps::LocalSandbox::new(".")
+            .with_session_output_dir(&id)
+            .output_dir;
+        std::fs::create_dir_all(&output).unwrap();
+        std::fs::write(output.join("bash-1.log"), "said").unwrap();
+        if !events {
+            // of which nothing is written while it is deleted
+            damage(&bench, "UPDATE ui_history SET message_json='{'");
+            damage(&bench, "DELETE FROM ui_events");
+        }
+        // the only thread for files is busy from the moment the record goes
+        let (free, busy) = std::sync::mpsc::channel::<()>();
+        let (busy, pool) = (Mutex::new(Some(busy)), runtime.handle().clone());
+        *bench.host.store().on_delete.lock() = Some(Box::new(move || {
+            if let Some(busy) = busy.lock().take() {
+                pool.spawn_blocking(move || busy.recv());
+            }
+        }));
+        let (host, of) = (bench.host.clone(), id.clone());
+        let store = bench.host.store().clone();
+        let limit = std::time::Instant::now() + Duration::from_secs(20);
+        runtime.block_on(async {
+            tokio::spawn(async move { host.delete_session(&of).await });
+            while store.exists(&id).unwrap() {
+                assert!(std::time::Instant::now() < limit, "the record stays");
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        });
+        runtime.shutdown_background();
+        *store.on_delete.lock() = None;
+        drop(store);
+        assert_eq!(bench.copies(), 1);
+        assert!(output.exists());
+
+        // the first host is gone, as its process would be, before the next one opens the store
+        let Bench {
+            dir,
+            root,
+            model,
+            jobs,
+            host,
+            ..
+        } = bench;
+        let life = Arc::downgrade(&host._life);
+        drop(host);
+        assert_eq!(life.strong_count(), 0, "the delete still runs");
+        assert!(output.exists());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _inside = runtime.enter();
+        let base = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs);
+        let bench = Bench {
+            dir,
+            root,
+            model,
+            jobs,
+            host,
+            started,
+            gate,
+        };
+        assert_gone(&bench, &id);
+        assert!(!output.exists());
+        drop(free);
+    }
 }
 
 /// The restore is ended from its own rows, whatever else of the session cannot be read.
@@ -1199,7 +1346,7 @@ async fn half_restored(scope: RestoreScope) -> (Bench, String) {
     let bench = Bench::new([both, write("c.txt", "one\n")]);
     bench.put("a.txt", "zero\n");
     bench.put("b.txt", "zero\n");
-    cut_short_at("b.txt", scope, bench, |_| {}).await
+    cut_short_at(("noted", "b.txt"), scope, bench, |_| {}).await
 }
 
 /// A restore that was cut short ends with its event when a turn gives it up, and the model is told

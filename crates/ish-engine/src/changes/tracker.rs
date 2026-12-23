@@ -1510,16 +1510,7 @@ pub(crate) fn recover_session(
 ) -> Result<Vec<String>, Fault> {
     let journal = Journal::open(store, session);
     let (changes, damaged) = journal.unfinished_restores()?;
-    let mut notes: Vec<String> = damaged
-        .iter()
-        .map(|path| {
-            format!(
-                "the record of a restore of {} that was cut short is damaged, and the file was left as it is. If it is missing or not whole, look beside it for files whose names begin with {}",
-                paths::shown(path),
-                super::restore::TEMP_PREFIX
-            )
-        })
-        .collect();
+    let mut notes: Vec<String> = damaged.iter().map(|path| left_as_it_is(path)).collect();
     if changes.is_empty() {
         return Ok(notes);
     }
@@ -1540,6 +1531,48 @@ pub(crate) fn recover_session(
         }
         None => Ok(notes),
     }
+}
+
+/// What to say of a file whose restore was cut short and has a damaged row: with the files a
+/// restore put beside it, as they are in the folder now.
+fn left_as_it_is(path: &[u8]) -> String {
+    let file = paths::from_stored(path);
+    let folder = file.parent().unwrap_or(&file);
+    let names = std::fs::read_dir(folder).and_then(|entries| {
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name
+                .to_string_lossy()
+                .starts_with(super::restore::TEMP_PREFIX)
+            {
+                names.push(entry.path().display().to_string());
+            }
+        }
+        names.sort();
+        Ok(names)
+    });
+    let beside = match names {
+        Err(error) => format!("Its folder cannot be read: {error}"),
+        Ok(names) if names.is_empty() => "No file of a restore is beside it".to_string(),
+        Ok(names) => format!(
+            "Beside it a restore left {}: one that ends in .old is the file as it was when the restore took it aside, one that ends in .new is what the restore wrote or the file it replaced",
+            names.join(", ")
+        ),
+    };
+    format!(
+        "the record of a restore of {} that was cut short is damaged, and the files were left as they are. {beside}",
+        file.display()
+    )
+}
+
+/// The files of `session` whose restore was cut short.
+pub(crate) fn restoring_files(store: &Arc<SessionStore>, session: &str) -> Vec<String> {
+    let unfinished = Journal::open(store, session).unfinished_restores();
+    let (changes, damaged) = unfinished.unwrap_or_default();
+    let paths = changes.iter().map(|change| &change.path).chain(&damaged);
+    paths.map(|path| paths::shown(path)).collect()
 }
 
 /// Remove the copies kept for `session`, whose rows are gone or go next. A restore that was cut
