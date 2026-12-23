@@ -199,6 +199,10 @@ impl Foreign {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "needs root or passwordless sudo; CI runs it with --ignored"
+)]
 fn a_file_of_the_folders_group_goes_back_with_its_permissions() {
     let foreign = foreign_folder();
     let (space, group) = (&foreign.space, foreign.group);
@@ -224,6 +228,10 @@ fn a_file_of_the_folders_group_goes_back_with_its_permissions() {
 /// takes its place cannot have that group, so its group may do nothing, and others only what both
 /// could before.
 #[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "needs root or passwordless sudo; CI runs it with --ignored"
+)]
 fn a_file_that_cannot_keep_its_group_is_open_to_no_one_new() {
     let files = [
         ("shared.txt", 0o664),
@@ -277,6 +285,10 @@ fn a_file_that_cannot_keep_its_group_is_open_to_no_one_new() {
 /// A file of another user still cannot be written. (Making one takes root or sudo.)
 #[cfg(target_os = "linux")]
 #[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "needs root or passwordless sudo; CI runs it with --ignored"
+)]
 fn a_file_of_another_user_in_such_a_folder_does_not_go_back() {
     let foreign = foreign_folder();
     let space = &foreign.space;
