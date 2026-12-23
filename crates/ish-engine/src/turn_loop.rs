@@ -3677,7 +3677,7 @@ impl CoreRunner {
         })?;
         ledger.run.note_compaction();
         if let Some(meter) = &self.config.meter {
-            meter.compacted();
+            meter.compacted(window.count(&new_history).tokens);
         }
         for warning in new_warnings {
             emit_warning(on_event, warnings, warning);

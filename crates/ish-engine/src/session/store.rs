@@ -678,6 +678,7 @@ impl SessionState {
     pub(crate) fn meter(&self) -> super::meter::Meter {
         super::meter::Meter {
             used: self.context.used,
+            estimated: self.context.estimated,
             window: self.context.size,
             cost: self.cost,
         }
@@ -685,6 +686,7 @@ impl SessionState {
 
     pub(crate) fn set_meter(&mut self, meter: super::meter::Meter) {
         self.context.used = meter.used;
+        self.context.estimated = meter.estimated;
         self.context.size = meter.window;
         self.cost = meter.cost;
     }

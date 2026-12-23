@@ -11,6 +11,7 @@ mod delegate;
 pub mod gate;
 mod info;
 pub mod jobs;
+pub(crate) mod live_output;
 pub mod mcp;
 pub mod meter;
 #[cfg(test)]
@@ -1685,6 +1686,8 @@ pub struct Session {
     turn_owner: Mutex<queue_ops::TurnOwner>,
     /// The texts the running turn and its subagents are streaming.
     streams: Mutex<HashMap<String, turn::ChunkStream>>,
+    /// Shows what the running calls' commands print.
+    live_calls: live_output::LiveCalls,
     /// Hides secrets in everything the session stores and shows.
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
@@ -1817,6 +1820,7 @@ impl Session {
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
             streams: Mutex::default(),
+            live_calls: Default::default(),
             maskers: Mutex::default(),
             turn_owner: Mutex::default(),
             redactor,
@@ -1986,8 +1990,16 @@ impl Session {
 
     pub(crate) fn save_state(&self) {
         let save = self.save.lock();
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
+        self.save_now(&save);
+    }
+
+    fn save_now(&self, save: &parking_lot::MutexGuard<'_, ()>) {
+        let state = {
+            let mut state = self.state.lock();
+            state.set_meter(self.meter.to_store());
+            state.clone()
+        };
+        self.write_state(save, &state);
     }
 
     /// Writes `state`, inside the save lock `_save`. One save at a time, from taking the state to
@@ -2055,6 +2067,7 @@ impl Session {
         let mut events = Vec::new();
         let out = change(&mut next, &mut events)?;
         self.tell_queue(&mut next.queue, &mut events);
+        next.set_meter(self.meter.to_store());
         let events = events
             .into_iter()
             .map(|(kind, payload)| NewEvent {
@@ -2557,8 +2570,7 @@ impl Session {
                 None => {}
             }
         }
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
+        self.save_now(&save);
         drop(save);
         self.emit(
             kind::BACKGROUND_JOB_ENDED,
@@ -2730,6 +2742,7 @@ impl Session {
             let save = self.save.lock();
             let mut state = self.state.lock();
             state.closed_reason = Some(reason.to_string());
+            state.set_meter(self.meter.to_store());
             self.write_state(&save, &state);
             #[cfg(test)]
             self.control_at("closing");
@@ -3093,11 +3106,13 @@ impl Session {
                 None,
             );
         }
-        self.emit(
-            kind::TURN_END,
-            json!({"turn_id": turn_id, "stop_reason": "interrupted",
-                   "message": "the session's process ended during this turn"}),
-        );
+        self.meter.interrupted();
+        let end = json!({"turn_id": turn_id, "stop_reason": "interrupted",
+                         "message": "the session's process ended during this turn"});
+        let _ = self.commit::<_, UiError>(|_, events| {
+            events.push((kind::TURN_END.to_string(), end));
+            Ok(())
+        });
     }
 
     // ----- MCP -----

@@ -20,10 +20,14 @@ use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the end of a call waits for the last piece to be read and shown.
 pub const LAST_READ: Duration = Duration::from_secs(1);
+
+/// How long the output may stand still before what is held back of it is shown, as far as no
+/// secret can begin there: a prompt such as `Password: ` waits for the user, not for more output.
+const HELD_FOR: Duration = Duration::from_secs(1);
 
 /// The most read from the file at a time. More waiting than this: the reader skips ahead.
 const MAX_READ: u64 = 64 * 1024;
@@ -49,11 +53,11 @@ pub struct LiveLimits {
 impl Default for LiveLimits {
     fn default() -> Self {
         Self {
-            interval: Duration::from_millis(250),
+            interval: Duration::from_millis(200),
             updates_per_interval: 64,
             max_interval: Duration::from_secs(10),
-            update_bytes: 4 * 1024,
-            total_bytes: 1024 * 1024,
+            update_bytes: 8 * 1024,
+            total_bytes: 256 * 1024,
         }
     }
 }
@@ -168,7 +172,7 @@ impl Control {
     /// Wait `time`, or until the command ended.
     fn wait(&self, time: Duration) -> Phase {
         let mut phase = self.phase.lock();
-        let until = std::time::Instant::now() + time;
+        let until = Instant::now() + time;
         while *phase == Phase::Running && !self.changed.wait_until(&mut phase, until).timed_out() {}
         *phase
     }
@@ -186,6 +190,8 @@ struct Reader {
     live: LiveOutput,
     control: Arc<Control>,
     redactor: StreamRedactor,
+    /// When the command last printed something.
+    printed: Instant,
     /// The offset in the file up to which it was read.
     read: u64,
     /// Read bytes that are not decoded yet: an unfinished character, or a `\r` that may belong to
@@ -210,6 +216,7 @@ impl Reader {
             path,
             live,
             control,
+            printed: Instant::now(),
             read: 0,
             undecoded: Vec::new(),
             resume: None,
@@ -268,7 +275,14 @@ impl Reader {
         {
             return;
         }
+        if !bytes.is_empty() {
+            self.printed = Instant::now();
+        }
         self.take_bytes(&bytes);
+        if self.printed.elapsed() >= HELD_FOR && self.resume.is_none() {
+            let text = self.redactor.overdue();
+            self.ready.push_str(&text);
+        }
     }
 
     /// Go on at `target`. The text just before it is read too: a secret that spans the place is
@@ -611,6 +625,24 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_that_waits_is_shown_after_a_second_and_the_secret_behind_it_never() {
+        let mut bench = Bench::new(LiveLimits::default());
+        bench.print(format!("Password: {}", &SECRET[..7]).as_bytes());
+        assert_eq!(bench.tick(), None, "more may come");
+        bench.reader.printed = Instant::now() - HELD_FOR;
+        assert_eq!(text(bench.tick()), "Password: ");
+        assert_eq!(bench.tick(), None, "once");
+        bench.print(format!("{}\n", &SECRET[7..]).as_bytes());
+        assert_eq!(text(bench.tick()), "[redacted]\n");
+        bench.print(b"token = '");
+        bench.tick();
+        bench.reader.printed = Instant::now() - HELD_FOR;
+        assert_eq!(text(bench.tick()), "token = '");
+        bench.print(b"some words' end\n");
+        assert_eq!(text(bench.tick()), "[redacted]' end\n");
+    }
+
+    #[test]
     fn updates_come_slower_the_longer_a_call_runs() {
         let mut bench = Bench::new(LiveLimits::default());
         let mut waits = Vec::new();
@@ -618,6 +650,6 @@ mod tests {
             bench.reader.updates = updates;
             waits.push(bench.reader.interval().as_millis());
         }
-        assert_eq!(waits, [250, 250, 500, 1000, 8000, 10_000, 10_000]);
+        assert_eq!(waits, [200, 200, 400, 800, 6400, 10_000, 10_000]);
     }
 }

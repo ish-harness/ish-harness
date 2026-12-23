@@ -517,7 +517,6 @@ impl SafePoints for TurnPoints {
                     }
                 }
             }
-            state.set_meter(session.meter.read());
             Ok(given)
         });
         // Not stored: nothing was given, and the run goes on as it is.
@@ -537,7 +536,6 @@ impl SafePoints for TurnPoints {
         self.mask_new(history);
         let stored = self.session.commit::<_, UiError>(|state, _events| {
             self.keep(history, state);
-            state.set_meter(self.session.meter.read());
             Ok(())
         });
         if stored.is_ok() {
@@ -787,6 +785,10 @@ fn read_small(path: &std::path::Path) -> Option<String> {
 impl Session {
     pub(crate) fn forward_child_event(&self, parent_tool_call_id: &str, event: StreamEvent) {
         let (last, number) = (event.event_type == "done", event.sequence);
+        if event.event_type == "tool_end" {
+            let call = event.data["id"].as_str().unwrap_or_default();
+            self.live_calls.end(Some(parent_tool_call_id), call);
+        }
         let events = {
             let mut streams = self.streams.lock();
             let mut stream = streams.remove(parent_tool_call_id).unwrap_or_default();
@@ -823,8 +825,9 @@ impl Session {
     /// Record an event of the running loop.
     pub(crate) fn ingest(&self, event: StreamEvent) {
         if event.event_type == "tool_end" {
-            // A run that ended without saying so, inside this call.
             let call = event.data["id"].as_str().unwrap_or_default();
+            self.live_calls.end(None, call);
+            // A run that ended without saying so, inside this call.
             let child = self.streams.lock().remove(call);
             let rest = child.and_then(|mut stream| stream.end());
             self.emit_child(call, rest.into_iter().collect());
@@ -1083,8 +1086,7 @@ impl Session {
         let now = self.meter.read();
         let stands = json!(SessionMeter {
             context_used: now.used,
-            // the number is the one the model reported
-            context_estimated: false,
+            context_estimated: now.estimated,
             context_window: now.window,
             session_cost_usd: now.cost_usd(),
         });
@@ -1711,6 +1713,7 @@ impl Session {
     /// Calls the loop started and never ended (a cancel aborted them): end them.
     pub(super) fn end_open_calls(&self, status: &str) {
         self.call_hooks.clear();
+        self.live_calls.end_all();
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
         let how = match status {
             "failed" => "failed".to_string(),
@@ -1807,7 +1810,6 @@ impl Session {
                     points.keep(history, state);
                 }
                 state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
-                state.set_meter(self.meter.read());
                 state.queue.turn_ended(reason);
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())

@@ -176,8 +176,9 @@ impl CoreRunner {
             cancellation,
             trace_id,
             parent_span_id,
-        )
-        .await;
+        );
+        let live = crate::session::live_output::of_current_call();
+        let done = ish_caps::live_output::with_live_output(live, done).await;
         match (done, &self.results) {
             (ToolPartsCompletion::Completed(result), Some(results)) => {
                 let masker = self.config.secret_masker.as_ref();

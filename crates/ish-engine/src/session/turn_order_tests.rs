@@ -139,6 +139,8 @@ struct Factory {
     sizes: Mutex<Vec<Option<Value>>>,
     /// The secret of a sender.
     secrets: Mutex<Vec<(Option<Value>, String)>>,
+    /// More tools of every turn.
+    more: Mutex<Vec<Arc<dyn ToolBackend>>>,
 }
 
 struct Stop(Step);
@@ -202,6 +204,7 @@ impl SessionFactory for Factory {
         if let Some(step) = self.on_stop.lock().clone() {
             tools.push(Arc::new(Stop(step)));
         }
+        tools.extend(self.more.lock().iter().cloned());
         Ok(TurnAgent {
             model: self.model.clone(),
             tools,
@@ -244,6 +247,7 @@ impl World {
             answer_limit: Mutex::default(),
             sizes: Mutex::default(),
             secrets: Mutex::default(),
+            more: Mutex::default(),
         });
         let host = host(&path, &factory);
         Self {
@@ -347,7 +351,7 @@ async fn prompt(session: &Arc<Session>, word: &str) {
 }
 
 /// The next event of `turn`, waited for within a limit.
-async fn next(turn: &mut super::EventCursor) -> Option<ish_data_plane::events::CoreEvent> {
+async fn next(turn: &mut super::TurnHandle) -> Option<ish_data_plane::events::CoreEvent> {
     tokio::time::timeout(Duration::from_secs(20), turn.next())
         .await
         .expect("the turn goes on")

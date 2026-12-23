@@ -92,7 +92,7 @@ async fn two_sessions_ask_at_once_and_each_takes_its_own_answer() {
     assert_eq!(of_a["tool_call_id"], "1");
     assert_eq!(of_a["options"][1]["id"], "o2");
     let shown = world.host.info(a.id()).unwrap().pending.questions;
-    assert_eq!(shown, [of_a.clone()]);
+    assert_eq!(shown, std::slice::from_ref(&of_a));
     assert!(!of_a.to_string().contains("swordfish"), "{of_a}");
 
     // Neither the other session nor the other operation knows it, and a wrong answer keeps it.
@@ -481,5 +481,228 @@ async fn a_secret_that_arrives_in_two_chunks_is_in_no_event() {
     assert!(
         !stored.contains("use sword") && !stored.contains("fish"),
         "{stored}"
+    );
+}
+
+// ----- what the session cost -----
+
+fn dollars() -> RunnerConfig {
+    RunnerConfig {
+        prompt_cost_per_million_tokens: 1e6,
+        completion_cost_per_million_tokens: 1e6,
+        ..RunnerConfig::default()
+    }
+}
+
+/// What the request in flight cost is never learned.
+#[tokio::test]
+async fn a_turn_cut_by_the_end_of_its_process_leaves_the_cost_incomplete() {
+    let model = Script::play(vec![looks("1"), says("one")]);
+    let world = World::new(&model, dollars());
+    let session = world.session().await;
+    let go = model.hold(1);
+    let turn = session.prompt(text("go")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while model.histories().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("the second request is made");
+    let (cut, _dir) = world.crashed();
+    go.notify_one();
+    drop(turn);
+    world.quiet(&session, 1).await;
+    let (ended, _dir2) = world.crashed();
+
+    let loaded = cut.load_session(session.id(), None).await.unwrap();
+    let meter = loaded.session.meter.read();
+    assert!(meter.cost.known_usd > 0.0);
+    assert_eq!(meter.cost_usd(), None);
+    let loaded = ended.load_session(session.id(), None).await.unwrap();
+    let cost = loaded.session.meter.read().cost_usd();
+    assert_eq!(cost, session.meter.read().cost_usd());
+    assert!(cost.is_some());
+}
+
+/// Nothing was stored after the turn began: its first request was in flight.
+#[tokio::test]
+async fn a_first_request_cut_by_the_end_of_its_process_leaves_the_cost_incomplete() {
+    let model = Script::play(vec![says("one")]);
+    let world = Arc::new(World::new(&model, dollars()));
+    let session = world.session().await;
+    let copies: Arc<Mutex<Vec<(SessionHost, tempfile::TempDir)>>> = Arc::default();
+    let (crash, kept) = (world.clone(), copies.clone());
+    model.during(0, move || kept.lock().push(crash.crashed()));
+    prompt(&session, "go").await;
+    let info = world.host.info(session.id()).unwrap();
+    assert!(info.usage.session_cost_usd.is_some());
+
+    let (cut, _dir) = copies.lock().pop().unwrap();
+    let loaded = cut.load_session(session.id(), None).await.unwrap().session;
+    assert_eq!(loaded.meter.read().cost_usd(), None);
+    let stored = cut.inner.store.load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.meter().cost_usd(), None, "and it stays so");
+}
+
+/// While a turn runs, the session says what it knows and stores that more may come.
+#[tokio::test]
+async fn a_running_turn_shows_the_cost_so_far() {
+    let model = Script::play(vec![looks("1"), says("one")]);
+    let world = World::new(&model, dollars());
+    let session = world.session().await;
+    let go = model.hold(1);
+    let turn = session.prompt(text("go")).await.unwrap();
+    event(&world, &session, "tool_end", 0).await;
+    let usage = event(&world, &session, "usage", 0).await;
+    let info = world.host.info(session.id()).unwrap().usage;
+    assert_eq!(json!(info.session_cost_usd), usage["session_cost_usd"]);
+    assert_eq!(json!(info.context_used), usage["context_used"]);
+    assert!(info.session_cost_usd.unwrap() > 0.0 && !info.context_estimated);
+    go.notify_one();
+    drop(turn);
+    world.quiet(&session, 1).await;
+}
+
+// ----- what a running command prints -----
+
+/// `bash` as a session's run calls it, or as the run of its subagent does.
+struct Bash {
+    command: &'static str,
+    child: bool,
+    /// Who watched the call.
+    watched: Mutex<Option<ish_caps::live_output::LiveOutput>>,
+}
+
+impl Bash {
+    fn new(command: &'static str, child: bool) -> Arc<Self> {
+        Arc::new(Self {
+            command,
+            child,
+            watched: Mutex::default(),
+        })
+    }
+
+    async fn run(&self) -> Result<String, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap())
+            .with_output_dir(dir.path().join("outputs"));
+        sandbox.tool_bash(self.command, None, None).await
+    }
+}
+
+#[async_trait]
+impl ToolBackend for Bash {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "runs a command"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        if !self.child {
+            return self.run().await;
+        }
+        let parent = crate::subagents::CURRENT_CALL.with(|scope| scope.call_id.clone());
+        let own = crate::subagents::CallScope::new("inner");
+        let run = async {
+            let live = super::super::live_output::of_current_call();
+            *self.watched.lock() = live.clone();
+            ish_caps::live_output::with_live_output(live, self.run()).await
+        };
+        let result = crate::subagents::CURRENT_CALL.scope(own, run).await;
+        let event = crate::types::StreamEvent {
+            event_type: "tool_end".into(),
+            data: json!({"id": "inner", "name": "bash", "result": result}),
+            ..Default::default()
+        };
+        super::super::forward_child_event(&parent, event);
+        Ok("done".into())
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+fn runs(id: &str) -> Reply {
+    Ok(response(None, vec![call(id, "bash", json!({}))]))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_command_shows_what_it_prints_masked_and_before_its_end() {
+    let command = "echo one; printf 'the sword'; sleep 0.5; echo 'fish'; sleep 0.5; echo two";
+    for child in [false, true] {
+        let model = Script::play(vec![runs("c1"), says("done")]);
+        let world = World::new(&model, hiding("swordfish"));
+        let bash = Bash::new(command, child);
+        world.factory.more.lock().push(bash.clone());
+        let session = world.session().await;
+        prompt(&session, "go").await;
+
+        // An update that comes after the end of its call says nothing.
+        if let Some(live) = bash.watched.lock().take() {
+            live.sink.update(ish_caps::live_output::LiveUpdate {
+                text: "late".into(),
+                ..Default::default()
+            });
+        }
+        let events = world.events(&session);
+        let (id, parent) = if child {
+            ("inner", Some("c1"))
+        } else {
+            ("c1", None)
+        };
+        let of_call = |kind: &str| -> Vec<&ish_data_plane::events::CoreEvent> {
+            let own = events
+                .iter()
+                .filter(|e| e.kind == kind && e.payload["id"] == id);
+            own.collect()
+        };
+        let updates = of_call("tool_update");
+        assert!(updates.len() >= 2, "{updates:?}");
+        let end = of_call("tool_end");
+        assert_eq!(end.len(), 1);
+        let (mut shown, mut next) = (String::new(), 0);
+        for update in &updates {
+            assert!(update.sequence < end[0].sequence);
+            assert_eq!(update.parent_tool_call_id.as_deref(), parent);
+            let output = &update.payload["output"];
+            assert_eq!(
+                (&output["offset"], &output["truncated"]),
+                (&json!(next), &json!(false))
+            );
+            let text = output["text"].as_str().unwrap();
+            next += text.len();
+            shown += text;
+        }
+        assert_eq!(shown, "one\nthe [redacted]\ntwo\n");
+        assert!(!json!(events).to_string().contains("the sword"));
+    }
+}
+
+/// The end of a call that was cut off is written by the turn, and closes the display first.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_command_shows_nothing_after_its_end() {
+    let model = Script::play(vec![runs("c1")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let bash = Bash::new("while :; do echo more; sleep 0.05; done", false);
+    world.factory.more.lock().push(bash);
+    let session = world.session().await;
+    let turn = session.prompt(text("go")).await.unwrap();
+    event(&world, &session, "tool_update", 0).await;
+    session.cancel();
+    world.quiet(&session, 1).await;
+    drop(turn);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let kinds: Vec<String> = world.events(&session).into_iter().map(|e| e.kind).collect();
+    let end = kinds.iter().position(|kind| kind == "tool_end").unwrap();
+    assert!(
+        !kinds[end..].contains(&"tool_update".to_string()),
+        "{kinds:?}"
     );
 }
