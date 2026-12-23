@@ -59332,7 +59332,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Replay the stored events after this sequence, then follow live ones; omitted: only live events.",
+     "doc": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events, then live ones.",
      "plain": false,
      "render": "optional"
     }
@@ -127750,7 +127750,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Replay the stored events after this sequence, then follow live ones; omitted: only live events.",
+        "doc": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events, then live ones.",
         "plain": false,
         "render": "optional"
        }
