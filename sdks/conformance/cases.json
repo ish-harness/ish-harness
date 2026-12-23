@@ -36732,6 +36732,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "check_stock",
             "lookup_order"
           ],
@@ -37854,6 +37855,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash",
             "http",
             "search",
@@ -37966,6 +37968,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "refund_order"
           ],
           "tool_results": [
@@ -38481,6 +38484,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash"
           ],
           "tool_results": [
