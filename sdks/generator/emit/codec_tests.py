@@ -523,6 +523,13 @@ func TestASinglePrecisionFloatFollowsTheFloatRules(t *testing.T) {{
 	}}
 }}
 
+func TestAMemberNameThatIsNotUnicodeIsRefusedByRust(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", map[string]any{{"a\\xff": 1}}); err == nil || codeOf(t, err) != "invalid_argument" {{
+		t.Fatalf("set = %v", err)
+	}}
+}}
+
 func TestAWholeFloatKeepsItsFractionPart(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", map[string]any{{"whole": {WHOLE_FLOAT_TEXT}}}); err != nil {{
