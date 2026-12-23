@@ -46,7 +46,14 @@ Elsewhere the server does not start, and an error says which one and why. Move t
 the sandbox off.
 
 **What stays open:** what a program loads by itself from the workspace is not checked. `npx`, for example, may take a
-package from the project's `node_modules`, which a command can change.
+package from the project's `node_modules`, which a command can change. Nor is a folder given as an argument
+(`uv --directory ./mcp run server.py`, `npm --prefix ./tools`), or a file in a comma list or behind `@`.
+
+While the sandbox is on, the `PATH` of a server and of a hook leaves out relative entries and folders that commands write
+in, so that a `#!/usr/bin/env` script does not find its interpreter there.
+
+A server that names a build product (`node ./dist/server.js`) is held back after each build until trust is answered
+again.
 
 Nor is a file outside the workspace that already has a second name (a hard link) inside it: it can be changed through
 that name.

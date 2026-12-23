@@ -27,6 +27,7 @@ use crate::settings::{ContentHash, PROJECT_FILE};
 use ish_caps::command_rule::shown;
 use ish_caps::hook_command::{is_plain_name, resolve_program};
 use ish_caps::workspace::{Folder, FolderSet};
+use ish_data_plane::events::NameValue;
 use ish_data_plane::events::{
     AskedFile, AskedHook, AskedMcpServer, AskedSandbox, FolderTrust, McpServerSpec,
     McpTransportKind, Mode, SandboxMode, TrustAsks, TrustState,
@@ -369,6 +370,10 @@ impl Server {
             .into_os_string()
             .into_string()
             .map_err(|_| failed("its path is not Unicode".into()))?;
+        // where commands are confined, an interpreter is not looked for where they write
+        if matches!(confinement, Confinement::On { .. }) {
+            keep_path_outside(&mut start.spec.env, &env, folders);
+        }
         Ok(start)
     }
 
@@ -422,6 +427,33 @@ fn writable_start(
             file.name.display()
         )),
     }
+}
+
+/// `PATH` without its relative entries and those in folders of the session, where a command could put a program. A
+/// `PATH` that leads nowhere else is the system's own.
+pub(crate) fn path_outside(path: &str, folders: &FolderSet) -> String {
+    let outside =
+        std::env::split_paths(path).filter(|entry| entry.is_absolute() && !folders.holds(entry));
+    let kept = std::env::join_paths(outside).ok();
+    kept.and_then(|kept| kept.into_string().ok())
+        .filter(|kept| !kept.is_empty())
+        .unwrap_or_else(|| "/usr/bin:/bin".to_string())
+}
+
+/// Sets the `PATH` of a server, its own or else ish's, to [`path_outside`].
+fn keep_path_outside(
+    vars: &mut Vec<NameValue>,
+    env: &dyn Fn(&str) -> Option<String>,
+    folders: &FolderSet,
+) {
+    let own = vars.iter().find(|var| var.name == "PATH");
+    let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
+    let value = path_outside(&path.unwrap_or_default(), folders);
+    vars.retain(|var| var.name != "PATH");
+    vars.push(NameValue {
+        name: "PATH".into(),
+        value,
+    });
 }
 
 fn sandbox_mode(sandbox: Sandbox) -> SandboxMode {
@@ -1374,6 +1406,32 @@ mod tests {
         let why = start(kept, "inside").unwrap_err();
         assert!(why.contains("changed since"), "{why}");
         assert_eq!(setup.states()[0], TrustState::Untrusted);
+    }
+
+    /// An interpreter of a script is not looked for where commands write.
+    #[test]
+    fn a_server_looks_for_programs_outside_the_workspace_where_commands_are_confined() {
+        let setup = setup();
+        setup.write(
+            "main",
+            &json!({"mcp_servers": [{"name": "s", "command": "sh"}]}),
+        );
+        setup.answer("main", true);
+        let layers = setup.read().unwrap();
+        let inside = setup.root.join("main/bin");
+        let path = format!("relative::{}:/usr/bin:/bin", inside.display());
+        let env = |name: &str| (name == "PATH").then(|| path.clone());
+        let found = |confinement| {
+            let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
+            let start = effective.mcp_servers[0].start(&env, &setup.folders);
+            let vars = start.unwrap().spec.env;
+            vars.into_iter().find(|v| v.name == "PATH").map(|v| v.value)
+        };
+        let confined = Confinement::On {
+            protects_files: true,
+        };
+        assert_eq!(found(confined).as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(found(Confinement::Off), None);
     }
 
     #[test]

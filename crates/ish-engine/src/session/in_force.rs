@@ -121,6 +121,7 @@ impl InForce {
         let mut secrets = factory.secret_env_names();
         secrets.extend(provider_keys.iter().cloned());
         let (mut layers, mut effective) = (None, None);
+        let mut confined = false;
         if let (true, Ok(folders)) = (state.options.settings_files, &folders) {
             let trust = FolderStore::new(store.clone(), factory.rules_owner());
             let before = earlier.and_then(|earlier| earlier.layers.as_ref());
@@ -140,7 +141,8 @@ impl InForce {
             // Where commands are confined, what they can write is not started from where it lies. The sandbox cannot
             // except single files of a folder.
             let off = resolved.sandbox == Sandbox::Off && state.unconfined_allowed;
-            if !off && ish_caps::confine::status().files {
+            confined = !off && ish_caps::confine::status().files;
+            if confined {
                 let confinement = Confinement::On {
                     protects_files: ish_caps::confine::keeps_files(),
                 };
@@ -156,7 +158,7 @@ impl InForce {
         }
         let named = effective.iter().flat_map(|e| &e.secret_env_names);
         secrets.extend(named.cloned());
-        let runner = match (&effective, &folders) {
+        let mut runner = match (&effective, &folders) {
             (Some(effective), Ok(folders)) if !effective.hooks.is_empty() => Some(HookRunner::new(
                 id.to_string(),
                 folders,
@@ -165,6 +167,9 @@ impl InForce {
             )),
             _ => None,
         };
+        if let (true, Some(runner), Ok(folders)) = (confined, &mut runner, &folders) {
+            runner.keep_path_outside(folders);
+        }
         let env = shell_environment(&process_environment(), false, &provider_keys, &secrets);
         Ok(Self {
             folders,
