@@ -5,12 +5,17 @@
 //! the [`WorkspaceCommands`] of its agent. The commands, their bodies and what they say are here
 //! once. A command never reaches the model as text; only a skill's does, as the prompt [`run`]
 //! returns for it.
+//!
+//! In a session with the option `commands` a message that is a command runs as a turn of its own
+//! (`turn.rs`), whoever sent it and however it came.
 
 use super::Session;
 use crate::CompactReport;
 use async_trait::async_trait;
-use serde_json::Value;
+use ish_data_plane::events::{kind, ContentPart};
+use serde_json::{json, Value};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// A command as a client or the terminal lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +56,16 @@ pub enum Command {
     BuiltIn(BuiltIn),
     /// A skill of the workspace, by its name.
     Skill(String),
+}
+
+impl Command {
+    /// Without the slash.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::BuiltIn(command) => command.name(),
+            Self::Skill(name) => name,
+        }
+    }
 }
 
 /// A command and what followed its name.
@@ -119,6 +134,26 @@ const TERMINAL: [(Terminal, &str, &str, Option<&str>); 7] = [
     (Terminal::Exit, "quit", "End the session", None),
     (Terminal::Exit, "q", "End the session", None),
 ];
+
+impl BuiltIn {
+    pub(super) fn name(self) -> &'static str {
+        self.entry().1
+    }
+
+    fn entry(self) -> &'static (BuiltIn, &'static str, &'static str, Option<&'static str>) {
+        let entry = BUILT_IN.iter().find(|entry| entry.0 == self);
+        entry.expect("every command has its entry")
+    }
+
+    /// What it answers when something follows it that it does not take.
+    fn usage(self) -> String {
+        let (_, name, _, hint) = self.entry();
+        match hint {
+            Some(hint) => format!("/{name} takes only text. Usage: /{name} [{hint}]"),
+            None => format!("/{name} takes nothing after it. Usage: /{name}"),
+        }
+    }
+}
 
 /// Whether `name` can follow a slash and still not be a path or prose.
 fn is_command_name(name: &str) -> bool {
@@ -220,6 +255,42 @@ pub fn parse(text: &str, workspace: &dyn WorkspaceCommands) -> Option<CommandCal
     })
 }
 
+fn first_text(parts: &[ContentPart]) -> Option<(usize, &str)> {
+    let mut parts = parts.iter().enumerate();
+    parts.find_map(|(at, part)| match part {
+        ContentPart::Text { text } => Some((at, text.as_str())),
+        _ => None,
+    })
+}
+
+/// The command a message is, by its first text, and what else the message holds.
+pub(super) fn parse_message(
+    parts: &[ContentPart],
+    workspace: &dyn WorkspaceCommands,
+) -> Option<(CommandCall, Vec<ContentPart>)> {
+    let (at, text) = first_text(parts)?;
+    let call = parse(text, workspace)?;
+    let mut others = parts.to_vec();
+    others.remove(at);
+    Some((call, others))
+}
+
+/// What a message of a session asks for.
+pub(super) enum Asked {
+    /// The model gets it as it is.
+    Text,
+    /// The model gets `parts` in its place.
+    Skill {
+        name: String,
+        parts: Vec<ContentPart>,
+    },
+    BuiltIn {
+        command: BuiltIn,
+        /// `Err`: why it does not run.
+        arguments: Result<String, String>,
+    },
+}
+
 /// [`parse`] for the terminal session, which has commands of its own too.
 pub fn parse_terminal(text: &str, workspace: &dyn WorkspaceCommands) -> Option<TerminalCall> {
     let (name, arguments) = split(text)?;
@@ -250,14 +321,25 @@ pub struct Undone {
 /// What the commands need of an agent and its workspace.
 pub trait WorkspaceCommands: Send + Sync {
     /// Every skill, also one whose name cannot be a command.
-    fn skills(&self) -> Vec<SkillInfo>;
+    fn skills(&self) -> Vec<SkillInfo> {
+        Vec::new()
+    }
     /// The entries of the context store.
-    fn context(&self) -> Vec<(String, Value)>;
+    fn context(&self) -> Vec<(String, Value)> {
+        Vec::new()
+    }
     /// The plan as Markdown; `None` without one.
-    fn plan(&self) -> Option<String>;
+    fn plan(&self) -> Option<String> {
+        None
+    }
     /// Puts the files back as they were before the latest turn. The checkpoints are the
     /// implementer's.
-    fn undo(&self) -> Undone;
+    fn undo(&self) -> Undone {
+        Undone {
+            text: "Nothing to undo: no checkpoint of the files is kept here.".into(),
+            undone: false,
+        }
+    }
     /// The prompt of the turn that uses the skill `name` as `arguments` ask.
     fn skill_prompt(&self, name: &str, arguments: &str) -> String {
         let mut prompt = format!(
@@ -270,6 +352,11 @@ pub trait WorkspaceCommands: Send + Sync {
         prompt
     }
 }
+
+/// An agent without skills, a context store or checkpoints.
+pub struct NoWorkspace;
+
+impl WorkspaceCommands for NoWorkspace {}
 
 /// What `/status` shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -287,6 +374,9 @@ pub struct Status {
 pub trait CommandHost: Send {
     fn workspace(&self) -> &dyn WorkspaceCommands;
     fn status(&self) -> Status;
+    fn plan(&self) -> Option<String> {
+        self.workspace().plan()
+    }
     /// `/undo`: the files through [`WorkspaceCommands::undo`], and the conversation with them.
     fn undo(&mut self) -> Undone;
     /// `Err`: why not; the conversation is as it was.
@@ -310,6 +400,9 @@ pub async fn run(call: CommandCall, host: &mut dyn CommandHost) -> CommandOutcom
         }
         Command::BuiltIn(command) => command,
     };
+    if command.entry().3.is_none() && !call.arguments.is_empty() {
+        return CommandOutcome::Said(command.usage());
+    }
     CommandOutcome::Said(match command {
         BuiltIn::Undo => host.undo().text,
         BuiltIn::Compact => {
@@ -322,7 +415,6 @@ pub async fn run(call: CommandCall, host: &mut dyn CommandHost) -> CommandOutcom
             }
         }
         BuiltIn::Plan => host
-            .workspace()
             .plan()
             .filter(|plan| !plan.is_empty())
             .unwrap_or_else(|| "No plan yet.".into()),
@@ -398,20 +490,130 @@ fn status_text(status: &Status) -> String {
     lines.join("\n")
 }
 
-/// The commands of a stored session.
-pub struct SessionCommands {
-    session: Arc<Session>,
+/// The commands of a session, for the turn that runs one: it holds the session's turn slot.
+struct SessionCommands<'a> {
+    session: &'a Arc<Session>,
     workspace: Arc<dyn WorkspaceCommands>,
+    cancel: &'a CancellationToken,
 }
 
-impl SessionCommands {
-    pub fn new(session: Arc<Session>, workspace: Arc<dyn WorkspaceCommands>) -> Self {
-        Self { session, workspace }
+impl Session {
+    /// What the commands of this session work with; `None`: its messages are text only.
+    pub(super) fn workspace_commands(&self) -> Option<Arc<dyn WorkspaceCommands>> {
+        let context = {
+            let state = self.state.lock();
+            state.options.commands.then(|| self.context_of(&state))?
+        };
+        Some(self.factory().workspace(&context))
+    }
+
+    pub(super) fn asked(&self, parts: &[ContentPart]) -> Asked {
+        // (Before the workspace is looked at: most messages are text.)
+        if !first_text(parts).is_some_and(|(_, text)| is_command(text)) {
+            return Asked::Text;
+        }
+        let Some(workspace) = self.workspace_commands() else {
+            return Asked::Text;
+        };
+        let Some((call, others)) = parse_message(parts, &*workspace) else {
+            return Asked::Text;
+        };
+        match call.command {
+            Command::Skill(name) => {
+                let text = workspace.skill_prompt(&name, &call.arguments);
+                let prompt = std::iter::once(ContentPart::Text { text });
+                Asked::Skill {
+                    parts: prompt.chain(others).collect(),
+                    name,
+                }
+            }
+            Command::BuiltIn(command) => Asked::BuiltIn {
+                command,
+                arguments: if others.is_empty() {
+                    Ok(call.arguments)
+                } else {
+                    Err(command.usage())
+                },
+            },
+        }
+    }
+
+    /// What the command says, once it has run in the turn that `cancel` cancels.
+    pub(super) async fn run_built_in(
+        self: &Arc<Self>,
+        command: BuiltIn,
+        arguments: Result<String, String>,
+        cancel: &CancellationToken,
+    ) -> String {
+        let arguments = match arguments {
+            Ok(arguments) => self.mask(&arguments),
+            Err(refused) => return refused,
+        };
+        let context = self.context_of(&self.state.lock());
+        let mut host = SessionCommands {
+            session: self,
+            workspace: self.factory().workspace(&context),
+            cancel,
+        };
+        let command = Command::BuiltIn(command);
+        match run(CommandCall { command, arguments }, &mut host).await {
+            CommandOutcome::Said(text) | CommandOutcome::Prompt(text) => text,
+        }
+    }
+
+    /// Log which commands a message can start with, when that is not what the log said last.
+    pub(super) fn announce_commands(&self) {
+        let workspace = self.workspace_commands();
+        let commands = workspace.map(|workspace| advertised(&*workspace));
+        let commands: Vec<Value> = commands.iter().flatten().map(listed).collect();
+        let last = self.last_payload(kind::AVAILABLE_COMMANDS);
+        let last = last.as_ref().and_then(|last| last["commands"].as_array());
+        if last.map_or(&[][..], Vec::as_slice) != commands {
+            self.emit(kind::AVAILABLE_COMMANDS, json!({ "commands": commands }));
+        }
+    }
+
+    /// The payload of the last event of this kind in the log.
+    fn last_payload(&self, kind: &str) -> Option<Value> {
+        let store = &self.host.store;
+        let sequence = store.last_sequence_of(&self.id, kind).ok()??;
+        let event = store.events_after(&self.id, sequence - 1, 1).ok()?.pop()?;
+        Some(event.payload)
     }
 }
 
+/// A command as the event lists it.
+fn listed(command: &CommandSpec) -> Value {
+    let built_in = BUILT_IN.iter().any(|entry| entry.1 == command.name);
+    let mut listed = json!({
+        "name": command.name,
+        "description": command.description,
+        "kind": if built_in { "builtin" } else { "skill" },
+    });
+    if let Some(hint) = &command.hint {
+        listed["input_hint"] = json!(hint);
+    }
+    listed
+}
+
+/// The checklist of a `plan` event as Markdown.
+fn checklist(event: &Value) -> String {
+    let entries = event["entries"].as_array().into_iter().flatten();
+    let lines: Vec<String> = entries
+        .map(|entry| {
+            let mark = match entry["status"].as_str() {
+                Some("completed") => "[x]",
+                Some("in_progress") => "[/]",
+                _ => "[ ]",
+            };
+            format!("- {mark} {}", entry["content"].as_str().unwrap_or_default())
+        })
+        .collect();
+    lines.join("\n")
+}
+
 #[async_trait]
-impl CommandHost for SessionCommands {
+impl CommandHost for SessionCommands<'_> {
     fn workspace(&self) -> &dyn WorkspaceCommands {
         &*self.workspace
     }
@@ -425,7 +627,7 @@ impl CommandHost for SessionCommands {
         Status {
             workspace: self.session.cwd(),
             mode: self.session.mode().as_str().to_string(),
-            model: option("model"),
+            model: option("model").filter(|model| !model.is_empty()),
             messages: self
                 .session
                 .history()
@@ -441,20 +643,26 @@ impl CommandHost for SessionCommands {
         }
     }
 
+    /// The plan the user decides on, and the agent's own list of steps.
+    fn plan(&self) -> Option<String> {
+        let presented = self.session.state.lock().plan.clone().map(|plan| {
+            let state = plan.state.as_str().replace('_', " ");
+            format!("Plan {} ({state}):\n\n{}", plan.revision, plan.text)
+        });
+        let steps = self.session.last_payload(kind::PLAN);
+        let steps = steps.as_ref().map(checklist);
+        let plans: Vec<String> = presented.into_iter().chain(steps).collect();
+        Some(plans.join("\n\n"))
+    }
+
     /// The files only: a session keeps no conversation from before a turn yet.
     fn undo(&mut self) -> Undone {
-        if self.session.turn_running() {
-            return Undone {
-                text: "A turn is running; undo it once it has ended.".into(),
-                undone: false,
-            };
-        }
         self.workspace.undo()
     }
 
     async fn compact(&mut self, instructions: Option<String>) -> Result<CompactReport, String> {
         self.session
-            .compact_now(instructions.as_deref())
+            .compact_in_turn(instructions, self.cancel)
             .await
             .map_err(|error| error.message)?
             .report
@@ -463,4 +671,4 @@ impl CommandHost for SessionCommands {
 
 #[cfg(test)]
 #[path = "commands_tests.rs"]
-mod tests;
+pub(crate) mod tests;

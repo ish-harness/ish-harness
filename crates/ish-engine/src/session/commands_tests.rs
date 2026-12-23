@@ -1,15 +1,23 @@
 //! The slash commands: which text is one, what is listed, and what each does in a session.
 
 use super::*;
+use crate::session::fork::ForkPoint;
 use crate::session::tests::{call, host_with, response, text, ScriptModel, TestFactory, WaitTool};
+use crate::session::{
+    SessionContext, SessionFactory, SessionHost, SessionOptions, TurnAgent, TurnBuild, UiError,
+};
+use crate::types::ModelResponse;
+use ish_data_plane::events::{
+    CoreEvent, Delivery, EnqueueRequest, EnqueueState, Enqueued, QueuedChange, SettingsChange,
+    UiErrorCode,
+};
 use parking_lot::Mutex;
-use serde_json::json;
 
 /// A workspace with what a test puts in it.
 #[derive(Default)]
-struct Bench {
-    skills: Vec<(&'static str, &'static str)>,
-    context: Vec<(String, Value)>,
+pub(crate) struct Bench {
+    pub skills: Vec<(&'static str, &'static str)>,
+    pub context: Vec<(String, Value)>,
     plan: Option<String>,
     undone: Mutex<usize>,
 }
@@ -192,143 +200,600 @@ fn a_client_is_offered_the_built_in_commands_and_the_skills_a_line_can_name() {
     assert!(help.contains("/review [what to do with the skill]: Review a change"));
 }
 
-async fn say(host: &mut SessionCommands, line: &str) -> String {
-    let call = parse(line, host.workspace()).expect(line);
-    match run(call, host).await {
-        CommandOutcome::Said(text) => text,
-        other => panic!("{line}: {other:?}"),
+/// A factory with a workspace for the commands.
+pub(crate) struct WithWorkspace(pub Arc<dyn SessionFactory>, pub Arc<dyn WorkspaceCommands>);
+
+impl SessionFactory for WithWorkspace {
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.0.build_turn(build)
+    }
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        self.1.clone()
     }
 }
 
+/// The model answers nothing: a turn that builds its agent fails.
+struct NoAgent;
+
+impl SessionFactory for NoAgent {
+    fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        Err(UiError::invalid_argument("no key"))
+    }
+}
+
+fn commands_are(on: bool) -> SessionOptions {
+    SessionOptions {
+        settings: SettingsChange {
+            commands: Some(on),
+            ..SettingsChange::default()
+        },
+        ..SessionOptions::default()
+    }
+}
+
+fn bench_host(script: Vec<ModelResponse>, bench: Bench) -> (SessionHost, Arc<ScriptModel>) {
+    let model = ScriptModel::new(script);
+    let agent = TestFactory::new(model.clone(), vec![]);
+    let factory = WithWorkspace(agent, Arc::new(bench));
+    (host_with(Arc::new(factory)).0, model)
+}
+
+async fn turn(session: &Arc<Session>, parts: Vec<ContentPart>) -> Vec<CoreEvent> {
+    let mut turn = session.prompt(parts).await.unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = turn.next().await {
+        events.push(event);
+    }
+    events
+}
+
+/// What a turn of the command `name` says. It is one that asks no model.
+fn said(events: &[CoreEvent], name: &str) -> String {
+    let (start, end) = (&events[0], events.last().unwrap());
+    assert_eq!(start.kind, "turn_start");
+    assert_eq!(start.payload["source"], "command");
+    assert_eq!(start.payload["command"], name);
+    assert_eq!(end.kind, "turn_end");
+    assert_eq!(end.payload["stop_reason"], "end_turn");
+    let tokens = events.iter().filter(|event| event.kind == "token");
+    let text: String = tokens
+        .map(|event| event.payload["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(end.payload["result"]["content"], text.as_str());
+    text
+}
+
+async fn say(session: &Arc<Session>, line: &str) -> String {
+    let events = turn(session, text(line)).await;
+    let name = line[1..].split_whitespace().next().unwrap();
+    said(&events, name)
+}
+
+fn log(host: &SessionHost, session: &Session) -> Vec<CoreEvent> {
+    host.stored_events(session.id(), 0).unwrap()
+}
+
+/// What the log says of the commands, each time it does: their names.
+fn announced(host: &SessionHost, session: &Session) -> Vec<Vec<String>> {
+    let log = log(host, session);
+    let told = log.iter().filter(|e| e.kind == "available_commands");
+    told.map(|event| {
+        let commands = event.payload["commands"].as_array().unwrap().iter();
+        commands
+            .map(|command| command["name"].as_str().unwrap().to_string())
+            .collect()
+    })
+    .collect()
+}
+
+/// What each command answers in a session of [`served`] that nobody has prompted.
+pub(crate) const ANSWERS: [(&str, &str); 8] = [
+    ("/undo", "Restored."),
+    (
+        "/compact",
+        "Nothing to compact: the conversation is short enough as it is.",
+    ),
+    ("/plan", "No plan yet."),
+    ("/context", "branch: \"main\""),
+    ("/status", "Mode: auto\nMessages: 0\nBackground jobs: 0"),
+    ("/skills", "review: Review a change\nundo: Not this one"),
+    (
+        "/status now",
+        "/status takes nothing after it. Usage: /status",
+    ),
+    ("/plan ", "No plan yet."),
+];
+
+/// The workspace the suites of the adapters run the commands in.
+pub(crate) fn served() -> Bench {
+    Bench {
+        context: vec![("branch".into(), json!("main"))],
+        ..with_skills(&[("review", "Review a change"), ("undo", "Not this one")])
+    }
+}
+
+const ALL: [&str; 6] = ["undo", "compact", "plan", "context", "status", "skills"];
+
 #[tokio::test]
-async fn a_session_runs_every_command_without_the_model_seeing_it() {
-    let model = ScriptModel::new(vec![response(Some("hello"), vec![])]);
-    let (host, _) = host_with(TestFactory::new(model.clone(), vec![]));
-    let session = host.start_session(Default::default()).await.unwrap();
-    session.prompt(text("hi")).await.unwrap().finish().await;
-    let before = session.history();
-
-    let empty = Arc::new(Bench::default());
-    let mut commands = SessionCommands::new(session.clone(), empty.clone());
-    assert_eq!(say(&mut commands, "/plan").await, "No plan yet.");
-    assert_eq!(
-        say(&mut commands, "/context").await,
-        "The context store is empty."
-    );
-    assert_eq!(
-        say(&mut commands, "/skills").await,
-        "No workspace skills found."
-    );
-    let status = say(&mut commands, "/status").await;
-    assert_eq!(status, "Mode: auto\nMessages: 2\nBackground jobs: 0");
-    assert_eq!(say(&mut commands, "/undo").await, "Restored.");
-    assert_eq!(*empty.undone.lock(), 1);
-
-    let full = Arc::new(Bench {
+async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
+    let bench = Bench {
         context: vec![
             ("mode".into(), json!("auto")),
             ("list".into(), json!([1, 2])),
         ],
-        plan: Some("- [x] **#1**: read [COMPLETED]".into()),
         ..with_skills(&[("review", "Review a change"), ("two words", "Spaces")])
-    });
-    let mut commands = SessionCommands::new(session.clone(), full);
+    };
+    let (host, model) = bench_host(vec![response(Some("hello"), vec![])], bench);
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    assert_eq!(say(&session, "/plan").await, "No plan yet.");
+    assert_eq!(host.info(session.id()).unwrap().title, None);
+    turn(&session, text("hi")).await;
+    let before = session.history();
+    let title = host.info(session.id()).unwrap().title;
+
     assert_eq!(
-        say(&mut commands, "/plan").await,
-        "- [x] **#1**: read [COMPLETED]"
-    );
-    assert_eq!(
-        say(&mut commands, "/context").await,
+        say(&session, "/context").await,
         "mode: \"auto\"\nlist: [1,2]"
     );
     assert_eq!(
-        say(&mut commands, "/skills").await,
+        say(&session, "/skills").await,
         "review: Review a change\ntwo words: Spaces"
     );
+    let status = say(&session, "/status").await;
+    assert_eq!(status, "Mode: auto\nMessages: 2\nBackground jobs: 0");
     session.set_mode("readonly").unwrap();
-    assert!(say(&mut commands, "/status")
-        .await
-        .starts_with("Mode: readonly\n"));
+    let status = say(&session, "/status").await;
+    assert!(status.starts_with("Mode: readonly\n"), "{status}");
+    assert_eq!(say(&session, "/undo").await, "Restored.");
 
     assert_eq!(model.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(session.history(), before);
+    assert_eq!(host.info(session.id()).unwrap().title, title);
+    let log = log(&host, &session);
+    assert!(log.iter().all(|event| event.kind != "checkpoint_created"));
+
+    // The model's next request has none of it either.
+    turn(&session, text("go on")).await;
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("hi") && asked.contains("go on"));
+    for word in ["/context", "/status", "Restored", "two words"] {
+        assert!(!asked.contains(word), "{word} in {asked}");
+    }
+}
+
+#[tokio::test]
+async fn a_command_needs_no_agent_and_an_empty_workspace_says_so() {
+    let (host, _) = host_with(Arc::new(NoAgent));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let nothing = "The context store is empty.";
+    assert_eq!(say(&session, "/context").await, nothing);
+    let none = "No workspace skills found.";
+    assert_eq!(say(&session, "/skills").await, none);
+    let undo = say(&session, "/undo").await;
+    assert!(undo.starts_with("Nothing to undo"), "{undo}");
+    // One that fails says why, and the turn ends like any other.
+    let compact = say(&session, "/compact").await;
+    assert_eq!(
+        compact,
+        "Not compacted, the conversation is as it was: no key"
+    );
+}
+
+#[tokio::test]
+async fn text_that_is_no_known_command_and_any_text_without_the_option_goes_to_the_model() {
+    let (host, model) = bench_host(vec![], with_skills(&[("review", "Review a change")]));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let texts = ["/usr/bin/x fails", "/undo/this", "/unknown", "see /status"];
+    for line in texts {
+        let events = turn(&session, text(line)).await;
+        assert_eq!(events[0].payload["source"], "prompt", "{line}");
+        assert!(events[0].payload.get("command").is_none());
+        let asked = model.seen.lock().last().unwrap().history.clone();
+        assert!(asked.contains(line), "{line}: {asked}");
+    }
+    let off = host.start_session(commands_are(false)).await.unwrap();
+    let events = turn(&off, text("/status")).await;
+    assert_eq!(events[0].payload["source"], "prompt");
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("/status"));
+    assert!(announced(&host, &off).is_empty());
+    let unset = host.start_session(Default::default()).await.unwrap();
+    let events = turn(&unset, text("/status")).await;
+    assert_eq!(events[0].payload["source"], "prompt");
+}
+
+#[tokio::test]
+async fn a_command_refuses_what_it_does_not_take() {
+    let (host, _) = bench_host(vec![], Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    for name in ["undo", "plan", "context", "status", "skills"] {
+        let usage = format!("/{name} takes nothing after it. Usage: /{name}");
+        assert_eq!(say(&session, &format!("/{name} now")).await, usage);
+        // Another part of the message counts as well.
+        let parts = [text(&format!("/{name}")), text("and this")].concat();
+        assert_eq!(said(&turn(&session, parts).await, name), usage);
+    }
+    let parts = [text("/compact"), text("the names")].concat();
+    let events = turn(&session, parts).await;
+    let usage = "/compact takes only text. Usage: /compact [what the summary must keep]";
+    assert_eq!(said(&events, "compact"), usage);
+}
+
+#[tokio::test]
+async fn plan_shows_the_presented_plan_and_the_steps() {
+    let (host, _) = bench_host(vec![], Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let steps = json!({"entries": [
+        {"content": "read", "priority": "medium", "status": "completed"},
+        {"content": "write", "priority": "medium", "status": "in_progress"},
+        {"content": "test", "priority": "medium", "status": "pending"},
+    ]});
+    session.emit("plan", steps);
+    let list = "- [x] read\n- [/] write\n- [ ] test";
+    assert_eq!(say(&session, "/plan").await, list);
+    let plan = json!({
+        "request_id": "p1", "revision": 2, "text": "# Do it", "state": "presented",
+        "updated_at": "2026-01-01T00:00:00Z",
+    });
+    let plan = serde_json::from_value(plan).unwrap();
+    let set = session.commit::<_, UiError>(|state, _| {
+        state.plan = Some(plan);
+        Ok(())
+    });
+    set.unwrap();
+    let expected = format!("Plan 2 (presented):\n\n# Do it\n\n{list}");
+    assert_eq!(say(&session, "/plan").await, expected);
 }
 
 #[tokio::test]
 async fn a_skill_command_is_a_prompt_that_names_the_skill_and_the_arguments() {
-    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
-    let session = host.start_session(Default::default()).await.unwrap();
-    let bench = Arc::new(with_skills(&[("review", "Review a change")]));
-    let mut commands = SessionCommands::new(session, bench);
-    let call = parse("/review the\nlatest change", commands.workspace()).unwrap();
-    let CommandOutcome::Prompt(prompt) = run(call, &mut commands).await else {
-        panic!("a skill starts a turn");
-    };
-    assert!(prompt.contains("\"review\"") && prompt.contains("activate_skill"));
-    assert!(prompt.ends_with("\n\nthe\nlatest change"), "{prompt}");
-    let call = parse("/review", commands.workspace()).unwrap();
-    let CommandOutcome::Prompt(prompt) = run(call, &mut commands).await else {
-        panic!("a skill starts a turn");
-    };
-    assert_eq!(prompt.lines().count(), 1, "{prompt}");
+    let skills = [("review", "Review a change"), ("undo", "Not this one")];
+    let (host, model) = bench_host(vec![], with_skills(&skills));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let line = "/review the\nlatest change";
+    let events = turn(&session, [text(line), text("and this")].concat()).await;
+    let start = &events[0].payload;
+    assert_eq!(start["source"], "command");
+    assert_eq!(start["command"], "review");
+    assert_eq!(start["prompt"][0]["text"], line);
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("activate_skill") && asked.contains("latest change"));
+    assert!(asked.contains("and this") && !asked.contains("/review"));
+    let prompt = with_skills(&skills).skill_prompt("review", "the\nlatest change");
+    assert!(prompt.contains("\"review\"") && prompt.ends_with("\n\nthe\nlatest change"));
+    let bare = with_skills(&skills).skill_prompt("review", "");
+    assert_eq!(bare.lines().count(), 1, "{bare}");
+
+    // A skill never takes the name of a command.
+    assert_eq!(say(&session, "/undo").await, "Restored.");
+    let told = announced(&host, &session);
+    assert_eq!(told, [[&ALL[..], &["review"]].concat()]);
 }
 
 #[tokio::test]
 async fn compact_runs_the_sessions_compaction_with_the_arguments_as_instructions() {
     let long = "a long answer ".repeat(4_000);
-    let model = ScriptModel::new(vec![
+    let script = vec![
         response(Some(&long), vec![]),
         response(Some("second"), vec![]),
         response(Some("the summary"), vec![]),
-    ]);
-    let (host, _) = host_with(TestFactory::new(model.clone(), vec![]));
-    let session = host.start_session(Default::default()).await.unwrap();
-    let mut commands = SessionCommands::new(session.clone(), Arc::new(Bench::default()));
+    ];
+    let (host, model) = bench_host(script, Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
     assert_eq!(
-        say(&mut commands, "/compact").await,
+        say(&session, "/compact").await,
         "Nothing to compact: the conversation is short enough as it is."
     );
     for prompt in ["first", "next"] {
-        session.prompt(text(prompt)).await.unwrap().finish().await;
+        turn(&session, text(prompt)).await;
     }
-    let said = say(&mut commands, "/compact keep every file name").await;
+    let too_long = say(&session, &format!("/compact {}", "x".repeat(4_001))).await;
+    assert!(too_long.contains("at most 4000 characters"), "{too_long}");
+    let events = turn(&session, text("/compact keep every file name")).await;
+    let said = said(&events, "compact");
     assert!(said.starts_with("Compacted the conversation: "), "{said}");
     assert!(
         said.contains("The summary used 10 prompt and 5 completion tokens"),
         "{said}"
     );
+    assert!(events.iter().any(|event| event.kind == "compaction"));
     let asked = model.seen.lock().last().unwrap().history.clone();
     assert!(asked.contains("keep every file name"), "{asked}");
     let history = json!(session.history()).to_string();
     assert!(history.contains("the summary") && !history.contains(&long));
 }
 
-#[tokio::test]
-async fn undo_and_compact_wait_for_the_running_turn() {
-    let started = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let model = ScriptModel::new(vec![response(None, vec![call("c1", "bash", json!({}))])]);
+/// A session in a turn that waits in a tool until it is let go.
+async fn busy() -> (
+    SessionHost,
+    Arc<ScriptModel>,
+    Arc<Session>,
+    Arc<tokio::sync::Notify>,
+) {
+    let (started, release) = (Arc::new(tokio::sync::Notify::new()), Default::default());
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({}))]),
+        response(Some("worked"), vec![]),
+        response(Some("after"), vec![]),
+    ]);
     let tool = Arc::new(WaitTool {
         started: started.clone(),
-        release: release.clone(),
+        release: Arc::clone(&release),
     });
-    let (host, _) = host_with(TestFactory::new(model, vec![tool]));
-    let session = host.start_session(Default::default()).await.unwrap();
-    let bench = Arc::new(Bench::default());
-    let mut commands = SessionCommands::new(session.clone(), bench.clone());
+    let agent = TestFactory::new(model.clone(), vec![tool]);
+    let bench = Arc::new(with_skills(&[("review", "Review a change")]));
+    let (host, _) = host_with(Arc::new(WithWorkspace(agent, bench)));
+    let session = host.start_session(commands_are(true)).await.unwrap();
     let running = started.notified();
-    let turn = session.prompt(text("work")).await.unwrap();
+    drop(session.prompt(text("work")).await.unwrap());
     running.await;
-    let undo = say(&mut commands, "/undo").await;
-    assert!(undo.starts_with("A turn is running"), "{undo}");
-    assert_eq!(*bench.undone.lock(), 0);
-    let compact = say(&mut commands, "/compact").await;
-    assert!(
-        compact
-            .starts_with("Not compacted, the conversation is as it was: a turn is already running"),
-        "{compact}"
-    );
+    (host, model, session, release)
+}
+
+async fn enqueue(session: &Arc<Session>, line: &str, delivery: Delivery) -> Enqueued {
+    let request = EnqueueRequest {
+        parts: text(line),
+        delivery,
+        message_id: Some(line.trim_start_matches('/').to_string()),
+    };
+    session.enqueue(request).await.unwrap()
+}
+
+/// How the log says each turn started, once `count` of them have ended.
+async fn turns(host: &SessionHost, session: &Session, count: usize) -> Vec<(String, String)> {
+    let ended = async {
+        loop {
+            let log = log(host, session);
+            if log.iter().filter(|e| e.kind == "turn_end").count() == count {
+                return log;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    };
+    let time = std::time::Duration::from_secs(20);
+    let log = tokio::time::timeout(time, ended).await.unwrap();
+    let starts = log.iter().filter(|e| e.kind == "turn_start");
+    starts
+        .map(|event| {
+            let word = |value: &Value| value.as_str().unwrap_or_default().to_string();
+            let start = &event.payload;
+            (word(&start["source"]), word(&start["prompt"][0]["text"]))
+        })
+        .collect()
+}
+
+fn started(source: &str, line: &str) -> (String, String) {
+    (source.into(), line.into())
+}
+
+#[tokio::test]
+async fn a_command_in_a_running_turn_is_refused() {
+    let (host, _, session, release) = busy().await;
+    for line in ["/status", "/undo", "/compact", "/review"] {
+        let refused = session.prompt(text(line)).await.err().unwrap();
+        assert_eq!(refused.code, UiErrorCode::TurnRunning, "{line}");
+    }
     release.notify_one();
-    turn.finish().await;
-    assert_eq!(say(&mut commands, "/undo").await, "Restored.");
+    let ran = turns(&host, &session, 1).await;
+    assert_eq!(ran, [started("prompt", "work")]);
+}
+
+#[tokio::test]
+async fn a_waiting_command_runs_in_its_place_and_a_steered_one_waits() {
+    let (host, model, session, release) = busy().await;
+    let steered = enqueue(&session, "/status", Delivery::Steer).await;
+    assert_eq!(
+        (steered.state, steered.position),
+        (EnqueueState::Waiting, Some(0))
+    );
+    enqueue(&session, "more", Delivery::Queue).await;
+    enqueue(&session, "/context", Delivery::Queue).await;
+    // A change of a waiting message makes no steered command either.
+    let change = |parts: Option<&str>, delivery| QueuedChange {
+        parts: parts.map(text),
+        delivery,
+        position: None,
+    };
+    let steer = Some(Delivery::Steer);
+    let changed = session.update_message("context", change(None, steer)).await;
+    assert_eq!(changed.unwrap().delivery, Delivery::Queue);
+    // (It was ahead of the queue, and stays there.)
+    enqueue(&session, "last", Delivery::Steer).await;
+    let changed = session
+        .update_message("last", change(Some("/plan"), None))
+        .await;
+    assert_eq!(changed.unwrap().delivery, Delivery::Queue);
+    release.notify_one();
+    let expected = [
+        started("prompt", "work"),
+        started("command", "/plan"),
+        started("command", "/status"),
+        started("queue", "more"),
+        started("command", "/context"),
+    ];
+    assert_eq!(turns(&host, &session, 5).await, expected);
+    assert!(session.queue().unwrap().messages.is_empty());
+    let log = log(&host, &session);
+    let status = log.iter().find(|e| e.payload["command"] == "status");
+    assert_eq!(status.unwrap().payload["message_id"], "status");
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("more"));
+    assert!(!asked.contains("/status") && !asked.contains("Mode: auto"));
+}
+
+#[tokio::test]
+async fn the_commands_are_told_once_and_again_when_they_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = |bench: Bench| {
+        let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+        SessionHost::new(crate::session::SessionHostConfig {
+            store: Arc::new(crate::session::SessionStore::open(&dir.path().join("s.db")).unwrap()),
+            factory: Arc::new(WithWorkspace(agent, Arc::new(bench))),
+            jobs: crate::session::ProcessJobs::new(),
+        })
+    };
+    let host = open(Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let id = session.id().to_string();
+    assert_eq!(announced(&host, &session), [ALL.to_vec()]);
+    let told = log(&host, &session);
+    let told = told
+        .iter()
+        .find(|e| e.kind == "available_commands")
+        .unwrap();
+    assert_eq!(
+        told.payload["commands"][1],
+        json!({
+            "name": "compact",
+            "description": "Replace the older conversation with a summary",
+            "input_hint": "what the summary must keep",
+            "kind": "builtin",
+        })
+    );
+    say(&session, "/status").await;
+    host.load_session(&id, None).await.unwrap();
+    assert_eq!(announced(&host, &session).len(), 1);
+    session.close().await;
+    drop((session, host));
+
+    // Another process: the option and the turn are still there, and the new skill is told.
+    let host = open(with_skills(&[("review", "Review a change")]));
+    let session = host.load_session(&id, None).await.unwrap().session;
+    let with_skill = [&ALL[..], &["review"]].concat();
+    assert_eq!(
+        announced(&host, &session),
+        [ALL.to_vec(), with_skill.clone()]
+    );
+    assert_eq!(session.history(), Vec::<Value>::new());
+    assert_eq!(
+        turns(&host, &session, 1).await,
+        [started("command", "/status")]
+    );
+    assert_eq!(say(&session, "/plan").await, "No plan yet.");
+
+    // Switched off, there is none; it stays so.
+    let off = crate::session::LoadOptions {
+        settings: commands_are(false).settings,
+        ..Default::default()
+    };
+    host.load_session_with(&id, off).await.unwrap();
+    host.load_session(&id, None).await.unwrap();
+    let none = Vec::new();
+    assert_eq!(announced(&host, &session), [ALL.to_vec(), with_skill, none]);
+    let events = turn(&session, text("/status")).await;
+    assert_eq!(events[0].payload["source"], "prompt");
+}
+
+/// An agent with a key.
+struct Keyed(WithWorkspace);
+
+impl SessionFactory for Keyed {
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.0.build_turn(build)
+    }
+    fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        self.0.workspace(context)
+    }
+    fn secrets(&self) -> Vec<String> {
+        vec!["sk-0123456789abcdef".into()]
+    }
+}
+
+#[tokio::test]
+async fn a_command_shows_stores_and_sends_no_secret() {
+    let long = "a long answer ".repeat(4_000);
+    let model = ScriptModel::new(vec![
+        response(Some(&long), vec![]),
+        response(Some("second"), vec![]),
+        response(Some("the summary"), vec![]),
+    ]);
+    let bench = Bench {
+        context: vec![("login".into(), json!("sk-0123456789abcdef"))],
+        ..Bench::default()
+    };
+    let agent = TestFactory::new(model.clone(), vec![]);
+    let (host, _) = host_with(Arc::new(Keyed(WithWorkspace(agent, Arc::new(bench)))));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    for prompt in ["first", "next"] {
+        turn(&session, text(prompt)).await;
+    }
+    assert!(say(&session, "/context").await.starts_with("login: "));
+    let compact = say(&session, "/compact keep sk-0123456789abcdef safe").await;
+    assert!(compact.starts_with("Compacted"), "{compact}");
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("safe"));
+    for place in [asked, json!(log(&host, &session)).to_string()] {
+        assert!(!place.contains("sk-0123456789abcdef"));
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_compact_ends_its_turn_as_cancelled() {
+    let long = "a long answer ".repeat(4_000);
+    let model = Arc::new(Stuck {
+        script: ScriptModel::new(vec![
+            response(Some(&long), vec![]),
+            response(Some("second"), vec![]),
+        ]),
+        asked: tokio::sync::Notify::new(),
+    });
+    let (host, _) = host_with(TestFactory::new(model.clone(), vec![]));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    for prompt in ["first", "next"] {
+        turn(&session, text(prompt)).await;
+    }
+    let before = session.history();
+    let asked = model.asked.notified();
+    let running = session.prompt(text("/compact")).await.unwrap();
+    asked.await;
+    // A copy taken meanwhile has nothing of the command, whatever it has done by then.
+    let changed = session.commit::<_, UiError>(|state, _| {
+        state.rewrite_history(vec![json!({"role": "user", "content": "the summary"})]);
+        Ok(())
+    });
+    changed.unwrap();
+    let copied = host
+        .inner
+        .store
+        .fork(session.id(), "copy", ForkPoint::Whole);
+    copied.unwrap();
+    let copy = host.inner.store.load_state("copy").unwrap().unwrap();
+    assert_eq!(copy.history, before);
+    let restored = session.commit::<_, UiError>(|state, _| {
+        state.rewrite_history(before.clone());
+        Ok(())
+    });
+    restored.unwrap();
+    session.cancel();
+    running.finish().await;
+    let log = log(&host, &session);
+    assert_eq!(log.last().unwrap().payload["stop_reason"], "cancelled");
+    assert_eq!(session.history(), before);
+}
+
+/// Plays its script, and then never answers.
+struct Stuck {
+    script: Arc<ScriptModel>,
+    asked: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl crate::models::ModelBackend for Stuck {
+    async fn generate(
+        &self,
+        history: &[crate::types::ChatMessage],
+    ) -> Result<ModelResponse, String> {
+        self.generate_with_tools(history, &[]).await
+    }
+    async fn generate_with_tools(
+        &self,
+        history: &[crate::types::ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        if self.script.seen.lock().len() == 2 {
+            self.asked.notify_one();
+            std::future::pending::<()>().await;
+        }
+        self.script.generate_with_tools(history, tools).await
+    }
 }

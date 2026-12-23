@@ -171,6 +171,28 @@ pub fn permission_mode(text: &str) -> Result<&'static str, String> {
     }
 }
 
+/// What the context store of a new agent holds.
+pub(crate) fn first_context(workspace: &str, mode: &str) -> ContextStore {
+    let context = ContextStore::new();
+    let set = |key: &str, value: &str, description: &str| {
+        context.set(key, json!(value), "coding_agent", description, None);
+    };
+    set("workspace", workspace, "Coding workspace");
+    set("mode", mode, "Coding permission mode");
+    context
+}
+
+pub(crate) fn workspace_skills(workspace: &Path) -> SkillCatalog {
+    let catalog = SkillCatalog::new();
+    for relative in [".agents/skills", ".ish/skills", "skills"] {
+        let path = workspace.join(relative);
+        if path.exists() {
+            let _ = catalog.add_search_path(&path.to_string_lossy());
+        }
+    }
+    catalog
+}
+
 pub fn create_coding_agent(
     model: Arc<dyn ModelBackend>,
     workspace: impl AsRef<Path>,
@@ -243,21 +265,7 @@ pub fn create_coding_agent(
         }
         config.wal_logger = Some(logger);
     }
-    let context = ContextStore::new();
-    context.set(
-        "workspace",
-        json!(workspace_text),
-        "coding_agent",
-        "Coding workspace",
-        None,
-    );
-    context.set(
-        "mode",
-        json!(mode),
-        "coding_agent",
-        "Coding permission mode",
-        None,
-    );
+    let context = first_context(&workspace_text, &mode);
 
     let created = crate::undo::Recorder::default();
     let mut tools = workspace_tools(&sandbox, &mode, &created)?;
@@ -298,15 +306,11 @@ pub fn create_coding_agent(
             tools.push(dispatch);
         }
     }
-    let catalog = SkillCatalog::new();
-    if options.skills {
-        for relative in [".agents/skills", ".ish/skills", "skills"] {
-            let path = workspace.join(relative);
-            if path.exists() {
-                let _ = catalog.add_search_path(&path.to_string_lossy());
-            }
-        }
-    }
+    let catalog = if options.skills {
+        workspace_skills(&workspace)
+    } else {
+        SkillCatalog::new()
+    };
     let workspace_files = read_workspace_instructions(&workspace);
     let instructions = assemble_prompt(
         PRESET,

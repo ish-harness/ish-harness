@@ -3,7 +3,8 @@
 
 use super::tests::{api_with, create, json, request, serve_policy, sse};
 use super::*;
-use crate::session::tests::{call, response, FixedTool};
+use crate::session::commands::tests::{served, WithWorkspace, ANSWERS};
+use crate::session::tests::{call, host_with, response, FixedTool, ScriptModel, TestFactory};
 use ish_data_plane::events::JobInfo;
 use std::time::Duration;
 
@@ -261,4 +262,36 @@ async fn the_output_of_a_job_is_read_through_the_route() {
     told += &deleted.to_string();
     let named = serde_json::to_string(&folder).unwrap();
     assert!(!told.contains(named.trim_matches('"')), "{told}");
+}
+
+#[tokio::test]
+async fn every_command_is_run_by_a_prompt() {
+    let model = ScriptModel::new(vec![response(Some("reviewed"), vec![])]);
+    let agent = TestFactory::new(model.clone(), vec![]);
+    let (host, _) = host_with(Arc::new(WithWorkspace(agent, Arc::new(served()))));
+    let api = SessionApi::new(host, serve_policy(), ClientLimits::trusted_clients());
+    let id = create(&api, json!({"commands": true})).await;
+    for (line, answer) in ANSWERS {
+        prompt(&api, &id, line).await;
+        let page = ok(
+            &api,
+            "GET",
+            &format!("/api/sessions/{id}/history?limit=50"),
+            None,
+        )
+        .await;
+        let events = page["events"].as_array().unwrap();
+        let start = events.iter().rfind(|e| e["kind"] == "turn_start").unwrap();
+        assert_eq!(start["payload"]["source"], "command", "{line}");
+        let name = line[1..].split(' ').next().unwrap();
+        assert_eq!(start["payload"]["command"], name);
+        let end = &events.last().unwrap()["payload"];
+        assert_eq!(end["stop_reason"], "end_turn", "{line}");
+        assert_eq!(end["result"]["content"], answer, "{line}");
+    }
+    assert!(model.seen.lock().is_empty());
+    prompt(&api, &id, "/review it").await;
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("activate_skill"));
+    assert!(!asked.contains("/status") && !asked.contains("Restored"));
 }

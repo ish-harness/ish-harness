@@ -186,6 +186,7 @@ pub struct SessionContext {
     pub cwd: Option<String>,
     /// The folders added to `cwd`.
     pub folders: Vec<String>,
+    pub mode: Option<Mode>,
     pub config: BTreeMap<String, Value>,
     pub settings: SessionSettings,
     /// What the session asked for as its sandbox; `None`: what the settings say.
@@ -207,9 +208,9 @@ pub trait SessionFactory: Send + Sync {
     /// away without a turn: the first message of a sender the session does not know builds once,
     /// only to learn which secrets to hide in it, and an approved plan builds the turn again.
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
-    /// `available_commands` for a new or loaded session.
-    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
-        Vec::new()
+    /// What the slash commands of a session work with. Asked for each message and command.
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
+        Arc::new(commands::NoWorkspace)
     }
     /// The credential environment variables the provider reads (ACP `authMethods`).
     fn auth_env_names(&self) -> Vec<String> {
@@ -903,6 +904,7 @@ impl SessionHost {
                     inner.live.lock().insert(id, session.clone());
                     session.spawn_job_listener();
                     session.start_mcp_servers().await;
+                    session.announce_commands();
                     Ok(session)
                 }
             };
@@ -1113,6 +1115,7 @@ impl SessionHost {
                 } else if moved || given_up {
                     session.start_mcp_servers().await;
                 }
+                session.announce_commands();
                 let last = session.last_sequence();
                 return Ok(LoadedSession {
                     session,
@@ -1230,6 +1233,7 @@ impl SessionHost {
         session.adopt_jobs().await;
         session.spawn_job_listener();
         session.start_mcp_servers().await;
+        session.announce_commands();
         let last_sequence = session.last_sequence();
         Ok(LoadedSession {
             session,
@@ -1367,18 +1371,6 @@ impl SessionHost {
         })?;
         take(view.finish());
         Ok(())
-    }
-
-    /// The last stored event of `kind` in a session's log.
-    pub fn last_stored_event(&self, id: &str, kind: &str) -> Result<Option<CoreEvent>, UiError> {
-        let store = &self.inner.store;
-        let Some(sequence) = store.last_sequence_of(id, kind).map_err(ui_store_error)? else {
-            return Ok(None);
-        };
-        let found = store
-            .events_after(id, sequence.saturating_sub(1), 1)
-            .map_err(ui_store_error)?;
-        Ok(found.into_iter().find(|event| event.kind == kind))
     }
 
     /// The sequences, first to last, of the events of session `id` that a restore hides.
@@ -2519,13 +2511,6 @@ impl Session {
         with_values(options, state)
     }
 
-    /// The commands a prompt of this session can start with, `{name, description, input_hint?,
-    /// kind}` each.
-    pub fn available_commands(&self) -> Vec<Value> {
-        let context = self.context_of(&self.state.lock());
-        self.factory().available_commands(&context)
-    }
-
     pub fn set_config(&self, key: &str, value: Value) -> Result<ConfigOption, UiError> {
         self.set_config_from(key, value, true)
     }
@@ -3529,7 +3514,8 @@ impl SessionFactory for ClosedFactory {
 pub struct FnSessionFactory {
     pub options: Vec<ConfigOption>,
     pub build: BuildFn,
-    pub commands: Vec<Value>,
+    /// See [`SessionFactory::workspace`].
+    pub workspace: Arc<dyn commands::WorkspaceCommands>,
     pub auth_env_names: Vec<String>,
     pub info: (String, String),
     pub end_jobs_on_close: bool,
@@ -3548,7 +3534,7 @@ impl FnSessionFactory {
         Self {
             options: Vec::new(),
             build: Arc::new(build),
-            commands: Vec::new(),
+            workspace: Arc::new(commands::NoWorkspace),
             auth_env_names: Vec::new(),
             info: ("ish".to_string(), env!("CARGO_PKG_VERSION").to_string()),
             end_jobs_on_close: true,
@@ -3566,8 +3552,8 @@ impl SessionFactory for FnSessionFactory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         (self.build)(build)
     }
-    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
-        self.commands.clone()
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
+        self.workspace.clone()
     }
     fn auth_env_names(&self) -> Vec<String> {
         self.auth_env_names.clone()

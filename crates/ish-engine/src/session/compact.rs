@@ -32,6 +32,17 @@ pub(super) struct Compaction {
     pub report: Result<CompactReport, String>,
 }
 
+fn within_limit(instructions: Option<&str>) -> Result<(), UiError> {
+    let most = limits::COMPACT_INSTRUCTIONS_CHARS;
+    if instructions.is_some_and(|text| text.chars().count() > most) {
+        return Err(UiError::invalid_argument(format!(
+            "the instructions of a compaction have at most {most} characters"
+        ))
+        .with_details(json!({ "max_characters": most })));
+    }
+    Ok(())
+}
+
 impl Session {
     /// Compact the conversation now, with what the user wants of the summary, by the engine's own
     /// compaction and the session's model. The calls it makes are in the log as `usage`, and the
@@ -49,13 +60,7 @@ impl Session {
         instructions: Option<&str>,
     ) -> Result<Compaction, UiError> {
         self.refuse_closed()?;
-        let most = limits::COMPACT_INSTRUCTIONS_CHARS;
-        if instructions.is_some_and(|text| text.chars().count() > most) {
-            return Err(UiError::invalid_argument(format!(
-                "the instructions of a compaction have at most {most} characters"
-            ))
-            .with_details(json!({ "max_characters": most })));
-        }
+        within_limit(instructions)?;
         let instructions = instructions.map(str::to_string);
         let slot = {
             let mut active = self.active.lock();
@@ -89,6 +94,16 @@ impl Session {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => Err(shutting_down()),
         }
+    }
+
+    /// The same for a turn that holds the slot already, until `cancel` cancels it.
+    pub(super) async fn compact_in_turn(
+        self: &Arc<Self>,
+        instructions: Option<String>,
+        cancel: &CancellationToken,
+    ) -> Result<Compaction, UiError> {
+        within_limit(instructions.as_deref())?;
+        Box::pin(self.compact_inner(instructions, cancel)).await
     }
 
     async fn compact_inner(

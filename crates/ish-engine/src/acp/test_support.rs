@@ -7,6 +7,7 @@
 
 use super::{serve_acp, AcpError, AcpServerConfig, EnvLookup};
 use crate::models::ModelBackend;
+use crate::session::commands::{NoWorkspace, WorkspaceCommands};
 use crate::session::tests::{host_with, ScriptModel, TestFactory};
 use crate::session::{
     ProcessJobs, SessionContext, SessionFactory, SessionHost, TurnAgent, TurnBuild,
@@ -422,7 +423,7 @@ pub(crate) fn select_option(option: &'static str) -> impl FnMut(&str, &Value) ->
 pub(crate) struct AcpFactory {
     inner: Arc<TestFactory>,
     pub auth: Vec<String>,
-    pub commands: Vec<Value>,
+    pub workspace: Arc<dyn WorkspaceCommands>,
 }
 
 impl SessionFactory for AcpFactory {
@@ -442,8 +443,8 @@ impl SessionFactory for AcpFactory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.inner.build_turn(build)
     }
-    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
-        self.commands.clone()
+    fn workspace(&self, _context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        self.workspace.clone()
     }
     fn auth_env_names(&self) -> Vec<String> {
         self.auth.clone()
@@ -459,7 +460,7 @@ pub(crate) struct Setup {
 
 pub(crate) struct Options {
     pub auth: Vec<String>,
-    pub commands: Vec<Value>,
+    pub workspace: Arc<dyn WorkspaceCommands>,
     pub env: HashMap<String, String>,
     pub max_turns: usize,
 }
@@ -468,7 +469,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             auth: vec!["ISH_TEST_KEY".into()],
-            commands: Vec::new(),
+            workspace: Arc::new(NoWorkspace),
             env: HashMap::new(),
             max_turns: 8,
         }
@@ -491,7 +492,7 @@ pub(crate) fn setup(
     let factory: Arc<dyn SessionFactory> = Arc::new(AcpFactory {
         inner,
         auth: options.auth,
-        commands: options.commands,
+        workspace: options.workspace,
     });
     let (host, jobs) = host_with(factory);
     let client = serve(&host, options.env);

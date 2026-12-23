@@ -10,6 +10,34 @@ use ish_engine::session::commands::{CommandHost, SkillInfo, Status, Undone, Work
 use ish_engine::{CompactReport, CompactRequest, PlanState};
 use serde_json::Value;
 
+fn skills_of(catalog: &SkillCatalog) -> Vec<SkillInfo> {
+    let skills = catalog.list().into_iter();
+    skills
+        .map(|(name, description)| SkillInfo { name, description })
+        .collect()
+}
+
+fn entries_of(context: &ContextStore) -> Vec<(String, Value)> {
+    let entries = context.list().into_iter();
+    entries.map(|entry| (entry.key, entry.value)).collect()
+}
+
+/// What a stored session's commands need of its folder.
+pub(crate) struct FolderCommands {
+    pub(crate) context: ContextStore,
+    pub(crate) skills: SkillCatalog,
+}
+
+impl WorkspaceCommands for FolderCommands {
+    fn skills(&self) -> Vec<SkillInfo> {
+        skills_of(&self.skills)
+    }
+
+    fn context(&self) -> Vec<(String, Value)> {
+        entries_of(&self.context)
+    }
+}
+
 /// A coding agent's context store, skills and plan, and the checkpoint of its latest turn.
 pub(crate) struct AgentCommands {
     context: ContextStore,
@@ -32,15 +60,11 @@ impl AgentCommands {
 
 impl WorkspaceCommands for AgentCommands {
     fn skills(&self) -> Vec<SkillInfo> {
-        let skills = self.skills.list().into_iter();
-        skills
-            .map(|(name, description)| SkillInfo { name, description })
-            .collect()
+        skills_of(&self.skills)
     }
 
     fn context(&self) -> Vec<(String, Value)> {
-        let entries = self.context.list().into_iter();
-        entries.map(|entry| (entry.key, entry.value)).collect()
+        entries_of(&self.context)
     }
 
     fn plan(&self) -> Option<String> {

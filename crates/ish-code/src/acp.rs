@@ -2,12 +2,14 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{create_coding_agent, CodingAgentOptions};
+use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
+use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
+use ish_engine::session::commands::WorkspaceCommands;
 use ish_engine::session::{
     SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
     SupervisedJobs, TurnAgent, TurnBuild,
@@ -133,6 +135,15 @@ impl CodingSessionFactory {
     }
 }
 
+/// The mode a turn's agent is built in: the session itself does the rest of its mode.
+fn agent_mode(mode: Mode) -> &'static str {
+    if mode == Mode::Readonly {
+        "readonly"
+    } else {
+        "auto"
+    }
+}
+
 impl SessionFactory for CodingSessionFactory {
     /// Reads the key before the session's MCP servers start: what was read is kept out of the
     /// environment a server gets, whatever variable has a copy of it. A key that cannot be read
@@ -199,12 +210,7 @@ impl SessionFactory for CodingSessionFactory {
         // The session wraps the tools itself (mode availability and the `ask` permission pause), so the agent is
         // built as `auto`, or `readonly` which mounts only `read`, `grep` and `glob`.
         let mut options: CodingAgentOptions = agent_options(&self.options, &settings);
-        options.mode = if build.mode == Mode::Readonly {
-            "readonly"
-        } else {
-            "auto"
-        }
-        .into();
+        options.mode = agent_mode(build.mode).into();
         options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
@@ -218,6 +224,21 @@ impl SessionFactory for CodingSessionFactory {
             config: runner.config.clone(),
             system_prompt: Some(agent.system_prompt().to_string()),
             host: None,
+        })
+    }
+
+    /// Each turn's agent starts with a new context store, so what a new one holds is what there is.
+    fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        let folder = context.cwd.as_ref().map(PathBuf::from);
+        let folder = folder.unwrap_or_else(|| self.options.workspace.clone());
+        let folder = folder.canonicalize().unwrap_or(folder);
+        let skills = self.options.skills.then(|| workspace_skills(&folder));
+        Arc::new(FolderCommands {
+            context: first_context(
+                &folder.to_string_lossy(),
+                agent_mode(context.mode.unwrap_or(self.mode)),
+            ),
+            skills: skills.unwrap_or_default(),
         })
     }
 

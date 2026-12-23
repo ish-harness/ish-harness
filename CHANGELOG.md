@@ -23,6 +23,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
 - An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session asks only when it is started with `interactive` on; otherwise (the default) it refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
+- Slash commands in sessions: with the option `commands` (always on over ACP) a prompt such as `/status`, `/plan`, `/context`, `/skills`, `/compact` or `/undo` runs as a turn of its own that the model does not see, and `/<skill>` starts one with that skill. The event `available_commands` lists them.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
 - Each call the model makes has one start and one end event. A call that did not run says why in `refused`: the user, a rule, a hook, the policy handler, the mode, an excluded tool, nobody to ask, an unknown tool or arguments that do not fit.
 - A session belongs to the agent that made it: another agent over the same store does not find it by its id.

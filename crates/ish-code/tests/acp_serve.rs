@@ -610,3 +610,53 @@ async fn a_starting_server_keeps_every_stored_session_until_it_is_deleted() {
     expected.retain(|id| *id != old);
     assert_eq!(left, expected);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn serve_acp_offers_and_runs_the_commands_and_the_skills_of_the_folder() {
+    let dir = Scratch::new("commands");
+    let ws = dir.ws();
+    for name in ["review", "undo"] {
+        let skill = ws.join(".ish/skills").join(name);
+        std::fs::create_dir_all(&skill).unwrap();
+        let text = format!("---\nname: {name}\ndescription: The {name} skill\n---\nDo it.\n");
+        std::fs::write(skill.join("SKILL.md"), text).unwrap();
+    }
+    let model = Script::new(vec![reply(Some("reviewed"), vec![])]);
+    let mut client = connect(&dir, &["--skills"], model.clone(), refuse_everything()).await;
+    let (session, _) = client.new_session(&ws).await;
+    let workspace = format!("workspace: {}", json!(ws));
+    let answers = [
+        ("/skills", "review: The review skill\nundo: The undo skill"),
+        ("/context", workspace.as_str()),
+        ("/status", "Model: stub-model"),
+        ("/undo", "Nothing to undo"),
+        ("/review it", "reviewed"),
+    ];
+    for (line, expected) in answers {
+        let before = client.seen.len();
+        let answer = client.prompt(&session, line).await;
+        assert_eq!(stop_reason(&answer), "end_turn", "{line}: {answer}");
+        let updates = client.seen[before..].iter().map(|m| &m["params"]["update"]);
+        let said: String = updates
+            .filter(|update| update["sessionUpdate"] == "agent_message_chunk")
+            .map(|update| update["content"]["text"].as_str().unwrap())
+            .collect();
+        assert!(said.contains(expected), "{line}: {said}");
+    }
+    // Only the skill asked the model.
+    assert_eq!(model.offered.lock().unwrap().len(), 1);
+    let mut offers = client.seen.iter().map(|m| &m["params"]["update"]);
+    let offer = offers
+        .rfind(|update| update["sessionUpdate"] == "available_commands_update")
+        .expect("the commands are offered");
+    let commands = offer["availableCommands"].as_array().unwrap();
+    let names: Vec<&str> = commands
+        .iter()
+        .map(|command| command["name"].as_str().unwrap())
+        .collect();
+    let expected = [
+        "undo", "compact", "plan", "context", "status", "skills", "review",
+    ];
+    assert_eq!(names, expected);
+    client.disconnect().await;
+}

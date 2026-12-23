@@ -240,14 +240,7 @@ async fn authenticate_with_no_credential_variables_succeeds() {
 
 #[tokio::test]
 async fn session_new_returns_modes_and_config_and_announces_commands() {
-    let s = setup(
-        vec![],
-        vec![],
-        Options {
-            commands: vec![json!({"name": "help", "description": "Show help"})],
-            ..defaults()
-        },
-    );
+    let s = setup(vec![], vec![], defaults());
     s.client.initialize(no_caps()).await;
     let result = s
         .client
@@ -278,7 +271,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
         .wait_until("available_commands_update", |_| {
             s.client.updates(&id).iter().any(|u| {
                 u["sessionUpdate"] == "available_commands_update"
-                    && u["availableCommands"][0]["name"] == "help"
+                    && u["availableCommands"][0]["name"] == "undo"
             })
         })
         .await;

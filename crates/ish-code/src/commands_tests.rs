@@ -6,11 +6,9 @@ use crate::cli::interactive_loop;
 use ish_data_plane::events::{ConfigOption, ContentPart};
 use ish_data_plane::types::ModelResponse;
 use ish_engine::plan::PlanStep;
-use ish_engine::session::commands::{
-    parse, parse_terminal, run, CommandOutcome, SessionCommands, TerminalCall,
-};
+use ish_engine::session::commands::{parse, parse_terminal, run, CommandOutcome, TerminalCall};
 use ish_engine::session::{
-    FnSessionFactory, NoJobs, SessionHost, SessionHostConfig, SessionStore, TurnAgent,
+    FnSessionFactory, NoJobs, Session, SessionHost, SessionHostConfig, SessionStore, TurnAgent,
 };
 use ish_models::{MockModel, ModelBackend};
 use serde_json::json;
@@ -126,6 +124,16 @@ async fn said(host: &mut dyn CommandHost, line: &str) -> String {
     }
 }
 
+/// What a stored session's turn answers.
+async fn answered(session: &Arc<Session>, prompt: &str) -> String {
+    let parts = vec![ContentPart::Text {
+        text: prompt.into(),
+    }];
+    let end = session.prompt(parts).await.unwrap().finish().await;
+    let content = &end.unwrap().payload["result"]["content"];
+    content.as_str().unwrap().to_string()
+}
+
 /// A turn in the terminal session's conversation.
 async fn turn(conversation: &mut Conversation<'_>, prompt: &str) {
     let result = crate::cli::run_prompt(
@@ -183,6 +191,7 @@ async fn the_terminal_and_a_stored_session_say_the_same() {
             value: json!("m"),
             allowed_values: vec![],
         });
+        factory.workspace = Arc::new(AgentCommands::new(&agent, &interrupts));
         factory
     };
     let host = SessionHost::new(SessionHostConfig {
@@ -191,19 +200,15 @@ async fn the_terminal_and_a_stored_session_say_the_same() {
         jobs: Arc::new(NoJobs),
     });
     let options = serde_json::from_value(json!({
-        "cwd": agent.workspace.display().to_string()
+        "cwd": agent.workspace.display().to_string(),
+        "commands": true
     }))
     .unwrap();
     let session = host.start_session(options).await.unwrap();
-    let workspace = Arc::new(AgentCommands::new(&agent, &interrupts));
-    let mut stored = SessionCommands::new(session.clone(), workspace);
 
     for prompt in ["first", "second"] {
         turn(&mut terminal, prompt).await;
-        let parts = vec![ContentPart::Text {
-            text: prompt.into(),
-        }];
-        session.prompt(parts).await.unwrap().finish().await;
+        answered(&session, prompt).await;
     }
     let expected = [
         (
@@ -213,7 +218,6 @@ async fn the_terminal_and_a_stored_session_say_the_same() {
                 agent.workspace.display()
             ),
         ),
-        ("/plan", "- [x] **#1**: Read the code [COMPLETED]".into()),
         ("/skills", "review: Does review".into()),
         (
             "/context",
@@ -226,7 +230,7 @@ async fn the_terminal_and_a_stored_session_say_the_same() {
     ];
     for (line, expected) in expected {
         let mut of_terminal = said(&mut terminal, line).await;
-        let mut of_stored = said(&mut stored, line).await;
+        let mut of_stored = answered(&session, line).await;
         if line == "/context" {
             // the store's order is its own
             for text in [&mut of_terminal, &mut of_stored] {
@@ -240,11 +244,13 @@ async fn the_terminal_and_a_stored_session_say_the_same() {
     }
     let prompt = said(&mut terminal, "/review it").await;
     assert!(prompt.starts_with("PROMPT Use the skill \"review\""));
-    assert_eq!(said(&mut stored, "/review it").await, prompt);
+    // (Each keeps the plan in a place of its own.)
+    let plan = said(&mut terminal, "/plan").await;
+    assert_eq!(plan, "- [x] **#1**: Read the code [COMPLETED]");
 
     let used = "The summary used 70 prompt and 7 completion tokens";
-    for host in [&mut terminal as &mut dyn CommandHost, &mut stored] {
-        let compacted = said(host, "/compact").await;
+    let of_terminal = said(&mut terminal, "/compact").await;
+    for compacted in [of_terminal, answered(&session, "/compact").await] {
         assert!(
             compacted.starts_with("Compacted the conversation: "),
             "{compacted}"
