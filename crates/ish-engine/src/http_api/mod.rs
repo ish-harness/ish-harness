@@ -24,6 +24,8 @@ use tokio_util::sync::CancellationToken;
 mod guard;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod manage_tests;
 mod routes;
 #[cfg(test)]
 mod tests;

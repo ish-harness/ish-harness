@@ -20,6 +20,8 @@ mod auth_tests;
 mod client;
 mod ext;
 mod link;
+#[cfg(test)]
+mod manage_tests;
 mod pump;
 #[cfg(test)]
 pub(crate) mod test_support;
