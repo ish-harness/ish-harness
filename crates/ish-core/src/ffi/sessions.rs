@@ -136,6 +136,8 @@ impl Definition {
                 build,
             )
         });
+        let prepared = self.prepared.clone();
+        factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.options = self.options.clone();
         factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
@@ -1082,14 +1084,33 @@ fn serve_acp(args: &Value) -> Result<Value, String> {
     };
     let functions = agent_host::named(args)?;
     let host = host_of(agent, functions.as_deref())?;
-    let mut config = crate::engine::acp::AcpServerConfig::new(host.serving(functions));
-    config.add_auth_env_names(extra);
     let served = super::run_on_shared_ffi_runtime_no_enter(async move {
-        let _keep = host;
-        crate::engine::acp::serve_acp_stdio(config).await
+        serve_acp_on(
+            host,
+            functions,
+            extra,
+            tokio::io::stdin(),
+            tokio::io::stdout(),
+        )
+        .await
     })?;
     served.map_err(|error| format!("the ACP server failed: {error}"))?;
     Ok(json!({}))
+}
+
+/// Serve ACP until the client leaves; then the sessions it opened are closed (not the ones an SDK
+/// handle holds), so that the store's sessions can be opened again as soon as the call returned.
+pub(super) async fn serve_acp_on(
+    host: Arc<HostEntry>,
+    functions: Option<Arc<AgentHost>>,
+    auth_env_names: Vec<String>,
+    reader: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+    writer: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
+) -> Result<(), crate::engine::acp::AcpError> {
+    let mut config = crate::engine::acp::AcpServerConfig::new(host.serving(functions));
+    config.add_auth_env_names(auth_env_names);
+    config.close_sessions = Some(crate::engine::http_api::SESSION_CLOSE_DEADLINE);
+    crate::engine::acp::serve_acp(reader, writer, config).await
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -1125,7 +1146,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
         Some(_) => return Err(invalid_argument("options must be an object")),
     };
     let mut server_options = crate::session_http::SessionHttpOptions::default();
-    let mut limits = crate::engine::http_api::ClientLimits::untrusted_clients();
+    let mut limits = crate::engine::http_api::ClientLimits::default();
     let flag = |key: &str, value: &Value| {
         value
             .as_bool()

@@ -823,7 +823,12 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			if err != nil {
 				return nil, err
 			}
-			response, err := socketExchange(port, asString(spec["request"]))
+			// `fill`: what an earlier step answered (a session id), put where the request names it.
+			request := asString(spec["request"])
+			for name, value := range asMap(spec["fill"]) {
+				request = strings.ReplaceAll(request, name, asString(value))
+			}
+			response, err := socketExchange(port, request)
 			socketRelease(held)
 			if err != nil {
 				return nil, err

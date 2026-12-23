@@ -1906,6 +1906,135 @@ async fn a_disconnect_cancels_the_running_turn_and_keeps_the_session_and_its_log
     assert_eq!(end.payload["stop_reason"], "cancelled");
 }
 
+/// A server that closes its sessions closes those of this connection only: also one that is still being made, not one
+/// that was live before, nor one an SDK handle holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disconnect_closes_the_sessions_the_connection_opened() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.close_sessions = Some(WAIT);
+    let client = MockClient::start(config);
+    client.initialize(no_caps()).await;
+    let before = s.host.start_session(Default::default()).await.unwrap();
+    let load = |id: String| {
+        client.request(
+            "session/load",
+            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+        )
+    };
+    load(before.id().to_string()).await.unwrap();
+    let own = client.new_session(json!([])).await;
+    let loaded = client.new_session(json!([])).await;
+    s.host.close_session(&loaded).await.unwrap();
+    load(loaded.clone()).await.unwrap();
+    let held = client.new_session(json!([])).await;
+    let _hold = s.host.session(&held).unwrap().hold();
+    let making = client.start_request(
+        "session/new",
+        json!({"cwd": "/", "mcpServers": [
+            {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
+    );
+    while stub.seen("POST initialize") == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let releasing = tokio::spawn(async move {
+        loop {
+            stub.release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    client.finish().await;
+    releasing.abort();
+    drop(making);
+    let live: Vec<String> = s
+        .host
+        .list_sessions()
+        .unwrap()
+        .into_iter()
+        .map(|session| session.session_id)
+        .filter(|id| s.host.session(id).is_ok())
+        .collect();
+    assert_eq!(s.host.list_sessions().unwrap().len(), 5);
+    assert_eq!(live.len(), 2, "{live:?}");
+    assert!(live.contains(&held) && live.contains(&before.id().to_string()));
+    assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
+}
+
+/// `initialize` lists an extension request when it works, and only then.
+#[tokio::test]
+async fn initialize_lists_the_extension_requests_that_work() {
+    let s = setup(vec![], vec![], defaults());
+    let init = s.client.initialize(no_caps()).await;
+    let listed = init["_meta"]["ish"]["methods"].as_array().unwrap().clone();
+    assert!(listed.contains(&json!("_ish/session/info")), "{listed:?}");
+    let parts = json!([{"type": "text", "text": "a"}]);
+    for name in ish_data_plane::acp::method::ISH_REQUESTS {
+        let id = s.client.new_session(json!([])).await;
+        // enough for each request that has no body yet to be read
+        let mut params = match *name {
+            "_ish/session/queue/add" => json!({"parts": parts}),
+            "_ish/session/queue/update" => json!({"message_id": "m", "parts": parts}),
+            "_ish/session/queue/remove" => json!({"message_id": "m"}),
+            "_ish/session/rules/remove" => json!({"rule_id": "r"}),
+            "_ish/session/trust/set" => {
+                json!({"path": "/", "decision": "trusted", "content_hash": "h"})
+            }
+            "_ish/session/folders/add" | "_ish/session/folders/remove" => json!({"path": "/"}),
+            "_ish/session/plan/answer" => json!({"request_id": "p", "decision": "approved"}),
+            "_ish/session/checkpoints/preview" | "_ish/session/checkpoints/restore" => {
+                json!({"checkpoint_id": "c", "restore": "files"})
+            }
+            "_ish/session/jobs/end" | "_ish/session/jobs/output" => json!({"job_id": "j"}),
+            "_ish/session/search" => json!({"query": "a"}),
+            _ => json!({}),
+        };
+        if *name != "_ish/session/search" {
+            params["sessionId"] = json!(id);
+        }
+        let answer = s.client.request(name, params).await;
+        let not_built =
+            matches!(&answer, Err(error) if error["data"]["details"]["reason"] == "not_built");
+        assert_eq!(
+            listed.contains(&json!(name)),
+            !not_built,
+            "{name}: {answer:?}"
+        );
+    }
+}
+
+/// Deletes sent as the last thing before the client leaves run to their end, whatever the server does
+/// with its sessions then.
+#[tokio::test]
+async fn deletes_sent_right_before_the_client_leaves_are_carried_out() {
+    for close_sessions in [None, Some(WAIT)] {
+        let s = setup(vec![], vec![], defaults());
+        let mut config = AcpServerConfig::new(s.host.clone());
+        config.close_sessions = close_sessions;
+        let client = MockClient::start(config);
+        client.initialize(no_caps()).await;
+        let mut ids = Vec::new();
+        for _ in 0..30 {
+            ids.push(client.new_session(json!([])).await);
+        }
+        let sent = ids.iter();
+        let sent: Vec<_> = sent
+            .map(|id| client.start_request("session/delete", json!({"sessionId": id})))
+            .collect();
+        client.finish().await;
+        drop(sent);
+        let gone = async {
+            while !s.host.list_sessions().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(WAIT, gone)
+            .await
+            .expect("every session is deleted");
+    }
+}
+
 // ----- end to end -----
 
 #[tokio::test]
@@ -2988,9 +3117,14 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
 async fn session_close_and_delete_are_advertised_and_answered() {
     let s = setup(vec![], vec![], defaults());
     let init = s.client.initialize(no_caps()).await;
+    let mut capabilities =
+        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}});
+    if crate::session::built("session.set_title") {
+        capabilities["title"] = json!({});
+    }
     assert_eq!(
         init["agentCapabilities"]["sessionCapabilities"],
-        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}, "title": {}})
+        capabilities
     );
     let closed = s.client.new_session(json!([])).await;
     s.client.prompt(&closed, "hi").await.unwrap();

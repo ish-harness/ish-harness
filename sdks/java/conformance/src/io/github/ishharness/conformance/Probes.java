@@ -2022,7 +2022,13 @@ public final class Probes {
         java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
         ObjectNode answer;
         try {
-          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(exchange.path("request").asText(""))));
+          // `fill`: what an earlier step answered (a session id), put where the request names it.
+          String filledRequest = exchange.path("request").asText("");
+          for (var fills = exchange.path("fill").fields(); fills.hasNext(); ) {
+            var fill = fills.next();
+            filledRequest = filledRequest.replace(fill.getKey(), fill.getValue().asText(""));
+          }
+          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(filledRequest)));
         } finally {
           Sockets.closeAll(held);
         }

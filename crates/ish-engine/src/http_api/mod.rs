@@ -1,8 +1,8 @@
-//! The session API over HTTP, transport-neutral: F's routes as a function from a parsed request to
+//! The session API over HTTP, transport-neutral: the routes as a function from a parsed request to
 //! a JSON reply or an SSE stream. No sockets and no HTTP library here; `serve_http` (ish-core) and
 //! ish-server each put their own listener in front of [`SessionApi::handle`].
 //!
-//! Errors use F's table: a failure before a stream opens is JSON `{code, error, details?}` with the
+//! Errors have the codes of `UiErrorCode`: a failure before a stream opens is JSON `{code, error, details?}` with the
 //! status of [`UiErrorCode::http_status`]; a failure after the stream opened (a model failure, a
 //! context overflow, an interrupted turn) is already an `error` core event followed by `turn_end`
 //! inside the stream, never an HTTP status.
@@ -142,28 +142,30 @@ pub struct ClientLimits {
 }
 
 impl ClientLimits {
-    /// The limits of a server whose clients may not start processes, reach private addresses or
-    /// pick a working directory through session options (`serve_http` unless its host opts in).
-    pub fn untrusted_clients() -> Self {
+    /// The limits for clients that may do on this host what the server's own process may, but not
+    /// run commands outside the sandbox.
+    pub fn trusted_clients() -> Self {
         Self {
-            allow_stdio_mcp_servers: false,
-            allow_private_mcp_servers: false,
-            allow_cwd: false,
-            allow_trust: false,
+            allow_stdio_mcp_servers: true,
+            allow_private_mcp_servers: true,
+            allow_cwd: true,
+            allow_trust: true,
             ..Self::default()
         }
     }
 }
 
 impl Default for ClientLimits {
+    /// Clients may not start processes, reach private addresses or pick a working directory
+    /// through session options: a server names each thing it allows.
     fn default() -> Self {
         Self {
             max_sessions: DEFAULT_MAX_SESSIONS,
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
-            allow_stdio_mcp_servers: true,
-            allow_private_mcp_servers: true,
-            allow_cwd: true,
-            allow_trust: true,
+            allow_stdio_mcp_servers: false,
+            allow_private_mcp_servers: false,
+            allow_cwd: false,
+            allow_trust: false,
             allow_unconfined: false,
         }
     }
@@ -176,6 +178,8 @@ struct Owned {
     state: Mutex<OwnedState>,
     reaper: AtomicBool,
     stop: CancellationToken,
+    /// Told whenever a slot is given back.
+    slot_freed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -201,6 +205,7 @@ impl Reservation {
     fn release(&self) {
         if !self.released.swap(true, Ordering::SeqCst) {
             self.owned.state.lock().reserved -= 1;
+            self.owned.slot_freed.notify_waiters();
         }
     }
 }
@@ -610,8 +615,10 @@ impl SessionApi {
 
     /// Close the server's sessions (reason `server_closed`): the ones it started or loaded that no
     /// SDK handle holds; their turns are cancelled, jobs ended and MCP servers stopped, as a
-    /// `DELETE` does. Waits for them at most `deadline` (each close still runs to its end).
-    /// Afterwards the API starts and loads no session.
+    /// `DELETE` does. Creates and loads in progress are waited for too: the session they make is
+    /// closed. Waits at most `deadline` (each close still runs to its end); a close that ended in
+    /// time leaves every session free for the next server. The API starts and loads no session
+    /// from then on.
     pub async fn close_sessions(&self, deadline: Duration) {
         let sessions: Vec<Arc<Session>> = {
             let mut state = self.owned.state.lock();
@@ -623,7 +630,20 @@ impl SessionApi {
             .into_iter()
             .filter(|session| !session.is_held())
             .map(|session| async move { session.close_with("server_closed").await });
-        let _ = tokio::time::timeout(deadline, futures::future::join_all(closes)).await;
+        let ended = async {
+            futures::future::join_all(closes).await;
+            loop {
+                let freed = self.owned.slot_freed.notified();
+                tokio::pin!(freed);
+                // registered before the look, so a change after it is not missed
+                freed.as_mut().enable();
+                if self.owned.state.lock().reserved == 0 {
+                    break;
+                }
+                freed.await;
+            }
+        };
+        let _ = tokio::time::timeout(deadline, ended).await;
     }
 
     /// A slot for one more live session, or the 503 refusal.
@@ -667,7 +687,7 @@ impl SessionApi {
     }
 
     /// Record a session this server made live; it holds the slot of `reservation` from now on.
-    fn adopt(&self, reservation: &Reservation, session: &Arc<Session>) {
+    fn adopt(&self, reservation: &Arc<Reservation>, session: &Arc<Session>) {
         let closed = {
             let mut state = self.owned.state.lock();
             if !state.closed {
@@ -677,12 +697,16 @@ impl SessionApi {
             }
             state.closed
         };
-        reservation.release();
         if closed {
-            let session = session.clone();
-            tokio::spawn(async move { session.close_with("server_closed").await });
+            // the slot goes with the session: the close of the server waits for it
+            let (session, reservation) = (session.clone(), reservation.clone());
+            tokio::spawn(async move {
+                session.close_with("server_closed").await;
+                reservation.release();
+            });
             return;
         }
+        reservation.release();
         if let Some(idle) = self.limits.idle_timeout {
             self.start_reaper(idle);
         }

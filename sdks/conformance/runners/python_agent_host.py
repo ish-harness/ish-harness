@@ -709,7 +709,11 @@ def run_operation_sequence(test_case: Any) -> Any:
             spec = sequence_ref(step["socket_exchange"], results, test_case)
             held = held_connections(int(spec.get("port") or 0), spec.get("held"))
             try:
-                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(_str(spec.get("request"))))}
+                request = _str(spec.get("request"))
+                # `fill`: what an earlier step answered (a session id), put where the request names it.
+                for name, value in (spec.get("fill") or {}).items():
+                    request = request.replace(name, _str(value))
+                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(request))}
             finally:
                 for conn in held:
                     conn.close()

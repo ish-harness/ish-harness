@@ -17,6 +17,7 @@ pub mod meter;
 mod meter_tests;
 mod open_mark;
 mod operations;
+pub(crate) use operations::built;
 #[cfg_attr(not(test), allow(dead_code))]
 mod questions;
 // No plan is presented yet.
@@ -44,7 +45,7 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
-pub use sandbox::CommandPlaces;
+pub use sandbox::{sandbox_option, CommandPlaces};
 pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
@@ -337,6 +338,9 @@ struct LoadLock {
 }
 
 /// Many sessions, one store.
+///
+/// Dropping the last handle waits for nothing: a turn or a close that runs keeps the host, and its sessions from any
+/// other host, until it ended. To open them again at once, close them first ([`Self::shutdown`]).
 #[derive(Clone)]
 pub struct SessionHost {
     inner: Arc<HostInner>,
@@ -614,6 +618,9 @@ pub struct LoadedSession {
     pub newly_live: bool,
 }
 
+/// A value for a caller, its confirmation, and what the work held for the caller until then.
+type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
+
 impl HostInner {
     /// Remove the files kept for session `id`, whose rows are gone: its folder beside this store
     /// and the output folder its id names. What could not be removed is returned.
@@ -692,29 +699,36 @@ impl HostInner {
         Ok(())
     }
 
-    /// Give `value` to the caller that waits on `answer` and wait until it has it. `false`: the
-    /// caller stopped waiting, before or after the value was sent, and nobody has it.
-    async fn deliver<T>(
+    /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
+    /// go of `kept` as it takes the value, so nothing is held any more when its call returns. It
+    /// comes back when the caller stopped waiting, before or after the value was sent, and nobody
+    /// has it.
+    async fn deliver<T, K>(
         &self,
-        answer: oneshot::Sender<(T, oneshot::Sender<()>)>,
+        answer: oneshot::Sender<Delivery<T, K>>,
         value: T,
-    ) -> bool {
+        kept: K,
+    ) -> Option<K> {
+        let kept = Arc::new(Mutex::new(Some(kept)));
         let (taken, confirmed) = oneshot::channel();
-        if answer.send((value, taken)).is_err() {
-            return false;
+        if answer.send((value, taken, kept.clone())).is_ok() {
+            #[cfg(test)]
+            self.answers.fetch_add(1, Ordering::SeqCst);
+            let _ = confirmed.await;
         }
-        #[cfg(test)]
-        self.answers.fetch_add(1, Ordering::SeqCst);
-        confirmed.await.is_ok()
+        let kept = kept.lock().take();
+        kept
     }
 }
 
 /// The caller's side of [`deliver`].
-async fn receive<T>(
-    answered: oneshot::Receiver<(Result<T, UiError>, oneshot::Sender<()>)>,
+async fn receive<T, K>(
+    answered: oneshot::Receiver<Delivery<Result<T, UiError>, K>>,
 ) -> Result<T, UiError> {
-    let (value, taken) = answered.await.map_err(|_| shutting_down())?;
+    let (value, taken, kept) = answered.await.map_err(|_| shutting_down())?;
     // nothing is awaited from here on: the caller has the value
+    let kept = kept.lock().take();
+    drop(kept);
     let _ = taken.send(());
     value
 }
@@ -902,7 +916,7 @@ impl SessionHost {
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
         tokio::spawn(async move {
-            let (_life, _keep) = (life, keep);
+            let _keep = keep;
             confinement_known().await;
             // nobody has the id yet: a session that cannot be owned is not stored. The mark comes
             // first, as for a load.
@@ -932,7 +946,8 @@ impl SessionHost {
                 }
             };
             let made = started.as_ref().ok().cloned();
-            if let (false, Some(session)) = (inner.deliver(answer, started).await, made) {
+            if let (Some(_life), Some(session)) = (inner.deliver(answer, started, life).await, made)
+            {
                 session.close_with("closed").await;
             }
         });
@@ -1078,7 +1093,7 @@ impl SessionHost {
             let _keep = keep;
             // The load lock is kept until the answer is taken: no other caller gets a session that
             // is then closed for want of this one.
-            let _load_guard = host.inner.lock_session(&id).await;
+            let load_guard = host.inner.lock_session(&id).await;
             confinement_known().await;
             let loaded = host
                 .load_session_locked(&id, options, origin, held, false)
@@ -1088,7 +1103,9 @@ impl SessionHost {
                 .ok()
                 .filter(|loaded| loaded.newly_live)
                 .map(|loaded| loaded.session.clone());
-            if let (false, Some(session)) = (host.inner.deliver(answer, loaded).await, made) {
+            let (inner, kept) = (host.inner.clone(), (load_guard, host));
+            if let (Some(_kept), Some(session)) = (inner.deliver(answer, loaded, kept).await, made)
+            {
                 session.close_locked("closed").await;
             }
         });
@@ -1153,9 +1170,7 @@ impl SessionHost {
                 });
             }
         }
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         // Owned before it is read: what is read is what is written back, as nobody else changes a
         // session this host owns.
         let claim = Claimed {
@@ -1236,17 +1251,20 @@ impl SessionHost {
             .live
             .lock()
             .insert(id.to_string(), session.clone());
-        session.save_state();
         session.apply_interrupted_rules();
-        // a choice of the client that no longer holds: the log and every client are told
-        for key in replaced {
-            let options = session.config();
-            let value = options.iter().find(|o| o.key == key).map(|o| &o.value);
-            session.emit(
-                kind::CONFIG_CHANGED,
-                json!({"key": key, "value": value, "options": options}),
-            );
-        }
+        // The state as it was loaded, with what the log and every client are told about it: a
+        // choice of the client that no longer holds. A store that refuses it is in the host's log.
+        let _ = session.commit(|state, events| {
+            let options = session.config_of(state);
+            for key in &replaced {
+                let value = options.iter().find(|o| o.key == *key).map(|o| &o.value);
+                events.push((
+                    kind::CONFIG_CHANGED.into(),
+                    json!({"key": key, "value": value, "options": options}),
+                ));
+            }
+            Ok::<_, UiError>(())
+        });
         session.sandbox_changed();
         session.adopt_jobs().await;
         session.spawn_job_listener();
@@ -1292,6 +1310,7 @@ impl SessionHost {
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {
+        self.known(id)?;
         self.inner
             .store
             .summary(id)
@@ -1314,9 +1333,7 @@ impl SessionHost {
         mut after: u64,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         loop {
             let page = self
                 .inner
@@ -1334,9 +1351,7 @@ impl SessionHost {
     /// The stored events of any session (live or not) `after` a sequence, read from the store a
     /// page at a time as they are taken (the log as it stands while it is read).
     pub fn stored_reader(&self, id: &str, after: u64) -> Result<StoredEvents, UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         Ok(StoredEvents {
             store: self.inner.store.clone(),
             id: id.to_string(),
@@ -1346,7 +1361,22 @@ impl SessionHost {
         })
     }
 
-    /// A stored session's history view (superseded chunks dropped), built a page of the store at
+    /// `session_not_found` unless this host's agent may use session `id`: agents can share a store,
+    /// and none of them lists another's sessions.
+    pub(crate) fn known(&self, id: &str) -> Result<(), UiError> {
+        let owner = self.factory().agent_info().0;
+        match self
+            .inner
+            .store
+            .exists_for(id, &owner)
+            .map_err(ui_store_error)?
+        {
+            true => Ok(()),
+            false => Err(UiError::session_not_found(id)),
+        }
+    }
+
+    /// A stored session's history view (superseded chunks and what a restore hides dropped), built a page of the store at
     /// a time: the raw log is never held whole.
     pub fn stored_history(&self, id: &str) -> Result<Vec<CoreEvent>, UiError> {
         let mut history = Vec::new();
@@ -1361,18 +1391,29 @@ impl SessionHost {
         id: &str,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
+        let undone = match self.session(id) {
+            Ok(session) => session.undone(),
+            Err(_) => {
+                let state = self.inner.store.load_state(id).map_err(ui_store_error)?;
+                state.map(|state| state.undone).unwrap_or_default()
+            }
+        };
+        let hidden = |event: &CoreEvent| {
+            let mut ranges = undone.iter();
+            ranges.any(|(first, last)| (*first..=*last).contains(&event.sequence))
+        };
+        let mut take = |mut view: Vec<CoreEvent>| {
+            view.retain(|event| !hidden(event));
+            if !view.is_empty() {
+                take(view);
+            }
+        };
         let mut view = HistoryView::default();
         self.each_stored_page(id, 0, |page| {
             page.into_iter().for_each(|event| view.push(event));
-            let settled = view.take_settled();
-            if !settled.is_empty() {
-                take(settled);
-            }
+            take(view.take_settled());
         })?;
-        let rest = view.finish();
-        if !rest.is_empty() {
-            take(rest);
-        }
+        take(view.finish());
         Ok(())
     }
 
@@ -1389,6 +1430,7 @@ impl SessionHost {
     }
 
     pub fn fork_session(&self, id: &str) -> Result<String, UiError> {
+        self.known(id)?;
         let new_id = uuid::Uuid::new_v4().to_string();
         if self.inner.store.fork(id, &new_id).map_err(ui_store_error)? {
             Ok(new_id)
@@ -1945,8 +1987,7 @@ impl Session {
 
     /// Writes `state`, inside the save lock `_save`. One save at a time, from taking the state to
     /// writing it: of two saves (a job notice's and a job end's) the one that took the newer state
-    /// writes last, so the store never ends with the older one. The state itself is held during the
-    /// write only by a control that may still take its change back.
+    /// writes last, so the store never ends with the older one.
     fn write_state(&self, _save: &parking_lot::MutexGuard<'_, ()>, state: &SessionState) {
         #[cfg(test)]
         let held = save_gate::before_write(&self.id);
@@ -2016,7 +2057,12 @@ impl Session {
                 child_sequence: None,
             })
             .collect();
-        match self.record(Some(&next), events) {
+        #[cfg(test)]
+        let held = save_gate::before_write(&self.id);
+        let recorded = self.record(Some(&next), events);
+        #[cfg(test)]
+        save_gate::after_write(&self.id, held);
+        match recorded {
             Ok(events) => {
                 *state = next;
                 Ok((out, events))
@@ -2379,25 +2425,18 @@ impl Session {
             )
             .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;
-        // The state is held until the change is logged: one that is not is taken back before
-        // anything else (the close that follows) writes it.
         #[cfg(test)]
         self.control_at("checked");
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = std::mem::replace(&mut state.mode, parsed.as_str().to_string());
-        self.write_state(&save, &state);
-        #[cfg(test)]
-        self.control_at("written");
-        let event = self.emit(
-            kind::MODE_CHANGED,
-            json!({"mode": parsed.as_str(), "reason": "set"}),
-        );
-        if event.event_id.is_empty() {
-            state.mode = before;
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
-        }
+        self.commit(|state, events| {
+            state.mode = parsed.as_str().to_string();
+            events.push((
+                kind::MODE_CHANGED.into(),
+                json!({"mode": parsed.as_str(), "reason": "set"}),
+            ));
+            #[cfg(test)]
+            self.control_at("changing");
+            Ok::<_, UiError>(())
+        })?;
         Ok(())
     }
 
@@ -2445,31 +2484,18 @@ impl Session {
             self.allow_unconfined(unconfined)?;
         }
         options[index].value = value.clone();
-        // held until the change is logged, as in `set_mode`
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = state.config.insert(key.to_string(), value.clone());
-        // the client's choice: it outlives a load under a definition with another default
-        let newly_set = state.config_set.insert(key.to_string());
-        // from the held state: another option changed meanwhile is listed with its new value
-        let all = self.config_of(&state);
-        self.write_state(&save, &state);
-        let event = self.emit(
-            kind::CONFIG_CHANGED,
-            json!({"key": key, "value": value, "options": all}),
-        );
-        if event.event_id.is_empty() {
-            match before {
-                Some(value) => state.config.insert(key.to_string(), value),
-                None => state.config.remove(key),
-            };
-            if newly_set {
-                state.config_set.remove(key);
-            }
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
-        }
-        drop((state, save));
+        self.commit(|state, events| {
+            state.config.insert(key.to_string(), value.clone());
+            // the client's choice: it outlives a load under a definition with another default
+            state.config_set.insert(key.to_string());
+            // from the held state: another option changed meanwhile is listed with its new value
+            let all = self.config_of(state);
+            events.push((
+                kind::CONFIG_CHANGED.into(),
+                json!({"key": key, "value": value, "options": all}),
+            ));
+            Ok::<_, UiError>(())
+        })?;
         if key == "sandbox" {
             self.sandbox_changed();
         }
@@ -2495,27 +2521,23 @@ impl Session {
     }
 
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
-        // The end is recorded and written inside the save lock: an end already recorded (by the job listener
-        // and by `end_job` alike) is in the store, not only in memory, before either returns.
-        let save = self.save.lock();
-        {
-            let mut state = self.state.lock();
+        // The job listener and `end_job` can both come here: the second finds the end stored. A
+        // store that refuses it ends the session's log, which says why.
+        let _ = self.commit(|state, events| {
             match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
-                Some(job) if job.state == "exited" => return,
+                Some(job) if job.state == "exited" => return Ok(()),
                 Some(job) => {
                     job.state = "exited".into();
                     job.exit_code = exit_code;
                 }
                 None => {}
             }
-        }
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
-        drop(save);
-        self.emit(
-            kind::BACKGROUND_JOB_ENDED,
-            json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
-        );
+            events.push((
+                kind::BACKGROUND_JOB_ENDED.into(),
+                json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
+            ));
+            Ok::<_, UiError>(())
+        });
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -3362,6 +3384,7 @@ impl SessionFactory for ClosedFactory {
 /// A [`SessionFactory`] from a closure: how a host that already holds an agent definition (the
 /// SDKs' `Agent`, `ish code`) plugs into the session runtime.
 pub struct FnSessionFactory {
+    /// Beside `sandbox`, which every session has.
     pub options: Vec<ConfigOption>,
     pub build: BuildFn,
     pub commands: Vec<Value>,
@@ -3374,6 +3397,8 @@ pub struct FnSessionFactory {
     pub settings: SessionSettings,
     /// See [`SessionFactory::command_places`].
     pub places: CommandPlaces,
+    /// See [`SessionFactory::secrets`].
+    pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 }
 
 impl FnSessionFactory {
@@ -3390,13 +3415,15 @@ impl FnSessionFactory {
             functions: None,
             settings: SessionSettings::default(),
             places: CommandPlaces::default(),
+            secrets: Arc::new(Vec::new),
         }
     }
 }
 
 impl SessionFactory for FnSessionFactory {
-    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
-        self.options.clone()
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let sandbox = sandbox_option(context.sandbox.unwrap_or(self.places.sandbox));
+        self.options.iter().cloned().chain([sandbox]).collect()
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         (self.build)(build)
@@ -3422,6 +3449,9 @@ impl SessionFactory for FnSessionFactory {
     fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
         self.places.clone()
     }
+    fn secrets(&self) -> Vec<String> {
+        (self.secrets)()
+    }
 }
 
 #[cfg(test)]
@@ -3434,6 +3464,8 @@ mod pause_tests;
 mod plan_tests;
 #[cfg(test)]
 mod queue_tests;
+#[cfg(test)]
+mod refused_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

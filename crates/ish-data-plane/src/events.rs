@@ -211,7 +211,7 @@ impl StopReason {
     }
 }
 
-/// The stable control and turn error codes of F's table.
+/// The stable control and turn error codes: the one table of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiErrorCode {
@@ -289,7 +289,7 @@ impl UiErrorCode {
         Self::ALL.iter().copied().find(|code| code.as_str() == text)
     }
 
-    /// JSON-RPC error code (F's table).
+    /// JSON-RPC error code.
     pub fn jsonrpc(self) -> i64 {
         match self {
             // ACP's "resource not found"
@@ -313,7 +313,7 @@ impl UiErrorCode {
         }
     }
 
-    /// HTTP status (F's table).
+    /// HTTP status.
     pub fn http_status(self) -> u16 {
         match self {
             UiErrorCode::SessionNotFound | UiErrorCode::JobNotFound | UiErrorCode::ItemNotFound => {

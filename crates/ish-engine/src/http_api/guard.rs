@@ -23,7 +23,7 @@
 //! * **Content-Type**: a request with a body must declare `application/json` (parameters allowed).
 //!   A browser can send another type without a preflight; it cannot send this one.
 //!
-//! Each refusal is `invalid_request` (F's error shape) with 403 (Host, Origin, Sec-Fetch-Site) or
+//! Each refusal is `invalid_request` with 403 (Host, Origin, Sec-Fetch-Site) or
 //! 415 (Content-Type); a repeated Host, Origin or Sec-Fetch-Site header is 400.
 
 use ish_data_plane::events::UiError;

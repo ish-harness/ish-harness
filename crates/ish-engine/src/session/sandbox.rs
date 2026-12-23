@@ -1,7 +1,9 @@
 //! What confines a session's commands: the state `session.info` gives, the `sandbox_state` event, and what the commands
 //! themselves read as they start ([`ish_caps::confine::SessionSandbox`]), all from one place.
 
-use super::{SandboxMode, Session, SessionContext, SessionFactory, SessionState, SessionStore};
+use super::{
+    ConfigOption, SandboxMode, Session, SessionContext, SessionFactory, SessionState, SessionStore,
+};
 use ish_caps::coding_tools::{mutating_call, MutatingCall};
 use ish_caps::confine::{self, ConfinementSettings, ConfinementStatus, SessionSandbox};
 use ish_caps::jobs::JobOwner;
@@ -34,6 +36,22 @@ impl Default for CommandPlaces {
             own: Vec::new(),
             sandbox: SandboxMode::Workspace,
         }
+    }
+}
+
+/// The `sandbox` option of a session, which is `current` until its client sets it.
+pub fn sandbox_option(current: SandboxMode) -> ConfigOption {
+    ConfigOption {
+        key: "sandbox".into(),
+        name: "Sandbox".into(),
+        description:
+            "workspace: commands write only in the workspace folders and have no network; \
+                      workspace_network: the same with the network; off: they are not confined."
+                .into(),
+        value_type: "enum".into(),
+        value: json!(current),
+        allowed_values: SandboxMode::ALL.iter().map(|mode| json!(mode)).collect(),
+        category: None,
     }
 }
 

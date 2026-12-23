@@ -108,7 +108,7 @@ mod tests {
         TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::{SessionOptions, UiError, UiErrorCode};
+    use ish_data_plane::events::{kind, SessionOptions, UiError, UiErrorCode};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
@@ -148,6 +148,60 @@ mod tests {
             jobs: Arc::new(NoJobs),
         });
         (host, factory)
+    }
+
+    /// What a restore hid is not in the history, whether the session is open or only stored.
+    #[tokio::test]
+    async fn the_history_leaves_out_what_a_restore_hides() {
+        let (one, _) = host(None, "one");
+        let session = one.start_session(Default::default()).await.unwrap();
+        for mode in ["ask", "plan", "auto"] {
+            session.set_mode(mode).unwrap();
+        }
+        let modes = || {
+            let history = one.stored_history(session.id()).unwrap();
+            let changes = history.iter().filter(|e| e.kind == kind::MODE_CHANGED);
+            let modes = changes.filter_map(|e| e.payload_str("mode"));
+            modes.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(modes(), ["ask", "plan", "auto"]);
+        let events = one.stored_events(session.id(), 0).unwrap();
+        let plan = events
+            .iter()
+            .find(|e| e.payload_str("mode") == Some("plan"));
+        let hidden = plan.unwrap().sequence;
+        session.state.lock().undone = vec![(hidden, hidden)];
+        assert_eq!(modes(), ["ask", "auto"]);
+        session.save_state();
+        session.close().await;
+        assert_eq!(modes(), ["ask", "auto"]);
+    }
+
+    /// Two agents over one store: neither can use the other's sessions by their ids. One that a
+    /// version stored which did not write down the agent is anyone's.
+    #[tokio::test]
+    async fn an_id_of_another_agents_session_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("sessions.db");
+        let (one, _) = host(Some(&db), "one");
+        let (two, _) = host(Some(&db), "two");
+        let session = one.start_session(Default::default()).await.unwrap();
+        let id = session.id().to_string();
+        session.close().await;
+        let unknown = |answer: Result<(), UiError>| {
+            assert_eq!(answer.unwrap_err().code, UiErrorCode::SessionNotFound);
+        };
+        unknown(two.info(&id).map(drop));
+        unknown(two.stored_events(&id, 0).map(drop));
+        unknown(two.stored_history(&id).map(drop));
+        unknown(two.fork_session(&id).map(drop));
+        unknown(two.load_session(&id, None).await.map(drop));
+        one.info(&id).unwrap();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let unnamed = "UPDATE ui_sessions SET state_json = json_remove(state_json, '$.agent_name')";
+        assert_eq!(conn.execute(unnamed, []).unwrap(), 1);
+        two.info(&id).unwrap();
+        one.info(&id).unwrap();
     }
 
     async fn started(host: &SessionHost) -> String {

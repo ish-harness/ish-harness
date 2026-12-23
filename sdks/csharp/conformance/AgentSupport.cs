@@ -909,7 +909,16 @@ internal static partial class Runner
                 JsonNode answer;
                 try
                 {
-                    answer = Js.Obj(("response", SocketExchange(port, Latin1(Js.Str(Js.At(spec, "request")) ?? ""))));
+                    // `fill`: what an earlier step answered (a session id), put where the request names it.
+                    var filledRequest = Js.Str(Js.At(spec, "request")) ?? "";
+                    if (Js.At(spec, "fill") is JsonObject fills)
+                    {
+                        foreach (var fill in fills)
+                        {
+                            filledRequest = filledRequest.Replace(fill.Key, Js.Str(fill.Value) ?? "");
+                        }
+                    }
+                    answer = Js.Obj(("response", SocketExchange(port, Latin1(filledRequest))));
                 }
                 finally
                 {

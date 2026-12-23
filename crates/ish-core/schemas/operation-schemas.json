@@ -43741,7 +43741,7 @@
           "agent"
         ],
         "additionalProperties": false,
-        "description": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input."
+        "description": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

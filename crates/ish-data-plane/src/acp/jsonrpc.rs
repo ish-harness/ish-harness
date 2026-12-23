@@ -48,7 +48,7 @@ impl RpcError {
         Self::new(INVALID_PARAMS, message)
     }
 
-    /// An ish error: JSON-RPC code from F's table, `error.data.code` the stable string.
+    /// An ish error: JSON-RPC code of [`UiErrorCode`], `error.data.code` the stable string.
     pub fn from_ui(error: &UiError) -> Self {
         let mut data = json!({"code": error.code.as_str()});
         if !error.details.is_null() {

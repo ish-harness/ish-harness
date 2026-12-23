@@ -2338,10 +2338,12 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             let spec = sequence_ref(spec, &results, test_case);
             let port = spec["port"].as_u64().unwrap_or(0);
             let held = held_connections(port, &spec["held"]);
-            let answer = json!({"response": socket_exchange(
-                port,
-                &latin1(spec["request"].as_str().unwrap_or_default()),
-            )});
+            // `fill`: what an earlier step answered (a session id), put where the request names it.
+            let mut request = spec["request"].as_str().unwrap_or_default().to_string();
+            for (name, value) in spec["fill"].as_object().into_iter().flatten() {
+                request = request.replace(name, value.as_str().unwrap_or_default());
+            }
+            let answer = json!({"response": socket_exchange(port, &latin1(&request))});
             drop(held);
             if step.get("record").and_then(Value::as_bool) != Some(false) {
                 recorded.insert(key.clone(), answer.clone());

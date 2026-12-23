@@ -1163,6 +1163,102 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "events/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "redact.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "access.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "changes/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "settings/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "steering.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "tool_results.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "change_preview.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "command_rule/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "hook_command.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "live_output.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "workspace.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "events.rs",
       "link": {
         "kind": "operation_group",
@@ -1261,6 +1357,218 @@
     }
   ],
   "type_links": {
+    "AvailableCommands": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CheckpointCreated": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CheckpointsChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionKind": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionStarted": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionTrigger": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ConfigChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "DeliveredAs": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ErrorReport": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FileChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FilesChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FoldersChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookOutcome": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookRun": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookSource": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookState": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "JobEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "JobStarted": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ModeChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ModeReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PermissionOutcome": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PermissionResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanEntry": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanEntryStatus": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanPriority": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanSteps": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QuestionResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RefusedBy": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RuleChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RulesChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionClosed": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionCommand": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionForked": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionInfoChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionWarning": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "StreamRetry": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TextChunk": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolCallStatus": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolConfinement": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolEnd": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolOutput": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolStart": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolUpdate": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnEnd": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnSource": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnStart": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnStopReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "UsageReport": {
+      "kind": "operation_group",
+      "id": "session."
+    },
     "AbiVersion": {
       "kind": "operation_group",
       "id": "abi."

@@ -266,11 +266,7 @@ const OPAQUE_HEADER_VALUE: usize = 16;
 /// header whose name has one of [`CREDENTIAL_WORDS`] as a word or that is long, whole and without
 /// a scheme word such as `Bearer`. A key or header value shorter than 8 characters is no secret
 /// (`none`, `EMPTY`), and replacing it would cut up ordinary words.
-pub(crate) fn request_secrets(
-    base_url: &str,
-    api_key: &str,
-    extra_headers: &HeaderMap,
-) -> Vec<String> {
+pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap) -> Vec<String> {
     let mut secrets: Vec<String> = Vec::new();
     let mut add = |value: &str, shortest: usize| {
         let value = value.trim();

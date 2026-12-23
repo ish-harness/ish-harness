@@ -26347,8 +26347,8 @@
             "session::tests::a_turn_streams_core_events_and_sequence_continues_across_turns",
             "session::tests::events_replay_then_continue_live_without_gap_or_repeat",
             "session::tests::ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer",
-            "session::tests::permission_options_once_always_reject",
-            "session::tests::permissions_and_always_rules_are_scoped_to_their_session",
+            "session::pause_tests::every_way_to_end_a_request_is_recorded_once_before_the_call_goes_on",
+            "session::refused_tests::every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_acp",
             "session::tests::cancel_ends_the_turn_cancelled_and_the_session_stays_usable",
             "session::tests::cancel_withdraws_a_pending_permission_request",
             "session::tests::mode_switch_to_readonly_mid_turn_lets_the_call_in_flight_finish_and_hides_mutating_tools",
@@ -26403,8 +26403,8 @@
           "ish-engine/lib::session::tests::a_turn_streams_core_events_and_sequence_continues_across_turns",
           "ish-engine/lib::session::tests::events_replay_then_continue_live_without_gap_or_repeat",
           "ish-engine/lib::session::tests::ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer",
-          "ish-engine/lib::session::tests::permission_options_once_always_reject",
-          "ish-engine/lib::session::tests::permissions_and_always_rules_are_scoped_to_their_session",
+          "ish-engine/lib::session::pause_tests::every_way_to_end_a_request_is_recorded_once_before_the_call_goes_on",
+          "ish-engine/lib::session::refused_tests::every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_acp",
           "ish-engine/lib::session::tests::cancel_ends_the_turn_cancelled_and_the_session_stays_usable",
           "ish-engine/lib::session::tests::cancel_withdraws_a_pending_permission_request",
           "ish-engine/lib::session::tests::mode_switch_to_readonly_mid_turn_lets_the_call_in_flight_finish_and_hides_mutating_tools",
@@ -26489,8 +26489,6 @@
             "acp::tests::cancel_mid_turn_answers_cancelled_and_the_next_prompt_runs",
             "acp::tests::permission_allow_once_runs_the_call_and_asks_again_next_time",
             "acp::tests::permission_reject_once_blocks_the_call_and_asks_again",
-            "acp::tests::permission_allow_always_asks_once_per_session",
-            "acp::tests::permission_reject_always_never_asks_again",
             "acp::tests::a_dismissed_permission_request_cancels_the_turn",
             "acp::tests::mode_switch_acknowledges_and_sends_current_mode_update",
             "acp::tests::set_config_option_with_a_select_and_a_boolean",
@@ -26524,8 +26522,6 @@
           "ish-engine/lib::acp::tests::cancel_mid_turn_answers_cancelled_and_the_next_prompt_runs",
           "ish-engine/lib::acp::tests::permission_allow_once_runs_the_call_and_asks_again_next_time",
           "ish-engine/lib::acp::tests::permission_reject_once_blocks_the_call_and_asks_again",
-          "ish-engine/lib::acp::tests::permission_allow_always_asks_once_per_session",
-          "ish-engine/lib::acp::tests::permission_reject_always_never_asks_again",
           "ish-engine/lib::acp::tests::a_dismissed_permission_request_cancels_the_turn",
           "ish-engine/lib::acp::tests::mode_switch_acknowledges_and_sends_current_mode_update",
           "ish-engine/lib::acp::tests::set_config_option_with_a_select_and_a_boolean",
@@ -27129,7 +27125,7 @@
         "model_calls": 3,
         "operation_sequence_results": {
           "started": {
-            "last_sequence": 0
+            "last_sequence": 1
           },
           "e0": {
             "event.event_type": "turn_start"
@@ -27151,7 +27147,7 @@
           },
           "log_first": {
             "event.sequence": 1,
-            "event.kind": "turn_start"
+            "event.kind": "sandbox_state"
           },
           "parts_result": {
             "content": "ok",
@@ -27211,7 +27207,7 @@
             "error_type": "SessionNotFound"
           },
           "loaded_last_sequence": {
-            "last_sequence": 8
+            "last_sequence": 9
           }
         }
       }
@@ -27432,7 +27428,7 @@
           "info_off": {
             "sandbox.mode": "off",
             "sandbox.files": "off",
-            "sandbox.network": "allowed",
+            "sandbox.network": "off",
             "sandbox.backend": "none",
             "sandbox.write_roots": []
           },
@@ -27451,12 +27447,221 @@
             "event.kind": "sandbox_state",
             "event.payload.mode": "off",
             "event.payload.files": "off",
-            "event.payload.network": "allowed",
+            "event.payload.network": "off",
             "event.payload.backend": "none",
             "event.payload.write_roots": []
           },
           "log_4": {
             "event.kind": "session_closed"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_an_http_client_loaded_keeps_its_sandbox",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A server without allow_unconfined: a client's load that turns the sandbox off is refused with 403, and once a client has loaded the session its sandbox option cannot be set to off through the SDK's handle either (forbidden, details.option names the server's option). Neither changes the option or the sandbox, and the other sandbox can still be chosen.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "sandbox": "workspace"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "load_off",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions/{session_id}/load HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"sandbox\":\"off\"}",
+            "fill": {
+              "{session_id}": "$ref:session.session_id"
+            }
+          }
+        },
+        {
+          "key": "load",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": "POST /api/sessions/{session_id}/load HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            "fill": {
+              "{session_id}": "$ref:session.session_id"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "off",
+          "operation": "session.set_config",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "key": "sandbox",
+            "value": "off"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.option"
+          ]
+        },
+        {
+          "key": "config",
+          "operation": "session.config",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "options.2.key",
+            "options.2.value"
+          ]
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "sandbox.mode"
+          ]
+        },
+        {
+          "key": "network",
+          "operation": "session.set_config",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "key": "sandbox",
+            "value": "workspace_network"
+          },
+          "fields": [
+            "option.value"
+          ]
+        },
+        {
+          "key": "info_network",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.network"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "http_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "http_address": {
+            "host": "127.0.0.1"
+          },
+          "load_off": {
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 212\r\nConnection: close\r\n\r\n{\"code\":\"forbidden\",\"error\":\"the clients of this server do not run commands outside the sandbox; the host of this server allows it with the server option allow_unconfined\",\"details\":{\"option\":\"allow_unconfined\"}}"
+          },
+          "off": {
+            "error": "the clients of this server do not run commands outside the sandbox; the host of this server allows it with the server option allow_unconfined",
+            "code": "forbidden",
+            "error_type": "Forbidden",
+            "details.option": "allow_unconfined"
+          },
+          "config": {
+            "options.2.key": "sandbox",
+            "options.2.value": "workspace"
+          },
+          "info": {
+            "sandbox.mode": "workspace"
+          },
+          "network": {
+            "option.value": "workspace_network"
+          },
+          "info_network": {
+            "sandbox.mode": "workspace_network",
+            "sandbox.network": "allowed"
           }
         }
       }
@@ -28851,6 +29056,400 @@
       }
     },
     {
+      "id": "a_session_shows_each_call_that_did_not_run_and_who_refused_it",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "In a readonly session a model response has a call the mode refuses, one of a tool that does not exist and one whose arguments are no JSON. Each has one tool_start and one tool_end, in the order of the calls, with status failed and `refused` as the reason; only the mode's refusal has a permission_resolved, without a request_id. The turn goes on and the model answers.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                },
+                {
+                  "name": "look",
+                  "description": "Read a note file.",
+                  "operation": "context.file.read",
+                  "read_only": true,
+                  "mutates": false,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "readonly",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the notes"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.tool_call_id"
+          ]
+        },
+        {
+          "key": "e6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e8",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e9",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e10",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e11",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.stop_reason",
+            "event.data.result.tool_calls_count"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          }
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_mode",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    },
+                    {
+                      "id": "call_unknown",
+                      "type": "function",
+                      "function": {
+                        "name": "no_such_tool",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "call_arguments",
+                      "type": "function",
+                      "function": {
+                        "name": "look",
+                        "arguments": "{not json"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "none ran"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_mode"
+          },
+          "e3": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_unknown"
+          },
+          "e4": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_arguments"
+          },
+          "e5": {
+            "event.event_type": "permission_resolved",
+            "event.data.outcome": "mode",
+            "event.data.tool_call_id": "call_mode"
+          },
+          "e6": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_mode",
+            "event.data.status": "failed",
+            "event.data.refused": "mode"
+          },
+          "e7": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_unknown",
+            "event.data.status": "failed",
+            "event.data.refused": "unknown_tool"
+          },
+          "e8": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_arguments",
+            "event.data.status": "failed",
+            "event.data.refused": "invalid_arguments"
+          },
+          "e9": {
+            "event.event_type": "token"
+          },
+          "e10": {
+            "event.event_type": "usage"
+          },
+          "e11": {
+            "event.event_type": "turn_end",
+            "event.data.stop_reason": "end_turn",
+            "event.data.result.tool_calls_count": 3
+          },
+          "end_of_stream": {},
+          "turn_result": {
+            "content": "none ran",
+            "stop_reason": "end_turn"
+          }
+        }
+      }
+    },
+    {
       "id": "session_ask_mode_pauses_a_call_and_answers_permissions",
       "kind": "basic",
       "level": "sdk",
@@ -29009,7 +29608,7 @@
           },
           "fields": [
             "event.event_type",
-            "event.data.option_id"
+            "event.data.outcome"
           ]
         },
         {
@@ -29165,7 +29764,7 @@
           "answer": {},
           "e4": {
             "event.event_type": "permission_resolved",
-            "event.data.option_id": "allow_once"
+            "event.data.outcome": "allow_once"
           },
           "e5": {
             "event.event_type": "tool_end"
@@ -29877,6 +30476,16 @@
           "record": false
         },
         {
+          "key": "log_sandbox",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
           "key": "log_0",
           "operation": "session.events.advance",
           "payload": {
@@ -29977,6 +30586,9 @@
               "OPENAI_API_KEY",
               "AZURE_AI_KEY"
             ]
+          },
+          "log_sandbox": {
+            "event.kind": "sandbox_state"
           }
         }
       }
@@ -30161,6 +30773,16 @@
           "record": false
         },
         {
+          "key": "log_sandbox",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
           "key": "log_0",
           "operation": "session.events.advance",
           "payload": {
@@ -30297,6 +30919,9 @@
           "next_result": {
             "content": "ok",
             "stop_reason": "end_turn"
+          },
+          "log_sandbox": {
+            "event.kind": "sandbox_state"
           }
         }
       }
@@ -33687,7 +34312,7 @@
           },
           "fork": {
             "files": "unchanged",
-            "last_sequence": 4
+            "last_sequence": 5
           },
           "fork_at_checkpoint": {
             "error": "session.fork is not part of this build yet",
@@ -33708,7 +34333,7 @@
             "details.reason": "not_built"
           },
           "info": {
-            "last_sequence": 4,
+            "last_sequence": 5,
             "folders": [],
             "pending.permissions": [],
             "pending.questions": [],
@@ -33722,19 +34347,19 @@
             "options.sandbox": "workspace_network"
           },
           "listed": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 6,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": [],
-            "sessions.1.last_sequence": 4,
+            "sessions.1.last_sequence": 5,
             "sessions.1.folders": []
           },
           "first_page": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 6,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
           "second_page": {
-            "sessions.0.last_sequence": 4,
+            "sessions.0.last_sequence": 5,
             "sessions.0.folders": []
           },
           "list_of_none": {
@@ -33747,7 +34372,7 @@
             "warnings": []
           },
           "listed_after_delete": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 6,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
@@ -35294,6 +35919,7 @@
       "session": {
         "drive": "session",
         "mode": "auto",
+        "interactive": true,
         "tools": [
           {
             "name": "refund_order",

@@ -1734,7 +1734,10 @@ async function run_operation_sequence(test_case) {
       const held = await held_connections(port, as_num(at(spec, "held")));
       let answer;
       try {
-        answer = { response: await socket_exchange(port, latin1(str(at(spec, "request")))) };
+        // `fill`: what an earlier step answered (a session id), put where the request names it.
+        let request = str(at(spec, "request"));
+        for (const [name, value] of Object.entries(obj(at(spec, "fill")))) request = request.replaceAll(name, str(value));
+        answer = { response: await socket_exchange(port, latin1(request)) };
       } finally {
         for (const socket of held) socket.destroy();
       }
