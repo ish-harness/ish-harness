@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use ish_core::{
-    data_plane::{BlobTable, ObjectTable},
     permissions::{NativeDataPlanePolicy, RegisterAccessRule, SecretMasker},
-    runner::dereference_json_value_with_policy,
     types::ChatMessage,
 };
+use ish_data_plane::{BlobTable, ObjectTable};
+use ish_engine::dereference_json_value_with_policy;
 
 #[test]
 fn test_object_table_zero_copy_storage() {
@@ -117,7 +117,7 @@ fn test_secret_masker_and_data_plane_sanitization() {
 
 #[test]
 fn test_hardening_no_blobtable_configured() {
-    use ish_core::runner::virtualize_tool_output;
+    use ish_engine::virtualize_tool_output;
     let res = virtualize_tool_output("This is a long tool output", true, 5, None);
     assert!(res.is_err());
     assert!(res.unwrap_err().contains("No BlobTable configured"));
@@ -207,7 +207,7 @@ fn test_hardening_cache_clearing_vs_persistent_deletion() {
 
 #[test]
 fn test_hardening_ambiguous_bare_source_data() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
 
     let mut source_data = std::collections::HashMap::new();
     let inherited_data = std::collections::HashMap::new();
@@ -249,7 +249,7 @@ fn test_hardening_ambiguous_bare_source_data() {
 
 #[test]
 fn test_hardening_missing_or_expired_references() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
     let source_data = std::collections::HashMap::new();
     let inherited_data = std::collections::HashMap::new();
 
@@ -282,7 +282,7 @@ fn test_hardening_missing_or_expired_references() {
 
 #[test]
 fn test_hardening_nested_json_and_array_dereferencing() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
     let mut source_data = std::collections::HashMap::new();
     source_data.insert("tool_a".into(), "resolved_a".into());
     source_data.insert("tool_b".into(), "resolved_b".into());
@@ -343,7 +343,7 @@ async fn test_hardening_concurrent_writes_multi_agent() {
 
 #[test]
 fn test_hardening_virtualization_followed_by_tombstoning() {
-    use ish_core::runner::compact_and_tombstone_messages;
+    use ish_engine::compact_and_tombstone_messages;
 
     let tmp = tempfile::tempdir().unwrap();
     let table = BlobTable::new(Some(tmp.path()));
@@ -379,7 +379,7 @@ fn test_hardening_virtualization_followed_by_tombstoning() {
 
 #[test]
 fn test_hardening_unicode_payloads_boundary() {
-    use ish_core::runner::virtualize_tool_output;
+    use ish_engine::virtualize_tool_output;
     let tmp = tempfile::tempdir().unwrap();
     let table = BlobTable::new(Some(tmp.path()));
 
@@ -472,7 +472,7 @@ fn test_hardening_prefix_collision_both_insertion_orders_and_deterministic_resol
 #[test]
 fn test_hardening_native_policy_enforcement_source_data_and_blob() {
     use ish_core::permissions::{NativeDataPlanePolicy, RegisterAccessRule};
-    use ish_core::runner::dereference_json_value_with_policy;
+    use ish_engine::dereference_json_value_with_policy;
 
     let policy = NativeDataPlanePolicy::new(
         vec![

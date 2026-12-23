@@ -1,5 +1,4 @@
 pub(crate) use ish_data_plane::abi;
-pub use os_sandbox as sandbox;
 
 pub mod coding_tools;
 pub mod file_tools;

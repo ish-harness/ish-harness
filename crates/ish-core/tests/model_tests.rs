@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use ish_core::{events::EventBus, models::ModelBackend, skills::SkillCatalog};
+use ish_core::skills::SkillCatalog;
+use ish_models::ModelBackend;
+use ish_storage::mailbox::EventBus;
 
 #[tokio::test]
 async fn test_event_bus_wildcards_and_dispatch() {
@@ -38,7 +40,7 @@ fn test_skill_catalog_registration_and_listing() {
 
 #[tokio::test]
 async fn test_native_provider_rejects_invalid_cost_rates_before_request() {
-    let provider = ish_core::models::ProviderModel::new(
+    let provider = ish_models::ProviderModel::new(
         "openai_chat".into(),
         "fixture".into(),
         "http://127.0.0.1:1/v1".into(),
@@ -429,7 +431,7 @@ fn test_w3c_traceparent_parse_and_format() {
 #[test]
 fn test_trace_context_json_abi_operations() {
     use ish_core::ffi::{global_registry, ish_invoke_json};
-    use ish_core::persistence::SqliteWalLogger;
+    use ish_storage::wal::SqliteWalLogger;
     use serde_json::{json, Value};
 
     let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -582,7 +584,7 @@ fn test_crypto_hardware_and_scalar_backend_dispatch() {
 
 #[tokio::test]
 async fn test_topictrie_grammar_dedup_and_batch_ffi() {
-    use ish_core::events::{EventBus, TopicGrammar};
+    use ish_storage::mailbox::{EventBus, TopicGrammar};
 
     // 1. Fnmatch default bus with exact, single-level, multi-level wildcards
     let bus_fnmatch = EventBus::with_grammar(TopicGrammar::Fnmatch);

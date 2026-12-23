@@ -7,7 +7,7 @@
 //! module-size cap and checked against the deadline before guest entry, but a
 //! synchronous JIT compile cannot be interrupted by the execution timer.
 
-use crate::sandbox::{SandboxExecutionResult, SandboxNetworkPolicy, SandboxProfile};
+use crate::os_sandbox::{SandboxExecutionResult, SandboxNetworkPolicy, SandboxProfile};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -209,7 +209,7 @@ pub struct WasmExecutionAbiRequest {
 
 fn default_wasi_profile() -> SandboxProfile {
     SandboxProfile {
-        required_isolation: crate::sandbox::SandboxIsolationLevel::Runtime,
+        required_isolation: crate::os_sandbox::SandboxIsolationLevel::Runtime,
         ..SandboxProfile::default()
     }
 }
@@ -346,7 +346,7 @@ pub fn execute_wasm(request: WasmExecutionRequest) -> Result<SandboxExecutionRes
                 .into(),
         );
     }
-    if profile.required_isolation > crate::sandbox::SandboxIsolationLevel::Runtime {
+    if profile.required_isolation > crate::os_sandbox::SandboxIsolationLevel::Runtime {
         return Err("WASI runtime cannot satisfy the requested isolation level".into());
     }
     if request.args.iter().any(|value| value.contains('\0')) {
@@ -580,7 +580,7 @@ mod tests {
     use super::{
         compiled_module, execute_wasm, shared_wasm_engine, CappedOutput, WasmExecutionRequest,
     };
-    use crate::sandbox::{SandboxIsolationLevel, SandboxLimits, SandboxProfile};
+    use crate::os_sandbox::{SandboxIsolationLevel, SandboxLimits, SandboxProfile};
     use serde_json::json;
     use std::pin::Pin;
     use std::sync::Arc;
@@ -603,7 +603,7 @@ mod tests {
         );
         assert_eq!(
             request.profile.network,
-            crate::sandbox::SandboxNetworkPolicy::Deny
+            crate::os_sandbox::SandboxNetworkPolicy::Deny
         );
     }
 
@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn rejects_network_cpu_time_and_non_runtime_isolation() {
         let mut network = request(EMPTY_COMMAND);
-        network.profile.network = crate::sandbox::SandboxNetworkPolicy::Allow;
+        network.profile.network = crate::os_sandbox::SandboxNetworkPolicy::Allow;
         assert!(execute_wasm(network).unwrap_err().contains("network"));
 
         let mut cpu = request(EMPTY_COMMAND);

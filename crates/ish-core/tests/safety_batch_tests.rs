@@ -8,10 +8,10 @@ use std::sync::{
 use ish_core::{
     barrier::ArtifactBarrierConfig,
     interceptors::GuardrailChecker,
-    models::{MockModel, ModelBackend},
-    runner::{CoreRunner, GuardrailStages, RunnerConfig, ToolBackend},
     types::{ModelResponse, ToolCall},
 };
+use ish_engine::{CoreRunner, GuardrailStages, RunnerConfig, ToolBackend};
+use ish_models::{MockModel, ModelBackend};
 
 struct ReadOnlyFixtureTool {
     name: &'static str,

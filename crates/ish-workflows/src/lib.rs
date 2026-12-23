@@ -14,8 +14,8 @@ pub use sequence::{
 pub use step_store::DurableStepStore;
 
 pub use graph::{
-    Condition, ConditionOp, ConditionalBranch, GraphRunOutcome as WorkflowRunOutcome,
-    GraphStepHandler as StepHandler, StateReducer, GRAPH_CANCELLED_ERROR,
+    Condition, ConditionOp, ConditionalBranch, StateReducer, StepHandler, WorkflowRunOutcome,
+    GRAPH_CANCELLED_ERROR,
 };
 use graph::{ConditionalEdges, GraphNode, GraphNodeKind, WorkflowGraph, DEFAULT_GRAPH_MAX_STEPS};
 
@@ -813,9 +813,6 @@ pub struct WorkflowStepDefinition {
     pub compensate: Option<Arc<dyn StepFn>>,
     pub dependencies: Vec<StepId>,
 }
-
-pub type WorkflowStep = WorkflowStepDefinition;
-pub type WorkflowEngine = Workflow;
 
 impl WorkflowStepDefinition {
     pub fn new(id: impl Into<StepId>, name: impl Into<String>, handler: Arc<dyn StepFn>) -> Self {

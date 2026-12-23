@@ -115,7 +115,7 @@ impl AgentBuilder {
         let context = self.context.or_else(|| self.config.context_store.clone());
         let mut tools = self.tools;
         if let Some(context) = context {
-            tools.extend(crate::agent_tools::context_agent_tools(
+            tools.extend(crate::native_agent_tools::context_agent_tools(
                 context,
                 self.config.agent_name.clone(),
             ));
@@ -127,7 +127,9 @@ impl AgentBuilder {
             self.instructions
         };
         if let Some(memory) = self.memory {
-            tools.extend(crate::agent_tools::memory_agent_tools(memory.clone()));
+            tools.extend(crate::native_agent_tools::memory_agent_tools(
+                memory.clone(),
+            ));
             let memory_block = memory.get_system_prompt_block();
             if !memory_block.is_empty() {
                 instructions.push_str("\n\n");
@@ -135,7 +137,7 @@ impl AgentBuilder {
             }
         }
         if let Some((catalog, max_active)) = self.skills {
-            tools.extend(crate::agent_tools::skill_agent_tools(
+            tools.extend(crate::native_agent_tools::skill_agent_tools(
                 catalog.clone(),
                 max_active,
             ));

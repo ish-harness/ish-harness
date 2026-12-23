@@ -352,8 +352,8 @@ impl WorkflowGraph {
         logger: &SqliteWalLogger,
         workflow_id: &str,
         initial_state: Value,
-        handlers: &dyn GraphStepHandler,
-    ) -> Result<GraphRunOutcome, String> {
+        handlers: &dyn StepHandler,
+    ) -> Result<WorkflowRunOutcome, String> {
         self.run_cancelable(logger, workflow_id, initial_state, handlers, None)
             .await
     }
@@ -368,9 +368,9 @@ impl WorkflowGraph {
         logger: &SqliteWalLogger,
         workflow_id: &str,
         initial_state: Value,
-        handlers: &dyn GraphStepHandler,
+        handlers: &dyn StepHandler,
         cancellation: Option<CancellationToken>,
-    ) -> Result<GraphRunOutcome, String> {
+    ) -> Result<WorkflowRunOutcome, String> {
         self.validate()?;
         let node_map: BTreeMap<&str, &GraphNode> = self
             .nodes
@@ -493,7 +493,7 @@ impl WorkflowGraph {
             {
                 Ok(outcome) if outcome.status == "pending_approval" => {
                     let snapshot_id = outcome.snapshot_id.unwrap_or_default();
-                    return Ok(GraphRunOutcome::PendingApproval {
+                    return Ok(WorkflowRunOutcome::PendingApproval {
                         approval: crate::sequence::sequence_step_approval(&node.id, &snapshot_id),
                         snapshot_id,
                         node_id: node.id.clone(),
@@ -733,7 +733,7 @@ impl WorkflowGraph {
                     return Err(error);
                 }
                 if let Some((node_id, snapshot_id)) = branch_approval {
-                    return Ok(GraphRunOutcome::PendingApproval {
+                    return Ok(WorkflowRunOutcome::PendingApproval {
                         approval: crate::sequence::sequence_step_approval(&node_id, &snapshot_id),
                         snapshot_id,
                         node_id,
@@ -802,7 +802,7 @@ impl WorkflowGraph {
                 current = targets[0].clone();
             }
         }
-        Ok(GraphRunOutcome::Completed {
+        Ok(WorkflowRunOutcome::Completed {
             state,
             executed_steps: executed,
         })
@@ -812,7 +812,7 @@ impl WorkflowGraph {
         &self,
         logger: &SqliteWalLogger,
         workflow_id: &str,
-        handlers: &dyn GraphStepHandler,
+        handlers: &dyn StepHandler,
         completed: &[(Option<String>, Value)],
     ) -> Vec<String> {
         if !self.compensate_on_failure {
@@ -840,7 +840,7 @@ impl WorkflowGraph {
         cancellation: Option<&CancellationToken>,
         logger: &SqliteWalLogger,
         workflow_id: &str,
-        handlers: &dyn GraphStepHandler,
+        handlers: &dyn StepHandler,
         completed: &[(Option<String>, Value)],
         primary_error: String,
     ) -> String {
@@ -877,13 +877,13 @@ fn graph_node_cost(node: &GraphNode, state: &Value) -> Result<usize, String> {
 }
 
 #[async_trait]
-pub trait GraphStepHandler: Send + Sync {
+pub trait StepHandler: Send + Sync {
     async fn execute(&self, handler: &str, input: Value) -> Result<Value, String>;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
-pub enum GraphRunOutcome {
+pub enum WorkflowRunOutcome {
     Completed {
         state: Value,
         executed_steps: usize,
@@ -903,7 +903,7 @@ pub enum GraphRunOutcome {
 
 struct NamedGraphStep<'a> {
     name: &'a str,
-    handlers: &'a dyn GraphStepHandler,
+    handlers: &'a dyn StepHandler,
 }
 #[async_trait]
 impl StepFn for NamedGraphStep<'_> {
@@ -938,7 +938,7 @@ async fn execute_graph_node(
     node: &GraphNode,
     run: GraphNodeRun,
     state: Value,
-    handlers: &dyn GraphStepHandler,
+    handlers: &dyn StepHandler,
 ) -> Result<DurableStepOutcome, GraphNodeError> {
     let GraphNodeRun {
         step_key,
@@ -1292,7 +1292,7 @@ mod tests {
     struct TestHandlers(AtomicUsize);
 
     #[async_trait]
-    impl GraphStepHandler for TestHandlers {
+    impl StepHandler for TestHandlers {
         async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
             self.0.fetch_add(1, Ordering::SeqCst);
             match handler {
@@ -1425,7 +1425,7 @@ mod tests {
             .run(&logger, "graph-run", initial.take(), &handlers)
             .await
             .unwrap();
-        let GraphRunOutcome::Completed { state, .. } = result else {
+        let WorkflowRunOutcome::Completed { state, .. } = result else {
             panic!("expected completion")
         };
         assert_eq!(state["mapped"], json!([{"seen":0},{"seen":1},{"seen":2}]));
@@ -1444,7 +1444,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let GraphRunOutcome::Completed {
+        let WorkflowRunOutcome::Completed {
             state: replay_state,
             ..
         } = replay
@@ -1463,7 +1463,7 @@ mod tests {
         }
 
         #[async_trait]
-        impl GraphStepHandler for MapCompensationHandlers {
+        impl StepHandler for MapCompensationHandlers {
             async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
                 self.calls.lock().unwrap().push(handler.to_string());
                 match handler {
@@ -1553,7 +1553,7 @@ mod tests {
         }
 
         #[async_trait]
-        impl GraphStepHandler for ParallelMapHandlers {
+        impl StepHandler for ParallelMapHandlers {
             async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
                 match handler {
                     "map_item" => {
@@ -1625,7 +1625,7 @@ mod tests {
         struct CompensationHandlers(std::sync::Mutex<Vec<String>>);
 
         #[async_trait]
-        impl GraphStepHandler for CompensationHandlers {
+        impl StepHandler for CompensationHandlers {
             async fn execute(&self, handler: &str, _input: Value) -> Result<Value, String> {
                 self.0.lock().unwrap().push(handler.to_string());
                 if handler == "fail" {
@@ -1749,7 +1749,7 @@ mod tests {
         struct FailingCompensation;
 
         #[async_trait]
-        impl GraphStepHandler for FailingCompensation {
+        impl StepHandler for FailingCompensation {
             async fn execute(&self, handler: &str, _input: Value) -> Result<Value, String> {
                 match handler {
                     "forward" => Err("forward failed".into()),
@@ -1804,7 +1804,7 @@ mod tests {
             .run(&logger, "approved-graph", json!({}), &handlers)
             .await
             .unwrap();
-        let GraphRunOutcome::PendingApproval {
+        let WorkflowRunOutcome::PendingApproval {
             snapshot_id,
             node_id,
             approval,
@@ -1828,7 +1828,7 @@ mod tests {
             .run(&logger, "approved-graph", json!({}), &handlers)
             .await
             .unwrap();
-        assert!(matches!(resumed, GraphRunOutcome::Completed { .. }));
+        assert!(matches!(resumed, WorkflowRunOutcome::Completed { .. }));
         assert_eq!(
             handlers.0.load(Ordering::SeqCst),
             2,
@@ -1862,7 +1862,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl GraphStepHandler for CancelAfter {
+    impl StepHandler for CancelAfter {
         async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if handler == "first" {
@@ -1925,7 +1925,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl GraphStepHandler for CancelThenFail {
+    impl StepHandler for CancelThenFail {
         async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
             self.calls.lock().unwrap().push(handler.to_string());
             if handler == "second" {

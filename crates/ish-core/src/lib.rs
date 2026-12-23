@@ -1,11 +1,10 @@
-pub use ish_caps as caps;
-pub use ish_context as context;
-pub use ish_data_plane as data_plane;
-pub use ish_engine as engine;
-pub use ish_eval as eval;
-pub use ish_models as models;
-pub use ish_storage as storage;
-pub use ish_testkit as testkit;
+pub(crate) use ish_caps as caps;
+pub(crate) use ish_context as context;
+pub(crate) use ish_data_plane as data_plane;
+pub(crate) use ish_engine as engine;
+pub(crate) use ish_eval as eval;
+pub(crate) use ish_models as models;
+pub(crate) use ish_storage as storage;
 pub(crate) use ish_workflows as workflows;
 
 // Core Infrastructure & Supporting Modules
@@ -19,34 +18,34 @@ mod http_head;
 pub mod http_server;
 pub mod session_http;
 
-// Backward-compatible legacy module aliases
-pub mod runner {
+// Short paths inside this crate; a user of the crate names the crate that owns the item.
+pub(crate) mod runner {
     pub use crate::engine::*;
 }
-pub mod sandbox {
+pub(crate) mod sandbox {
     pub use crate::caps::os_sandbox::*;
 }
 #[cfg(feature = "wasm")]
-pub mod sandbox_wasm {
+pub(crate) mod sandbox_wasm {
     pub use crate::caps::wasm::*;
 }
 pub mod mcp {
     pub use crate::caps::mcp::*;
 }
-pub mod events {
+pub(crate) mod events {
     pub use crate::storage::mailbox::*;
 }
-pub mod persistence {
+pub(crate) mod persistence {
     pub use crate::storage::wal::*;
     pub use crate::storage::{InMemoryStorageConnector, SharedStorageConnector, StorageConnector};
 }
-pub mod eval_aggregate {
+pub(crate) mod eval_aggregate {
     pub use crate::eval::aggregate::*;
 }
-pub mod eval_diff {
+pub(crate) mod eval_diff {
     pub use crate::eval::diff::*;
 }
-pub mod eval_quality {
+pub(crate) mod eval_quality {
     pub use crate::eval::quality::*;
 }
 pub mod memory {
@@ -90,15 +89,7 @@ pub use ish_workflows::{
     Condition, ConditionOp, ConditionalBranch, RetryPolicy, StateReducer, Step, StepFn,
     StepHandler, Workflow, WorkflowRunOutcome, WorkflowStepDecision, WorkflowStepOptions,
 };
-pub use mcp::{
-    client_catalog as mcp_client_catalog, client_notification as mcp_client_notification,
-    client_request as mcp_client_request, client_result as mcp_client_result,
-    client_result_for_id as mcp_client_result_for_id,
-    client_route_response as mcp_client_route_response, client_tool_text as mcp_client_tool_text,
-    client_tools as mcp_client_tools, complete_server_result as mcp_complete_server_result,
-    complete_tool_call as mcp_complete_tool_call, server_dispatch as mcp_server_dispatch,
-    MCP_LEGACY_VERSION, MCP_MODERN_VERSION, MCP_OLDEST_VERSION,
-};
+pub use mcp::{MCP_LEGACY_VERSION, MCP_MODERN_VERSION, MCP_OLDEST_VERSION};
 pub use memory::{AgentsMdMemory, MemoryStore};
 pub use models::{MockModel, OpenAIModel};
 pub use permissions::{
