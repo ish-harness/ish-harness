@@ -414,6 +414,7 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | Call paths | `check_source_ownership.py` | Each public Python/TypeScript callable traces to a Rust path. |
 | Conformance suite | `check_conformance_coverage.py` | Every `sdk` case runs in all six SDKs and only a `rust_tests` case runs in Rust alone, every error code of `error-codes.json` is asserted by an `sdk` level case (the `codes` of a `rust_tests` case do not count), every capability family declares its `scope` and `differential_status` and a `covered` one names existing cases, `operation_exposure.json` has no `untested`/exception entries and its `rust_internal` reasons name functions, not line numbers, the committed matrix shows all six SDKs reaching every non-internal operation, and `operation-differential.json` is empty. The suite itself (`run.py --sdk all --require-surface-complete`) runs in `parity.yml` only, not in `ci.yml` or `release-all.yml`. |
 | Dynamic reach | `run.py` + `operation_exercise.py` | The Rust dispatcher's own trace (`ISH_ABI_TRACE_FILE`) shows each SDK reached each operation in a conformance case. An SDK's own unit-test traces do not count. Every SDK must send Rust the same requests for a case (same keys, same masked values, same number of calls), and the cross-SDK comparison of a case includes `error_message`. |
+| Closed responses | `check_response_schemas.py` | Every successful response Rust returned validates against its closed response schema. `ci.yml` checks the responses of the Python unit tests; `parity.yml` checks those of the full suite with `--require-all` (Linux x86-64), which also fails when an operation has no successful response. |
 | Fault injection | `check_wrapper_fault_injection.py` | With `ISH_ABI_FAULT_INJECT=<op>` Rust fails that operation; the case must then fail. A survivor means the SDK computed the result itself. `fault_injection_survivors.json` may only shrink. |
 
 `operation-differential.json` (written by `run.py`) lists operations whose requests differ between SDKs for the same case. It must be empty: `run.py` fails on any difference and `check_conformance_coverage.py` fails on a non-empty file. A difference means a runner or a wrapper adds, drops, rewrites, retries or batches input.
@@ -445,6 +446,7 @@ released library: the scripts build that library themselves, into `target/abi-ho
 `check_wrapper_fault_injection.py TRACE.json --mutate` sets `ISH_ABI_MUTATE=<op>`, which makes the Rust
 dispatcher return a poisoned success (strings replaced, numbers shifted, booleans flipped). A conformance
 case that still passes means the SDK did not use Rust's data for that operation. Responses with nothing to
-poison (acknowledgements) are reported as vacuous. `mutation_survivors.json` is a ratchet: new survivors
+poison (acknowledgements) are reported as vacuous; `parity.yml` keeps the pairs no case or unit test poisons as the artifact
+`ish-mutation-vacuous-<platform>` (not on macOS). `mutation_survivors.json` is a ratchet: new survivors
 fail, fixed ones must be removed, and each carries a reviewed reason.
 Closing the list means tightening the cases that do not observe a response.

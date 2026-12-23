@@ -124,13 +124,23 @@ jobs:
           npm run build
           npm run build:native
         working-directory: sdks/typescript
+      - name: Record every response Rust returns in the parity run
+        if: matrix.platform == 'linux-x86_64'
+        run: echo "ISH_ABI_RESPONSE_TRACE_FILE=$RUNNER_TEMP/abi-responses.txt" >> "$GITHUB_ENV"
       - name: Run all cross-SDK mock-LLM contracts
         run: python sdks/conformance/run.py --sdk all --require-surface-complete
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
+      - name: Check every operation's responses against its closed response schema
+        # The full suite reaches every operation, so one without a successful response fails here. It runs before the sweeps, whose
+        # failed and poisoned answers are no responses of Rust's.
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          python sdks/conformance/check_response_schemas.py "$ISH_ABI_RESPONSE_TRACE_FILE" --require-all
+          echo "ISH_ABI_RESPONSE_TRACE_FILE=/dev/null" >> "$GITHUB_ENV"
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
         if: github.event_name != 'schedule' && !inputs.full_sweep
-        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
+        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40${{ runner.os != 'macOS' && format(' --seed {0}', github.run_id) || '' }}
       - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
         # The scheduled run, and a run with full_sweep, proves every operation/SDK pair (about 1,000 runs).
         if: github.event_name == 'schedule' || inputs.full_sweep
@@ -140,8 +150,8 @@ jobs:
         # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
         shell: bash
         run: |
-          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --limit 40 --out "${{ runner.temp }}/case-survivors.json"
-          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
+          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --limit 40 --out "${{ runner.temp }}/case-survivors.json"${{ runner.os != 'macOS' && format(' --seed {0}', github.run_id) || '' }}
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"${{ runner.os != 'macOS' && format(' --vacuous-out "{0}/mutation_vacuous.json"', runner.temp) || '' }}
       - name: Poison Rust answers and require the SDK results to change (full sweep)
         # Cases first, then each SDK's own unit tests for what the cases did not prove.
         if: github.event_name == 'schedule' || inputs.full_sweep
@@ -149,7 +159,15 @@ jobs:
         shell: bash
         run: |
           python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --out "${{ runner.temp }}/case-survivors.json"
-          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full${{ runner.os != 'macOS' && format(' --vacuous-out "{0}/mutation_vacuous.json"', runner.temp) || '' }}
+      - name: Retain the pairs the mutation sweep never poisoned
+        if: always() && runner.os != 'macOS'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-mutation-vacuous-${{ matrix.platform }}
+          path: ${{ runner.temp }}/mutation_vacuous.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Generated Go, C# and Java SDKs are up to date
         run: python sdks/generator/check_generated.py
       - name: Report Rust compiler cache statistics
