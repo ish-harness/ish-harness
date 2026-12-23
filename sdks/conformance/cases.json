@@ -29693,11 +29693,20 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30479,11 +30488,20 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30815,11 +30833,20 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31123,11 +31150,20 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31517,11 +31553,20 @@
           "record": false
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "record": false
         },
