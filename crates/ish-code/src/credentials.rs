@@ -786,6 +786,18 @@ mod system {
         Refusal::Refused(std::io::Error::last_os_error().to_string())
     }
 
+    /// Overwrites the key in a credential Windows allocated: freed memory keeps its bytes.
+    ///
+    /// # Safety
+    /// `credential` points to a credential whose blob has `CredentialBlobSize` writable bytes.
+    pub(super) unsafe fn wipe(credential: *mut CREDENTIALW) {
+        let credential = &mut *credential;
+        for at in 0..credential.CredentialBlobSize as usize {
+            // Volatile: nothing reads the bytes again, so a plain write could be left out.
+            credential.CredentialBlob.add(at).write_volatile(0);
+        }
+    }
+
     #[derive(Debug)]
     struct CredentialManager;
 
@@ -822,6 +834,7 @@ mod system {
                     )
                     .to_vec()
                 };
+                wipe(found);
                 CredFree(found.cast());
                 bytes
             };
@@ -886,7 +899,8 @@ mod system {
             // SAFETY: CredEnumerateW succeeded: `found` points to `count` pointers to credentials,
             // whose names are NUL-terminated.
             let names: Vec<String> = unsafe {
-                let names = std::slice::from_raw_parts(found, count as usize)
+                let credentials = std::slice::from_raw_parts(found, count as usize);
+                let names = credentials
                     .iter()
                     .map(|credential| {
                         let name = (**credential).TargetName;
@@ -894,6 +908,8 @@ mod system {
                         String::from_utf16_lossy(std::slice::from_raw_parts(name, length))
                     })
                     .collect();
+                // Windows gives the keys with the names.
+                credentials.iter().for_each(|credential| wipe(*credential));
                 CredFree(found.cast());
                 names
             };
@@ -1351,6 +1367,21 @@ mod tests {
             store.place("openai_chat", OPENAI).unwrap(),
             Some(Place::File(folder.0.join(FILE)))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_key_windows_gave_is_overwritten() {
+        let mut key = KEY.as_bytes().to_vec();
+        // SAFETY: every member of the struct may be zero.
+        let mut credential: windows_sys::Win32::Security::Credentials::CREDENTIALW =
+            unsafe { std::mem::zeroed() };
+        credential.CredentialBlob = key.as_mut_ptr();
+        credential.CredentialBlobSize = key.len() as u32 - 1;
+        // SAFETY: the blob is `key`, which is longer than the size given.
+        unsafe { system::wipe(&mut credential) };
+        assert!(key[..key.len() - 1].iter().all(|byte| *byte == 0));
+        assert_eq!(key.last(), KEY.as_bytes().last());
     }
 
     #[test]
