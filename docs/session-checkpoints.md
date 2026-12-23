@@ -93,7 +93,7 @@ working directory; a session without one takes absolute paths only.
 
 `changes` lists at most 2,000 files, by path, each with one diff over all its changes. It reads the files for at most five
 seconds; what it did not get to has `current` false. `diff_omitted` says why a diff is missing: `too_large`, `binary`,
-`cleared` or `secret` (a file whose name says that it holds credentials). A diff with `masked` holds a masked secret and cannot
+`cleared`, `secret` (a file whose name says that it holds credentials), `disk_full`, `damaged` or `unreadable`. A diff with `masked` holds a masked secret and cannot
 be applied.
 
 ## What is recorded
