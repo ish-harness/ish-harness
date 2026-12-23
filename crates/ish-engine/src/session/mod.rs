@@ -12,6 +12,8 @@ mod checkpoints;
 mod checkpoints_tests;
 mod delegate;
 pub mod gate;
+mod hook_runs;
+mod in_force;
 mod info;
 pub mod jobs;
 pub(crate) mod live_output;
@@ -30,6 +32,7 @@ mod plan;
 // Questions and plans are not asked yet.
 #[cfg_attr(not(test), allow(dead_code))]
 mod pause;
+mod permissions;
 #[cfg(test)]
 pub(crate) mod process_jobs;
 mod queue;
@@ -42,8 +45,8 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
-pub(crate) use call::reads_record;
 pub use call::{call, call_host};
+pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
@@ -63,9 +66,8 @@ use crate::RunnerConfig;
 use async_trait::async_trait;
 use ish_data_plane::events::{
     kind, payload, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo,
-    McpServerSpec, Mode, ModeReason, PermissionAsk, PermissionOption, PermissionResolved,
-    RefusedBy, SandboxMode, SessionDeleted, SessionOptions, SessionSettings, SettingsChange,
-    UiError, UiErrorCode,
+    McpServerSpec, Mode, ModeReason, PermissionResolved, RefusedBy, SandboxMode, SessionDeleted,
+    SessionOptions, SessionSettings, SettingsChange, UiError, UiErrorCode,
 };
 use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
@@ -73,6 +75,7 @@ use parking_lot::Mutex;
 use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PlanDecision, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -216,6 +219,11 @@ pub trait SessionFactory: Send + Sync {
     fn functions(&self) -> Option<String> {
         None
     }
+    /// The name under which a rule kept for a project about a function of the application is kept and found again:
+    /// applications of one name share such rules in a folder.
+    fn rules_owner(&self) -> String {
+        self.agent_info().0
+    }
     /// `(name, version)` for ACP `agentInfo`.
     fn agent_info(&self) -> (String, String) {
         ("ish".to_string(), env!("CARGO_PKG_VERSION").to_string())
@@ -229,6 +237,24 @@ pub trait SessionFactory: Send + Sync {
     /// The mode a new session starts in when its options name none (a server's `--mode`).
     fn default_mode(&self) -> Mode {
         Mode::Auto
+    }
+    /// The folder its tools work in, for the permission rules and the settings files; `None`: the process's. `Err`:
+    /// they work in no single one.
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        Ok(cwd.map(PathBuf::from))
+    }
+    /// The user's settings file; `None`: `settings.json` beside the session store.
+    fn settings_file(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Whether the program was started with a value of its own for `key` (`mode`, or the key of a config option), which
+    /// then counts before the settings files.
+    fn given(&self, _key: &str) -> bool {
+        false
+    }
+    /// Variables that hold a secret besides [`Self::auth_env_names`]: no hook and no command gets them.
+    fn secret_env_names(&self) -> Vec<String> {
+        Vec::new()
     }
     /// The start options a session has where its own options say nothing.
     fn default_settings(&self) -> SessionSettings {
@@ -506,8 +532,13 @@ pub struct ClientOrigin {
     /// Kept until the create or load has ended, however long its caller waited for it: a server
     /// counts the session it is making against its cap for that long.
     pub keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Cancelled when the server closes: a create or load in progress stops waiting for MCP
+    /// servers and hooks.
+    pub stop: CancellationToken,
     /// The client may turn the sandbox off, and let a command run outside it.
     pub allow_unconfined: bool,
+    /// The client may answer for a project: trust its settings, keep a rule for it.
+    pub allow_trust: bool,
 }
 
 impl ClientOrigin {
@@ -517,7 +548,9 @@ impl ClientOrigin {
             admit: Arc::new(|_| Box::pin(async { Ok(()) })),
             mcp_guard: None,
             keep: None,
+            stop: CancellationToken::new(),
             allow_unconfined: true,
+            allow_trust: true,
         }
     }
 }
@@ -1038,15 +1071,15 @@ impl SessionHost {
         let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
             unconfined_allowed,
+            trust_allowed: origin.as_ref().is_none_or(|origin| origin.allow_trust),
             mode: mode.as_str().into(),
             cwd,
             options: settings,
             sandbox: options.settings.sandbox,
-            folders: options
-                .settings
-                .additional_folders
-                .clone()
-                .unwrap_or_default(),
+            folders: permissions::added_folders(
+                options.cwd.as_deref(),
+                options.settings.additional_folders.as_deref(),
+            )?,
             agent: options.agent.clone(),
             mcp_servers: options.mcp_servers.clone(),
             agent_name: Some(self.factory.agent_info().0),
@@ -1068,6 +1101,13 @@ impl SessionHost {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let (inner, factory) = (self.inner.clone(), self.factory.clone());
+        let chosen = (options.mode.is_some() || factory.given("mode")).then_some(mode);
+        let read = in_force::InForce::read(&id, &*factory, &inner.store, &state, chosen, None)?;
+        if let Some(effective) = &read.effective {
+            state.mode = effective.mode.as_str().into();
+        }
+        let options = factory.config_options(&info::context(None, &state, None));
+        read.configure(&mut state, &options, &*factory);
         let (answer, answered) = oneshot::channel();
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
@@ -1092,10 +1132,12 @@ impl SessionHost {
                 Err(error) => Err(error),
                 Ok(mark) => {
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
+                    session.begin_with(read);
+                    let stop = origin.as_ref().map(|origin| origin.stop.clone());
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
                     session.spawn_job_listener();
-                    session.start_mcp_servers().await;
+                    Box::pin(session.open_servers(stop)).await;
                     Ok(session)
                 }
             };
@@ -1208,9 +1250,10 @@ impl SessionHost {
             && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
         let asked = if switched { Some(off) } else { chosen };
         state.unconfined_allowed = may_run_unconfined(origin, asked)?;
+        state.trust_allowed = origin.is_none_or(|origin| origin.allow_trust);
         self.apply_settings(change, &mut state.options)?;
         if let Some(folders) = &change.additional_folders {
-            state.folders.clone_from(folders);
+            state.folders = permissions::added_folders(state.cwd.as_deref(), Some(folders))?;
             state.client_set.folders = from_client;
         }
         if let Some(sandbox) = change.sandbox {
@@ -1302,13 +1345,16 @@ impl SessionHost {
                 });
                 let changed = {
                     let mut state = session.state.lock();
-                    let before = state.unconfined_allowed;
+                    let may =
+                        |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
+                    let before = may(&state);
                     self.apply_load(&mut state, &settings, origin.as_ref())?;
-                    settings != SettingsChange::default() || state.unconfined_allowed != before
+                    settings != SettingsChange::default() || may(&state) != before
                 };
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
+                    session.sandbox_changed();
                 }
                 if let Some(servers) = mcp_servers {
                     session.replace_mcp_servers(servers, origin.as_ref()).await;
@@ -1448,6 +1494,14 @@ impl SessionHost {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
             state.mcp_servers = servers;
         }
+        // A settings file that cannot be read is the error of each turn until it is repaired.
+        let store = &self.inner.store;
+        let read = in_force::InForce::read(id, &*self.factory, store, &state, None, None).ok();
+        if let Some(read) = &read {
+            let context = info::context(Some(id), &state, None);
+            let options = self.factory.config_options(&context);
+            read.configure(&mut state, &options, &*self.factory);
+        }
         let session = Session::new(
             self.inner.clone(),
             self.factory.clone(),
@@ -1457,6 +1511,10 @@ impl SessionHost {
             claim.keep(),
         );
         let mut unlisted = Unlisted(deleting.then(|| session.clone()));
+        if let Some(read) = read {
+            session.begin_with(read);
+        }
+        let stop = origin.as_ref().map(|origin| origin.stop.clone());
         *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
         // held before anyone can find it, and so before a close can give up its servers' start
         let hold = session.hold_for_load(held);
@@ -1473,6 +1531,8 @@ impl SessionHost {
         if let Some(turn) = interrupted {
             session.apply_interrupted_rules(turn);
         }
+        // The mode, the folders, the working folder and `interactive` are those of this load.
+        session.sandbox_changed();
         // The state as it was loaded, with what the log and every client are told about it: a
         // choice of the client that no longer holds. A store that refuses it is in the host's log.
         let _ = session.commit(|state, events| {
@@ -1491,7 +1551,7 @@ impl SessionHost {
         }
         session.adopt_jobs().await;
         session.spawn_job_listener();
-        session.start_mcp_servers().await;
+        Box::pin(session.open_servers(stop)).await;
         let last_sequence = session.last_sequence();
         unlisted.0 = None;
         Ok(LoadedSession {
@@ -1852,7 +1912,8 @@ impl pause::PauseObserver for RequestLog {
             });
             return stored.is_ok();
         }
-        let event = session.emit(opened, request.payload());
+        let parent = request.parent_call.clone();
+        let event = session.emit_with(opened, request.payload(), parent, None);
         !event.event_id.is_empty()
     }
 
@@ -1862,7 +1923,8 @@ impl pause::PauseObserver for RequestLog {
         };
         let (_, settled) = request.kinds();
         if !matches!(request.ask, Ask::Plan(_)) {
-            let event = session.emit(settled, request.resolution(how));
+            let parent = request.parent_call.clone();
+            let event = session.emit_with(settled, request.resolution(how), parent, None);
             return !event.event_id.is_empty();
         }
         let approved = match how {
@@ -1888,6 +1950,7 @@ impl pause::PauseObserver for RequestLog {
             Ok(())
         });
         if stored.is_ok() && approved.is_some() {
+            session.sandbox_changed();
             session.rebuild_turn();
         }
         stored.is_ok()
@@ -1995,6 +2058,8 @@ pub struct Session {
     pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
     pub(crate) call_hooks: gate::CallHooks,
+    /// The settings files, folders and hooks as they were last read.
+    settings: in_force::Kept,
     /// What the session changes in its folders.
     recorder: checkpoints::Recorder,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
@@ -2188,6 +2253,7 @@ impl Session {
             clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
+            settings: in_force::Kept::default(),
             recorder: checkpoints::Recorder::default(),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
@@ -2416,7 +2482,7 @@ impl Session {
             parent_tool_call_id,
             child_sequence,
         };
-        let recorded = self.record(None, vec![new]);
+        let recorded = self.record(None, None, vec![new]);
         recorded
             .unwrap_or_else(|unstored| unstored)
             .pop()
@@ -2448,7 +2514,7 @@ impl Session {
             .collect();
         #[cfg(test)]
         let held = save_gate::before_write(&self.id);
-        let recorded = self.record(Some(&next), events);
+        let recorded = self.record(Some(&next), None, events);
         #[cfg(test)]
         save_gate::after_write(&self.id, held);
         match recorded {
@@ -2461,11 +2527,32 @@ impl Session {
         }
     }
 
-    /// Store `state` (when given) and the events under the next sequences, all or none, then
-    /// announce the events. `Err`: nothing is stored; the events carry no id.
+    /// Change what is kept for a project and record the events that say so, in one write.
+    /// `Ok(false)`: it is not what the change was made for any more, and nothing is stored.
+    fn commit_folder(
+        &self,
+        write: &store::FolderWrite,
+        events: Vec<(String, Value)>,
+    ) -> Result<bool, UiError> {
+        let new = events.into_iter().map(|(kind, payload)| NewEvent {
+            kind,
+            payload,
+            parent_tool_call_id: None,
+            child_sequence: None,
+        });
+        match self.record(None, Some(write), new.collect()) {
+            Ok(_) => Ok(true),
+            Err(_) if self.log_ended.load(Ordering::SeqCst) => Err(self.unstored_error()),
+            Err(_) => Ok(false),
+        }
+    }
+
+    /// Store `state` and `folder` (when given) and the events under the next sequences, all or
+    /// none, then announce the events. `Err`: nothing is stored; the events carry no id.
     fn record(
         &self,
         state: Option<&SessionState>,
+        folder: Option<&store::FolderWrite>,
         new: Vec<NewEvent>,
     ) -> Result<Vec<CoreEvent>, Vec<CoreEvent>> {
         let mut next = self.log.lock();
@@ -2508,15 +2595,23 @@ impl Session {
         }
         let host = &self.host.owner.host;
         let stored = match (state, events.as_slice()) {
-            (None, [event]) => self
-                .host
-                .store
-                .append_event_unless(event, host, &|| self.hurry()),
-            _ => self
-                .host
-                .store
-                .commit_unless(&self.id, host, &|| self.hurry(), state, &events),
+            (None, [event]) if folder.is_none() => {
+                self.host
+                    .store
+                    .append_event_unless(event, host, &|| self.hurry())
+            }
+            _ => self.host.store.commit_unless(
+                &self.id,
+                host,
+                &|| self.hurry(),
+                state,
+                folder,
+                &events,
+            ),
         };
+        if matches!(stored, Err(store::StoreError::FolderChanged)) {
+            return unstored(events, *next);
+        }
         if let Err(error) = stored {
             let Some(event) = events.first() else {
                 report(format_args!("cannot save state of {}: {error}", self.id));
@@ -2758,6 +2853,7 @@ impl Session {
         done: &Arc<CancellationToken>,
         panic: &(dyn std::any::Any + Send),
     ) {
+        self.settings_turn_over();
         let what = panic
             .downcast_ref::<&str>()
             .map(|text| text.to_string())
@@ -2833,16 +2929,17 @@ impl Session {
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
-        self.answer_permission_from(request_id, option_id, true)
+        self.answer_permission_from(request_id, option_id, true, true)
     }
 
     /// [`Self::answer_permission`] of a caller that may let a command run outside the sandbox
-    /// only when `unconfined`.
+    /// only when `unconfined`, and keep a rule for a project only when `may_trust`.
     pub(crate) fn answer_permission_from(
         &self,
         request_id: &str,
         option_id: &str,
         unconfined: bool,
+        may_trust: bool,
     ) -> Result<(), UiError> {
         let open = self.pauses.pending().into_iter();
         let ask = open
@@ -2856,6 +2953,9 @@ impl Session {
         };
         if ask.unconfined.is_some() && option_id.starts_with("allow") {
             self.allow_unconfined(unconfined)?;
+        }
+        if option_id == ish_data_plane::events::PermissionOption::ALLOW_PROJECT && !may_trust {
+            return Err(permissions::project_rule_refusal());
         }
         match self
             .pauses
@@ -2921,6 +3021,7 @@ impl Session {
             self.control_at("changing");
             Ok::<_, UiError>(())
         })?;
+        self.sandbox_changed();
         Ok(())
     }
 
@@ -2931,7 +3032,11 @@ impl Session {
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
         let options = self.factory().config_options(&self.context_of(state));
-        with_values(options, state)
+        let mut options = with_values(options, state);
+        if let Some(read) = self.settings_read() {
+            read.offer_models(&mut options);
+        }
+        options
     }
 
     /// The commands a prompt of this session can start with, `{name, description, input_hint?,
@@ -2980,6 +3085,9 @@ impl Session {
             ));
             Ok::<_, UiError>(())
         })?;
+        if key == "sandbox" {
+            self.sandbox_changed();
+        }
         Ok(options.swap_remove(index))
     }
 
@@ -3258,7 +3366,11 @@ impl Session {
     /// The model reads a refusal as the result of `call`: its `tool_end` says why, and an event
     /// before it does when nobody was asked.
     pub(crate) fn record_refusal(&self, call: &gate::GatedCall<'_>, refusal: &gate::Refusal) {
-        let id = {
+        let id = if gate::in_subagent() {
+            let mut refused = self.call_hooks.refused_children.lock();
+            refused.insert(call.id.to_string(), refusal.by);
+            call.id.to_string()
+        } else {
             let mut calls = self.in_flight.lock();
             // A tool called outside the loop has no id: the first open call of this tool.
             let open = match calls.iter().position(|c| c.id == call.id) {
@@ -3291,104 +3403,12 @@ impl Session {
     }
 
     /// How long the user may take to answer a request of this session.
-    fn answer_limit(&self) -> Option<Duration> {
+    pub(crate) fn answer_limit(&self) -> Option<Duration> {
         let asked = self.state.lock().options.answer_timeout_seconds;
         let longest = self.factory().longest_answer_wait();
         asked.map(Duration::from_secs_f64).map_or(longest, |asked| {
             Some(longest.map_or(asked, |longest| asked.min(longest)))
         })
-    }
-
-    /// Ask the user for `call` when its tool or the session's mode requires it.
-    pub(crate) async fn ask_for(&self, call: &gate::GatedCall<'_>) -> Result<(), gate::Refusal> {
-        let gate::GatedCall {
-            id,
-            tool,
-            arguments,
-            rule,
-            ..
-        } = *call;
-        if !rule.always_ask && (self.mode() != Mode::Ask || rule.read_only) {
-            return Ok(());
-        }
-        // What the request may show: it is sent to clients and stored in the log.
-        let shown = crate::subagents::CURRENT_CALL
-            .try_with(|scope| scope.shown(arguments))
-            .unwrap_or_else(|_| arguments.clone());
-        let arguments = &shown;
-        let tool_call_id = {
-            let mut calls = self.in_flight.lock();
-            let call = match calls.iter().position(|c| c.id == id) {
-                Some(at) => calls.get_mut(at),
-                None => calls.iter_mut().find(|c| !c.gated && c.name == tool),
-            };
-            match call {
-                Some(call) => {
-                    call.gated = true;
-                    call.id.clone()
-                }
-                // a subagent's call: its events carry the call's own id
-                None => id.to_string(),
-            }
-        };
-        let (kind_text, locations) = {
-            let calls = self.in_flight.lock();
-            calls
-                .iter()
-                .find(|c| c.id == tool_call_id)
-                .map(|c| (c.kind.as_str().to_string(), c.locations.clone()))
-                .unwrap_or_else(|| {
-                    (
-                        ish_data_plane::events::ToolKind::of_tool(tool)
-                            .as_str()
-                            .to_string(),
-                        ish_data_plane::events::tool_locations(arguments),
-                    )
-                })
-        };
-        if !self.state.lock().options.interactive {
-            return Err(gate::Refusal::new(
-                RefusedBy::NotInteractive,
-                NOT_INTERACTIVE,
-            ));
-        }
-        let limit = self.answer_limit();
-        let ask = Ask::Permission(Box::new(PermissionAsk {
-            tool: tool.to_string(),
-            kind: kind_text,
-            title: turn::tool_title(tool, arguments),
-            arguments: arguments.clone(),
-            locations,
-            options: PermissionOption::once_options(),
-            diff: None,
-            diff_omitted: None,
-            masked: false,
-            unconfined: None,
-        }));
-        let refused = |message: String| gate::Refusal::new(RefusedBy::User, message);
-        let waiter = self.pauses.open(
-            PauseRequest {
-                tool_call_id: Some(tool_call_id),
-                ..PauseRequest::here(ask)
-            }
-            .for_at_most(limit),
-        );
-        let how = match waiter {
-            Ok(waiter) => waiter.wait(limit).await,
-            Err(PauseError::Closed) => Settled::Closed,
-            Err(error) => return Err(refused(format!("Permission denied: {error}."))),
-        };
-        let option = match how {
-            Settled::Answered(Answer::Permission { option_id }) => option_id,
-            Settled::TimedOut => return Err(refused(pause::no_answer(limit))),
-            _ => return Err(refused("The permission request was cancelled.".into())),
-        };
-        match option.as_str() {
-            PermissionOption::ALLOW_ONCE => Ok(()),
-            _ => Err(refused(format!(
-                "Permission denied: the user rejected this '{tool}' call."
-            ))),
-        }
     }
 
     // ----- jobs -----
@@ -3536,6 +3556,11 @@ impl Session {
                 continue;
             };
             let id = request.payload_str("request_id");
+            // (what a subagent asked says so)
+            if let Some(parent) = request.parent_tool_call_id.clone() {
+                self.emit_with(kind, resolved, Some(parent), None);
+                continue;
+            }
             let _ = self.commit::<_, UiError>(|state, events| {
                 if let Some(plan) = &mut state.plan {
                     if Some(plan.request_id.as_str()) == id {
@@ -3608,24 +3633,7 @@ impl Session {
         let mut started = Vec::new();
         // in the listed order
         for (spec, outcome) in specs.iter().zip(outcomes) {
-            match outcome {
-                Ok(connection) => {
-                    connection.keep_results_in(self.mcp_outputs.clone());
-                    for (tool, message) in &connection.rejected {
-                        self.emit(
-                            kind::ERROR,
-                            json!({"code": "mcp_tool_rejected", "server": spec.name, "tool": tool, "message": message}),
-                        );
-                    }
-                    started.push(connection)
-                }
-                Err(message) => {
-                    self.emit(
-                        kind::ERROR,
-                        json!({"code": "mcp_server_failed", "server": spec.name, "message": message}),
-                    );
-                }
-            }
+            started.extend(self.told_of_start(&spec.name, outcome));
         }
         let old = {
             let mut connections = self.mcp.lock().await;
@@ -3634,10 +3642,43 @@ impl Session {
             if self.is_closed() {
                 started
             } else {
-                std::mem::replace(&mut *connections, started)
+                // those of the settings files stay
+                let (file, old) = std::mem::take(&mut *connections)
+                    .into_iter()
+                    .partition(|connection| connection.file.is_some());
+                *connections = started;
+                connections.extend::<Vec<_>>(file);
+                old
             }
         };
         mcp::stop_all(old).await;
+    }
+
+    /// Says how the start of a server went; the connection, when it did.
+    fn told_of_start(
+        &self,
+        server: &str,
+        outcome: Result<mcp::McpConnection, String>,
+    ) -> Option<mcp::McpConnection> {
+        match outcome {
+            Ok(connection) => {
+                connection.keep_results_in(self.mcp_outputs.clone());
+                for (tool, message) in &connection.rejected {
+                    self.emit(
+                        kind::ERROR,
+                        json!({"code": "mcp_tool_rejected", "server": server, "tool": tool, "message": message}),
+                    );
+                }
+                Some(connection)
+            }
+            Err(message) => {
+                self.emit(
+                    kind::ERROR,
+                    json!({"code": "mcp_server_failed", "server": server, "message": message}),
+                );
+                None
+            }
+        }
     }
 
     async fn replace_mcp_servers(
@@ -3901,10 +3942,16 @@ pub struct FnSessionFactory {
     pub functions: Option<String>,
     /// See [`SessionFactory::default_settings`].
     pub settings: SessionSettings,
+    /// See [`SessionFactory::tools_root`], for a session without a `cwd`.
+    pub tools_root: Option<Result<PathBuf, String>>,
+    /// See [`SessionFactory::secret_env_names`].
+    pub secret_env_names: Vec<String>,
     /// See [`SessionFactory::secrets`].
     pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The folder a session that asks for this one keeps, or why it is refused.
     pub folder: Option<FolderFn>,
+    /// The agent's name, for [`SessionFactory::rules_owner`]; else the one of `info`.
+    pub rules_owner: Option<String>,
 }
 
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
@@ -3922,8 +3969,11 @@ impl FnSessionFactory {
             end_jobs_on_close: true,
             functions: None,
             settings: SessionSettings::default(),
+            tools_root: None,
+            secret_env_names: Vec::new(),
             secrets: Arc::new(Vec::new),
             folder: None,
+            rules_owner: None,
         }
     }
 }
@@ -3956,6 +4006,11 @@ impl SessionFactory for FnSessionFactory {
     fn agent_info(&self) -> (String, String) {
         self.info.clone()
     }
+    fn rules_owner(&self) -> String {
+        self.rules_owner
+            .clone()
+            .unwrap_or_else(|| self.info.0.clone())
+    }
     fn end_jobs_on_close(&self) -> bool {
         self.end_jobs_on_close
     }
@@ -3964,6 +4019,16 @@ impl SessionFactory for FnSessionFactory {
     }
     fn default_settings(&self) -> SessionSettings {
         self.settings.clone()
+    }
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        // A session that names a `cwd` has its tools work there; else they work where the agent put them.
+        match (cwd, &self.tools_root) {
+            (None, Some(root)) => root.clone().map(Some),
+            (cwd, _) => Ok(cwd.map(PathBuf::from)),
+        }
+    }
+    fn secret_env_names(&self) -> Vec<String> {
+        self.secret_env_names.clone()
     }
     fn secrets(&self) -> Vec<String> {
         (self.secrets)()
@@ -3976,6 +4041,8 @@ pub(crate) mod integrity_tests;
 pub(crate) mod lifecycle_tests;
 #[cfg(test)]
 mod pause_tests;
+#[cfg(all(test, unix))]
+mod permission_tests;
 #[cfg(test)]
 mod plan_tests;
 #[cfg(test)]

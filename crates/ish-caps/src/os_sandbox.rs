@@ -356,6 +356,8 @@ pub struct LocalSandbox {
     /// Names of variables ish reads secrets from, besides the standard provider key variables;
     /// they and every variable sharing a value with them are kept out of the shell (B.1).
     pub secret_env_vars: Vec<String>,
+    /// ish's own files and folders (canonical), which `grep` leaves out: they hold the text of other sessions.
+    pub own_files: Vec<PathBuf>,
     /// Names of more model provider key variables (B.1): kept out of the shell like
     /// `secret_env_vars`, but a value too short to be a real key (a placeholder) is not looked for
     /// in other variables ([`crate::shell::child_environment`]).
@@ -771,6 +773,7 @@ impl LocalSandbox {
             output_dir: output_root(&folder),
             private_root: per_user_root(),
             secret_env_vars: Vec::new(),
+            own_files: Vec::new(),
             provider_key_vars: Vec::new(),
             shell_launcher: None,
             output_owner: Some(std::sync::Arc::new(OutputFolderOwner {
@@ -1695,6 +1698,18 @@ impl LocalSandbox {
         }
     }
 
+    /// Whether `path` is one of [`Self::own_files`] or in one, also by a link.
+    pub(crate) fn is_own_file(&self, path: &Path) -> bool {
+        use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
+        if self.own_files.is_empty() {
+            return false;
+        }
+        let path = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.own_files
+            .iter()
+            .any(|own| strip_canonical_prefix(&path, own).is_some())
+    }
+
     pub fn grep(&self, query: &str, path: &str, case_sensitive: bool) -> Result<String, String> {
         self.grep_within(query, path, case_sensitive, GrepLimits::DEFAULT)
     }
@@ -1769,6 +1784,10 @@ impl LocalSandbox {
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
             if cfg!(windows) && crate::file_tools::windows_device_name(&fname).is_some() {
+                continue;
+            }
+            if self.is_own_file(&self.root_dir.join(&file_path)) {
+                skipped.own += 1;
                 continue;
             }
             let Some(file) = open_regular_in(&root, &file_path) else {
@@ -1915,12 +1934,17 @@ struct SearchWalk<'a> {
 struct GrepSkipped {
     folders: Vec<String>,
     binary: usize,
+    /// ish's own files.
+    own: usize,
     /// Files larger than what was left of the byte limit.
     large: usize,
 }
 
 impl GrepSkipped {
     fn note(&self, named_file: bool) -> Option<String> {
+        if named_file && self.own > 0 {
+            return Some("[not searched: a file of ish's own]".to_string());
+        }
         if named_file {
             return (self.binary > 0).then(|| "[not searched: a binary file]".to_string());
         }
@@ -1931,6 +1955,9 @@ impl GrepSkipped {
                 self.binary,
                 if self.binary == 1 { "" } else { "s" }
             ));
+        }
+        if self.own > 0 {
+            parts.push("ish's own files".to_string());
         }
         if self.large > 0 {
             parts.push(format!(

@@ -56,7 +56,10 @@ impl SessionScope {
         CURRENT_SESSION
             .scope(
                 self.0.clone(),
-                ish_caps::jobs::with_job_owner(owner, crate::access::within(access, future)),
+                self.0.reaching(ish_caps::jobs::with_job_owner(
+                    owner,
+                    crate::access::within(access, future),
+                )),
             )
             .await
     }
@@ -146,7 +149,7 @@ pub(super) type Built = std::thread::Result<Result<TurnAgent, UiError>>;
 
 /// What a session is set to when a turn starts. The whole turn runs with it; only the mode is read
 /// again when the turn is built again.
-struct TurnSettings {
+pub(super) struct TurnSettings {
     config: BTreeMap<String, Value>,
     cwd: Option<String>,
     options: Option<Value>,
@@ -1060,13 +1063,16 @@ impl Session {
                 } else {
                     None
                 };
+                let refused = match &call {
+                    Some(call) => call.refused,
+                    None => self.call_hooks.refused_children.lock().remove(&id),
+                };
                 let status = match data.get("status").and_then(Value::as_str) {
                     Some(status) => status.to_string(),
                     // The loop marks a call whose tool returned an error; a result's text
                     // (a grep hit, a compiler line) never makes a call failed.
-                    None if call
-                        .as_ref()
-                        .is_some_and(|c| c.refused.is_some() || c.unfinished)
+                    None if call.as_ref().is_some_and(|c| c.unfinished)
+                        || refused.is_some()
                         || data.get("failed").and_then(Value::as_bool) == Some(true) =>
                     {
                         "failed".to_string()
@@ -1099,7 +1105,7 @@ impl Session {
                 // refused by the loop, or by the session, which has said so itself
                 let by_loop = data.get("refused").and_then(Value::as_str);
                 let by_loop = by_loop.and_then(RefusedBy::parse);
-                let refused = by_loop.or(call.as_ref().and_then(|c| c.refused));
+                let refused = by_loop.or(refused);
                 if let Some(refused) = refused {
                     payload.insert("refused".into(), json!(refused));
                 }
@@ -1254,10 +1260,8 @@ impl Session {
         turn_id: String,
         origin: Option<Value>,
     ) -> Result<(Message, u64), UiError> {
-        let settings = self.turn_settings();
-        let agent = self
-            .scoped(async { self.build_turn_agent(&settings, origin.as_ref(), cancel) })
-            .await;
+        let ready = Box::pin(self.ready_agent(origin.as_ref(), cancel));
+        let (settings, agent) = self.scoped(ready).await;
         self.turn_owner.lock().origin = origin;
         let masker = self.hider();
         // As a message that waited is checked: what is hidden is hidden from the check too.
@@ -1295,9 +1299,9 @@ impl Session {
             Message::Waiting => {
                 while let Some(message) = self.next_waiting(slot) {
                     self.turn_owner.lock().origin = message.origin.clone();
-                    let settings = self.turn_settings();
                     let origin = message.origin.as_ref();
-                    let agent = self.build_turn_agent(&settings, origin, &slot.cancel);
+                    let ready = Box::pin(self.ready_agent(origin, &slot.cancel));
+                    let (settings, agent) = ready.await;
                     let masker = self.hider();
                     let parts = masked_parts(message.parts.clone(), &masker);
                     let refused = input_refusal(&agent, &parts);
@@ -1442,7 +1446,7 @@ impl Session {
         self.hider().mask(text)
     }
 
-    fn turn_settings(&self) -> TurnSettings {
+    pub(super) fn turn_settings(&self) -> TurnSettings {
         let client = self.client_backend();
         let state = self.state.lock();
         TurnSettings {
@@ -1459,14 +1463,21 @@ impl Session {
 
     /// The agent for a turn that starts, or goes on, now. What the session stores is masked with
     /// what it knows from here on.
-    fn build_turn_agent(
+    pub(super) fn build_turn_agent(
         &self,
         settings: &TurnSettings,
         origin: Option<&Value>,
         cancel: &CancellationToken,
     ) -> Built {
         self.rebuild.store(false, Ordering::SeqCst);
-        let agent = self.build_agent_caught(settings, origin, cancel);
+        let agent = self
+            .build_agent_caught(settings, origin, cancel)
+            .map(|built| {
+                built.map(|mut agent| {
+                    self.name_folders(&mut agent);
+                    agent
+                })
+            });
         if let Ok(Ok(agent)) = &agent {
             *self.masker.lock() = agent.config.secret_masker.clone();
         }
@@ -1490,14 +1501,17 @@ impl Session {
         origin: Option<&Value>,
         cancel: &CancellationToken,
     ) -> Result<TurnAgent, UiError> {
+        let folders = super::in_force::present_folders(&settings.folders);
         let build = TurnBuild {
             session_id: &self.id,
             mode: self.mode(),
             config: &settings.config,
             cwd: settings.cwd.as_deref(),
-            folders: &settings.folders,
+            folders: &folders,
             settings: settings.settings.clone(),
-            sandbox: settings.sandbox,
+            sandbox: settings
+                .sandbox
+                .or_else(|| self.sandbox_of_settings(settings.unconfined_allowed)),
             unconfined_allowed: settings.unconfined_allowed,
             agent: settings.options.as_ref(),
             client: settings.client.clone(),
@@ -1525,6 +1539,8 @@ impl Session {
             stored,
             agent,
         } = started;
+        *self.settings.turn_id.lock() = Some(turn_id.clone());
+        Box::pin(self.prompt_hooks(&slot.cancel)).await;
         let mut agent = built(agent);
         let conversation = stored
             .map_err(|error| error.event_payload())
@@ -1532,7 +1548,7 @@ impl Session {
         let mut history = Vec::new();
         if let Err(failure) = conversation.map(|stored| history = stored) {
             self.emit(kind::ERROR, failure.clone());
-            self.end_turn(
+            self.end_with_hooks(
                 &turn_id,
                 TurnOutcome {
                     failure: Some(failure),
@@ -1555,7 +1571,7 @@ impl Session {
                     let mut failure = json!(error);
                     failure["code"] = json!(error.code.as_str());
                     self.emit(kind::ERROR, failure.clone());
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             failure: Some(failure),
@@ -1577,7 +1593,7 @@ impl Session {
             if let Some(failure) = leg.host.as_ref().and_then(|host| host.failure()) {
                 self.end_open_calls("failed");
                 self.emit(kind::ERROR, failure.clone());
-                self.end_turn(
+                self.end_with_hooks(
                     &turn_id,
                     TurnOutcome {
                         failure: Some(failure),
@@ -1623,7 +1639,7 @@ impl Session {
                         .and_then(Value::as_str)
                         .and_then(StopReason::parse)
                         .unwrap_or(StopReason::EndTurn);
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             result: Some(json),
@@ -1652,11 +1668,18 @@ impl Session {
                         outcome.failure = Some(failure);
                     }
                     outcome.partial_text = leg.text;
-                    self.end_turn(&turn_id, outcome).await;
+                    self.end_with_hooks(&turn_id, outcome).await;
                     return;
                 }
             }
         }
+    }
+
+    /// Runs the hooks for the end of a turn, then ends it.
+    async fn end_with_hooks(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+        Box::pin(self.turn_end_hooks(outcome.reason.as_str())).await;
+        self.settings_turn_over();
+        self.end_turn(turn_id, outcome).await;
     }
 
     /// The stored conversation. A message that cannot be read fails the turn: without it the agent
@@ -1691,7 +1714,11 @@ impl Session {
         }
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
-        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
+        let servers: BTreeMap<_, _> = {
+            let connections = self.mcp.lock().await;
+            tools.extend(super::mcp::session_tools(&connections, &taken));
+            connections.iter().flat_map(|c| c.calls()).collect()
+        };
         let delegation = if self.factory().wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
@@ -1705,8 +1732,9 @@ impl Session {
         let gated: Vec<Arc<dyn ToolBackend>> = tools
             .into_iter()
             .map(|inner| {
-                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
-                    as Arc<dyn ToolBackend>
+                let server = servers.get(inner.name());
+                let gated = GatedTool::new(inner, self.clone(), delegation.clone());
+                Arc::new(gated.of_server(server)) as Arc<dyn ToolBackend>
             })
             .collect();
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();

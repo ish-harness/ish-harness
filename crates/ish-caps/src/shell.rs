@@ -326,7 +326,7 @@ pub fn child_environment(
 
 /// The process environment as text: a variable whose name or value is not Unicode is left out
 /// (it cannot be passed on as text, and reading it with [`std::env::vars`] would panic).
-pub(crate) fn process_environment() -> BTreeMap<String, String> {
+pub fn process_environment() -> BTreeMap<String, String> {
     unicode_environment(std::env::vars_os())
 }
 
@@ -367,10 +367,11 @@ pub fn shell_environment(
         }
     }
     // After the user's own entries, so that it holds.
-    let count = env
-        .get("GIT_CONFIG_COUNT")
+    let count = variable(&env, "GIT_CONFIG_COUNT")
         .and_then(|count| count.trim().parse::<u16>().ok())
         .unwrap_or(0);
+    // Windows would hand git one of two spellings of the name.
+    env.retain(|name, _| !same_variable(name, "GIT_CONFIG_COUNT"));
     let entry = [("KEY", "safe.bareRepository"), ("VALUE", "explicit")];
     for (part, value) in entry {
         env.insert(format!("GIT_CONFIG_{part}_{count}"), value.into());
@@ -380,6 +381,12 @@ pub fn shell_environment(
         (u32::from(count) + 1).to_string(),
     );
     env
+}
+
+/// The value of the variable `name` in `env`, however the system spells it.
+fn variable<'a>(env: &'a BTreeMap<String, String>, name: &str) -> Option<&'a String> {
+    let found = env.iter().find(|(known, _)| same_variable(known, name));
+    found.map(|(_, value)| value)
 }
 
 fn keep_absolute_entries(path: &mut String) {
@@ -415,7 +422,7 @@ pub fn fallback_git_identity(
     env: &BTreeMap<String, String>,
     cwd: &std::path::Path,
 ) -> Vec<(String, String)> {
-    let has = |name: &str| env.get(name).is_some_and(|v| !v.is_empty());
+    let has = |name: &str| variable(env, name).is_some_and(|v| !v.is_empty());
     let need_name = !has("GIT_AUTHOR_NAME") && !has("GIT_COMMITTER_NAME");
     let need_email = !has("GIT_AUTHOR_EMAIL") && !has("GIT_COMMITTER_EMAIL");
     if !need_name && !need_email {
@@ -1369,6 +1376,22 @@ mod tests {
             );
             assert_eq!(shell[&format!("GIT_CONFIG_VALUE_{at}")], "explicit");
         }
+    }
+
+    /// On Windows the two spellings are one variable, and a shell handed both would give git either.
+    #[test]
+    fn the_count_of_gits_settings_is_found_however_the_system_spells_it() {
+        let env = host(&[("Git_Config_Count", "2")]);
+        let shell = shell_environment(&env, true, &[], &[]);
+        let (at, spellings) = if cfg!(windows) { (2, 1) } else { (0, 2) };
+        assert_eq!(
+            shell[&format!("GIT_CONFIG_KEY_{at}")],
+            "safe.bareRepository"
+        );
+        assert_eq!(shell["GIT_CONFIG_COUNT"], (at + 1).to_string());
+        let counts = shell.keys();
+        let counts = counts.filter(|name| name.eq_ignore_ascii_case("GIT_CONFIG_COUNT"));
+        assert_eq!(counts.count(), spellings);
     }
 
     #[cfg(unix)]

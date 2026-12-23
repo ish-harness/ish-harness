@@ -74,6 +74,7 @@ fn request(id: &str, ask: Ask) -> PauseRequest {
         id: id.into(),
         tool_call_id: None,
         from: None,
+        parent_call: None,
         ask,
         expires_at: None,
     }
@@ -85,6 +86,21 @@ fn labels(labels: &[&str]) -> Vec<(String, Option<String>)> {
 
 fn question(options: &[&str], multiple: bool, allow_text: bool) -> Ask {
     Ask::Question(Question::new("Which?", labels(options), multiple, allow_text).unwrap())
+}
+
+fn permission(options: Vec<PermissionOption>) -> Ask {
+    Ask::Permission(Box::new(PermissionAsk {
+        tool: "write".into(),
+        kind: "edit".into(),
+        title: "write a.txt".into(),
+        arguments: json!({"path": "a.txt"}),
+        locations: vec![],
+        options,
+        diff: None,
+        diff_omitted: None,
+        masked: false,
+        unconfined: None,
+    }))
 }
 
 fn plan() -> Ask {
@@ -244,20 +260,6 @@ async fn a_plan_is_approved_in_a_mode_rejected_or_sent_back_with_changes() {
 #[tokio::test]
 async fn a_permission_request_takes_one_of_its_options_and_counts_in_no_limit() {
     let options = PermissionOption::once_options();
-    let permission = |options| {
-        Ask::Permission(Box::new(PermissionAsk {
-            tool: "write".into(),
-            kind: "edit".into(),
-            title: "write a.txt".into(),
-            arguments: json!({"path": "a.txt"}),
-            locations: vec![],
-            options,
-            diff: None,
-            diff_omitted: None,
-            masked: false,
-            unconfined: None,
-        }))
-    };
     let ask = permission(options);
     let how = answered(ask.clone(), json!({"option_id": "allow_once"})).await;
     let option_id = "allow_once".to_string();
@@ -777,4 +779,19 @@ async fn arguments_the_tool_does_not_take_are_refused_before_anyone_is_asked() {
     assert!(asked.log.requests.lock().is_empty());
     assert!(tool.read_only() && tool.parallel_safe());
     assert!(tool.description().contains("Never ask for passwords"));
+}
+
+/// A client sees which subagent asks, whatever it asks for; the session's own agent has no name there.
+#[test]
+fn the_event_of_a_request_names_the_subagent_that_asks() {
+    for ask in [
+        question(&["a"], false, false),
+        plan(),
+        permission(PermissionOption::once_options()),
+    ] {
+        let mut request = request("r", ask);
+        assert!(request.payload().get("from").is_none());
+        request.from = Some("helper".into());
+        assert_eq!(request.payload()["from"], "helper");
+    }
 }

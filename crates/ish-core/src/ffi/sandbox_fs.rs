@@ -143,13 +143,14 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts, and
-    // whoever watches what its command prints.
+    // The call runs on the shared runtime: it keeps what the session gives its tools, the owner (the session) and the
+    // run of the jobs it starts, and whoever watches what its command prints.
+    let reach = crate::caps::session_reach::carried();
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
     let live = crate::caps::live_output::current();
     if tool == "read" {
-        let output = super::run_on_shared_ffi_runtime_no_enter(async move {
+        let call = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
                 source_data: None,
                 cancellation: None,
@@ -157,12 +158,14 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
                 parent_span_id: None,
             };
             backend.call_parts(arguments, context).await
-        })?
-        .map_err(|error| match error {
-            ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
-            | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
-            | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
-        })?;
+        };
+        let call = crate::caps::session_reach::within(reach, call);
+        let output =
+            super::run_on_shared_ffi_runtime_no_enter(call)?.map_err(|error| match error {
+                ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
+                | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+                | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
+            })?;
         let text = output
             .parts
             .iter()
@@ -182,7 +185,7 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
             json!({"output": text})
         });
     }
-    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+    let call = crate::caps::jobs::with_job_owner(
         owner,
         crate::caps::jobs::with_job_run(
             run,
@@ -190,7 +193,9 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
                 backend.call(arguments).await
             }),
         ),
-    ))??;
+    );
+    let call = crate::caps::session_reach::within(reach, call);
+    let output = super::run_on_shared_ffi_runtime_no_enter(call)??;
     Ok(json!({"output": output}))
 }
 

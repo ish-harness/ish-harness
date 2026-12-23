@@ -774,8 +774,17 @@ impl Session {
     ) -> Result<CheckpointRestored, UiError> {
         let id = id.to_string();
         // on a task of its own: a caller that stops waiting does not cut it short
-        self.alone(move |session, tracker| session.restore_now(tracker, id, request))
-            .await
+        self.alone(move |session, tracker| {
+            let files = request.restore != RestoreScope::Conversation;
+            let done = session.restore_now(tracker, id, request);
+            // a settings file or a hook's program may be another one now, also after a restore that failed half way:
+            // the trust of its folder is checked again. A file that cannot be read is said when a turn needs it.
+            if files {
+                let _ = session.read_settings();
+            }
+            done
+        })
+        .await
     }
 
     pub(super) async fn clear_copies(

@@ -2213,6 +2213,7 @@ Types.g/ArgumentSlot: public string Value { get; }
 Types.g/AskedFile: public bool Covered { get; set; }
 Types.g/AskedFile: public string Path { get; set; } = default!
 Types.g/AskedHook: public IReadOnlyList<string> Command { get; set; } = default!
+Types.g/AskedHook: public IReadOnlyList<string>? Tools { get; set; }
 Types.g/AskedHook: public Ish.Harness.Types.HookEvent Event { get; set; } = default!
 Types.g/AskedMcpServer: public IReadOnlyList<string> EnvFrom { get; set; } = default!
 Types.g/AskedMcpServer: public IReadOnlyList<string> HeadersFrom { get; set; } = default!
@@ -5075,6 +5076,7 @@ Types.g/PermissionRequested: public string RequestId { get; set; } = default!
 Types.g/PermissionRequested: public string Title { get; set; } = default!
 Types.g/PermissionRequested: public string Tool { get; set; } = default!
 Types.g/PermissionRequested: public string? ExpiresAt { get; set; }
+Types.g/PermissionRequested: public string? From { get; set; }
 Types.g/PermissionRequested: public string? ToolCallId { get; set; }
 Types.g/PermissionResolved: public Ish.Harness.Types.PermissionOutcome Outcome { get; set; } = default!
 Types.g/PermissionResolved: public string? HookId { get; set; }
@@ -5366,6 +5368,7 @@ Types.g/PlanPresented: public long Revision { get; set; }
 Types.g/PlanPresented: public string RequestId { get; set; } = default!
 Types.g/PlanPresented: public string Text { get; set; } = default!
 Types.g/PlanPresented: public string? ExpiresAt { get; set; }
+Types.g/PlanPresented: public string? From { get; set; }
 Types.g/PlanPresented: public string? ToolCallId { get; set; }
 Types.g/PlanPriority: public PlanPriority(string value)
 Types.g/PlanPriority: public bool Equals(PlanPriority other)
@@ -5504,6 +5507,7 @@ Types.g/QuestionRequested: public bool Multiple { get; set; }
 Types.g/QuestionRequested: public string Question { get; set; } = default!
 Types.g/QuestionRequested: public string RequestId { get; set; } = default!
 Types.g/QuestionRequested: public string? ExpiresAt { get; set; }
+Types.g/QuestionRequested: public string? From { get; set; }
 Types.g/QuestionRequested: public string? ToolCallId { get; set; }
 Types.g/QuestionResolved: public IReadOnlyList<string>? Selected { get; set; }
 Types.g/QuestionResolved: public Ish.Harness.Types.QuestionOutcome Outcome { get; set; } = default!
@@ -5827,6 +5831,7 @@ Types.g/RuleKind: public override string ToString()
 Types.g/RuleKind: public static bool operator !=(RuleKind left, RuleKind right)
 Types.g/RuleKind: public static bool operator ==(RuleKind left, RuleKind right)
 Types.g/RuleKind: public static implicit operator RuleKind(string value)
+Types.g/RuleKind: public static readonly RuleKind AppTool
 Types.g/RuleKind: public static readonly RuleKind CommandExact
 Types.g/RuleKind: public static readonly RuleKind CommandPrefix
 Types.g/RuleKind: public static readonly RuleKind Edit

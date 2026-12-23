@@ -2304,6 +2304,78 @@ async fn a_subagents_write_goes_back_with_its_prompt() {
     assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
 }
 
+/// A tool that waits to be let go on.
+struct Held(Arc<tokio::sync::Notify>);
+
+#[async_trait]
+impl ToolBackend for Held {
+    fn name(&self) -> &str {
+        "hold"
+    }
+    fn description(&self) -> &str {
+        "waits"
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    async fn call(&self, _: Value) -> Result<String, String> {
+        self.0.notified().await;
+        Ok("on".into())
+    }
+}
+
+/// No call of the session is open when a background subagent writes: its write is recorded for itself.
+#[tokio::test]
+async fn what_a_subagent_writes_after_its_launch_returned_is_listed() {
+    let mut bench = Bench::new([]);
+    let go = Arc::new(tokio::sync::Notify::new());
+    let child = ScriptModel::new(vec![
+        response(None, vec![call("b1", "hold", json!({}))]),
+        response(
+            None,
+            vec![call(
+                "b2",
+                "write",
+                json!({"path": "late.txt", "content": "worker\n"}),
+            )],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let worker = crate::Agent::builder(child.clone())
+        .name("worker")
+        .tool(Arc::new(Write(bench.root.clone())))
+        .tool(Arc::new(Held(go.clone())))
+        .build()
+        .unwrap();
+    let fleet = Arc::new(crate::async_delegation::AsyncDelegationFleet::new(None).unwrap());
+    fleet.register_subagent(Arc::new(worker)).unwrap();
+    bench.host = bench
+        .host
+        .with_factory(TestFactory::new(bench.model.clone(), fleet.tools()));
+    bench.model.push(calls(
+        "launch_subagent",
+        json!({"subagent_name": "worker", "prompt": "work"}),
+    ));
+    let session = bench.session().await;
+    turn(&session, "delegate").await;
+    assert_eq!(bench.read("late.txt"), None);
+    go.notify_one();
+    for _ in 0..1000 {
+        if child.requests.load(std::sync::atomic::Ordering::SeqCst) == 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(bench.read("late.txt").unwrap(), "worker\n");
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    let found: Vec<_> = (changes.files.iter())
+        .map(|file| (file.path.as_str(), file.attribution, file.certain))
+        .collect();
+    let late = bench.path("late.txt");
+    assert_eq!(found, [(late.as_str(), Attribution::Tool, true)]);
+    fleet.close().await;
+}
+
 /// A compaction is no prompt and has no checkpoint; the conversation goes back to before it, word
 /// for word, and to the compacted one again.
 #[tokio::test]

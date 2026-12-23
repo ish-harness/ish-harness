@@ -1014,6 +1014,7 @@ const ish.types.RuleChange::REMOVED: RuleChange
 const ish.types.RuleEffect::ALLOW: RuleEffect
 const ish.types.RuleEffect::ASK: RuleEffect
 const ish.types.RuleEffect::REJECT: RuleEffect
+const ish.types.RuleKind::APP_TOOL: RuleKind
 const ish.types.RuleKind::COMMAND_EXACT: RuleKind
 const ish.types.RuleKind::COMMAND_PREFIX: RuleKind
 const ish.types.RuleKind::EDIT: RuleKind
@@ -2198,6 +2199,7 @@ field ish.types.AskedFile.covered: bool
 field ish.types.AskedFile.path: String
 field ish.types.AskedHook.command: Vec<String>
 field ish.types.AskedHook.event: HookEvent
+field ish.types.AskedHook.tools: Option<Vec<String>>
 field ish.types.AskedMcpServer.command: Option<Vec<String>>
 field ish.types.AskedMcpServer.env_from: Vec<String>
 field ish.types.AskedMcpServer.headers_from: Vec<String>
@@ -4113,6 +4115,7 @@ field ish.types.PermissionRequested.arguments: Json
 field ish.types.PermissionRequested.diff: Option<FileDiff>
 field ish.types.PermissionRequested.diff_omitted: Option<DiffOmitted>
 field ish.types.PermissionRequested.expires_at: Option<String>
+field ish.types.PermissionRequested.from: Option<String>
 field ish.types.PermissionRequested.kind: ToolKind
 field ish.types.PermissionRequested.locations: Vec<ToolLocation>
 field ish.types.PermissionRequested.masked: Option<bool>
@@ -4340,6 +4343,7 @@ field ish.types.PlanMarkdownResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.PlanOption.name: String
 field ish.types.PlanOption.option_id: PlanOptionId
 field ish.types.PlanPresented.expires_at: Option<String>
+field ish.types.PlanPresented.from: Option<String>
 field ish.types.PlanPresented.options: Vec<PlanOption>
 field ish.types.PlanPresented.request_id: String
 field ish.types.PlanPresented.revision: i64
@@ -4403,6 +4407,7 @@ field ish.types.QuestionOption.id: String
 field ish.types.QuestionOption.label: String
 field ish.types.QuestionRequested.allow_text: bool
 field ish.types.QuestionRequested.expires_at: Option<String>
+field ish.types.QuestionRequested.from: Option<String>
 field ish.types.QuestionRequested.multiple: bool
 field ish.types.QuestionRequested.options: Vec<QuestionOption>
 field ish.types.QuestionRequested.question: String
@@ -7599,6 +7604,7 @@ fn ish.types.AskedFile::path(mut self, value: impl Into<String>) -> types.AskedF
 fn ish.types.AskedHook::command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedHook
 fn ish.types.AskedHook::event(mut self, value: impl Into<HookEvent>) -> types.AskedHook
 fn ish.types.AskedHook::new() -> types.AskedHook
+fn ish.types.AskedHook::tools(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedHook
 fn ish.types.AskedMcpServer::command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
 fn ish.types.AskedMcpServer::env_from(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
 fn ish.types.AskedMcpServer::headers_from(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
@@ -10166,6 +10172,7 @@ fn ish.types.PermissionRequested::arguments(mut self, value: impl Into<Json>) ->
 fn ish.types.PermissionRequested::diff(mut self, value: impl Into<FileDiff>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::diff_omitted(mut self, value: impl Into<DiffOmitted>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::expires_at(mut self, value: impl Into<String>) -> types.PermissionRequested
+fn ish.types.PermissionRequested::from_(mut self, value: impl Into<String>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::kind(mut self, value: impl Into<ToolKind>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::locations(mut self, value: impl IntoIterator<Item = impl Into<ToolLocation>>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::masked(mut self, value: impl Into<bool>) -> types.PermissionRequested
@@ -10496,6 +10503,7 @@ fn ish.types.PlanOption::option_id(mut self, value: impl Into<PlanOptionId>) -> 
 fn ish.types.PlanOptionId::as_str(&self) -> &str
 fn ish.types.PlanOutcome::as_str(&self) -> &str
 fn ish.types.PlanPresented::expires_at(mut self, value: impl Into<String>) -> types.PlanPresented
+fn ish.types.PlanPresented::from_(mut self, value: impl Into<String>) -> types.PlanPresented
 fn ish.types.PlanPresented::new() -> types.PlanPresented
 fn ish.types.PlanPresented::options(mut self, value: impl IntoIterator<Item = impl Into<PlanOption>>) -> types.PlanPresented
 fn ish.types.PlanPresented::request_id(mut self, value: impl Into<String>) -> types.PlanPresented
@@ -10583,6 +10591,7 @@ fn ish.types.QuestionOption::new() -> types.QuestionOption
 fn ish.types.QuestionOutcome::as_str(&self) -> &str
 fn ish.types.QuestionRequested::allow_text(mut self, value: impl Into<bool>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::expires_at(mut self, value: impl Into<String>) -> types.QuestionRequested
+fn ish.types.QuestionRequested::from_(mut self, value: impl Into<String>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::multiple(mut self, value: impl Into<bool>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::new() -> types.QuestionRequested
 fn ish.types.QuestionRequested::options(mut self, value: impl IntoIterator<Item = impl Into<QuestionOption>>) -> types.QuestionRequested

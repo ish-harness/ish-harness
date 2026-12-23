@@ -1,6 +1,7 @@
 //! The session operations as every adapter (ACP, HTTP, the SDKs) calls them: one method each, on
 //! [`Session`] or, where no session has to be open, on [`SessionHost`].
 
+use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
 use ish_data_plane::events::{
     ChangesRequest, CheckpointFilesCleared, CheckpointPreview, CheckpointRestored, Checkpoints,
@@ -13,12 +14,6 @@ use std::sync::Arc;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
-    "session.rules",
-    "session.remove_rule",
-    "session.trust",
-    "session.set_trust",
-    "session.add_folder",
-    "session.remove_folder",
     "session.compact",
     "session.job_output",
     "session.set_title",
@@ -80,28 +75,51 @@ impl Session {
 
     /// The rules in the order they are checked.
     pub fn rules(&self) -> Result<Vec<Rule>, UiError> {
-        Err(UiError::not_built("session.rules"))
+        self.listed_rules()
     }
 
-    pub fn remove_rule(&self, _rule_id: &str) -> Result<(), UiError> {
-        Err(UiError::not_built("session.remove_rule"))
+    pub fn remove_rule(&self, rule_id: &str) -> Result<(), UiError> {
+        self.remove_rule_from(rule_id, true)
+    }
+
+    /// [`Self::remove_rule`] of a caller that may answer for a project only when `may_trust`: a rule kept for a project
+    /// holds in all its sessions.
+    pub(crate) fn remove_rule_from(&self, rule_id: &str, may_trust: bool) -> Result<(), UiError> {
+        self.refuse_closed()?;
+        self.drop_rule(rule_id, may_trust)
     }
 
     pub async fn trust(&self) -> Result<Vec<FolderTrust>, UiError> {
-        Err(UiError::not_built("session.trust"))
+        self.folder_trust()
     }
 
-    pub async fn set_trust(self: &Arc<Self>, _trust: SetTrust) -> Result<FolderTrust, UiError> {
-        Err(UiError::not_built("session.set_trust"))
+    pub async fn set_trust(self: &Arc<Self>, trust: SetTrust) -> Result<FolderTrust, UiError> {
+        self.set_trust_from(trust, true).await
+    }
+
+    /// [`Self::set_trust`] of a caller that may trust folders only when `client_may`: what a trusted folder's settings
+    /// name is started.
+    pub(crate) async fn set_trust_from(
+        self: &Arc<Self>,
+        trust: SetTrust,
+        client_may: bool,
+    ) -> Result<FolderTrust, UiError> {
+        if !client_may {
+            return Err(trust_refusal());
+        }
+        self.refuse_closed()?;
+        self.answer_trust(&trust)
     }
 
     pub async fn add_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
         self.factory().admit_folder(path)?;
-        Err(UiError::not_built("session.add_folder"))
+        self.refuse_closed()?;
+        self.add_workspace_folder(path)
     }
 
-    pub async fn remove_folder(self: &Arc<Self>, _path: &str) -> Result<FoldersView, UiError> {
-        Err(UiError::not_built("session.remove_folder"))
+    pub async fn remove_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
+        self.refuse_closed()?;
+        self.remove_workspace_folder(path)
     }
 
     // ----- checkpoints and changed files -----

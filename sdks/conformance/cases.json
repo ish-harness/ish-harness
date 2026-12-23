@@ -42419,9 +42419,8 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "rules"
           ]
         },
         {
@@ -42431,10 +42430,7 @@
             "handle": "$ref:session.handle",
             "rule_id": "rule_missing"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": "rule_missing"
         },
         {
           "key": "trust",
@@ -42442,9 +42438,8 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "folders"
           ]
         },
         {
@@ -42456,22 +42451,16 @@
             "decision": "declined",
             "content_hash": "none"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": "settings_files"
         },
         {
           "key": "add_folder",
           "operation": "session.add_folder",
           "payload": {
             "handle": "$ref:session.handle",
-            "path": "$case:storage_path"
+            "path": "not/absolute"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": "absolute path"
         },
         {
           "key": "remove_folder",
@@ -42480,10 +42469,7 @@
             "handle": "$ref:session.handle",
             "path": "$case:storage_path"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": "no folder '"
         },
         {
           "key": "checkpoints",
@@ -42915,40 +42901,30 @@
             "details.kind": "plan"
           },
           "rules": {
-            "error": "session.rules is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "rules": []
           },
           "remove_rule": {
-            "error": "session.remove_rule is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "rule_missing",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound"
           },
           "trust": {
-            "error": "session.trust is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "folders": []
           },
           "set_trust": {
-            "error": "session.set_trust is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "settings_files",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
           },
           "add_folder": {
-            "error": "session.add_folder is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "absolute path",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
           },
           "remove_folder": {
-            "error": "session.remove_folder is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "no folder '",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound"
           },
           "checkpoints": {
             "files": "unavailable",
@@ -44746,6 +44722,227 @@
       }
     },
     {
+      "id": "a_session_shows_its_rules_and_folders_and_what_a_project_needs_trust_for",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A project's settings file allows `ls` and rejects `rm`. Until the folder is trusted only the rejection counts; trust is an answer to the content that was shown. A folder is added and removed.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "project",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/project"
+          },
+          "record": false
+        },
+        {
+          "key": "settings",
+          "operation": "sandbox.write_file",
+          "payload": {
+            "handle": "$ref:project.handle",
+            "path": ".ish/settings.json",
+            "content": "{\"rules\": [{\"kind\": \"command_prefix\", \"words\": [\"ls\"], \"effect\": \"allow\"}, {\"kind\": \"command_prefix\", \"words\": [\"rm\"], \"effect\": \"reject\"}], \"hooks\": [{\"id\": \"look\", \"event\": \"before_tool\", \"tools\": [\"mcp:docs/look\"], \"command\": [\"check-call\"], \"timeout_seconds\": 10}]}"
+          },
+          "record": false
+        },
+        {
+          "key": "other",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/other"
+          },
+          "record": false
+        },
+        {
+          "key": "note",
+          "operation": "sandbox.write_file",
+          "payload": {
+            "handle": "$ref:other.handle",
+            "path": "a.txt",
+            "content": "a"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "cwd": "$case:storage_path/project",
+              "settings_files": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "rules",
+          "operation": "session.rules",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "rules.0.text",
+            "rules.0.effect",
+            "rules.0.scope"
+          ]
+        },
+        {
+          "key": "trust",
+          "operation": "session.trust",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "folders.0.state",
+            "folders.0.asks.allow_rules",
+            "folders.0.asks.hooks"
+          ]
+        },
+        {
+          "key": "another_content",
+          "operation": "session.set_trust",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/project",
+            "decision": "trusted",
+            "content_hash": "another"
+          },
+          "expect_error": "not the ones that were shown"
+        },
+        {
+          "key": "set_trust",
+          "operation": "session.set_trust",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/project",
+            "decision": "trusted",
+            "content_hash": "$ref:trust.folders.0.content_hash"
+          },
+          "fields": [
+            "state"
+          ]
+        },
+        {
+          "key": "rules_trusted",
+          "operation": "session.rules",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "rules.0.text",
+            "rules.1.text"
+          ]
+        },
+        {
+          "key": "remove_rule",
+          "operation": "session.remove_rule",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "rule_id": "$ref:rules.rules.0.rule_id"
+          },
+          "expect_error": "take it out there"
+        },
+        {
+          "key": "add_folder",
+          "operation": "session.add_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/other"
+          },
+          "fields": [
+            "folders.0.state"
+          ]
+        },
+        {
+          "key": "remove_folder",
+          "operation": "session.remove_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/other"
+          },
+          "fields": [
+            "folders"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "rules": {
+            "rules.0.text": "Reject commands that start with `rm`",
+            "rules.0.effect": "reject",
+            "rules.0.scope": "project_file"
+          },
+          "trust": {
+            "folders.0.state": "untrusted",
+            "folders.0.asks.allow_rules": [
+              "Allow commands that start with `ls`"
+            ],
+            "folders.0.asks.hooks": [
+              {
+                "event": "before_tool",
+                "command": [
+                  "check-call"
+                ],
+                "tools": [
+                  "mcp:docs/look"
+                ]
+              }
+            ]
+          },
+          "another_content": {
+            "error_contains": "not the ones that were shown",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "set_trust": {
+            "state": "trusted"
+          },
+          "rules_trusted": {
+            "rules.0.text": "Allow commands that start with `ls`",
+            "rules.1.text": "Reject commands that start with `rm`"
+          },
+          "add_folder": {
+            "folders.0.state": "present"
+          },
+          "remove_folder": {
+            "folders": []
+          },
+          "remove_rule": {
+            "error_contains": "take it out there",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          }
+        }
+      }
+    },
+    {
       "id": "session_servers_listen_report_their_address_and_need_the_agents_functions",
       "kind": "basic",
       "level": "sdk",
@@ -45107,7 +45304,10 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             },
             {
@@ -45120,7 +45320,10 @@
               ],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             }
           ],
@@ -46115,7 +46318,10 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             }
           ],

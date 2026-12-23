@@ -4,6 +4,8 @@
 
 use super::GateRule;
 use crate::session::checkpoints::CallChange;
+use crate::session::rules::ToolOwner;
+use crate::session::user_hooks::{HookInput, HookTool, HookVerdict};
 use crate::session::{plan, Session};
 use ish_data_plane::events::RefusedBy;
 use parking_lot::Mutex;
@@ -17,7 +19,15 @@ pub(crate) struct GatedCall<'a> {
     pub(crate) id: &'a str,
     pub(crate) tool: &'a str,
     pub(crate) arguments: &'a Value,
+    /// The arguments under the names the tool declares.
+    pub(crate) declared: &'a Value,
+    /// Whose tool it is.
+    pub(crate) owner: &'a ToolOwner,
     pub(crate) rule: GateRule,
+    /// Whether the call can wait for an answer: not in work that goes on after its turn has ended.
+    pub(crate) can_ask: bool,
+    /// Whether the call has a record of its own of what it changes.
+    pub(crate) records_change: bool,
     /// The one file the call changes, when it is a call of a file tool.
     pub(crate) file: Option<std::path::PathBuf>,
 }
@@ -25,10 +35,10 @@ pub(crate) struct GatedCall<'a> {
 /// A call that was let through. It is handed to [`Session::after_call`] with the call's result;
 /// one that is dropped instead was cancelled.
 pub(crate) struct CallRecord {
-    #[allow(dead_code)] // for the hooks
     pub(crate) id: String,
-    #[allow(dead_code)]
     pub(crate) tool: String,
+    pub(crate) arguments: Value,
+    owner: ToolOwner,
     change: Option<CallChange>,
 }
 
@@ -53,26 +63,34 @@ impl Refusal {
     }
 }
 
+fn of_server(owner: &ToolOwner) -> Option<(&str, &str)> {
+    match owner {
+        ToolOwner::Mcp(call) => Some((&call.server, &call.tool)),
+        _ => None,
+    }
+}
+
+/// What the hook said of a call with these arguments.
+struct Asked {
+    arguments: Value,
+    said: Result<(), Refusal>,
+}
+
 /// What a session remembers between the steps of its calls.
 #[derive(Default)]
 pub(crate) struct CallHooks {
-    /// What the `before_tool` hook said of the calls that were put to the policy handler, so that
-    /// it runs once for each.
-    asked: Mutex<HashMap<String, Result<(), Refusal>>>,
-    #[cfg(test)]
-    refuse_next: Mutex<Option<Refusal>>,
+    /// What the `before_tool` hook said of the calls that were put to the policy handler, and with
+    /// which arguments, so that it runs once for each.
+    asked: Mutex<HashMap<String, Asked>>,
+    /// Who refused which call of a subagent, until its `tool_end` says so.
+    pub(crate) refused_children: Mutex<HashMap<String, RefusedBy>>,
 }
 
 impl CallHooks {
-    /// The next call is refused for a reason whose feature is not there yet.
-    #[cfg(test)]
-    pub(crate) fn refuse_next(&self, refusal: Refusal) {
-        *self.refuse_next.lock() = Some(refusal);
-    }
-
     /// The turn ended: its calls did too.
     pub(crate) fn clear(&self) {
         self.asked.lock().clear();
+        self.refused_children.lock().clear();
     }
 }
 
@@ -81,8 +99,12 @@ impl Session {
     pub(crate) async fn before_policy(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
         let said = self.before_tool_hook(call).await;
-        let asked = (call.id.to_string(), said.clone());
-        self.call_hooks.asked.lock().extend([asked]);
+        let asked = Asked {
+            arguments: call.arguments.clone(),
+            said: said.clone(),
+        };
+        let id = call.id.to_string();
+        self.call_hooks.asked.lock().insert(id, asked);
         said?;
         self.refused_by_rule(call)
     }
@@ -96,29 +118,46 @@ impl Session {
         Ok(CallRecord {
             id: call.id.to_string(),
             tool: call.tool.to_string(),
-            change: self.open_change(call).await,
+            arguments: call.arguments.clone(),
+            owner: call.owner.clone(),
+            change: match call.records_change {
+                true => self.open_change(call).await,
+                false => None,
+            },
         })
     }
 
     async fn decide(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
-        #[cfg(test)]
-        if let Some(refusal) = self.call_hooks.refuse_next.lock().take() {
-            return Err(refusal);
-        }
-        let said = self.call_hooks.asked.lock().remove(call.id);
-        match said {
-            Some(said) => said?,
-            None => self.before_tool_hook(call).await?,
+        let asked = self.call_hooks.asked.lock().remove(call.id);
+        match asked {
+            Some(asked) if asked.arguments == *call.arguments => asked.said?,
+            // Not asked before, or about other arguments than the policy handler gave the call.
+            _ => self.before_tool_hook(call).await?,
         }
         // Again when the policy handler was asked: it may have changed the arguments.
         self.refused_by_rule(call)?;
-        self.ask_for(call).await
+        Box::pin(self.ask_for(call)).await
     }
 
     /// The call has its result, which the model gets after this.
-    pub(crate) async fn after_call(&self, record: CallRecord, _result: Result<String, String>) {
-        // (Here run the `after_tool` hooks.)
+    pub(crate) async fn after_call(&self, record: CallRecord, result: Result<String, String>) {
+        let (status, text) = match &result {
+            Ok(text) => ("completed", text),
+            Err(text) => ("failed", text),
+        };
+        let input = HookInput::AfterTool {
+            tool: HookTool {
+                name: &record.tool,
+                of_server: of_server(&record.owner),
+                call_id: &record.id,
+                arguments: &record.arguments,
+            },
+            status,
+            result: text,
+        };
+        let _ = Box::pin(self.run_hooks(&input)).await;
+        // after the hooks: what they changed is part of what the call changed
         self.close_change(record.change).await;
     }
 
@@ -133,13 +172,21 @@ impl Session {
         Ok(())
     }
 
-    /// No hook is run yet.
-    async fn before_tool_hook(&self, _call: &GatedCall<'_>) -> Result<(), Refusal> {
-        Ok(())
-    }
-
-    /// There are no rules yet.
-    fn refused_by_rule(&self, _call: &GatedCall<'_>) -> Result<(), Refusal> {
-        Ok(())
+    async fn before_tool_hook(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
+        let input = HookInput::BeforeTool {
+            tool: HookTool {
+                name: call.tool,
+                of_server: of_server(call.owner),
+                call_id: call.id,
+                arguments: call.arguments,
+            },
+        };
+        match Box::pin(self.run_hooks(&input)).await {
+            HookVerdict::Pass => Ok(()),
+            HookVerdict::Blocked { hook_id, message } => Err(Refusal {
+                hook_id: Some(hook_id).filter(|id| !id.is_empty()),
+                ..Refusal::new(RefusedBy::Hook, message)
+            }),
+        }
     }
 }

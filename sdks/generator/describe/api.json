@@ -63842,6 +63842,18 @@
      "render": "optional"
     },
     {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "tool",
      "name": "tool",
      "type": {
@@ -64440,6 +64452,10 @@
      "value": "tool"
     },
     {
+     "name": "app_tool",
+     "value": "app_tool"
+    },
+    {
      "name": "mcp_tool",
      "value": "mcp_tool"
     }
@@ -64555,6 +64571,18 @@
      "required": false,
      "nullable": false,
      "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
      "plain": false,
      "render": "optional"
     },
@@ -64718,6 +64746,18 @@
      "required": false,
      "nullable": false,
      "doc": "The tool call that asks; absent for a request without one.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "from",
+     "name": "from",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The name of the subagent that asks; absent: the session's own agent.",
      "plain": false,
      "render": "optional"
     },
@@ -65789,6 +65829,21 @@
      "doc": "The program and its arguments.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "tools",
+     "name": "tools",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,

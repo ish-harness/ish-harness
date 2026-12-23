@@ -18,6 +18,7 @@ use crate::engine::session::{
     EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost, SessionHostConfig,
     SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
+use crate::sandbox::LocalSandbox;
 use dashmap::DashMap;
 use ish_data_plane::events::{
     kind, ConfigOption, ContentPart, CoreEvent, JobInfo, McpServerSpec, SessionOptions, UiError,
@@ -127,6 +128,8 @@ struct Definition {
     prepared: Arc<Value>,
     options: Vec<ConfigOption>,
     auth_env_names: Vec<String>,
+    tools_root: Option<Result<PathBuf, String>>,
+    secret_env_names: Vec<String>,
 }
 
 impl Definition {
@@ -151,7 +154,11 @@ impl Definition {
         factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.options = self.options.clone();
         factory.auth_env_names = auth_env_names;
+        // an agent without a name keeps its rules with the other agents without one
+        factory.rules_owner = self.prepared["name"].as_str().map(str::to_string);
         factory.functions = handle;
+        factory.tools_root = self.tools_root.clone();
+        factory.secret_env_names = self.secret_env_names.clone();
         let prepared = self.prepared.clone();
         factory.folder = Some(Arc::new(move |cwd: &str| {
             session_folder(&prepared, super::global_registry(), cwd)
@@ -343,7 +350,21 @@ pub(super) fn host_of(
         .map(|name| name.to_string())
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
+    let sandboxes = agent_sandboxes(&prepared, registry);
     let job_controllers = sandbox_job_controllers(&prepared, registry);
+    // The one folder the agent's file tools work in, for the rules and the settings files.
+    let mut roots: Vec<PathBuf> = sandboxes
+        .iter()
+        .map(|s| std::path::absolute(&s.root_dir).unwrap_or_else(|_| s.root_dir.clone()))
+        .collect();
+    roots.dedup();
+    let tools_root = match roots.len() {
+        0 => None,
+        1 => roots.pop().map(Ok),
+        _ => Some(Err("the agent's sandboxes work in different folders".into())),
+    };
+    let secret_env_names = sandboxes.iter().flat_map(|s| s.secret_env_vars.clone());
+    let secret_env_names = secret_env_names.collect();
     let options = vec![
         ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
         ConfigOption::effort("default"),
@@ -352,6 +373,8 @@ pub(super) fn host_of(
         prepared: Arc::new(prepared),
         options,
         auth_env_names,
+        tools_root,
+        secret_env_names,
     };
     // The session's background jobs are the ones its turns' `bash` calls start under the agent's sandboxes'
     // job supervisors: listed, ended and, after a restart, taken over through them.
@@ -412,9 +435,17 @@ fn sandbox_job_controllers(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
 ) -> Vec<ish_caps::jobs::JobController> {
+    agent_sandboxes(prepared, reg)
+        .iter()
+        .filter_map(|sandbox| sandbox.job_controller())
+        .collect()
+}
+
+/// The sandboxes the agent's tools use.
+fn agent_sandboxes(prepared: &Value, reg: &UniversalHandleRegistry) -> Vec<LocalSandbox> {
     sandbox_handles(prepared)
         .iter()
-        .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
+        .filter_map(|handle| reg.sandboxes.get(handle).map(|sandbox| sandbox.clone()))
         .collect()
 }
 

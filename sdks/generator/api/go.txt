@@ -509,6 +509,7 @@ const types.RuleChangeRemoved RuleChange = "removed"
 const types.RuleEffectAllow RuleEffect = "allow"
 const types.RuleEffectAsk RuleEffect = "ask"
 const types.RuleEffectReject RuleEffect = "reject"
+const types.RuleKindAppTool RuleKind = "app_tool"
 const types.RuleKindCommandExact RuleKind = "command_exact"
 const types.RuleKindCommandPrefix RuleKind = "command_prefix"
 const types.RuleKindEdit RuleKind = "edit"
@@ -1755,6 +1756,7 @@ field types.AskedFile.Covered bool `json:"covered"`
 field types.AskedFile.Path string `json:"path"`
 field types.AskedHook.Command []string `json:"command"`
 field types.AskedHook.Event HookEvent `json:"event"`
+field types.AskedHook.Tools *[]string `json:"tools,omitzero"`
 field types.AskedMcpServer.Command *[]string `json:"command,omitzero"`
 field types.AskedMcpServer.EnvFrom []string `json:"env_from"`
 field types.AskedMcpServer.HeadersFrom []string `json:"headers_from"`
@@ -3670,6 +3672,7 @@ field types.PermissionRequested.Arguments any `json:"arguments"`
 field types.PermissionRequested.Diff *FileDiff `json:"diff,omitzero"`
 field types.PermissionRequested.DiffOmitted *DiffOmitted `json:"diff_omitted,omitzero"`
 field types.PermissionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PermissionRequested.From *string `json:"from,omitzero"`
 field types.PermissionRequested.Kind ToolKind `json:"kind"`
 field types.PermissionRequested.Locations []ToolLocation `json:"locations"`
 field types.PermissionRequested.Masked *bool `json:"masked,omitzero"`
@@ -3897,6 +3900,7 @@ field types.PlanMarkdownResponse.Tools []OperationToolDescriptor `json:"tools"`
 field types.PlanOption.Name string `json:"name"`
 field types.PlanOption.OptionID PlanOptionId `json:"option_id"`
 field types.PlanPresented.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PlanPresented.From *string `json:"from,omitzero"`
 field types.PlanPresented.Options []PlanOption `json:"options"`
 field types.PlanPresented.RequestID string `json:"request_id"`
 field types.PlanPresented.Revision int `json:"revision"`
@@ -3960,6 +3964,7 @@ field types.QuestionOption.ID string `json:"id"`
 field types.QuestionOption.Label string `json:"label"`
 field types.QuestionRequested.AllowText bool `json:"allow_text"`
 field types.QuestionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.QuestionRequested.From *string `json:"from,omitzero"`
 field types.QuestionRequested.Multiple bool `json:"multiple"`
 field types.QuestionRequested.Options []QuestionOption `json:"options"`
 field types.QuestionRequested.Question string `json:"question"`
@@ -7620,6 +7625,7 @@ func types.(*ApprovalResumeSettleRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeSettleResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareResponse) UnmarshalJSON(raw []byte) error
+func types.(*AskedHook) UnmarshalJSON(raw []byte) error
 func types.(*AskedMcpServer) UnmarshalJSON(raw []byte) error
 func types.(*AskedSandbox) UnmarshalJSON(raw []byte) error
 func types.(*AsyncFleetCancelResponse) UnmarshalJSON(raw []byte) error
