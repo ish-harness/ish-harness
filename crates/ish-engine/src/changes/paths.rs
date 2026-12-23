@@ -248,7 +248,12 @@ pub(crate) fn plain(path: &Path) -> bool {
         .all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
 }
 
-/// The path as text for people and for JSON.
+/// The absolute path as text for people and for JSON, as the system writes it.
 pub(crate) fn shown(path: &[u8]) -> String {
+    from_stored(path).display().to_string()
+}
+
+/// A path below a folder, as text with `/` between its parts on every system.
+pub(crate) fn shown_below(path: &[u8]) -> String {
     String::from_utf8_lossy(path).into_owned()
 }

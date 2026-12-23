@@ -260,7 +260,7 @@ pub(super) fn place(path: &[u8], folders: &[Vec<u8>]) -> (Option<String>, String
     match paths::folder_of(path, folders) {
         Some(folder) => (
             Some(paths::shown(folder)),
-            paths::shown(paths::relative(path, folder).unwrap_or(path)),
+            paths::shown_below(paths::relative(path, folder).unwrap_or(path)),
         ),
         None => (None, paths::shown(path)),
     }

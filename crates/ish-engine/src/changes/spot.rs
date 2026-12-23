@@ -225,7 +225,19 @@ impl Folder {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(3).custom_flags(0x0220_0000);
         }
-        let _file = options.open(path)?;
+        let _file = options.open(path).map_err(|error| {
+            // Windows says so of a path below a file too
+            let mut above = path.ancestors().skip(1);
+            let there = above.find_map(|above| std::fs::metadata(above).ok());
+            match there {
+                Some(there) if !there.is_dir() => io::ErrorKind::NotADirectory.into(),
+                _ => error,
+            }
+        })?;
+        // it opens a file as well
+        if !_file.metadata()?.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
         // looked at once it is held: from now on it stays so
         if !super::paths::unlinked(path) {
             return Err(io::Error::other("it is a link now"));

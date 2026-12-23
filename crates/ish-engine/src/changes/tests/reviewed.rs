@@ -1343,6 +1343,20 @@ fn a_folder_is_not_opened_through_a_link() {
     assert_eq!(space.read("made/deep/three").unwrap(), "one");
 }
 
+/// A file is no folder, and what is below it is not merely missing: a restore that was cut short
+/// must not take it for gone.
+#[test]
+fn a_file_is_not_opened_as_a_folder() {
+    use super::super::spot::Folder;
+    let space = plain();
+    space.write("file", "text");
+    let kind = |path: &str| Folder::open(&space.root.join(path)).err().unwrap().kind();
+    assert_eq!(kind("file"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("file/below"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("file/below/deep"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("gone/below"), std::io::ErrorKind::NotFound);
+}
+
 /// What only Windows has: a read-only file goes back read-only, with who may read it, and one a
 /// program holds open stays as it is.
 #[cfg(windows)]
