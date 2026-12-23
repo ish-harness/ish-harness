@@ -913,7 +913,8 @@ async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_delet
         assert_eq!(output.text, text);
     }
     // and the copy's go with it, not those of the other copy
-    host.delete_session(&copy.id).await.unwrap();
+    let deleted = host.delete_session(&copy.id).await.unwrap();
+    assert_eq!(deleted, Default::default());
     assert!(!copy.path(&copy.id).exists());
     assert!(early.path(&early.id).join("jobs/bash-1.log").exists());
 }

@@ -1441,8 +1441,10 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
     // of a stored session: where the caller says, and private
     let root = tempfile::tempdir().unwrap();
     let results = root.path().join("sessions.db.mcp");
+    // (a session that is deleted stores nothing again, so this is another)
+    let none = McpOutputStore::for_session_in(results.clone(), "none");
+    assert!(!none.remove().unwrap());
     let stored = McpOutputStore::for_session_in(results.clone(), &id);
-    assert!(!stored.remove().unwrap());
     let beside = store_one(Arc::new(stored)).await;
     let folder = ish_data_plane::paths::canonicalize(results.join(&id)).unwrap();
     assert_eq!(beside.parent().unwrap(), folder);

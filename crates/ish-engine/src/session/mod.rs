@@ -1427,6 +1427,9 @@ impl SessionHost {
                     Err(error) => report(format_args!("cannot keep session {id}: {error}")),
                 }
                 session.open_mark.lock().take();
+                // it can be loaded again, and stores its outputs as before
+                ish_caps::LocalSandbox::restore_session_output_dir(id);
+                session.mcp_outputs.restore();
                 host.give_back(id, &session.runtime);
                 return Err(ui_store_error(error));
             }

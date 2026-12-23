@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
 pub mod output_fork;
+mod output_gone;
 mod output_lock;
 pub mod output_mask;
 mod private;

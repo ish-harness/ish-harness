@@ -817,10 +817,20 @@ impl LocalSandbox {
     /// a deleted session. Only that folder is ever removed: it must be a real folder (a link is
     /// never followed) directly inside the output root, whose folders must be real folders too
     /// and, on Unix, the per-user root must belong to this user. `Ok(false)` when there is none.
+    /// After `Ok` it is gone, whatever was at work in it, and nothing in this process makes it again.
     ///
     /// [`with_session_output_dir`]: Self::with_session_output_dir
     pub fn remove_session_output_dir(id: &str) -> std::io::Result<bool> {
-        remove_output_folder(&session_folder_name(id))
+        let name = session_folder_name(id);
+        crate::output_gone::retire(&output_root(&name));
+        remove_output_folder(&name)
+    }
+}
+
+impl LocalSandbox {
+    /// The output folder of session `id` was removed, but the session stays: it may be made again.
+    pub fn restore_session_output_dir(id: &str) {
+        crate::output_gone::restore(&output_root(&session_folder_name(id)));
     }
 }
 
@@ -833,8 +843,9 @@ fn remove_output_folder(name: &str) -> std::io::Result<bool> {
         return Ok(false);
     };
     let folder = base.join(name);
+    let left = crate::output_gone::remove_aside(&folder)?;
     if real_folder(&folder)?.is_none() {
-        return Ok(false);
+        return Ok(left);
     }
     let canonical_base = ish_data_plane::paths::canonicalize(&base)?;
     let canonical = ish_data_plane::paths::canonicalize(&folder)?;
@@ -847,7 +858,7 @@ fn remove_output_folder(name: &str) -> std::io::Result<bool> {
         )));
     }
     // Does not follow links inside the folder either.
-    fs::remove_dir_all(&canonical)?;
+    crate::output_gone::remove(&canonical)?;
     Ok(true)
 }
 

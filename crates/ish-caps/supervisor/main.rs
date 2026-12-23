@@ -268,9 +268,8 @@ impl BgSink {
     fn write(&mut self, mut data: &[u8]) {
         while !data.is_empty() {
             if self.file.is_none() {
-                if let Some(dir) = self.path.parent() {
-                    let _ = fs::create_dir_all(dir);
-                }
+                // The folder is there since the call began. It is gone when the session was deleted, which
+                // wants nothing of it back.
                 self.settle();
                 self.file = private_open(&self.path, true).ok();
                 self.written = self.file.as_ref().and_then(|f| f.metadata().ok()).map(|m| m.len()).unwrap_or(0);

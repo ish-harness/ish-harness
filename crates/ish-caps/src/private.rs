@@ -15,12 +15,15 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Create `dir` and its missing parents; only a missing last component is made owner-only.
+/// Create `dir` and its missing parents; only a missing last component is made owner-only. Refused in the
+/// folder of a session that was deleted.
 pub(crate) fn create_dir_all(dir: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    return windows::create_dir_all(dir);
-    #[cfg(not(windows))]
-    ish_storage::private_fs::create_private_dir_all(dir)
+    crate::output_gone::create(dir, || {
+        #[cfg(windows)]
+        return windows::create_dir_all(dir);
+        #[cfg(not(windows))]
+        ish_storage::private_fs::create_private_dir_all(dir)
+    })
 }
 
 /// Says that this process writes `file` until it is closed. Waits for a masking of it to end.

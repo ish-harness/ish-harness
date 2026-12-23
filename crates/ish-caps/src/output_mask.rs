@@ -255,6 +255,15 @@ impl CallOutput {
             if marks.repeat() {
                 rewrite_marks(&self.folder, |_| true)?;
             }
+            // Removed meanwhile, by one that looked for marks before these were written.
+            let gone = |name: &str| {
+                let lost = |part: &Part| !in_place(Some(&part.file), &part.path);
+                let is = |part: &Part| self.files[part.part].as_deref() == Some(name);
+                parts.iter().any(|part| is(part) && lost(part))
+            };
+            if (self.files.iter().flatten()).any(|name| gone(name)) {
+                rewrite_marks(&self.folder, |name| !gone(name))?;
+            }
         }
         Ok(Masked::Done)
     }

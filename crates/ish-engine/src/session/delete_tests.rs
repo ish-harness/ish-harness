@@ -457,3 +457,89 @@ async fn a_delete_looks_again_at_what_another_left() {
     settle(|| host.store().unfinished_deletes().unwrap().is_empty()).await;
     assert!(!log.exists());
 }
+
+/// After a delete that names nothing, nothing of the session is there and nothing comes back: not when
+/// something writes in its folders at that moment (as a masking its marks), not when its output is read,
+/// not when a call that was given up stores its result afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_delete_nothing_is_left_and_nothing_comes_back() {
+    for closed_before in [false, true] {
+        let (host, _) = host_with(agent());
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let id = session.id().to_string();
+        let folders = [stored_output(&id), stored_output(&format!("mcp/{id}"))];
+        let log = folders[0].join("jobs/bash-1.log");
+        std::fs::create_dir(folders[0].join("jobs")).unwrap();
+        std::fs::write(&log, "out\n".repeat(10_000)).unwrap();
+        session.state.lock().jobs = vec![row(&log)];
+        session.save_state();
+        // each makes files in its folder for as long as the folder is there
+        let writers = folders.clone().map(|folder| {
+            std::thread::spawn(move || {
+                let mut made = 0_u32;
+                while std::fs::write(folder.join(format!("made-{}", made % 50)), "text").is_ok() {
+                    made += 1;
+                    std::thread::sleep(Duration::from_micros(50));
+                }
+                made
+            })
+        });
+        let reader = (!closed_before).then(|| {
+            let session = session.clone();
+            tokio::spawn(async move {
+                let mut read = 0;
+                while let Ok(part) = session.job_output("j1", Default::default()).await {
+                    if part.next_position == 0 {
+                        break;
+                    }
+                    read += 1;
+                }
+                read
+            })
+        });
+        settle(|| folders.iter().all(|folder| folder.join("made-9").exists())).await;
+        if closed_before {
+            session.close().await;
+        }
+        let deleted = host.delete_session(&id).await.unwrap();
+        assert_eq!(
+            deleted,
+            Default::default(),
+            "closed before: {closed_before}"
+        );
+        for writer in writers {
+            assert!(writer.join().unwrap() > 9);
+        }
+        if let Some(reader) = reader {
+            assert!(reader.await.unwrap() > 0);
+        }
+        for name in [id.clone(), format!("mcp/{id}")] {
+            let late = LocalSandbox::new(".").with_session_output_dir(&name);
+            assert!(late.output_folder().is_err());
+        }
+        assert!(!folders.iter().any(|folder| folder.exists()));
+    }
+}
+
+/// A session whose rows could not be removed stays, and stores its outputs as before.
+#[tokio::test]
+async fn a_session_the_store_could_not_delete_stores_outputs_again() {
+    let (host, _) = host_with(agent());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let folder = stored_output(&id);
+    host.store().execute_batch(
+        "CREATE TRIGGER refuse BEFORE DELETE ON ui_sessions BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    host.delete_session(&id).await.unwrap_err();
+    assert!(!folder.exists());
+    let loaded = host.load_session(&id, None).await.unwrap().session;
+    for name in [id.clone(), format!("mcp/{id}")] {
+        let again = LocalSandbox::new(".").with_session_output_dir(&name);
+        assert!(again.output_folder().unwrap().exists());
+    }
+    host.store().execute_batch("DROP TRIGGER refuse");
+    drop(loaded);
+    host.delete_session(&id).await.unwrap();
+    assert!(!folder.exists());
+}

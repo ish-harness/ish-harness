@@ -202,17 +202,30 @@ impl McpOutputStore {
             None => Ok(false),
             Some(SessionFolder::Temporary(name)) => LocalSandbox::remove_session_output_dir(name),
             Some(SessionFolder::Kept { folder, .. }) => {
+                crate::output_gone::retire(folder);
+                let left = crate::output_gone::remove_aside(folder)?;
                 // a link is not followed: neither the folder itself nor one inside it
                 match std::fs::symlink_metadata(folder) {
-                    Ok(found) if found.is_dir() => std::fs::remove_dir_all(folder).map(|()| true),
+                    Ok(found) if found.is_dir() => {
+                        crate::output_gone::remove(folder).map(|()| true)
+                    }
                     Ok(_) => Err(std::io::Error::other(format!(
                         "{} is not a folder; it is left alone",
                         folder.display()
                     ))),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(left),
                     Err(error) => Err(error),
                 }
             }
+        }
+    }
+
+    /// The folder of results was removed, but its session stays: it may be made again.
+    pub fn restore(&self) {
+        match &self.session {
+            None => {}
+            Some(SessionFolder::Temporary(name)) => LocalSandbox::restore_session_output_dir(name),
+            Some(SessionFolder::Kept { folder, .. }) => crate::output_gone::restore(folder),
         }
     }
 

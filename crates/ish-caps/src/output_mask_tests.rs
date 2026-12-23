@@ -345,6 +345,28 @@ fn a_link_is_not_followed_and_files_are_the_owners_alone() {
     assert_eq!(mode(&call.dir.path().join(MARKS)), 0o600);
 }
 
+/// A masking that is under way when its log is removed writes its marks after they were looked for.
+#[test]
+fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mine, other) = (dir.path().join("bash-1.log"), dir.path().join("bash-2.log"));
+    let masker = SecretMasker::default();
+    fs::write(&other, "text").unwrap();
+    let of = |log: &Path| CallOutput::of_log(log).unwrap();
+    of(&other).mask(&masker, Reach::Forms).unwrap();
+    // large enough that the removal comes while it is read
+    fs::write(&mine, "a line\n".repeat(400_000)).unwrap();
+    let masking = std::thread::spawn({
+        let call = of(&mine);
+        move || call.mask(&SecretMasker::default(), Reach::Forms).unwrap()
+    });
+    std::thread::sleep(Duration::from_millis(5));
+    crate::jobs::output::remove_log(&mine).unwrap();
+    masking.join().unwrap();
+    let marks = fs::read_to_string(dir.path().join(MARKS)).unwrap();
+    assert_eq!(marks, "f 4 bash-2.log\n");
+}
+
 #[test]
 fn a_removed_log_leaves_no_mark_behind() {
     let call = Call::new("out", "old", "log");
