@@ -961,6 +961,21 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 	}()
 
+	if kind == "session_functions" {
+		results, err := sessionFunctionsResults(testCase)
+		if err != nil {
+			return nil, err
+		}
+		abi, err := invoke(client, "abi.schema", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": nil, "stream_summary": nil, "error": false, "events": []any{}, "tool_arguments": []any{}, "tool_calls": 0,
+			"session_functions_results": results, "abi": abi,
+		}, nil
+	}
+
 	if kind == "http_server_host_decisions" {
 		// Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable error codes.
 		bind, err := invoke(client, "server.validate_bind", map[string]any{"host": "0.0.0.0", "has_auth_token": true, "port": 0, "max_body_bytes": 0,
@@ -2507,6 +2522,13 @@ func runCase() (_ map[string]any, closeErr error) {
 }
 
 func main() {
+	if os.Getenv(sessionACPChild) != "" { // the child process of a session_functions case serves the case's agent and prints nothing itself
+		if err := serveSessionACP(); err != nil {
+			fmt.Fprintf(os.Stderr, "Go conformance ACP server failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	out, err := runCase()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Go conformance runner failed: %v\n", err)

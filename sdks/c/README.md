@@ -572,7 +572,9 @@ Handler deadline: when `handler_timeout_ms` is omitted, the request timeout (def
 
 ### An agent's functions in sessions (`ish_ffi_agent_host_open_completion`)
 
-`ish_ffi_agent_host_open_completion(options_json, notify, user_data, callback_timeout_ms)` opens an agent's own tools, workflows, host subagents and handlers for sessions; `options_json` is `{"handlers"?: <bits>}`, the bits below. Name the returned `handle` as `agent_host` in `session.start`, `session.load`, `session.serve_acp` or `session.serve_http`, then close it with `handle.close`. Every turn of those sessions, several at once, asks `notify` exactly as a run in completion mode does. The functions stay in use until the last session or server that uses them is closed; Rust then sends `__ish_agent_host_closed` (id 0) once and never calls `notify` again.
+`ish_ffi_agent_host_open_completion(options_json, notify, user_data, callback_timeout_ms)` opens an agent's own tools, workflows, host subagents and handlers for sessions; `options_json` is `{"handlers"?: <bits>}`, the bits below. Name the returned `handle` as `agent_host` in `session.start`, `session.load`, `session.serve_acp` or `session.serve_http`, then close it with `handle.close`.
+
+Every turn of those sessions, several at once, asks `notify` exactly as a run in completion mode does. The functions stay in use until the last session or server that uses them is closed; Rust then sends `__ish_agent_host_closed` (id 0) once and never calls `notify` again.
 
 - In mode `ask` a session requests permission before a tool, workflow or subagent of the host that is not declared `read_only`; its name does not count. `readonly` does not offer it to the model; `auto` runs it. A tool with `requires_approval` requests permission in every mode and at every call (its request offers only `allow_once` and `reject_once`), and the turn goes on with the answer.
 - What `__ish_policy_decision` refuses is refused whatever the mode or an earlier `allow_always` says; what it allows is still asked for.

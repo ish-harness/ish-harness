@@ -22,6 +22,7 @@ import {
   CELL, DESCRIPTOR, HANDLER, HANDLE, HANDLE_ASYNC, routed, selectedRoute, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, makeCall, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
+import { ACP_CHILD, acpChild, sessionFunctions } from "./typescript_sessions.mjs";
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
 
@@ -4691,6 +4692,20 @@ async function run_case() {
     };
   }
 
+  if (kind === "session_functions") {
+    const results = await sessionFunctions(test_case);
+    return {
+      content: null,
+      stream_summary: null,
+      error: false,
+      events: [],
+      tool_arguments: [],
+      tool_calls: 0,
+      session_functions_results: results,
+      abi: invoke("abi.schema", {}),
+    };
+  }
+
   if (kind === "http_server_host_decisions") {
     // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
     // error codes. The socket facts are the http_server_socket case.
@@ -7754,6 +7769,10 @@ function remove_temp_dirs() {
 
 const { writeSync } = await import("node:fs");
 let exit_code = 0;
+if (process.env[ACP_CHILD]) { // the child process of a `session_functions` case serves the case's agent and prints nothing itself
+  acpChild(JSON.parse(process.env.ISH_CONFORMANCE_CASE_JSON).session);
+  process.exit(0);
+}
 try {
   const out = await run_case();
   writeSync(1, `${report_text(out)}\n`);

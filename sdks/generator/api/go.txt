@@ -1033,6 +1033,7 @@ field types.AbiVersion.Major int `json:"major"`
 field types.AbiVersion.Minor int `json:"minor"`
 field types.ActionResult.Content string `json:"content"`
 field types.ActionResult.ID string `json:"id"`
+field types.AgentHostOpenCompletionRequest.Handlers *int `json:"handlers,omitzero"`
 field types.AgentHostRunnerPrepareRequest.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
 field types.AgentHostRunnerPrepareRequest.Config any `json:"config,omitzero"`
 field types.AgentHostRunnerPrepareRequest.ConfigText string `json:"config_text,omitzero"`
@@ -1196,6 +1197,7 @@ field types.AgentRunResponse.TraceID string `json:"trace_id"`
 field types.AgentRunResponse.Verification RunVerification `json:"verification"`
 field types.AgentRunResponse.Warnings []Warning `json:"warnings"`
 field types.AgentSessionOptions.Cwd string `json:"cwd,omitzero"`
+field types.AgentSessionOptions.Interactive *bool `json:"interactive,omitzero"`
 field types.AgentSessionOptions.McpServers []McpServerSpec `json:"mcp_servers,omitzero"`
 field types.AgentSessionOptions.Mode *SessionMode `json:"mode,omitzero"`
 field types.AgentStreamAdvanceRequest.Demanded bool `json:"demanded,omitzero"`
@@ -5325,6 +5327,7 @@ func ish.(*Fleet) Launch(subagentName string, prompt string) (result types.Async
 func ish.(*Fleet) LaunchAsync(subagentName string, prompt string) *Future[types.AsyncFleetLaunchResponse]
 func ish.(*Fleet) List() (result []types.AsyncJob, err error)
 func ish.(*Fleet) ListAsync() *Future[[]types.AsyncJob]
+func ish.(*Fleet) Warnings() ([]types.Warning, error)
 func ish.(*Future[T]) Wait() (T, error)
 func ish.(*Graph) AddBranch(source string, branches []types.ConditionalBranch, default_ string) (result int, err error)
 func ish.(*Graph) AddBranchAsync(source string, branches []types.ConditionalBranch, default_ string) *Future[int]
@@ -5606,6 +5609,7 @@ func ish.(*Sandbox) AssessProfile(profile any, capabilities any) (result types.S
 func ish.(*Sandbox) AssessProfileAsync(profile any, capabilities any) *Future[types.SandboxAssessResponse]
 func ish.(*Sandbox) Close() error
 func ish.(*Sandbox) CloseAsync() *Future[struct{}]
+func ish.(*Sandbox) CloseWarnings() (*[]types.Warning, error)
 func ish.(*Sandbox) Delete(path string) (result string, err error)
 func ish.(*Sandbox) DeleteAsync(path string) *Future[string]
 func ish.(*Sandbox) DeleteWith(path string, options types.SandboxDeleteRequest) (result string, err error)
@@ -5790,7 +5794,9 @@ func ish.(*Workflow) StepKeyWith(stepName string, options types.WorkflowStepKeyR
 func ish.(*Workflow) StepKeyWithAsync(stepName string, options types.WorkflowStepKeyRequest) *Future[string]
 func ish.(*Workflow) Steps() (result types.PersistenceWorkflowStepsResponse, err error)
 func ish.(*Workflow) StepsAsync() *Future[types.PersistenceWorkflowStepsResponse]
+func ish.(*Workflow) Warnings() ([]types.Warning, error)
 func ish.(*Workflow) WorkflowHandle() (string, error)
+func ish.(Agent) Format(s fmt.State, verb rune)
 func ish.(Agent) LoadSession(sessionID string) (result *AgentSession, err error)
 func ish.(Agent) LoadSessionAsync(sessionID string) *Future[*AgentSession]
 func ish.(Agent) LoadSessionWith(sessionID string, options types.SessionLoadRequest) (result *AgentSession, err error)
@@ -5823,6 +5829,8 @@ func ish.(AguiEvent) Validate() (result types.AguiEventValidateResponse, err err
 func ish.(AguiEvent) ValidateAsync() *Future[types.AguiEventValidateResponse]
 func ish.(CodeEvaluator) Eval(code string) (result string, err error)
 func ish.(CodeEvaluator) EvalAsync(code string) *Future[string]
+func ish.(ControlPlaneServer) Format(s fmt.State, verb rune)
+func ish.(ControlPlaneServerOptions) Format(s fmt.State, verb rune)
 func ish.(Decisions) Decide(text string, questions []types.DecisionQuestion) (result types.ModelDecideResponse, err error)
 func ish.(Decisions) DecideAsync(text string, questions []types.DecisionQuestion) *Future[types.ModelDecideResponse]
 func ish.(Decisions) DecideWith(text string, questions []types.DecisionQuestion, options types.ModelDecideRequest) (result types.ModelDecideResponse, err error)
@@ -5883,16 +5891,25 @@ func ish.(Evaluation) ScoreboardText(suite any) (result string, err error)
 func ish.(Evaluation) ScoreboardTextAsync(suite any) *Future[string]
 func ish.(Evaluation) ValidateCases(cases []any) (result []types.EvalArtifactCase, err error)
 func ish.(Evaluation) ValidateCasesAsync(cases []any) *Future[[]types.EvalArtifactCase]
+func ish.(HttpServer) Format(s fmt.State, verb rune)
+func ish.(HttpServerOptionsInit) Format(s fmt.State, verb rune)
+func ish.(McpClient) Format(s fmt.State, verb rune)
+func ish.(McpClientOptions) Format(s fmt.State, verb rune)
 func ish.(Model) Generate(prompt string) (result types.ModelGenerateResponse, err error)
 func ish.(Model) GenerateAsync(prompt string) *Future[types.ModelGenerateResponse]
 func ish.(Model) GenerateWith(prompt string, options types.ModelGenerateRequest) (result types.ModelGenerateResponse, err error)
 func ish.(Model) GenerateWithAsync(prompt string, options types.ModelGenerateRequest) *Future[types.ModelGenerateResponse]
+func ish.(OtelExporter) Format(s fmt.State, verb rune)
+func ish.(OtelExporterOptions) Format(s fmt.State, verb rune)
 func ish.(RemoteAgent) Close() error
 func ish.(RemoteAgent) CloseAsync() *Future[struct{}]
+func ish.(RemoteAgent) Format(s fmt.State, verb rune)
 func ish.(RemoteAgent) Run(prompt string) (result any, err error)
 func ish.(RemoteAgent) RunAsync(prompt string) *Future[any]
 func ish.(RemoteAgent) RunWith(prompt string, options types.RemoteAgentRunRequest) (result any, err error)
 func ish.(RemoteAgent) RunWithAsync(prompt string, options types.RemoteAgentRunRequest) *Future[any]
+func ish.(SecretMasker) Format(s fmt.State, verb rune)
+func ish.(SecretMaskerOptions) Format(s fmt.State, verb rune)
 func ish.(Security) CheckDomain(url string, allowedDomains []string) (result bool, err error)
 func ish.(Security) CheckDomainAsync(url string, allowedDomains []string) *Future[bool]
 func ish.(Security) CheckDomainWith(url string, allowedDomains []string, options types.SecurityCheckDomainRequest) (result bool, err error)
@@ -6454,6 +6471,7 @@ func types.(*A2aMessageSendResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaRequest) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiValidateRequest) UnmarshalJSON(raw []byte) error
+func types.(*AgentHostOpenCompletionRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentHostRunnerPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentOptionsValidateResponse) UnmarshalJSON(raw []byte) error
 func types.(*AgentRequestComposeRequest) UnmarshalJSON(raw []byte) error
@@ -7066,12 +7084,20 @@ func types.(A2aMessageRouteRequest) MarshalJSON() ([]byte, error)
 func types.(A2aMessageRouteResponse) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaRequest) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaResponse) MarshalJSON() ([]byte, error)
+func types.(AgentRunRequest) Format(s fmt.State, verb rune)
 func types.(AgentRunRequest) MarshalJSON() ([]byte, error)
 func types.(AgentRunResponse) MarshalJSON() ([]byte, error)
 func types.(AgentStreamResultResponse) MarshalJSON() ([]byte, error)
+func types.(ApprovalResumeBeginResponse) Format(s fmt.State, verb rune)
+func types.(ApprovalResumeFinishRequest) Format(s fmt.State, verb rune)
 func types.(ApprovalResumeHistoryRequest) MarshalJSON() ([]byte, error)
 func types.(ApprovalResumeHistoryResponse) MarshalJSON() ([]byte, error)
+func types.(ApprovalResumePersistReapprovalRequest) Format(s fmt.State, verb rune)
+func types.(ApprovalResumeSaveProgressRequest) Format(s fmt.State, verb rune)
+func types.(ApprovalResumeSessionBeginResponse) Format(s fmt.State, verb rune)
 func types.(ApprovalResumeSessionSettleResponse) MarshalJSON() ([]byte, error)
+func types.(ApprovalResumeSessionStateResponse) Format(s fmt.State, verb rune)
+func types.(ApprovalResumeSettleRequest) Format(s fmt.State, verb rune)
 func types.(ApprovalResumeSettleRequest) MarshalJSON() ([]byte, error)
 func types.(ApprovalResumeSettleResponse) MarshalJSON() ([]byte, error)
 func types.(ApprovalSnapshotPrepareRequest) MarshalJSON() ([]byte, error)
@@ -7082,19 +7108,25 @@ func types.(AsyncFleetToolActionResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJob) MarshalJSON() ([]byte, error)
 func types.(AsyncJobFormatRequest) MarshalJSON() ([]byte, error)
 func types.(AsyncJobToolDefinitionsRequest) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsCancelClaimedRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsCancelClaimedResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsCancelResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsClaimResponse) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsCompleteClaimedRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsCompleteClaimedResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsCompleteResponse) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsFailClaimedRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsFailClaimedResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsFailResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsGetResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsLaunchResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsListResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsReconcileResponse) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsReleaseRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsReleaseResponse) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsRenewRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsRenewResponse) MarshalJSON() ([]byte, error)
+func types.(AsyncJobsUpdateClaimedRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsUpdateClaimedResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsUpdateResponse) MarshalJSON() ([]byte, error)
 func types.(CallWithHandlersResponse) MarshalJSON() ([]byte, error)
@@ -7106,6 +7138,8 @@ func types.(ContextDocumentInspectResponse) MarshalJSON() ([]byte, error)
 func types.(ContextDocumentStatsResponse) MarshalJSON() ([]byte, error)
 func types.(ContextOffloadOutputResponse) MarshalJSON() ([]byte, error)
 func types.(ContextToolActionRequest) MarshalJSON() ([]byte, error)
+func types.(ControlPlaneStartRequest) Format(s fmt.State, verb rune)
+func types.(ControlPlaneStartResult) Format(s fmt.State, verb rune)
 func types.(CostRateProvenance) MarshalJSON() ([]byte, error)
 func types.(CryptoInfoRequest) MarshalJSON() ([]byte, error)
 func types.(CryptoSha256Request) MarshalJSON() ([]byte, error)
@@ -7155,13 +7189,16 @@ func types.(EvalRunPrepareResponse) MarshalJSON() ([]byte, error)
 func types.(EvalRunRecordCaseRequest) MarshalJSON() ([]byte, error)
 func types.(EvalRunRecordCaseResponse) MarshalJSON() ([]byte, error)
 func types.(EventsClearHistoryResponse) MarshalJSON() ([]byte, error)
+func types.(EventsDurableMailboxAckRequest) Format(s fmt.State, verb rune)
 func types.(EventsMatchesTopicResponse) MarshalJSON() ([]byte, error)
 func types.(FunctionSignature) MarshalJSON() ([]byte, error)
 func types.(GuardrailCheckResponse) MarshalJSON() ([]byte, error)
 func types.(GuardrailCreateResponse) MarshalJSON() ([]byte, error)
 func types.(GuardrailViolation) MarshalJSON() ([]byte, error)
+func types.(HttpServerOptions) Format(s fmt.State, verb rune)
 func types.(IdGenerateRequest) MarshalJSON() ([]byte, error)
 func types.(JsonlCase) MarshalJSON() ([]byte, error)
+func types.(MailboxClaim) Format(s fmt.State, verb rune)
 func types.(McpClientCatalogResponse) MarshalJSON() ([]byte, error)
 func types.(McpClientNotificationResponse) MarshalJSON() ([]byte, error)
 func types.(McpClientRouteResponseResponse) MarshalJSON() ([]byte, error)
@@ -7171,27 +7208,43 @@ func types.(McpServerCompleteResultResponse) MarshalJSON() ([]byte, error)
 func types.(McpServerCompleteToolResponse) MarshalJSON() ([]byte, error)
 func types.(McpServerDispatchResponse) MarshalJSON() ([]byte, error)
 func types.(McpServerErrorResponse) MarshalJSON() ([]byte, error)
+func types.(McpServerSpec) Format(s fmt.State, verb rune)
 func types.(McpTransportCallResponse) MarshalJSON() ([]byte, error)
+func types.(McpTransportStartHttpRequest) Format(s fmt.State, verb rune)
+func types.(McpTransportStartRequest) Format(s fmt.State, verb rune)
+func types.(McpTransportStartStdioRequest) Format(s fmt.State, verb rune)
 func types.(MetricsCreateResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsRecordCallResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsRecordErrorResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsSnapshotResponse) MarshalJSON() ([]byte, error)
+func types.(ModelConfig) Format(s fmt.State, verb rune)
 func types.(ModelConfig) MarshalJSON() ([]byte, error)
+func types.(ModelConfigRequest) Format(s fmt.State, verb rune)
+func types.(ModelDecideRequest) Format(s fmt.State, verb rune)
 func types.(ModelDecideResponse) MarshalJSON() ([]byte, error)
 func types.(ModelGenerateResponse) MarshalJSON() ([]byte, error)
+func types.(ModelProvider) Format(s fmt.State, verb rune)
 func types.(ModelProvider) MarshalJSON() ([]byte, error)
+func types.(ModelProviderNormalizeRequest) Format(s fmt.State, verb rune)
+func types.(ModelProviderNormalizeResponse) Format(s fmt.State, verb rune)
 func types.(ModelProviderNormalizeResponse) MarshalJSON() ([]byte, error)
 func types.(ModelUsage) MarshalJSON() ([]byte, error)
+func types.(NameValue) Format(s fmt.State, verb rune)
 func types.(OperationResultTool) MarshalJSON() ([]byte, error)
 func types.(OperationTool) MarshalJSON() ([]byte, error)
 func types.(OperationToolDescriptor) MarshalJSON() ([]byte, error)
 func types.(OtelBuildSpanResponse) MarshalJSON() ([]byte, error)
+func types.(OtelExporterCreateRequest) Format(s fmt.State, verb rune)
+func types.(OtelExporterCreateResponse) Format(s fmt.State, verb rune)
 func types.(OtelExporterCreateResponse) MarshalJSON() ([]byte, error)
+func types.(OtelExporterDescribeResponse) Format(s fmt.State, verb rune)
 func types.(OtelExporterOnLifecycleResponse) MarshalJSON() ([]byte, error)
 func types.(OtelExporterSpansResponse) MarshalJSON() ([]byte, error)
 func types.(OtelLifecycleSpanRequest) MarshalJSON() ([]byte, error)
 func types.(OtelProjectRequest) MarshalJSON() ([]byte, error)
+func types.(OtelResolveExporterRequest) Format(s fmt.State, verb rune)
 func types.(OtelResolveExporterRequest) MarshalJSON() ([]byte, error)
+func types.(OtelResolveExporterResponse) Format(s fmt.State, verb rune)
 func types.(OtlpScalar) MarshalJSON() ([]byte, error)
 func types.(PendingAction) MarshalJSON() ([]byte, error)
 func types.(PermissionsCheckToolCallRequest) MarshalJSON() ([]byte, error)
@@ -7201,14 +7254,19 @@ func types.(PersistenceIntentGetResponse) MarshalJSON() ([]byte, error)
 func types.(PersistenceIntentSaveResponse) MarshalJSON() ([]byte, error)
 func types.(PersistencePlanRunSpansRequest) MarshalJSON() ([]byte, error)
 func types.(PersistencePlanRunSpansResponse) MarshalJSON() ([]byte, error)
+func types.(PersistenceSnapshotClaimResumeRequest) Format(s fmt.State, verb rune)
+func types.(PersistenceSnapshotFinishResumeRequest) Format(s fmt.State, verb rune)
+func types.(PersistenceSnapshotSaveClaimedRequest) Format(s fmt.State, verb rune)
 func types.(PersistenceTelemetryResponse) MarshalJSON() ([]byte, error)
 func types.(PlanStepUpdate) MarshalJSON() ([]byte, error)
+func types.(RemoteAgentRunRequest) Format(s fmt.State, verb rune)
 func types.(RunAssignment) MarshalJSON() ([]byte, error)
 func types.(SandboxAssessResponse) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessFormatRequest) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessFormatResponse) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessOptionsRequest) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessOptionsResponse) MarshalJSON() ([]byte, error)
+func types.(SandboxWasmExecuteRequest) Format(s fmt.State, verb rune)
 func types.(SchemaProviderNormalizeRequest) MarshalJSON() ([]byte, error)
 func types.(SchemaProviderNormalizeResponse) MarshalJSON() ([]byte, error)
 func types.(ScratchpadCreateRequest) MarshalJSON() ([]byte, error)
@@ -7223,15 +7281,21 @@ func types.(ScratchpadNormalizeEntriesRequest) MarshalJSON() ([]byte, error)
 func types.(ScratchpadNormalizeEntriesResponse) MarshalJSON() ([]byte, error)
 func types.(ScratchpadSetRequest) MarshalJSON() ([]byte, error)
 func types.(ScratchpadSetResponse) MarshalJSON() ([]byte, error)
+func types.(SecurityMaskerCreateRequest) Format(s fmt.State, verb rune)
 func types.(SecurityMaskerMaskResponse) MarshalJSON() ([]byte, error)
+func types.(SecurityMaskerRegisterCapabilityRequest) Format(s fmt.State, verb rune)
 func types.(SecurityMaskerRegisterCapabilityResponse) MarshalJSON() ([]byte, error)
+func types.(SecurityMaskerRegisterRequest) Format(s fmt.State, verb rune)
+func types.(SecurityMaskerResolveResponse) Format(s fmt.State, verb rune)
 func types.(SecurityMaskerRevokeResponse) MarshalJSON() ([]byte, error)
 func types.(SecurityMaskerUnmaskResponse) MarshalJSON() ([]byte, error)
 func types.(SecuritySanitizeResponse) MarshalJSON() ([]byte, error)
 func types.(ServerRouteRequest) MarshalJSON() ([]byte, error)
 func types.(ServerSseFrameRequest) MarshalJSON() ([]byte, error)
 func types.(ServerValidateBindRequest) MarshalJSON() ([]byte, error)
+func types.(ServerValidateRequestRequest) Format(s fmt.State, verb rune)
 func types.(ServerValidateRequestRequest) MarshalJSON() ([]byte, error)
+func types.(SessionHttpServerOptions) Format(s fmt.State, verb rune)
 func types.(SignatureParameter) MarshalJSON() ([]byte, error)
 func types.(SkillBinding) MarshalJSON() ([]byte, error)
 func types.(SkillsActivateStatelessResponse) MarshalJSON() ([]byte, error)
@@ -7249,6 +7313,7 @@ func types.(SubagentTaskVirtualizedReferenceResponse) MarshalJSON() ([]byte, err
 func types.(ToolAcceptsSecretPathRequest) MarshalJSON() ([]byte, error)
 func types.(ToolParameters) MarshalJSON() ([]byte, error)
 func types.(TraceContextFormatResponse) MarshalJSON() ([]byte, error)
+func types.(TraceContextParseHeadersRequest) Format(s fmt.State, verb rune)
 func types.(WorkflowPositionsCreateRequest) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsCreateResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsNextRequest) MarshalJSON() ([]byte, error)
@@ -7467,6 +7532,8 @@ type types.AbiValidateRequest struct
 type types.AbiValidation struct
 type types.AbiVersion struct
 type types.ActionResult struct
+type types.AgentHostOpenCompletionRequest struct
+type types.AgentHostOpenCompletionResponse struct
 type types.AgentHostRunnerPrepareRequest struct
 type types.AgentHostRunnerPrepareResponse struct
 type types.AgentOptionsValidateRequest struct

@@ -20,6 +20,10 @@ public final class ConformanceRunner {
     PrintStream stderr = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
     String output;
     try {
+      if (System.getenv(SessionFunctions.ACP_CHILD) != null) {
+        SessionFunctions.serveAcp(); // the child process of a session_functions case serves the case's agent and prints nothing itself
+        System.exit(0);
+      }
       output = Host.MAPPER.writeValueAsString(runCase());
     } catch (Host.InvokeError error) {
       fail(stderr, error.message);

@@ -69849,6 +69849,65 @@
    "extra": "keep",
    "public": true
   },
+  "AgentHostOpenCompletionRequest": {
+   "kind": "struct",
+   "name": "AgentHostOpenCompletionRequest",
+   "doc": "",
+   "fields": [
+    {
+     "key": "handlers",
+     "name": "handlers",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The handler bits of ish_ffi_agent_run_completion_v2; omitted or 0: tools, workflows and host subagents only.",
+     "plain": false,
+     "render": "optional"
+    }
+   ],
+   "open": false,
+   "root": "request",
+   "string_shorthand": null,
+   "required_order": [],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "AgentHostOpenCompletionResponse": {
+   "kind": "struct",
+   "name": "AgentHostOpenCompletionResponse",
+   "doc": "",
+   "fields": [
+    {
+     "key": "handle",
+     "name": "handle",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Names the functions as `agent_host` in a request; closed with handle.close.",
+     "plain": false,
+     "render": "filled",
+     "filled": true,
+     "shown": false,
+     "filled_by": "the class that holds the handle"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "handle"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
   "AsyncJobsOpenFleetRequest": {
    "kind": "struct",
    "name": "AsyncJobsOpenFleetRequest",
@@ -128080,6 +128139,8 @@
    "AbiValidation",
    "AbiVersion",
    "ActionResult",
+   "AgentHostOpenCompletionRequest",
+   "AgentHostOpenCompletionResponse",
    "AgentHostRunnerPrepareRequest",
    "AgentHostRunnerPrepareResponse",
    "AgentOptionsValidateRequest",
@@ -129372,6 +129433,20 @@
   ]
  },
  "entries": {
+  "agent_host_open_completion": {
+   "c_function": "ish_ffi_agent_host_open_completion",
+   "callback": "completion",
+   "request": "AgentHostOpenCompletionRequest",
+   "response": "AgentHostOpenCompletionResponse",
+   "dispatch": {
+    "by": "handler_name",
+    "description": "The functions of an agent for the sessions it starts, loads or serves. The host composes the agent as for a run (agent.request.compose), opens its functions, names the handle as `agent_host` in session.start, session.load, session.serve_acp or session.serve_http, and closes the handle after that call. Rust keeps the functions while a session or server uses them. The names, arguments and results are those of agent_run. A session keeps its own history, so the host_persistence hooks are not served: an agent that has them is refused with invalid_argument. Once the last session or server that uses the functions is gone Rust sends __ish_agent_host_closed (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+   },
+   "retained_until": null,
+   "completion_entry": null,
+   "cancellable": false,
+   "closed_notice": null
+  },
   "async_jobs_open_fleet": {
    "c_function": "ish_ffi_async_jobs_open_fleet",
    "callback": "tool",

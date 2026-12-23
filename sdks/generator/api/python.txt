@@ -1067,6 +1067,7 @@ ish.facades: def Fleet.drain(self, **options: Unpack[types._AsyncFleetDrainReque
 ish.facades: def Fleet.get(self, job_id: str, /) -> types.AsyncJob | None
 ish.facades: def Fleet.launch(self, subagent_name: str, prompt: str, /) -> types.AsyncFleetLaunchResponse
 ish.facades: def Fleet.list(self) -> list[types.AsyncJob]
+ish.facades: def Fleet.warnings(self) -> list[types.Warning] | None
 ish.facades: def Graph.__enter__(self) -> Any
 ish.facades: def Graph.__exit__(self, *_exception: Any) -> None
 ish.facades: def Graph.__init__(self, **options: Unpack[types._WorkflowGraphCreateRequestOptions]) -> None
@@ -1218,6 +1219,7 @@ ish.facades: def Sandbox.__exit__(self, *_exception: Any) -> None
 ish.facades: def Sandbox.__init__(self, **options: Unpack[types._SandboxCreateRequestOptions]) -> None
 ish.facades: def Sandbox.assess_profile(self, profile: Any, capabilities: Any, /) -> types.SandboxAssessResponse
 ish.facades: def Sandbox.close(self) -> None
+ish.facades: def Sandbox.close_warnings(self) -> list[types.Warning] | None
 ish.facades: def Sandbox.delete(self, path: str, /, **options: Unpack[types._SandboxDeleteRequestOptions]) -> str
 ish.facades: def Sandbox.edit_file(self, path: str, target: str, /, **options: Unpack[types._SandboxEditFileRequestOptions]) -> str
 ish.facades: def Sandbox.execute(self, command: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._SandboxExecuteRequestOptions]) -> str
@@ -1287,6 +1289,7 @@ ish.facades: def Workflow.run_graph(self, graph: Graph, initial_state: Any, /, *
 ish.facades: def Workflow.run_step(self, step_name: str, step_key: str, function: Callable, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._WorkflowCallbackStepRunRequestOptions]) -> types.WorkflowCallbackStepRunResponse
 ish.facades: def Workflow.step_key(self, step_name: str, /, **options: Unpack[types._WorkflowStepKeyRequestOptions]) -> str
 ish.facades: def Workflow.steps(self) -> types.PersistenceWorkflowStepsResponse
+ish.facades: def Workflow.warnings(self) -> list[types.Warning] | None
 ish.streams: __all__ AgentStream
 ish.streams: __all__ SessionEventStream
 ish.streams: async def AgentStream.__aenter__(self) -> AgentStream
@@ -1335,6 +1338,7 @@ ish.types: @dataclass(kw_only=True) class A2aStatsResponse()
 ish.types: @dataclass(kw_only=True) class AbiSchemaResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AbiValidation()
 ish.types: @dataclass(kw_only=True) class AbiVersion()
+ish.types: @dataclass(kw_only=True) class AgentHostOpenCompletionResponse()
 ish.types: @dataclass(kw_only=True) class AgentHostRunnerPrepareResponse()
 ish.types: @dataclass(kw_only=True) class AgentOptionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class AgentRequestComposeResponse()
@@ -1950,6 +1954,8 @@ ish.types: __all__ AbiValidateRequest
 ish.types: __all__ AbiValidation
 ish.types: __all__ AbiVersion
 ish.types: __all__ ActionResult
+ish.types: __all__ AgentHostOpenCompletionRequest
+ish.types: __all__ AgentHostOpenCompletionResponse
 ish.types: __all__ AgentHostRunnerPrepareRequest
 ish.types: __all__ AgentHostRunnerPrepareResponse
 ish.types: __all__ AgentOptionsValidateRequest
@@ -3195,6 +3201,7 @@ ish.types: class A2aStatsRequest(TypedDict, total=False)
 ish.types: class AbiSchemaRequest(TypedDict, total=False)
 ish.types: class AbiValidateRequest(TypedDict, total=False)
 ish.types: class ActionResult(TypedDict, total=False)
+ish.types: class AgentHostOpenCompletionRequest(TypedDict, total=False)
 ish.types: class AgentHostRunnerPrepareRequest(TypedDict, total=False)
 ish.types: class AgentOptionsValidateRequest(TypedDict, total=False)
 ish.types: class AgentRequestComposeRequest(TypedDict, total=False)
@@ -3914,6 +3921,17 @@ ish.types: class _WorkflowRejectRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowRetryPolicyRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowStepDecisionRequestOptions(TypedDict, total=False)
 ish.types: class _WorkflowStepKeyRequestOptions(TypedDict, total=False)
+ish.types: def ApprovalResumeBeginResponse.__repr__(self) -> str
+ish.types: def ApprovalResumeSessionBeginResponse.__repr__(self) -> str
+ish.types: def ApprovalResumeSessionStateResponse.__repr__(self) -> str
+ish.types: def ControlPlaneStartResult.__repr__(self) -> str
+ish.types: def MailboxClaim.__repr__(self) -> str
+ish.types: def ModelConfig.__repr__(self) -> str
+ish.types: def ModelProviderNormalizeResponse.__repr__(self) -> str
+ish.types: def OtelExporterCreateResponse.__repr__(self) -> str
+ish.types: def OtelExporterDescribeResponse.__repr__(self) -> str
+ish.types: def OtelResolveExporterResponse.__repr__(self) -> str
+ish.types: def SecurityMaskerResolveResponse.__repr__(self) -> str
 ish.types: field A2aClearResponse.cleared: bool
 ish.types: field A2aCreateRequest.max_bytes: int
 ish.types: field A2aCreateRequest.max_messages: int
@@ -3982,6 +4000,7 @@ ish.types: field AbiVersion.major: int
 ish.types: field AbiVersion.minor: int
 ish.types: field ActionResult.content: Required[str]
 ish.types: field ActionResult.id: Required[str]
+ish.types: field AgentHostOpenCompletionRequest.handlers: int
 ish.types: field AgentHostRunnerPrepareRequest.artifact_barrier: bool
 ish.types: field AgentHostRunnerPrepareRequest.config: Any
 ish.types: field AgentHostRunnerPrepareRequest.config_text: str
@@ -4145,6 +4164,7 @@ ish.types: field AgentRunResponse.trace_id: str
 ish.types: field AgentRunResponse.verification: RunVerification
 ish.types: field AgentRunResponse.warnings: list[Warning]
 ish.types: field AgentSessionOptions.cwd: str
+ish.types: field AgentSessionOptions.interactive: bool | None
 ish.types: field AgentSessionOptions.mcp_servers: list[McpServerSpec]
 ish.types: field AgentSessionOptions.mode: SessionMode | None
 ish.types: field AgentStreamAdvanceRequest.demanded: bool
@@ -7874,6 +7894,7 @@ ish.types: field _SessionServeHttpRequestOptions.port: int
 ish.types: field _SessionServeHttpRequestOptions.request_timeout_seconds: float
 ish.types: field _SessionServeHttpRequestOptions.session_idle_seconds: float
 ish.types: field _SessionStartRequestOptions.cwd: str
+ish.types: field _SessionStartRequestOptions.interactive: bool
 ish.types: field _SessionStartRequestOptions.mcp_servers: list[McpServerSpec]
 ish.types: field _SessionStartRequestOptions.mode: SessionMode
 ish.types: field _SkillsActivateRequestOptions.max_active: int
@@ -8045,6 +8066,7 @@ ish.values: async def Agent.validate_async(self) -> None
 ish.values: class AsyncSubagent(Subagent)
 ish.values: class AsyncTool(Tool)
 ish.values: def Agent.__init__(self, *, name: str | None=None, model: str | None=None, model_config: Any | None=None, instructions: str | None=None, tools: list[Tool] | None=None, subagents: list[Subagent] | None=None, subagent_definitions: list[types.SubagentDefinition] | None=None, workflows: list[Tool] | None=None, circuit_breaker_threshold: int | None=None, lifecycle_observers: list[types.LifecycleObserver] | None=None, reasoning_effort: str | None=None, max_turns: int | None=None, preset: str | None=None, sovereign: bool | None=None, speculative_draft_model: ModelConfig | None=None, speculative_gate: str | None=None, max_depth: int | None=None, pass_by_reference: bool | None=None, spent: types.RunSpent | None=None, timeout: float | None=None, max_cost_usd: float | None=None, cost_rate_provenance: types.CostRateProvenance | None=None, prompt_cost_per_million_tokens: float | None=None, completion_cost_per_million_tokens: float | None=None, cached_prompt_cost_per_million_tokens: float | None=None, cache_write_cost_per_million_tokens: float | None=None, max_total_tokens: int | None=None, structured_output_schema: Any | None=None, structured_output_retries: int | None=None, on_budget_exceeded: types.BudgetExitPolicy | None=None, tool_errors: types.ToolErrorPolicy | None=None, enable_circuit_breaker: bool | None=None, skip_rust_deref: bool | None=None, resolve_source_data_in_rust: bool | None=None, sanitize_literal_arguments: bool | None=None, max_unfolded_calls: int | None=None, known_secrets: list[str] | None=None, expected_artifacts: list[str] | None=None, artifact_barrier: bool | None=None, max_artifact_retries: int | None=None, initial_source_data: dict[str, str] | None=None, inherited_source_data: dict[str, str] | None=None, worker_id: int | None=None, guardrails: types.GuardrailSet | None=None, blob_table: BlobTable | None=None, object_table: ObjectTable | None=None, persistence: Persistence | None=None, session_id: str | None=None, data_policy: DataPolicy | None=None, secret_masker: SecretMasker | None=None, data_plane_policy: Any | None=None, execution_fingerprint: str | None=None, context_window_tokens: int | None=None, compaction: bool | None=None, compaction_ceiling: int | None=None, tool_toggles: types.ToolToggles | None=None, finish_gate: bool | None=None, skills: Skills | None=None, registered_tools: list[str] | None=None, delegation: Any | None=None, context: Context | None=None, context_keys: list[str] | None=None, context_storage_dir: str | None=None, context_default_key: str | None=None, max_active_skills: int | None=None, max_skill_prompt_items: int | None=None, catalog_format: str | None=None, context_tools: list[Any] | None=None, context_host_entries: list[Any] | None=None, context_projections: list[types.ContextBinding] | None=None, context_prompt: str | None=None, skill_prompt: str | None=None, host_warnings: list[str] | None=None, memory: Memory | None=None, sandbox: Sandbox | None=None, plan: Plan | None=None, event_bus: EventBus | None=None, mcp_clients: list[McpClient] | None=None, mcp_servers: list[str] | None=None, skill_paths: list[str] | None=None, web: bool | None=None, persistence_hooks: dict[str, Callable] | None=None, on_event: Callable | None=None, on_lifecycle: Callable | None=None, model_handler: Callable | None=None, async_model_handler: Callable | None=None, draft_model_handler: Callable | None=None, policy_handler: Callable | None=None, on_tool_stage: Callable | None=None) -> None
+ish.values: def Agent.__repr__(self) -> str
 ish.values: def Agent.load_session(self, session_id: str, /, **options: Unpack[types._SessionLoadRequestOptions]) -> AgentSession
 ish.values: def Agent.run(self, prompt: str, /, *, cancellation: Cancellation | None=None, **overrides: Unpack[types._AgentRunRequestOptions]) -> AgentRunResponse
 ish.values: def Agent.serve_acp(self, **options: Unpack[types._SessionServeAcpRequestOptions]) -> None

@@ -1425,6 +1425,7 @@ field ish.types.AbiVersion.major: i64
 field ish.types.AbiVersion.minor: i64
 field ish.types.ActionResult.content: String
 field ish.types.ActionResult.id: String
+field ish.types.AgentHostOpenCompletionRequest.handlers: Option<i64>
 field ish.types.AgentHostRunnerPrepareRequest.artifact_barrier: bool
 field ish.types.AgentHostRunnerPrepareRequest.config: Json
 field ish.types.AgentHostRunnerPrepareRequest.config_text: String
@@ -1588,6 +1589,7 @@ field ish.types.AgentRunResponse.trace_id: String
 field ish.types.AgentRunResponse.verification: RunVerification
 field ish.types.AgentRunResponse.warnings: Vec<Warning>
 field ish.types.AgentSessionOptions.cwd: String
+field ish.types.AgentSessionOptions.interactive: Option<bool>
 field ish.types.AgentSessionOptions.mcp_servers: Vec<McpServerSpec>
 field ish.types.AgentSessionOptions.mode: Option<SessionMode>
 field ish.types.AgentStreamAdvanceRequest.demanded: bool
@@ -5173,6 +5175,7 @@ fn ish.Fleet::get(&self, job_id: impl Into<String>) -> Result<Option<AsyncJob>, 
 fn ish.Fleet::launch(&self, subagent_name: impl Into<String>, prompt: impl Into<String>) -> Result<AsyncFleetLaunchResponse, Error>
 fn ish.Fleet::list(&self) -> Result<Vec<AsyncJob>, Error>
 fn ish.Fleet::new(subagents: impl IntoIterator<Item = impl Into<Subagent>>, opts: FleetOptions) -> Result<Fleet, Error>
+fn ish.Fleet::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.FleetOptions::db_path(mut self, value: impl Into<String>) -> FleetOptions
 fn ish.FleetOptions::max_concurrency(mut self, value: impl Into<i64>) -> FleetOptions
 fn ish.FleetOptions::new() -> FleetOptions
@@ -5457,6 +5460,7 @@ fn ish.RemoteAgent::timeout(mut self, value: impl Into<f64>) -> RemoteAgent
 fn ish.RemoteAgent::url(mut self, value: impl Into<String>) -> RemoteAgent
 fn ish.Sandbox::assess_profile(&self, profile: impl Into<Json>, capabilities: impl Into<Json>) -> Result<SandboxAssessResponse, Error>
 fn ish.Sandbox::close(&self) -> Result<(), Error>
+fn ish.Sandbox::close_warnings(&self) -> Result<Option<Vec<Warning>>, Error>
 fn ish.Sandbox::delete(&self, path: impl Into<String>) -> Result<String, Error>
 fn ish.Sandbox::delete_with(&self, path: impl Into<String>, request: SandboxDeleteRequest) -> Result<String, Error>
 fn ish.Sandbox::edit_file(&self, path: impl Into<String>, target: impl Into<String>) -> Result<String, Error>
@@ -5633,6 +5637,7 @@ fn ish.Workflow::run_step_with(&self, step_name: impl Into<String>, step_key: im
 fn ish.Workflow::step_key(&self, step_name: impl Into<String>) -> Result<String, Error>
 fn ish.Workflow::step_key_with(&self, step_name: impl Into<String>, request: WorkflowStepKeyRequest) -> Result<String, Error>
 fn ish.Workflow::steps(&self) -> Result<PersistenceWorkflowStepsResponse, Error>
+fn ish.Workflow::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.WorkflowOptions::capacity(mut self, value: impl Into<i64>) -> WorkflowOptions
 fn ish.WorkflowOptions::mode(mut self, value: impl Into<WalMode>) -> WorkflowOptions
 fn ish.WorkflowOptions::new() -> WorkflowOptions
@@ -6051,6 +6056,9 @@ fn ish.types.AbiVersion::new() -> types.AbiVersion
 fn ish.types.ActionResult::content(mut self, value: impl Into<String>) -> types.ActionResult
 fn ish.types.ActionResult::id(mut self, value: impl Into<String>) -> types.ActionResult
 fn ish.types.ActionResult::new() -> types.ActionResult
+fn ish.types.AgentHostOpenCompletionRequest::handlers(mut self, value: impl Into<i64>) -> types.AgentHostOpenCompletionRequest
+fn ish.types.AgentHostOpenCompletionRequest::new() -> types.AgentHostOpenCompletionRequest
+fn ish.types.AgentHostOpenCompletionResponse::new() -> types.AgentHostOpenCompletionResponse
 fn ish.types.AgentHostRunnerPrepareRequest::artifact_barrier(mut self, value: impl Into<bool>) -> types.AgentHostRunnerPrepareRequest
 fn ish.types.AgentHostRunnerPrepareRequest::config(mut self, value: impl Into<Json>) -> types.AgentHostRunnerPrepareRequest
 fn ish.types.AgentHostRunnerPrepareRequest::config_text(mut self, value: impl Into<String>) -> types.AgentHostRunnerPrepareRequest
@@ -6225,6 +6233,7 @@ fn ish.types.AgentRunResponse::trace_id(mut self, value: impl Into<String>) -> t
 fn ish.types.AgentRunResponse::verification(mut self, value: impl Into<RunVerification>) -> types.AgentRunResponse
 fn ish.types.AgentRunResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.AgentRunResponse
 fn ish.types.AgentSessionOptions::cwd(mut self, value: impl Into<String>) -> types.AgentSessionOptions
+fn ish.types.AgentSessionOptions::interactive(mut self, value: impl Into<bool>) -> types.AgentSessionOptions
 fn ish.types.AgentSessionOptions::mcp_servers(mut self, value: impl IntoIterator<Item = impl Into<McpServerSpec>>) -> types.AgentSessionOptions
 fn ish.types.AgentSessionOptions::mode(mut self, value: impl Into<SessionMode>) -> types.AgentSessionOptions
 fn ish.types.AgentSessionOptions::new() -> types.AgentSessionOptions
@@ -10708,6 +10717,8 @@ impl ish.types.AbiValidateRequest: Default
 impl ish.types.AbiValidation: Default
 impl ish.types.AbiVersion: Default
 impl ish.types.ActionResult: Default
+impl ish.types.AgentHostOpenCompletionRequest: Default
+impl ish.types.AgentHostOpenCompletionResponse: Default
 impl ish.types.AgentHostRunnerPrepareRequest: Default
 impl ish.types.AgentHostRunnerPrepareResponse: Default
 impl ish.types.AgentOptionsValidateRequest: Default
@@ -12148,6 +12159,8 @@ struct ish.types.AbiValidateRequest
 struct ish.types.AbiValidation
 struct ish.types.AbiVersion
 struct ish.types.ActionResult
+struct ish.types.AgentHostOpenCompletionRequest
+struct ish.types.AgentHostOpenCompletionResponse
 struct ish.types.AgentHostRunnerPrepareRequest
 struct ish.types.AgentHostRunnerPrepareResponse
 struct ish.types.AgentOptionsValidateRequest

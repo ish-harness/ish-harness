@@ -3335,7 +3335,7 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
 /// reserved notice "__ish_agent_host_closed" (id 0) exactly once and never calls notify again; when
 /// an error is returned nothing is retained and that notice is not sent. A nonzero
 /// callback_timeout_ms fails a request that is not completed in time (0: no limit). The contract is
-/// published in crates/ish-core/schemas/host-callbacks.json (entry_point_families.agent_sessions).
+/// published in crates/ish-core/schemas/host-callbacks.json (entry_points.ish_ffi_agent_host_open_completion).
 ///
 /// # Safety
 /// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
@@ -7140,6 +7140,14 @@ mod c_fleet_and_server_tests {
 
     unsafe extern "C" fn no_close(_user_data: *mut c_void) {}
 
+    unsafe extern "C" fn no_notice(
+        _id: u64,
+        _name: *const c_char,
+        _arguments: *const c_char,
+        _user_data: *mut c_void,
+    ) {
+    }
+
     /// The exported functions of the C header that take a request (`payload_json`, `request_json`, `options_json`) are
     /// found in `ish.h`, not listed by hand: each must reach, through the functions its body calls, a function that
     /// folds `extra` (a call into `extra_members`). A new `ish_ffi_*` variant that parses its own request without the
@@ -7366,6 +7374,13 @@ mod c_fleet_and_server_tests {
                         Some(no_close),
                         none,
                     )
+                }),
+            ),
+            (
+                "ish_ffi_agent_host_open_completion",
+                "ish_ffi_agent_host_open_completion",
+                Box::new(|| unsafe {
+                    ish_ffi_agent_host_open_completion(empty.as_ptr(), Some(no_notice), none, 0)
                 }),
             ),
             // The wrapper entry folds the payload as the operation it names.

@@ -781,6 +781,19 @@
    }
   },
   {
+   "type": "AgentHostOpenCompletionResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AgentHostOpenCompletionResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AgentHostOpenCompletionResponse.handle"
+   }
+  },
+  {
    "type": "AsyncJobsOpenFleetResponse",
    "direction": "response",
    "filled": [
