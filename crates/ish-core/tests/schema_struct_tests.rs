@@ -436,6 +436,7 @@ fn job_info_matches_the_job_schema() {
         id: "job_1".into(),
         call_id: "call_1".into(),
         run_id: Some("run_1".into()),
+        owner: None,
         pid: 42,
         pgid: Some(42),
         command: "sleep 1".into(),
@@ -448,12 +449,16 @@ fn job_info_matches_the_job_schema() {
         log_path: Some("jobs/call_1.log".into()),
         procs: vec![(42, 1)],
     };
-    // `procs` is internal: the run response drops it (ffi `job_json`), so the check does too.
-    let public = |job: &JobInfo| {
-        let mut value = serde_json::to_value(job).unwrap();
-        value.as_object_mut().unwrap().remove("procs");
-        value
-    };
+    // The run response reports a job as `public_json` gives it (no `procs`, the signal by name).
+    let public = JobInfo::public_json;
+    assert_eq!(
+        public(&job)["signal"],
+        if cfg!(windows) {
+            "TERMINATE"
+        } else {
+            "SIGTERM"
+        }
+    );
     check("Job(full)", &public(&job), schema, &root, true);
     let mut sparse = job;
     sparse.run_id = None;

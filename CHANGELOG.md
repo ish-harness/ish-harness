@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.2.1
+
+Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for CI and benchmark runners. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.
+
+### Breaking changes
+
+- Every handle a caller constructs runs its Rust creator in the constructor and raises there. `close()` is idempotent; a call on a closed handle fails with `handle_closed`.
+- Construction takes required members positionally, then one options value: `ish.NewType(..., ish.TypeOptions{})` in Go, `Type::new(..., TypeOptions)` in Rust, `new Type(..., TypeOptions)` in Java. Java handles lose their `.with<Member>` setters.
+- `storage_directory()` and the other creator-response properties of a handle are methods in all six SDKs.
+- `compaction` and `compaction_ceiling` replace seven context-management options. `temperature` has no default. `model.supports_temperature` is removed.
+- A cancelled agent run returns a result with `stop_reason` `cancelled` instead of raising `stream_cancelled`.
+- `AcpServer` and the `acp.*` operations are removed.
+- `ish-server` no longer has `POST /api/chat/stream`. Use the session API under `/api/sessions`. `POST /api/chat` stays; it keeps no history between calls.
+- ish-studio's chat does not work with `ish-server` 0.2.1 until Studio is updated, because `/api/chat/stream` was removed; use Studio with 0.2.0.
+- `McpClient.call_tool` returns a record (`text`, `parts`) instead of a string.
+- Go stream loops are `for event, err := range stream.Events()`; a pull error is yielded once and closes the stream.
+- `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
+
+### Sessions and agents
+
+- `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
+- `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
+- New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
+- The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.
+- `ModelUsage` types all 11 fields. Run results carry `stop_reason` and `background_jobs`. `StreamEvent.attempt` and the `stream_retry` event count attempts from 1.
+- New error codes `job_not_ended` and `chunk_refused`.
+- A prompt can carry images. They are scaled once to the model's limits. An image that cannot be decoded fails the request with `invalid_argument` (`details.kind` `invalid_image`, with the part's index and the reason) before any model call; nothing is stored, and the session can take the next prompt.
+- Guardrails (`blocked_keywords`, `denied_commands`) check the text of prompts, tool arguments, tool results and replies. They do not inspect images.
+
+### Network and MCP
+
+- `Agent.serve_http` and `HttpServer` refuse requests from browser pages of other sites (403) and bodies that are not JSON (415).
+- Model providers and MCP servers over HTTP follow no redirect. Gemini's API key travels in the `x-goog-api-key` header.
+- MCP over HTTP is Streamable HTTP; the legacy `sse` transport is refused. An MCP tool whose name is taken is offered under a derived name.
+- Stdio MCP servers get an allowlisted environment without ish's provider credentials, plus the spec's own `env`.
+
+### Files, tools and permissions
+
+- The model may set only the parameters a tool declares; any other is refused with a message that lists them. Host settings such as `allow_private_hosts` of `fetch_page` come only from the host.
+- `write` and `edit` replace a file in one step, so a crash or a full disk does not leave it half written. They keep its owner, group, mode, ACLs and extended attributes; when a new file cannot carry them, or the folder refuses one, the file is written in place, which is not crash-safe. Set-user and set-group-ID bits are kept only for root. Outside isolated mode, a file with hard links is never written in place: the call fails and the file is unchanged.
+- `read` of an image gives the model the image; one over 20 MiB is refused.
+
+### Server (`ish-server`)
+
+- `ISH_ALLOW_STDIO_MCP` allows stdio MCP servers in session requests and `ISH_ALLOW_PRIVATE_MCP_URLS` allows MCP servers at non-public addresses (both off by default); `ISH_ALLOWED_BASE_URLS` lists the endpoints a request may name with a server-side key.
+- The admin key needs at least 32 non-whitespace characters.
+- Issued keys have a role: a `developer` writes and spends, an `auditor` reads the audit entries and traces of its own tenant. Keys issued in the tenant `default` by 0.2.0 no longer work.
+- Requests, connections, reads and `decide` calls have limits (413, 429 and 503), and the control database is in write-ahead-log mode.
+
+### Coding CLI (`ish code`)
+
+- `ish code run` runs one task headless: no prompts, the task passed as written, `--task-file` (or `-` for standard input), and `--output-format json` for a one-line JSON result.
+- Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
+- `ish code settings --format json` prints what a run would do, with a `file:line` source for each entry.
+- `--trajectory` writes an ATIF trajectory, atomically after every step. `--log-dir` keeps logs in files. `--isolated` states that the run is inside a container.
+- `--mode ask` is refused by a headless run. Subagents, planning, skills and context tools are off by default.
+
+### SDKs and packaging
+
+- The Go module embeds the native library, one module per platform, and extracts it before loading.
+- The bundled Linux libraries use rustls with the system's root certificates instead of OpenSSL.
+- The macOS wheel is tagged for what its library needs: macOS 11.0 or later on Apple silicon. Earlier wheels claimed macOS 10.13 and Intel.
+- The published `ish-harness` crate contains its unit tests.
+- Each GitHub release carries a static `ish` binary for Linux x86_64 and aarch64; `scripts/install_ish.sh` downloads it, checks its sha256 and installs it.
+
+### Release and CI
+
+- A release publishes only a commit whose CI run passed conformance: every case in all six SDKs on the four release platforms.
+- A version that a registry already holds is compared with the tested files; a difference stops the release.
+- The `v<version>` tag and the GitHub release are made only after every registry serves the release.
+- The Python suite runs on Linux, macOS and Windows, and CI builds the workspace with the minimum Rust version (1.97).
+- Every CI action is pinned to a commit and every container image to a digest.
+
+See [the migration guide](MIGRATING-0.2.1.md) for API mappings.
+
 ## 0.2.0
 
 The six SDKs expose a shared, Rust-backed API built from values. There is no client to open. Construct an `Agent` directly and pass required method members positionally. Optional members travel together as options, using keyword arguments in Python.

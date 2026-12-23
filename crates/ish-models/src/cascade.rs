@@ -1,5 +1,5 @@
 use super::{CostRateRequirement, ModelBackend, ModelError};
-use crate::call::{ModelCallOptions, ModelEvent, ModelReply, ResolvedLimits};
+use crate::call::{AttemptUsage, ModelCallOptions, ModelEvent, ModelReply, ResolvedLimits};
 use crate::types::{ChatMessage, ModelResponse};
 use crate::wire::WireMessage;
 use async_trait::async_trait;
@@ -9,10 +9,38 @@ pub struct ModelCascade {
     pub providers: Vec<std::sync::Arc<dyn ModelBackend>>,
 }
 
+/// Adds the variables of a member that has no API key; any other failure clears `missing`.
+fn note_missing_credential(missing: &mut Option<Vec<String>>, error: &ModelError) {
+    match (error.cause(), missing.as_mut()) {
+        (ModelError::MissingCredential { variables, .. }, Some(known)) => {
+            for name in variables {
+                if !known.contains(name) {
+                    known.push(name.clone());
+                }
+            }
+        }
+        _ => *missing = None,
+    }
+}
+
+/// The failure of a cascade whose members all failed: a missing credential when no member had one.
+fn all_failed(failures: &[String], missing: Option<Vec<String>>) -> ModelError {
+    let message = format!(
+        "All model cascade providers failed: {}",
+        failures.join("; ")
+    );
+    match missing {
+        Some(variables) => ModelError::MissingCredential { message, variables },
+        None => ModelError::Other(message),
+    }
+}
+
 /// The error of a cascade that stops at member `index`: the window and length errors the loop
 /// acts on pass through as they are, any other terminal error is named with its provider.
-fn stopped_at(index: usize, error: ModelError) -> ModelError {
-    match error {
+/// The usage of attempts that members before it were billed for is carried along.
+fn stopped_at(index: usize, error: ModelError, billed: Vec<AttemptUsage>) -> ModelError {
+    let (error, own) = error.into_parts();
+    let error = match error {
         ModelError::ContextOverflow(_)
         | ModelError::LengthError(_)
         | ModelError::RoomTooSmall { .. } => error,
@@ -20,6 +48,113 @@ fn stopped_at(index: usize, error: ModelError) -> ModelError {
             "Model cascade stopped at provider {}: {error}",
             index + 1
         )),
+    };
+    error.after_billed_attempts(billed.into_iter().chain(own).collect())
+}
+
+/// A member's reply, with the attempts members before it were billed for placed first.
+fn with_billed(mut reply: ModelReply, mut billed: Vec<AttemptUsage>) -> ModelReply {
+    billed.append(&mut reply.failed_attempts);
+    reply.failed_attempts = billed;
+    reply
+}
+
+/// Attempt numbers across the members: falling over to the next member is a new attempt, so a
+/// member's attempts are numbered after those of the members before it, and the switch is
+/// announced with a `Retry` event. Every consumer then drops a failed member's streamed text
+/// as it drops a failed attempt's.
+#[derive(Default)]
+struct Attempts {
+    /// Added to the attempt numbers of the member being called.
+    offset: u32,
+    /// The highest attempt number given out so far.
+    last: u32,
+}
+
+impl Attempts {
+    fn forward(&mut self, event: ModelEvent, on_event: &mut (dyn FnMut(ModelEvent) + Send)) {
+        let event = match event {
+            ModelEvent::Text { attempt, text } => ModelEvent::Text {
+                attempt: attempt + self.offset,
+                text,
+            },
+            ModelEvent::Reasoning { attempt, text } => ModelEvent::Reasoning {
+                attempt: attempt + self.offset,
+                text,
+            },
+            ModelEvent::Retry {
+                attempt,
+                reason,
+                status,
+                delay_ms,
+                usage,
+            } => ModelEvent::Retry {
+                attempt: attempt + self.offset,
+                reason,
+                status,
+                delay_ms,
+                usage: usage.map(|usage| self.shift(usage)),
+            },
+            warning @ ModelEvent::Warning(_) => warning,
+        };
+        if let ModelEvent::Text { attempt, .. }
+        | ModelEvent::Reasoning { attempt, .. }
+        | ModelEvent::Retry { attempt, .. } = &event
+        {
+            self.last = self.last.max(*attempt);
+        }
+        on_event(event);
+    }
+
+    /// The member at `index` failed with `error` and the next one is called.
+    fn fall_over(
+        &mut self,
+        index: usize,
+        error: &ModelError,
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
+    ) {
+        // The member's earlier attempts were announced with its own `Retry` events.
+        let usage = error
+            .failed_attempts()
+            .last()
+            .map(|usage| self.shift(usage.clone()))
+            .filter(|usage| usage.attempt == self.last);
+        self.offset = self.last + 1;
+        self.last = self.offset;
+        let status = match error.cause() {
+            ModelError::ProviderResponse { status, .. } => *status,
+            _ => None,
+        };
+        on_event(ModelEvent::Retry {
+            attempt: self.offset,
+            reason: format!("provider {} failed: {error}", index + 1),
+            status,
+            delay_ms: 0,
+            usage,
+        });
+    }
+
+    fn shift_usage(&self, attempts: Vec<AttemptUsage>) -> Vec<AttemptUsage> {
+        attempts
+            .into_iter()
+            .map(|usage| self.shift(usage))
+            .collect()
+    }
+
+    fn shift(&self, mut usage: AttemptUsage) -> AttemptUsage {
+        usage.attempt += self.offset;
+        usage
+    }
+
+    fn shift_reply(&self, mut reply: ModelReply) -> ModelReply {
+        reply.attempt += self.offset;
+        reply.failed_attempts = self.shift_usage(std::mem::take(&mut reply.failed_attempts));
+        reply
+    }
+
+    fn shift_error(&self, error: ModelError) -> ModelError {
+        let (error, attempts) = error.into_parts();
+        error.after_billed_attempts(self.shift_usage(attempts))
     }
 }
 
@@ -92,28 +227,36 @@ impl ModelBackend for ModelCascade {
             ));
         }
         let mut failures = Vec::new();
+        let mut missing = Some(Vec::new());
+        let mut billed = Vec::new();
+        let mut attempts = Attempts::default();
+        let last = self.providers.len() - 1;
         for (index, provider) in self.providers.iter().enumerate() {
-            match provider
+            let result = provider
                 .call(
                     history,
                     tools,
                     schema,
                     &self.options_for(provider, options),
-                    on_event,
+                    &mut |event| attempts.forward(event, on_event),
                 )
-                .await
-            {
-                Ok(reply) => return Ok(reply),
+                .await;
+            match result {
+                Ok(reply) => return Ok(with_billed(attempts.shift_reply(reply), billed)),
                 Err(error) if !error.is_terminal_for_cascade() => {
-                    failures.push(format!("provider {}: {error}", index + 1))
+                    // numbered as this member's attempts, before the switch
+                    let error = attempts.shift_error(error);
+                    failures.push(format!("provider {}: {error}", index + 1));
+                    note_missing_credential(&mut missing, &error);
+                    if index < last {
+                        attempts.fall_over(index, &error, on_event);
+                    }
+                    billed.extend(error.into_parts().1);
                 }
-                Err(error) => return Err(stopped_at(index, error)),
+                Err(error) => return Err(stopped_at(index, attempts.shift_error(error), billed)),
             }
         }
-        Err(ModelError::Other(format!(
-            "All model cascade providers failed: {}",
-            failures.join("; ")
-        )))
+        Err(all_failed(&failures, missing).after_billed_attempts(billed))
     }
 
     async fn call_messages(
@@ -130,28 +273,36 @@ impl ModelBackend for ModelCascade {
             ));
         }
         let mut failures = Vec::new();
+        let mut missing = Some(Vec::new());
+        let mut billed = Vec::new();
+        let mut attempts = Attempts::default();
+        let last = self.providers.len() - 1;
         for (index, provider) in self.providers.iter().enumerate() {
-            match provider
+            let result = provider
                 .call_messages(
                     messages,
                     tools,
                     schema,
                     &self.options_for(provider, options),
-                    on_event,
+                    &mut |event| attempts.forward(event, on_event),
                 )
-                .await
-            {
-                Ok(reply) => return Ok(reply),
+                .await;
+            match result {
+                Ok(reply) => return Ok(with_billed(attempts.shift_reply(reply), billed)),
                 Err(error) if !error.is_terminal_for_cascade() => {
-                    failures.push(format!("provider {}: {error}", index + 1))
+                    // numbered as this member's attempts, before the switch
+                    let error = attempts.shift_error(error);
+                    failures.push(format!("provider {}: {error}", index + 1));
+                    note_missing_credential(&mut missing, &error);
+                    if index < last {
+                        attempts.fall_over(index, &error, on_event);
+                    }
+                    billed.extend(error.into_parts().1);
                 }
-                Err(error) => return Err(stopped_at(index, error)),
+                Err(error) => return Err(stopped_at(index, attempts.shift_error(error), billed)),
             }
         }
-        Err(ModelError::Other(format!(
-            "All model cascade providers failed: {}",
-            failures.join("; ")
-        )))
+        Err(all_failed(&failures, missing).after_billed_attempts(billed))
     }
 
     async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
@@ -190,22 +341,26 @@ impl ModelBackend for ModelCascade {
             ));
         }
         let mut failures = Vec::new();
+        let mut missing = Some(Vec::new());
+        let mut billed = Vec::new();
         for (index, provider) in self.providers.iter().enumerate() {
             match provider
                 .generate_with_tools_and_schema_model_error(history, tools, schema)
                 .await
             {
-                Ok(response) => return Ok(response),
-                Err(error) if !error.is_terminal_for_cascade() => {
-                    failures.push(format!("provider {}: {error}", index + 1))
+                Ok(mut response) => {
+                    crate::call::add_billed_attempts(&mut response, &billed);
+                    return Ok(response);
                 }
-                Err(error) => return Err(stopped_at(index, error)),
+                Err(error) if !error.is_terminal_for_cascade() => {
+                    failures.push(format!("provider {}: {error}", index + 1));
+                    note_missing_credential(&mut missing, &error);
+                    billed.extend(error.into_parts().1);
+                }
+                Err(error) => return Err(stopped_at(index, error, billed)),
             }
         }
-        Err(ModelError::Other(format!(
-            "All model cascade providers failed: {}",
-            failures.join("; ")
-        )))
+        Err(all_failed(&failures, missing).after_billed_attempts(billed))
     }
 
     async fn generate_stream_with_tools(
@@ -243,33 +398,43 @@ impl ModelBackend for ModelCascade {
             ));
         }
         let mut failures = Vec::new();
+        let mut missing = Some(Vec::new());
+        let mut billed = Vec::new();
         for (index, provider) in self.providers.iter().enumerate() {
+            // held back until the member succeeds, so a member can start a broken attempt again:
+            // its text is dropped here
             let mut buffered = Vec::new();
             let result = provider
-                .generate_stream_with_tools_and_schema_model_error(
+                .call(
                     history,
                     tools,
                     schema,
-                    &mut |chunk| buffered.push(chunk),
+                    &ModelCallOptions::default(),
+                    &mut |event| match event {
+                        ModelEvent::Text { text, .. } => buffered.push(text),
+                        ModelEvent::Retry { .. } => buffered.clear(),
+                        _ => {}
+                    },
                 )
-                .await;
+                .await
+                .map(ModelReply::into_billed_response);
             match result {
-                Ok(response) => {
+                Ok(mut response) => {
                     for chunk in buffered {
                         on_chunk(chunk);
                     }
+                    crate::call::add_billed_attempts(&mut response, &billed);
                     return Ok(response);
                 }
                 Err(error) if !error.is_terminal_for_cascade() => {
-                    failures.push(format!("provider {}: {error}", index + 1))
+                    failures.push(format!("provider {}: {error}", index + 1));
+                    note_missing_credential(&mut missing, &error);
+                    billed.extend(error.into_parts().1);
                 }
-                Err(error) => return Err(stopped_at(index, error)),
+                Err(error) => return Err(stopped_at(index, error, billed)),
             }
         }
-        Err(ModelError::Other(format!(
-            "All model cascade providers failed: {}",
-            failures.join("; ")
-        )))
+        Err(all_failed(&failures, missing).after_billed_attempts(billed))
     }
 }
 
@@ -522,5 +687,34 @@ mod tests {
             .unwrap();
         assert_eq!(*first_seen.lock().unwrap(), vec![None]);
         assert_eq!(*second_seen.lock().unwrap(), vec![None]);
+    }
+
+    #[tokio::test]
+    async fn a_cascade_without_any_credential_is_a_missing_credential() {
+        let missing = |name: &str| ModelError::MissingCredential {
+            message: format!("set {name}"),
+            variables: vec![name.into()],
+        };
+        let run = |second: ModelError| async move {
+            let members = [missing("FIRST_KEY"), second].map(|error| {
+                Arc::new(StubBackend::new(None, Err(error), Default::default()))
+                    as Arc<dyn ModelBackend>
+            });
+            let cascade = ModelCascade {
+                providers: members.into(),
+            };
+            cascade
+                .call(&[], &[], None, &ModelCallOptions::default(), &mut |_| {})
+                .await
+                .unwrap_err()
+        };
+        match run(missing("SECOND_KEY")).await {
+            ModelError::MissingCredential { variables, .. } => {
+                assert_eq!(variables, ["FIRST_KEY", "SECOND_KEY"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        let mixed = run(ModelError::RequestTransport("down".into())).await;
+        assert!(matches!(mixed, ModelError::Other(_)), "{mixed:?}");
     }
 }

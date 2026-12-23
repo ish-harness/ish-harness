@@ -19,6 +19,7 @@ Verify the committed files without rustdoc:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
@@ -163,6 +164,9 @@ def extract_rows() -> tuple[list[dict], list[str]]:
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise RuntimeError("Rust public API inventory generated duplicate stable IDs")
+    if not rows:
+        # An empty or missing rustdoc folder is not a surface of no declarations: refuse it instead of writing a complete map of 0 items.
+        raise ValueError(f"no public Rust declarations in {DOCS} ({len(packages)} ish_*.json files): run `cargo doc` as the module docstring says")
     return rows, packages
 
 
@@ -259,8 +263,8 @@ def context():
 
 
 def generate() -> int:
-    api, rules, codes, reached_all = context()
     rows, packages = extract_rows()
+    api, rules, codes, reached_all = context()
     mapping = build_map(rows, api, rules)
     problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
     write_outputs(rows, packages, mapping, bad, unexercised, by_crate, links.check_rules(api, rules))
@@ -278,6 +282,8 @@ def check() -> int:
     api, rules, codes, reached_all = context()
     surface = json.loads(OUTPUT.read_text())
     rows = surface["items"]
+    if not rows:
+        raise ValueError(f"{OUTPUT.name} lists no public Rust declarations; regenerate it from the rustdoc JSON")
     mapping = json.loads(MAPPING.read_text()).get("items", {})
     problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
     inventory = json.loads(CAPABILITIES.read_text())["rust_public_api_inventory"]
@@ -304,7 +310,9 @@ def check() -> int:
 
 
 def main(argv: list[str]) -> int:
-    return check() if "--check" in argv else generate()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="verify the committed files; write nothing")
+    return check() if parser.parse_args(argv).check else generate()
 
 
 if __name__ == "__main__":

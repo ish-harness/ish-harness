@@ -267,8 +267,13 @@ fn agent_of(
 /// `Agent::new()...run(user_prompt)` against the mock model; the response as JSON.
 pub fn base_run(case: &Value, model: &Value) -> Result<Value, InvokeError> {
     write_skills(case)?;
-    let (agent, _held) = agent_of(case, Some(model), &Calls::default(), None)?;
-    let response = agent.run(prompt_of(case))?;
+    let (agent, held) = agent_of(case, Some(model), &Calls::default(), None)?;
+    let ran = agent.run(prompt_of(case));
+    // The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+    if let Some(context) = &held {
+        context.close()?;
+    }
+    let response = ran?;
     let wire = host::to_json(&response)?;
     let _ = BASE_RESPONSE.set(wire.clone());
     Ok(wire)
@@ -303,6 +308,7 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "facade_required_positional" => facade_required_positional,
         "facade_bare_result" => facade_bare_result,
         "mailbox_path" => mailbox_path,
+        "store_warnings" => store_warnings,
         "side_effect_idempotency" => side_effect_idempotency,
         "workflow_run_graph" => workflow_run_graph,
         "optional_function_option" => optional_function_option,
@@ -508,6 +514,7 @@ fn agent_borrows_context(case: &Value) -> Result<Value, InvokeError> {
         Ok(entry) => (true, entry.map(|entry| entry.value).unwrap_or(Value::Null)),
         Err(_) => (false, Value::Null),
     };
+    context.close()?;
     Ok(json!({
         "host_value_visible_to_run": system.contains("plan"),
         "context_tool_names_offered": offered,
@@ -532,6 +539,7 @@ fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
         agent.run(prompt_of(case))?;
     }
     let released = skills.list().is_err();
+    skills.close()?;
     let offered = second.first_tools();
     let fresh = ["activate_skill", "read_skill", "search_skills"]
         .iter()
@@ -559,17 +567,27 @@ fn facade_required_positional(case: &Value) -> Result<Value, InvokeError> {
     let reference = table.store("large tool output")?;
     let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register("sk-live-123")?;
-    let sent = Mailbox::new(MailboxOptions::new())?.send("jobs", json!({"id": 1}))?;
-    let allowed = DataPolicy::new(DataPolicyOptions::new())?.check("fetch_page", "send_email")?;
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
+    let sent = mailbox.send("jobs", json!({"id": 1}))?;
+    let policy = DataPolicy::new(DataPolicyOptions::new())?;
+    let allowed = policy.check("fetch_page", "send_email")?;
     let mut check = host::to_json(&allowed)?;
     if let Some(members) = check.as_object_mut() {
         members.retain(|_, member| !member.is_null());
     }
+    let stored_text_round_trips = table.text(reference)?.as_deref() == Some("large tool output");
+    let mask_hides_secret = !masker.mask("key is sk-live-123")?.contains("sk-live-123");
+    // Every object is closed when the case ends.
+    sandbox.close()?;
+    table.close()?;
+    masker.close()?;
+    mailbox.close()?;
+    policy.close()?;
     Ok(json!({
         "write_file_ok": !written.is_empty() || written.is_empty(),
         "read_file": read,
-        "stored_text_round_trips": table.text(reference)?.as_deref() == Some("large tool output"),
-        "mask_hides_secret": !masker.mask("key is sk-live-123")?.contains("sk-live-123"),
+        "stored_text_round_trips": stored_text_round_trips,
+        "mask_hides_secret": mask_hides_secret,
         "mailbox_send_ok": sent >= 0,
         "data_policy_check": check,
     }))
@@ -579,7 +597,8 @@ fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
     // The type of each result is its Rust type: the single member of a response is returned as it is (String, Option<..>).
     let sandbox = sandbox_of(case)?;
     sandbox.write_file("notes.txt", "hello")?;
-    let stored = host::to_json(&BlobTable::new(BlobTableOptions::new())?.store("report body")?)?;
+    let blobs = BlobTable::new(BlobTableOptions::new())?;
+    let stored = host::to_json(&blobs.store("report body")?)?;
     let mut members: Vec<String> = stored
         .as_object()
         .map(|object| {
@@ -592,9 +611,15 @@ fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
         .unwrap_or_default();
     members.sort();
     let read: String = sandbox.read_file("notes.txt")?;
-    let masked: String = SecretMasker::new(SecretMaskerOptions::new())?.mask("abc")?;
-    let popped: Option<ish_harness::types::MailboxMessage> =
-        Mailbox::new(MailboxOptions::new())?.pop()?;
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
+    let masked: String = masker.mask("abc")?;
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
+    let popped: Option<ish_harness::types::MailboxMessage> = mailbox.pop()?;
+    // Every object is closed when the case ends.
+    sandbox.close()?;
+    blobs.close()?;
+    masker.close()?;
+    mailbox.close()?;
     Ok(json!({
         "read_file": type_name(&json!(read)),
         "mask": type_name(&json!(masked)),
@@ -647,7 +672,9 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
     let memory = Mailbox::new(MailboxOptions::new())?;
     let without_path = mailbox_family(|| memory.send("jobs", json!({"id": 1})).map(|_| ()))?;
     memory.close()?;
-    let survived = Mailbox::new(MailboxOptions::new())?.pop()?.is_some();
+    let second = Mailbox::new(MailboxOptions::new())?;
+    let survived = second.pop()?.is_some();
+    second.close()?;
     let durable = Mailbox::new(MailboxOptions::new().path(path.as_str()))?;
     let with_path = mailbox_family(|| durable.send("jobs", json!({"id": 2})).map(|_| ()))?;
     durable.send("jobs", json!({"id": 3}))?;
@@ -663,6 +690,42 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
         "operations_without_path": without_path,
         "operations_with_path": with_path,
     }))
+}
+
+/// `store_warnings`: the codes `warnings()` answers on each class that opens a store file, for a file ish made
+/// private and for one it could not (a link, whose target ish leaves as it is).
+fn store_warnings(case: &Value) -> Result<Value, InvokeError> {
+    let directory = storage(case);
+    let path = |name: &str| {
+        Path::new(&directory)
+            .join(name)
+            .to_string_lossy()
+            .to_string()
+    };
+    let codes = |warnings: Vec<ish_harness::types::Warning>| -> Vec<String> {
+        warnings.into_iter().map(|warning| warning.code).collect()
+    };
+    let private = Persistence::new(PersistenceOptions::new().path(path("private.db")))?;
+    let persistence = Persistence::new(PersistenceOptions::new().path(path("persistence.db")))?;
+    let mailbox = Mailbox::new(MailboxOptions::new().path(path("mailbox.db")))?;
+    let control_plane = ish_harness::ControlPlaneServer::new(
+        ish_harness::ControlPlaneServerOptions::new()
+            .port(0)
+            .workspace(directory.as_str())
+            .database_path("control.sqlite3")
+            .admin_api_key("conformance-admin-key-0123456789abcdef"),
+    )?;
+    let results = json!({
+        "persistence_private": codes(private.warnings()?),
+        "persistence": codes(persistence.warnings()?),
+        "mailbox": codes(mailbox.warnings()?),
+        "control_plane": codes(control_plane.warnings()?),
+    });
+    private.close()?;
+    persistence.close()?;
+    mailbox.close()?;
+    control_plane.close()?;
+    Ok(results)
 }
 
 fn side_effect_idempotency(_case: &Value) -> Result<Value, InvokeError> {
@@ -694,6 +757,7 @@ fn side_effect_idempotency(_case: &Value) -> Result<Value, InvokeError> {
         json!({"handle": handle, "intent_id": "intent-1"}),
     )?;
     let intent = stored.get("intent").cloned().unwrap_or(stored);
+    persistence.close()?;
     Ok(json!({
         "first": first,
         "again": again,
@@ -718,8 +782,8 @@ fn workflow_run_graph(_case: &Value) -> Result<Value, InvokeError> {
     graph.add_edge("plan", "book")?;
     graph.add_edge("book", "END")?;
     let valid = graph.validate()?.valid;
-    let response = Workflow::new("trip-1", WorkflowOptions::new())?
-        .run_graph(&graph, json!({"city": "Oslo"}))?;
+    let trip_one = Workflow::new("trip-1", WorkflowOptions::new())?;
+    let response = trip_one.run_graph(&graph, json!({"city": "Oslo"}))?;
     let broken = Graph::new(GraphOptions::new().entry("plan"))?;
     broken.add_node("plan", step("plan"))?;
     broken.add_edge("plan", "missing")?;
@@ -727,11 +791,17 @@ fn workflow_run_graph(_case: &Value) -> Result<Value, InvokeError> {
         .validate()
         .map(|report| report.valid)
         .unwrap_or(false);
-    let refused = Workflow::new("trip-2", WorkflowOptions::new())?
+    let trip_two = Workflow::new("trip-2", WorkflowOptions::new())?;
+    let refused = trip_two
         .run_graph(&broken, json!({"city": "Oslo"}))
         .err()
         .ok_or_else(|| InvokeError::new("the call was not refused"))?;
     let _ = unknown_valid;
+    // Every object is closed when the case ends.
+    trip_one.close()?;
+    trip_two.close()?;
+    broken.close()?;
+    graph.close()?;
     let nodes: Vec<String> = called.lock().iter().take(2).cloned().collect();
     Ok(json!({
         "valid": valid,
@@ -814,7 +884,8 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
         .stop_reason;
     let invoked = Arc::new(AtomicUsize::new(0));
     let seen = invoked.clone();
-    DataPolicy::new(DataPolicyOptions::new())?.check_with(
+    let policy = DataPolicy::new(DataPolicyOptions::new())?;
+    policy.check_with(
         "fetch_page",
         "send_email",
         DataPolicyEngineCheckRequest::new().engine(
@@ -824,6 +895,7 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
             },
         ),
     )?;
+    policy.close()?;
     let mut sent = std::collections::BTreeSet::new();
     for (operation, payload) in trace_rows().into_iter().skip(before) {
         if matches!(

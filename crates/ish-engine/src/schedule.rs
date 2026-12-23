@@ -93,8 +93,12 @@ pub fn dependencies(classes: &[CallClass]) -> Vec<Vec<usize>> {
     deps
 }
 
+/// Calls of one reply that run at the same time at most: each may hold a thread, a connection and
+/// its own share of memory, and a reply may hold any number of calls.
+const MAX_RUNNING: usize = 32;
+
 /// Run `exec(i)` for every call, starting a call as soon as its dependencies
-/// have finished. `on_start(i)` runs synchronously when call `i` is started and
+/// have finished and fewer than [`MAX_RUNNING`] run. `on_start(i)` runs synchronously when call `i` is started and
 /// `on_end(i, &result)` when it finishes (completion order); both start before
 /// any of two independent calls ends. Returns the results by call index.
 pub async fn run_scheduled<T, F, Fut>(
@@ -116,7 +120,7 @@ where
     let mut finished = 0;
     while finished < n {
         for i in 0..n {
-            if !started[i] && deps[i].iter().all(|&j| done[j]) {
+            if running.len() < MAX_RUNNING && !started[i] && deps[i].iter().all(|&j| done[j]) {
                 started[i] = true;
                 on_start(i);
                 let fut = exec(i);
@@ -152,6 +156,32 @@ mod tests {
 
     fn deps(classes: &[CallClass]) -> Vec<Vec<usize>> {
         dependencies(classes)
+    }
+
+    #[tokio::test]
+    async fn a_reply_of_many_calls_runs_a_bounded_number_at_once() {
+        let running = std::cell::Cell::new(0);
+        let most = std::cell::Cell::new(0);
+        let results = run_scheduled(
+            &vec![CallClass::Free; 100],
+            |_| {},
+            |_, _| {},
+            |i| {
+                let (running, most) = (&running, &most);
+                async move {
+                    running.set(running.get() + 1);
+                    most.set(most.get().max(running.get()));
+                    for _ in 0..3 {
+                        tokio::task::yield_now().await;
+                    }
+                    running.set(running.get() - 1);
+                    i
+                }
+            },
+        )
+        .await;
+        assert_eq!(results, (0..100).collect::<Vec<_>>());
+        assert_eq!(most.get(), MAX_RUNNING);
     }
 
     #[test]

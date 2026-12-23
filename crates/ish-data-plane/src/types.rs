@@ -63,11 +63,11 @@ pub fn parts_text(parts: &[MessagePart]) -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(try_from = "ReceivedMessage")]
 pub struct ChatMessage {
     pub role: String,
     /// The message's typed parts (a plain string is not accepted). Empty for an assistant message
-    /// that only carries tool calls.
-    #[serde(default)]
+    /// that only carries tool calls, which may also be given as null.
     pub content: Vec<MessagePart>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -75,6 +75,47 @@ pub struct ChatMessage {
     pub tool_calls: Option<Vec<ToolCall>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+}
+
+/// A message as a caller or a store gives it: `content` may be null where it may be empty.
+#[derive(Deserialize)]
+struct ReceivedMessage {
+    role: String,
+    #[serde(default = "no_parts")]
+    content: Option<Vec<MessagePart>>,
+    name: Option<String>,
+    tool_calls: Option<Vec<ToolCall>>,
+    tool_call_id: Option<String>,
+}
+
+fn no_parts() -> Option<Vec<MessagePart>> {
+    Some(Vec::new())
+}
+
+impl TryFrom<ReceivedMessage> for ChatMessage {
+    type Error = String;
+
+    fn try_from(message: ReceivedMessage) -> Result<Self, String> {
+        let calls_tools = message.tool_calls.as_ref().is_some_and(|c| !c.is_empty());
+        let content = match message.content {
+            Some(content) => content,
+            None if message.role == "assistant" && calls_tools => Vec::new(),
+            None => {
+                return Err(format!(
+                    "invalid value: null content in a message of role '{}', expected a list of \
+                     parts (null is only for an assistant message with tool calls)",
+                    message.role
+                ))
+            }
+        };
+        Ok(Self {
+            role: message.role,
+            content,
+            name: message.name,
+            tool_calls: message.tool_calls,
+            tool_call_id: message.tool_call_id,
+        })
+    }
 }
 
 impl ChatMessage {
@@ -259,7 +300,8 @@ pub struct AgentResult {
 }
 
 /// A non-fatal condition of a run (`small_window`, `usage_missing`,
-/// `ceiling_unattainable`, `thinking_skipped`, `host`, ...).
+/// `ceiling_unattainable`, `thinking_skipped`, `thinking_dropped`, `temperature_dropped`,
+/// `host`, ...).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Warning {
     pub code: String,
@@ -334,4 +376,9 @@ pub struct StreamEvent {
     pub sequence: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// For `token` and `reasoning` events: the attempt of the model call the chunk belongs to,
+    /// from 1. A `stream_retry` event with `data.attempt = n` comes before the first chunk of
+    /// attempt `n`. Absent for other events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u32>,
 }

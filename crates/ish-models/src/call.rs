@@ -87,8 +87,8 @@ pub struct AttemptUsage {
     pub reason: String,
 }
 
-/// A warning the provider layer raised (`thinking_skipped`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A warning the provider layer raised (`thinking_skipped`) or `model.decide` returns.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelWarning {
     pub code: String,
     pub message: String,
@@ -113,6 +113,9 @@ pub enum ModelEvent {
         reason: String,
         status: Option<u16>,
         delay_ms: u64,
+        /// What the attempt that failed used, where the provider reported it. It is also in the
+        /// call's `failed_attempts`, which a caller that drops the call never receives.
+        usage: Option<AttemptUsage>,
     },
     Warning(ModelWarning),
 }
@@ -216,6 +219,30 @@ impl ModelReply {
 
     pub fn tool_calls(&self) -> &[ToolCall] {
         &self.response.tool_calls
+    }
+
+    /// The reply as the one response a plain `generate*` call returns: the final attempt's
+    /// content, with the token counts and cost of every attempt of the call. That result has no
+    /// other place for what the failed attempts were billed.
+    pub fn into_billed_response(self) -> ModelResponse {
+        let mut response = self.response;
+        add_billed_attempts(&mut response, &self.failed_attempts);
+        response
+    }
+}
+
+/// Add what `attempts` were billed to a response's token counts and cost.
+pub(crate) fn add_billed_attempts(response: &mut ModelResponse, attempts: &[AttemptUsage]) {
+    for failed in attempts {
+        response.prompt_tokens += failed.prompt_tokens;
+        response.cached_prompt_tokens += failed.cached_prompt_tokens;
+        response.cache_write_tokens += failed.cache_write_tokens;
+        response.completion_tokens += failed.completion_tokens;
+        response.reasoning_tokens += failed.reasoning_tokens;
+        response.total_tokens += failed.prompt_tokens + failed.completion_tokens;
+        if let Some(cost) = failed.estimated_cost_usd {
+            response.estimated_cost_usd = Some(response.estimated_cost_usd.unwrap_or(0.0) + cost);
+        }
     }
 }
 

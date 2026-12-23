@@ -63,10 +63,11 @@ internal static class ErrorTable
 }
 
 /// <summary>The failures the SDK raises itself: Rust builds each one (`ish_ffi_host_error`: the catalogue's code and message with the details
-/// filled in); the host library's own text is only the cause. The three that happen before the library is loaded are worded by the loader.</summary>
+/// filled in); the host library's own text is only the cause. The codes of `LoaderMessages` are worded here from the catalogue's message, never by
+/// asking the library: the lookup's, raised before the library is loaded, and the two a library cannot word about itself (native_null, envelope_malformed).</summary>
 internal static class HostErrors
 {
-    /// <summary>The message of each pre-load failure (`{name}` is a details member).</summary>
+    /// <summary>The message of each failure the SDK words itself (`{name}` is a details member).</summary>
     private static readonly IReadOnlyDictionary<string, string> LoaderMessages = new Dictionary<string, string>
     {
 %%host%%    };

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "unit": "non-blank non-comment, non-documentation lines of hand-written SDK source",
   "budget": {
     "go": 0,
@@ -9,5 +9,25 @@
     "typescript": 0,
     "rust": 0
   },
-  "note": "Every SDK is counted the same way and has none: the native-library loader and the raw FFI binding are generated too (HAND_WRITTEN_CAP is 0 in check_generated.py)."
+  "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them).",
+  "hand_written": {
+    "templates": {
+      "go": 1727,
+      "csharp": 930,
+      "java": 1062,
+      "python": 993,
+      "typescript": 904,
+      "rust": 857
+    },
+    "emitters": {
+      "go": 2778,
+      "csharp": 1818,
+      "java": 2053,
+      "python": 1186,
+      "typescript": 1661,
+      "rust": 2150,
+      "shared": 2082
+    }
+  },
+  "hand_written_note": "The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs). A ratchet: --update only lowers a number; a higher count needs the number raised here in a reviewed change."
 }

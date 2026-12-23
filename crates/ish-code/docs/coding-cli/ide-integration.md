@@ -20,67 +20,133 @@ Protocol (ACP)**: newline-delimited JSON-RPC over stdio.
 ish code serve-acp --workspace . --model gpt-4o-mini
 ```
 
-## Programmatic ACP stdio loop
+## Serve ACP from your own program
 
-Embed the same Rust-backed ACP session protocol in your own stdio daemon or
-editor bridge:
-
-- `AcpServer` in every SDK, created with no arguments (`new AcpServer()`, `AcpServer::new()`, `&ish.AcpServer{}` in Go).
-- Each line read from stdin is one JSON-RPC message; `serve_rpc` answers it with one reply to write as one line.
-- Rust answers the protocol itself. For a `session/prompt` turn it calls the tool named `agent_prompt` that you pass
-  in the tools list, with the prompt and session id, and sends the string you return back as the turn's response. A tool that
-  fails ends only that turn, as a JSON-RPC error; the loop keeps serving.
+`Agent.serve_acp()` serves the same protocol from an agent you define: Rust reads JSON-RPC from the process's standard
+input, answers on its standard output, and runs every ACP session on the agent's sessions (the same `AgentSession`s that
+`Agent.start_session()` returns). It blocks until the client closes standard input. The one option, `auth_env_names`,
+adds credential variable names to the ones the agent's provider reads (the `authMethods` of ACP `initialize`).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-import json
-import sys
+from ish import Agent
 
-from ish import AcpServer, Agent, Tool
-
-
-def agent_prompt(arguments, cancellation):
-    # Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-    agent = Agent(name="ide_agent", model="gpt-4o-mini")
-    return agent.run(arguments["prompt"], cancellation=cancellation).content
-
-
-prompt_tool = Tool("agent_prompt", "Answer one ACP prompt turn.", "prompt: string", agent_prompt)
-
-with AcpServer() as server:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        reply = server.serve_rpc(line, [prompt_tool])
-        print(json.dumps(reply), flush=True)
+agent = Agent(name="ide_agent", model="openai:gpt-4o-mini")
+agent.serve_acp()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { createInterface } from "node:readline";
-import { AcpServer, Agent, AsyncTool } from "ish-harness";
+import { Agent } from "ish-harness";
 
-// Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-const agentPrompt = async (args: Record<string, unknown>) => {
-  const agent = new Agent({ name: "ide_agent", model: "gpt-4o-mini" });
-  return (await agent.runAsync(String(args.prompt))).content;
-};
-const promptTool = new AsyncTool("agent_prompt", "Answer one ACP prompt turn.", "prompt: string", agentPrompt);
+const agent = new Agent({ name: "ide_agent", model: "openai:gpt-4o-mini" });
+agent.serveAcp();
+```
 
-const server = new AcpServer();
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::Agent;
+
+fn main() -> Result<(), Error> {
+    let agent = Agent::new().name("ide_agent").model("openai:gpt-4o-mini");
+    agent.serve_acp()
+}
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
+
+```go
+package main
+
+import "github.com/ish-harness/ish-harness/sdks/go/ish"
+
+func main() {
+	agent := ish.Agent{Name: new("ide_agent"), Model: "openai:gpt-4o-mini"}
+	if err := agent.ServeAcp(); err != nil {
+		panic(err)
+	}
+}
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+using Ish.Harness;
+
+var agent = new Agent { Name = "ide_agent", Model = "openai:gpt-4o-mini" };
+agent.ServeAcp();
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.Agent;
+
+public class IdeServer {
+  public static void main(String[] args) {
+    var agent = new Agent().withName("ide_agent").withModel("openai:gpt-4o-mini");
+    agent.serveAcp();
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+To pass `auth_env_names`: `agent.serve_acp(auth_env_names=["MY_KEY"])` in Python,
+`agent.serveAcp({ auth_env_names: ["MY_KEY"] })` in TypeScript,
+`agent.serve_acp_with(SessionServeAcpRequest::new().auth_env_names(["MY_KEY"]))` in Rust,
+`agent.ServeAcpWith(types.SessionServeAcpRequest{AuthEnvNames: []string{"MY_KEY"}})` in Go,
+`agent.ServeAcp(authEnvNames: ["MY_KEY"])` in C# and
+`agent.serveAcp(new SessionServeAcpRequest().withAuthEnvNames(List.of("MY_KEY")))` in Java.
+
+## Sessions without ACP
+
+An editor bridge that speaks its own protocol drives the sessions directly. `Agent.start_session()` (options `mode`,
+`cwd`, `mcp_servers`) and `Agent.load_session(session_id)` return an `AgentSession`: `prompt(text)` starts a turn and
+returns its `AgentStream`, and the session also offers `cancel`, `answer_permission`, `set_mode`, `config` /
+`set_config`, `jobs` / `end_job` and `events()` (the durable event log). `Agent.serve_http()` serves the same sessions
+over HTTP with Server-Sent Events and returns an `AgentHttpServer` whose `address()` gives `host`, `port` and `url`.
+
+<Tabs groupId="language">
+<TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent
+
+agent = Agent(name="ide_agent", model="openai:gpt-4o-mini")
+with agent.start_session() as session:
+    with session.prompt("Summarize README.md") as stream:
+        print(stream.result().content)
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent } from "ish-harness";
+
+const agent = new Agent({ name: "ide_agent", model: "openai:gpt-4o-mini" });
+const session = agent.startSession();
 try {
-  for await (const line of createInterface({ input: process.stdin })) {
-    if (!line.trim()) continue;
-    const reply = await server.serveRpcAsync(line.trim(), [promptTool]);
-    console.log(JSON.stringify(reply));
+  const stream = session.prompt("Summarize README.md");
+  try {
+    console.log(stream.result().content);
+  } finally {
+    stream.close();
   }
 } finally {
-  server.close();
+  session.close();
 }
 ```
 
@@ -89,29 +155,15 @@ try {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{AcpServer, Agent, Cancellation, Tool};
-use serde_json::{Map, Value};
-use std::io::BufRead;
-
-// Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-fn agent_prompt(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> {
-    let agent = Agent::new().name("ide_agent").model("gpt-4o-mini");
-    Ok(agent.run(args["prompt"].as_str().unwrap_or_default())?.content)
-}
+use ish_harness::Agent;
 
 fn main() -> Result<(), Error> {
-    let prompt_tool = Tool::new("agent_prompt", "Answer one ACP prompt turn.", "prompt: string", agent_prompt);
-    let server = AcpServer::new();
-
-    for line in std::io::stdin().lock().lines() {
-        let line = line.expect("stdin is readable");
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = server.serve_rpc(line.trim(), [&prompt_tool])?;
-        println!("{reply}");
-    }
-    server.close()
+    let agent = Agent::new().name("ide_agent").model("openai:gpt-4o-mini");
+    let session = agent.start_session()?;
+    let stream = session.prompt("Summarize README.md")?;
+    println!("{}", stream.result()?.content);
+    stream.close()?;
+    session.close()
 }
 ```
 
@@ -122,47 +174,28 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-// Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-func agentPrompt(args map[string]any, _ *ish.Cancellation) (any, error) {
-	agent := ish.Agent{Name: new("ide_agent"), Model: "gpt-4o-mini"}
-	response, err := agent.Run(fmt.Sprint(args["prompt"]))
-	if err != nil {
-		return nil, err
-	}
-	return response.Content, nil
-}
-
 func main() {
-	promptTool := ish.Tool{Name: "agent_prompt", Description: "Answer one ACP prompt turn.", Parameters: "prompt: string", Function: agentPrompt}
-	server := &ish.AcpServer{}
-	defer server.Close()
-
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 0, 1<<20), 16<<20)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		reply, err := server.ServeRpc(line, []ish.Tool{promptTool})
-		if err != nil {
-			panic(err)
-		}
-		encoded, _ := json.Marshal(reply)
-		fmt.Println(string(encoded))
-	}
-	if err := scanner.Err(); err != nil {
+	agent := ish.Agent{Name: new("ide_agent"), Model: "openai:gpt-4o-mini"}
+	session, err := agent.StartSession()
+	if err != nil {
 		panic(err)
 	}
+	defer session.Close()
+	stream, err := session.Prompt("Summarize README.md")
+	if err != nil {
+		panic(err)
+	}
+	defer stream.Close()
+	result, err := stream.Result()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Content)
 }
 ```
 
@@ -170,65 +203,26 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Ish.Harness;
 
-// Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-static object AgentPrompt(JsonObject args, Cancellation cancellation) =>
-    new Agent { Name = "ide_agent", Model = "gpt-4o-mini" }.Run((string)args["prompt"]!, cancellation: cancellation).Content;
-
-var promptTool = new Tool("agent_prompt", "Answer one ACP prompt turn.", "prompt: string", AgentPrompt);
-
-using var server = new AcpServer();
-string? line;
-while ((line = Console.ReadLine()) != null)
-{
-    line = line.Trim();
-    if (line.Length == 0)
-    {
-        continue;
-    }
-    var reply = server.ServeRpc(line, [promptTool]);
-    Console.WriteLine(JsonSerializer.Serialize(reply));
-}
+var agent = new Agent { Name = "ide_agent", Model = "openai:gpt-4o-mini" };
+using var session = agent.StartSession();
+using var stream = session.Prompt("Summarize README.md");
+Console.WriteLine(stream.Result().Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.AcpServer;
 import io.github.ishharness.Agent;
-import io.github.ishharness.Cancellation;
-import io.github.ishharness.Tool;
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.util.List;
 
-public class IdeServer {
-  // Rust hands over the prompt of each ACP `session/prompt` turn; the answer is the turn's text.
-  static Object agentPrompt(ObjectNode args, Cancellation cancellation) {
-    var agent = new Agent().withName("ide_agent").withModel("gpt-4o-mini");
-    return agent.run(args.get("prompt").asText()).getContent();
-  }
-
-  public static void main(String[] args) throws IOException {
-    var mapper = new ObjectMapper();
-    var promptTool = new Tool("agent_prompt", "Answer one ACP prompt turn.", "prompt: string", (arguments, cancellation) -> agentPrompt(arguments, cancellation));
-    try (var server = new AcpServer();
-        var input = new BufferedReader(new InputStreamReader(System.in))) {
-      String line;
-      while ((line = input.readLine()) != null) {
-        if (line.isBlank()) {
-          continue;
-        }
-        var reply = server.serveRpc(line.trim(), List.of(promptTool));
-        System.out.println(mapper.writeValueAsString(reply));
-      }
+public class IdeSession {
+  public static void main(String[] args) {
+    var agent = new Agent().withName("ide_agent").withModel("openai:gpt-4o-mini");
+    try (var session = agent.startSession();
+        var stream = session.prompt("Summarize README.md")) {
+      System.out.println(stream.result().getContent());
     }
   }
 }

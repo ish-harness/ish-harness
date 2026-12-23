@@ -192,7 +192,9 @@ impl SqliteWalLogger {
                 ),
                 Some(mut record)
                     if record["status"] == "retry_authorized"
-                        && record["input_payload"] == input_json =>
+                        && record["input_payload"]
+                            .as_str()
+                            .is_some_and(|stored| same_input(stored, input_json)) =>
                 {
                     let revision = record
                         .get("revision")
@@ -233,7 +235,7 @@ impl SqliteWalLogger {
                 true
             }
             Some((status, prior_input))
-                if status == "retry_authorized" && prior_input == input_json =>
+                if status == "retry_authorized" && same_input(&prior_input, input_json) =>
             {
                 tx.execute(
                     "UPDATE workflow_step_claims SET status = 'running', error = NULL, updated_at = ?1 WHERE workflow_id = ?2 AND step_name = ?3 AND step_key = ?4",
@@ -755,5 +757,18 @@ impl SqliteWalLogger {
             Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?))
         })?;
         rows.collect()
+    }
+}
+
+/// Whether two stored step inputs are the same JSON value. Key order is not compared: rows written with
+/// sorted keys and rows written in a host's insertion order name the same input. Text that is not JSON is
+/// compared as text.
+fn same_input(stored: &str, input_json: &str) -> bool {
+    match (
+        serde_json::from_str::<serde_json::Value>(stored),
+        serde_json::from_str::<serde_json::Value>(input_json),
+    ) {
+        (Ok(stored), Ok(input)) => stored == input,
+        _ => stored == input_json,
     }
 }

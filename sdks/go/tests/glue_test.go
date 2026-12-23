@@ -1,0 +1,425 @@
+// The glue a language cannot leave to Rust: a handler's Cancellation, the cleanup of a stream the consumer stops reading, a connector's close
+// function and the text a host model streams. The model is the host model handler (no provider, no key).
+package tests
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+	"weak"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+// streamingModel answers every model call with the chunks, then "done" as the final reply.
+func streamingModel(chunks ...string) func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+	return func(_ types.HostModelRequest, sink *ish.ModelChunks) (types.ModelResponse, error) {
+		for _, chunk := range chunks {
+			if err := sink.Send(chunk); err != nil {
+				return types.ModelResponse{}, err
+			}
+		}
+		return types.ModelResponse{Content: new("done")}, nil
+	}
+}
+
+// A handler that returns normally was not cancelled: the callbacks it registered with OnCancel are dropped without being called.
+func TestAHandlersOnCancelCallbacksDoNotFireOnANormalReturn(t *testing.T) {
+	var fired atomic.Bool
+	tool := ish.Tool{Name: "echo", Description: "Echo", Parameters: "text: string",
+		Function: func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+			cancellation.OnCancel(func() { fired.Store(true) })
+			return "started", nil
+		}}
+	var calls atomic.Int64
+	if _, err := (ish.Agent{Tools: []ish.Tool{tool}, ModelHandler: hostModel(&calls)}).Run("x"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if fired.Load() {
+		t.Fatal("an OnCancel callback ran after the handler returned normally")
+	}
+}
+
+// A panicking OnCancel callback of a handler that returned normally never runs, so it cannot end the process.
+func TestAPanickingOnCancelCallbackOfAReturnedHandlerDoesNotEndTheProcess(t *testing.T) {
+	tool := ish.Tool{Name: "echo", Description: "Echo", Parameters: "text: string",
+		Function: func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+			cancellation.OnCancel(func() { panic("cleanup failed") })
+			return "started", nil
+		}}
+	var calls atomic.Int64
+	if _, err := (ish.Agent{Tools: []ish.Tool{tool}, ModelHandler: hostModel(&calls)}).Run("x"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+}
+
+// boom is a job handler's failure the test can watch being collected.
+type boom struct{ text string }
+
+func (b *boom) Error() string { return b.text }
+
+// A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the failure
+// report, and the error object is dropped then, not kept for the life of the fleet.
+func TestAFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt(t *testing.T) {
+	load(t)
+	var mu sync.Mutex
+	var raised []weak.Pointer[boom]
+	worker := ish.Subagent{Name: "worker", Description: "Fails.", Function: func(arguments map[string]any, _ *ish.Cancellation) (any, error) {
+		prompt, _ := arguments["prompt"].(string)
+		err := &boom{text: "boom " + prompt}
+		mu.Lock()
+		raised = append(raised, weak.Make(err))
+		mu.Unlock()
+		return nil, err
+	}}
+	fleet, err := ish.NewFleet([]ish.Subagent{worker}, ish.FleetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fleet.Close()
+	var jobs []string
+	for _, prompt := range []string{"0", "1", "2"} {
+		launched, err := fleet.Launch("worker", prompt)
+		if err != nil || launched.Job == nil {
+			t.Fatalf("launch %s: %v", prompt, err)
+		}
+		jobs = append(jobs, launched.Job.JobID)
+	}
+	if _, err := fleet.Drain(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range jobs {
+		job, err := fleet.Get(id)
+		if err != nil || job == nil || job.Status != "failed" || job.Error == nil || !strings.Contains(*job.Error, "boom") {
+			t.Fatalf("job %s = %+v, %v; want a failed job with the handler's message", id, job, err)
+		}
+	}
+	mu.Lock()
+	watched := append([]weak.Pointer[boom](nil), raised...)
+	mu.Unlock()
+	if len(watched) != 3 {
+		t.Fatalf("%d handlers failed, want 3", len(watched))
+	}
+	kept := func() (count int) {
+		for _, pointer := range watched {
+			if pointer.Value() != nil {
+				count++
+			}
+		}
+		return count
+	}
+	for deadline := time.Now().Add(5 * time.Second); kept() != 0 && time.Now().Before(deadline); {
+		collect()
+	}
+	if count := kept(); count != 0 {
+		t.Fatalf("the fleet keeps %d of its handlers' errors", count)
+	}
+}
+
+// unreadable is an error whose text cannot be read.
+type unreadable struct{}
+
+func (unreadable) Error() string { panic("no text") }
+
+// A handler's error whose Error panics is reported by its type: the request is answered and the run ends with that failure.
+func TestAFailureWhoseTextCannotBeReadStillAnswersItsRequest(t *testing.T) {
+	load(t)
+	agent := ish.Agent{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, unreadable{}
+	}}
+	_, err := agent.Run("x")
+	var typed interface {
+		Code() *string
+		Message() string
+	}
+	if err == nil || !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "model_failure" || !strings.Contains(typed.Message(), "unreadable") {
+		t.Fatalf("run = %v; want model_failure naming the error's type", err)
+	}
+}
+
+// Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled): the
+// handler blocked in Cancellation.Wait wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other job
+// running beside it is not cancelled.
+func TestCancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers(t *testing.T) {
+	load(t)
+	var mu sync.Mutex
+	started := map[string]chan struct{}{"a": make(chan struct{}), "b": make(chan struct{})}
+	woke, finished := map[string]bool{}, map[string]bool{}
+	worker := ish.Subagent{Name: "worker", Description: "Waits on its cancellation.", Function: func(arguments map[string]any, cancellation *ish.Cancellation) (any, error) {
+		prompt, _ := arguments["prompt"].(string)
+		close(started[prompt])
+		limit := 3.0
+		if prompt == "a" {
+			limit = 10.0
+		}
+		cancelled, err := cancellation.Wait(&limit)
+		time.Sleep(50 * time.Millisecond) // still running after the notice
+		mu.Lock()
+		woke[prompt], finished[prompt] = cancelled && err == nil, true
+		mu.Unlock()
+		return "stopped " + prompt, nil
+	}}
+	fleet, err := ish.NewFleet([]ish.Subagent{worker}, ish.FleetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fleet.Close()
+	launch := func(prompt string) string {
+		launched, err := fleet.Launch("worker", prompt)
+		if err != nil || launched.Job == nil {
+			t.Fatalf("launch %s: %v", prompt, err)
+		}
+		return launched.Job.JobID
+	}
+	a, b := launch("a"), launch("b")
+	for _, prompt := range []string{"a", "b"} {
+		select {
+		case <-started[prompt]:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("job %s never started", prompt)
+		}
+	}
+	if _, err := fleet.Cancel(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fleet.Drain(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !woke["a"] || woke["b"] {
+		t.Fatalf("cancelling job a woke the handlers %v", woke)
+	}
+	if !finished["a"] || !finished["b"] {
+		t.Fatalf("Rust did not wait for the cancelled handler's answer: finished %v", finished)
+	}
+	if job, err := fleet.Get(a); err != nil || job == nil || job.Status != "cancelled" {
+		t.Fatalf("job a: %+v %v", job, err)
+	}
+	if job, err := fleet.Get(b); err != nil || job == nil || job.Status != "completed" || job.Result == nil || *job.Result != "stopped b" {
+		t.Fatalf("job b: %+v %v", job, err)
+	}
+}
+
+// Leaving the loop over Events early closes the stream: its run ends and a later pull is Rust's stream_closed.
+func TestLeavingTheEventsLoopEarlyClosesTheStream(t *testing.T) {
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a", "b", "c", "d")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Events() {
+		break
+	}
+	if _, err := stream.Next(); codeOf(t, err) != "stream_closed" {
+		t.Fatalf("a pull after the loop was left early: %v", err)
+	}
+}
+
+// An error from a pull is yielded by the loop once and closes the stream at once (not at collection), so the result is stream_closed; a stream
+// left open would answer stream_not_finished. Rust fails every pull in a child process (ISH_ABI_FAULT_INJECT is read once per process).
+func TestAnErrorFromAPullInTheLoopClosesTheStream(t *testing.T) {
+	command := exec.Command(os.Args[0], "-test.run=^TestPullFaultChild$", "-test.v")
+	hooked := os.Getenv("ISH_TEST_HOOK_LIBRARY")
+	if hooked == "" {
+		t.Fatal("ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.")
+	}
+	command.Env = append(os.Environ(), "ISH_TEST_PULL_FAULT_CHILD=1", "ISH_NATIVE_LIBRARY="+hooked, "ISH_ABI_FAULT_INJECT=agent.stream.advance")
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "--- PASS: TestPullFaultChild") {
+		t.Fatalf("the child: %v\n%s", err, output)
+	}
+}
+
+// TestPullFaultChild is the child's part of TestAnErrorFromAPullInTheLoopClosesTheStream.
+func TestPullFaultChild(t *testing.T) {
+	if os.Getenv("ISH_TEST_PULL_FAULT_CHILD") == "" {
+		t.Skip("run by TestAnErrorFromAPullInTheLoopClosesTheStream")
+	}
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failures []error
+	for _, err := range stream.Events() {
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if len(failures) != 1 {
+		t.Fatalf("the loop yielded %d errors: %v", len(failures), failures)
+	}
+	if _, err := stream.Result(); codeOf(t, err) != "stream_closed" {
+		t.Fatalf("the result after the loop failed: %v", err)
+	}
+}
+
+// A stream read to its end is not closed by the loop: its result is still there.
+func TestAStreamReadToItsEndKeepsItsResult(t *testing.T) {
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a", "b")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for _, err := range stream.Events() {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if response, err := stream.Result(); err != nil || response.Content != "done" {
+		t.Fatalf("result = %v, %v", response, err)
+	}
+}
+
+// A NUL byte cannot cross the C string ABI: a streamed chunk that holds one is refused with nul_byte, never truncated.
+func TestAStreamedChunkWithANulByteIsRefused(t *testing.T) {
+	refusal := make(chan error, 1)
+	model := func(_ types.HostModelRequest, sink *ish.ModelChunks) (types.ModelResponse, error) {
+		refusal <- sink.Send("before\x00after")
+		return types.ModelResponse{Content: new("done")}, nil
+	}
+	stream, err := (ish.Agent{ModelHandler: model}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for range stream.Events() {
+	}
+	select {
+	case err := <-refusal:
+		if codeOf(t, err) != "nul_byte" {
+			t.Fatalf("code %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the model handler was never called")
+	}
+}
+
+// A connector's close function that panics does not end the process.
+func TestAPanickingConnectorCloseFunctionDoesNotEndTheProcess(t *testing.T) {
+	load(t)
+	closing := make(chan struct{}, 1)
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{
+		Storage: func(types.StorageRequest) (any, error) { return nil, nil },
+		StorageClose: func() error {
+			closing <- struct{}{}
+			panic("close failed")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := persistence.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closing:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the close function was never called")
+	}
+	time.Sleep(200 * time.Millisecond)
+}
+
+// fleetOpen is whether Rust still serves the fleet handle (asked by id).
+func fleetOpen(id string) bool {
+	_, err := core.Call[any]("async_fleet.list", map[string]any{"handle": id})
+	return err == nil
+}
+
+// launchOnTemporaryFleet starts a job whose handler blocks until release is closed and returns the fleet's handle id: the fleet is a temporary.
+//
+//go:noinline
+func launchOnTemporaryFleet(t *testing.T, started chan<- struct{}, release <-chan struct{}) (string, weak.Pointer[ish.Fleet]) {
+	t.Helper()
+	worker := ish.Subagent{Name: "worker", Description: "Blocks until released.", Function: func(map[string]any, *ish.Cancellation) (any, error) {
+		started <- struct{}{}
+		<-release
+		return "done", nil
+	}}
+	fleet, err := ish.NewFleet([]ish.Subagent{worker}, ish.FleetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := fleet.FleetHandle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fleet.Launch("worker", "p"); err != nil {
+		t.Fatal(err)
+	}
+	return id, weak.Make(fleet)
+}
+
+// The cleanup of a collected fleet whose handler is still running returns at once (`handle.release` closes the fleet without waiting for its
+// handlers): the fleet is gone while the handler still blocks.
+func TestTheCleanupOfACollectedFleetDoesNotWaitForItsRunningHandler(t *testing.T) {
+	load(t)
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	defer close(release)
+	id, fleet := launchOnTemporaryFleet(t, started, release)
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the job never started")
+	}
+	// Well under the 10 s a close waits for a cancelled handler (CANCELLED_CALL_GRACE): a close from the cleanup would still be waiting.
+	requireCollected(t, "the fleet", fleet)
+	for deadline := time.Now().Add(5 * time.Second); fleetOpen(id); {
+		if time.Now().After(deadline) {
+			t.Fatal("the collected fleet stayed open while its handler ran: its cleanup waited for the handler")
+		}
+		collect()
+	}
+}
+
+// keepChunks is a host model that keeps its chunk sink past the end of its request.
+func keepChunks(kept **ish.ModelChunks) func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+	return func(_ types.HostModelRequest, sink *ish.ModelChunks) (types.ModelResponse, error) {
+		*kept = sink
+		return types.ModelResponse{Content: new("done")}, nil
+	}
+}
+
+// A chunk Rust refuses is raised as chunk_refused (Rust names the reason): here a chunk sent after the run ended.
+func TestAChunkSentAfterTheRunEndedIsRefused(t *testing.T) {
+	var kept *ish.ModelChunks
+	stream, err := (ish.Agent{ModelHandler: keepChunks(&kept)}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Events() {
+	}
+	_ = stream.Close()
+	err = kept.Send("late")
+	if codeOf(t, err) != "chunk_refused" {
+		t.Fatalf("a chunk after the run ended: %v", err)
+	}
+}
+
+// A chunk that is not UTF-8 is refused by Rust (invalid_text), not dropped.
+func TestAChunkThatIsNotUTF8IsRefused(t *testing.T) {
+	refusal := make(chan error, 1)
+	model := func(_ types.HostModelRequest, sink *ish.ModelChunks) (types.ModelResponse, error) {
+		refusal <- sink.Send("bad \xff text")
+		return types.ModelResponse{Content: new("done")}, nil
+	}
+	stream, err := (ish.Agent{ModelHandler: model}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for range stream.Events() {
+	}
+	err = <-refusal
+	if codeOf(t, err) != "chunk_refused" || !strings.Contains(err.Error(), "invalid_text") {
+		t.Fatalf("a chunk that is not UTF-8: %v", err)
+	}
+}

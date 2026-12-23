@@ -44,6 +44,50 @@ pub struct ResumeAction {
     pub idempotency_key: String,
 }
 
+/// What a run paused for approval had used of its budgets, and the caps it ran under. The approval
+/// error's details, the snapshot (`spent_json`) and the resume plan carry it; given back as the
+/// resumed run's `spent`, that run counts on from here and cannot exceed the original caps.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunSpent {
+    /// Model turns taken, the one that asked for the paused call included.
+    pub turns: u64,
+    /// Tool calls made, the paused one included.
+    pub tool_calls: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cost_usd: f64,
+    /// False when some call had no known price, so `cost_usd` leaves it out.
+    pub cost_estimate_complete: bool,
+    /// Time the run took, without the time it waited for the approval.
+    pub duration_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cost_usd: Option<f64>,
+}
+
+impl RunSpent {
+    /// Read a `spent` value. Its amounts must be amounts: finite and not negative.
+    pub fn parse(value: &Value) -> Result<Self, String> {
+        let spent: Self =
+            serde_json::from_value(value.clone()).map_err(|error| format!("spent: {error}"))?;
+        for (name, amount) in [
+            ("cost_usd", Some(spent.cost_usd)),
+            ("duration_ms", Some(spent.duration_ms)),
+            ("max_cost_usd", spent.max_cost_usd),
+        ] {
+            if amount.is_some_and(|amount| !amount.is_finite() || amount < 0.0) {
+                return Err(format!("spent.{name} must be a non-negative number"));
+            }
+        }
+        Ok(spent)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AgentResumePlan {
     pub snapshot_id: String,
@@ -55,6 +99,9 @@ pub struct AgentResumePlan {
     pub step_index: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_handles: Option<Vec<String>>,
+    /// What the paused run had used: the resumed run's `spent`. Absent when the snapshot has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<RunSpent>,
 }
 
 fn snapshot_array<T>(snapshot: &Value, json_key: &str, value_key: &str) -> Result<Vec<T>, String>
@@ -170,6 +217,16 @@ pub fn plan_agent_resume(
                 .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
         });
 
+    let spent = match snapshot.get("spent_json").and_then(Value::as_str) {
+        None => None,
+        Some(text) => Some(
+            serde_json::from_str(text)
+                .map_err(|error| error.to_string())
+                .and_then(|value| RunSpent::parse(&value))
+                .map_err(|error| format!("Invalid approval snapshot 'spent_json': {error}"))?,
+        ),
+    };
+
     Ok(AgentResumePlan {
         snapshot_id: snapshot_id.to_string(),
         trace_id: snapshot
@@ -190,6 +247,7 @@ pub fn plan_agent_resume(
                 "pending_approval" | "pending_async_job" | "pending_event"
             ))),
         data_handles,
+        spent,
     })
 }
 

@@ -732,7 +732,6 @@ public final class CaseProbes {
         "mask_secrets", true,
         "mask_pii", true)));
     String defDp = h(inv("data_policy.create", o()));
-    inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "/safe/config"));
     JsonNode permDefAllow = at(inv("permissions.check", o("handle", defP, "operation", "read", "path", "/unmatched")), "allowed");
     JsonNode permExpCheck = inv("permissions.check", o("handle", perm, "operation", "read", "path", "/safe/config"));
     JsonNode permDefDeny = at(inv("permissions.check", o("handle", perm, "operation", "write", "path", "/unmatched")), "allowed");
@@ -926,9 +925,9 @@ public final class CaseProbes {
     }
     JsonNode searchMetadata = at(inv("bm25.search", o("handle", bm, "query", "aster", "top_k", 5)), "results", 0, "metadata");
 
-    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision", "allowed");
-    JsonNode pExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision");
-    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write_file", "path", "secret/config")), "decision", "allowed");
+    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "secret/api-key")), "decision", "allowed");
+    JsonNode pExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "secret/api-key")), "decision");
+    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write", "path", "secret/config")), "decision", "allowed");
     JsonNode pUnk = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision", "allowed");
     JsonNode pUnkExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision");
 

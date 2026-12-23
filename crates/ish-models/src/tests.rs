@@ -41,11 +41,21 @@ mod provider_request_tests {
     #[test]
     fn model_error_classification_is_typed_and_legacy_messages_convert_at_the_boundary() {
         use super::ModelError;
-        assert!(ModelError::ProviderResponse {
-            status: Some(401),
-            message: "denied".into()
+        for status in [400, 422] {
+            assert!(ModelError::ProviderResponse {
+                status: Some(status),
+                message: "bad request".into()
+            }
+            .is_terminal_for_cascade());
         }
-        .is_terminal_for_cascade());
+        // a member's own key, access or model name: the cascade falls over
+        for status in [401, 403, 404] {
+            assert!(!ModelError::ProviderResponse {
+                status: Some(status),
+                message: "denied".into()
+            }
+            .is_terminal_for_cascade());
+        }
         assert!(!ModelError::ProviderResponse {
             status: Some(429),
             message: "retry".into()
@@ -75,7 +85,7 @@ mod provider_request_tests {
         let cascade = ModelCascade {
             providers: vec![
                 std::sync::Arc::new(LegacyBackend {
-                    failure: Some("Model API error (401): invalid key".into()),
+                    failure: Some("Model API error (400): invalid request".into()),
                     calls: first_calls.clone(),
                 }),
                 std::sync::Arc::new(LegacyBackend {
@@ -86,7 +96,7 @@ mod provider_request_tests {
         };
         let error = cascade.generate(&[]).await.unwrap_err();
         assert!(error.contains("Model cascade stopped at provider 1"));
-        assert!(error.contains("Model API error (401): invalid key"));
+        assert!(error.contains("Model API error (400): invalid request"));
         assert_eq!(first_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(second_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
@@ -182,15 +192,31 @@ mod provider_request_tests {
 
     #[test]
     fn retry_after_values_cannot_create_non_finite_sleep_durations() {
-        use crate::transport::{retry_delay_seconds, TransportOptions};
+        use crate::transport::{retry_delay_seconds, RetryDelay, TransportOptions};
         let defaults = TransportOptions::default();
         // an unusable Retry-After falls back to base * 2^attempt (1 s base) plus up to 25% jitter
         for bad in ["NaN", "inf", "-inf", "-4", "0"] {
-            let delay = retry_delay_seconds(Some(bad), 1, &defaults);
+            let RetryDelay::After(delay) = retry_delay_seconds(Some(bad), 1, &defaults) else {
+                panic!("{bad}");
+            };
             assert!((2.0..=2.5).contains(&delay), "{bad}: {delay}");
         }
-        assert_eq!(retry_delay_seconds(Some("120"), 1, &defaults), 60.0);
-        assert_eq!(retry_delay_seconds(Some("7"), 1, &defaults), 7.0);
+        // longer than the 60 s maximum: no retry
+        let RetryDelay::TooLong { asked, delay } = retry_delay_seconds(Some("120"), 1, &defaults)
+        else {
+            panic!("120");
+        };
+        assert_eq!(asked, 120.0);
+        assert!((120.0..=150.0).contains(&delay), "{delay}");
+        // never earlier than asked, at most 25% later, never past the maximum
+        let RetryDelay::After(delay) = retry_delay_seconds(Some("7"), 1, &defaults) else {
+            panic!("7");
+        };
+        assert!((7.0..=8.75).contains(&delay), "{delay}");
+        let RetryDelay::After(delay) = retry_delay_seconds(Some("59"), 1, &defaults) else {
+            panic!("59");
+        };
+        assert!((59.0..=60.0).contains(&delay), "{delay}");
     }
 
     #[test]
@@ -280,5 +306,128 @@ mod provider_request_tests {
         assert!(chat
             .request_body(&[], &[], None, None, &crate::effort::Thinking::None)
             .is_ok());
+    }
+}
+
+mod bad_request_classification {
+    use crate::provider::{classify_bad_request, BadRequest};
+
+    /// One real error body per server family the recoveries are meant for.
+    #[test]
+    fn context_and_length_errors_of_each_server_family_are_recognised() {
+        for (server, body, expected) in [
+            (
+                "OpenAI",
+                r#"{"error":{"message":"This model's maximum context length is 128000 tokens. However, your messages resulted in 130000 tokens.","type":"invalid_request_error","code":"context_length_exceeded"}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "Anthropic",
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "llama.cpp",
+                r#"{"error":{"code":400,"message":"request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it","type":"exceed_context_size_error"}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "vLLM",
+                r#"{"object":"error","message":"This model's maximum context length is 32768 tokens. However, you requested 40000 tokens (30000 in the messages, 10000 in the completion). Please reduce the length of the messages or completion.","type":"BadRequestError","code":400}"#,
+                BadRequest::Context,
+            ),
+            (
+                "TGI",
+                r#"{"error":"Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 3000 `inputs` tokens and 2000 `max_new_tokens`","error_type":"validation"}"#,
+                BadRequest::Length,
+            ),
+            (
+                "Vertex (Gemini)",
+                r#"{"error":{"code":400,"message":"Unable to submit request because it has a maxOutputTokens value of 100000 but the supported range is from 1 (inclusive) to 65537 (exclusive). Update the value and try again.","status":"INVALID_ARGUMENT"}}"#,
+                BadRequest::Length,
+            ),
+            (
+                "Anthropic",
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 200000 > 128000, which is the maximum allowed number of output tokens for claude-opus-5-5"}}"#,
+                BadRequest::Length,
+            ),
+            (
+                "FastAPI / pydantic",
+                r#"{"detail":[{"type":"extra_forbidden","loc":["body","max_completion_tokens"],"msg":"Extra inputs are not permitted"}]}"#,
+                BadRequest::MaxCompletionTokensRejected,
+            ),
+            (
+                "FastAPI / pydantic",
+                r#"{"detail":[{"type":"extra_forbidden","loc":["body","stream_options"],"msg":"Extra inputs are not permitted"}]}"#,
+                BadRequest::StreamOptionsRejected,
+            ),
+            (
+                "llama.cpp (b6900)",
+                r#"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":9000,"n_ctx":8192}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "llama.cpp (slot)",
+                r#"{"error":{"code":400,"message":"input (9000 tokens) is larger than the max context size (8192 tokens). skipping","type":"exceed_context_size_error"}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "vLLM (current)",
+                r#"{"error":{"message":"This model's maximum context length is 32768 tokens. However, your prompt contains at least 40000 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt.","type":"BadRequestError","param":null,"code":400}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "TGI (prompt alone)",
+                r#"{"error":"Input validation error: `inputs` must have less than 4096 tokens. Given: 5000","error_type":"validation"}"#,
+                BadRequest::Context,
+            ),
+            (
+                "TGI (limit alone)",
+                r#"{"error":"Input validation error: `max_new_tokens` must be <= 2048. Given: 8192","error_type":"validation"}"#,
+                BadRequest::Length,
+            ),
+            (
+                "Gemini",
+                r#"{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}"#,
+                BadRequest::Context,
+            ),
+            (
+                "Vertex (Gemini, at the limit)",
+                r#"{"error":{"code":400,"message":"Unable to submit request because it has a maxOutputTokens value of 65536 but the supported range is from 1 (inclusive) to 65536 (exclusive). Update the value and try again.","status":"INVALID_ARGUMENT"}}"#,
+                BadRequest::Length,
+            ),
+            (
+                "OpenAI (a model without encrypted reasoning)",
+                r#"{"error":{"message":"Encrypted content is not supported with this model.","type":"invalid_request_error","param":"include","code":null}}"#,
+                BadRequest::EncryptedIncludeRejected,
+            ),
+            (
+                "OpenAI (o-series)",
+                r#"{"error":{"message":"Unsupported parameter: 'parallel_tool_calls' is not supported with this model.","type":"invalid_request_error","param":"parallel_tool_calls","code":"unsupported_parameter"}}"#,
+                BadRequest::ParallelToolCallsRejected,
+            ),
+            (
+                "Azure (older API version)",
+                r#"{"error":{"message":"Unrecognized request argument supplied: parallel_tool_calls","type":"invalid_request_error","param":null,"code":null}}"#,
+                BadRequest::ParallelToolCallsRejected,
+            ),
+            (
+                "Gemini behind a gateway",
+                r#"{"error":{"code":400,"message":"Invalid JSON payload received. Unknown name \"parallel_tool_calls\" at 'generation_config': Cannot find field.","status":"INVALID_ARGUMENT"}}"#,
+                BadRequest::ParallelToolCallsRejected,
+            ),
+            (
+                "Anthropic",
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"."}}"#,
+                BadRequest::ThinkingUnbound,
+            ),
+            (
+                "Anthropic",
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: unexpected field"}}"#,
+                BadRequest::Other,
+            ),
+        ] {
+            assert_eq!(classify_bad_request(body), expected, "{server}: {body}");
+        }
     }
 }

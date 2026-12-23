@@ -22,6 +22,7 @@ internal static class NewKinds
         "facade_required_positional" => RequiredPositional(),
         "facade_bare_result" => BareResult(),
         "mailbox_path" => MailboxPath(),
+        "store_warnings" => StoreWarnings(),
         "side_effect_idempotency" => SideEffectIdempotency(),
         "workflow_run_graph" => WorkflowRunGraph(),
         "first_use_error" => FirstUseError(),
@@ -35,6 +36,7 @@ internal static class NewKinds
         "facade_required_positional" => "facade_required_positional_results",
         "facade_bare_result" => "facade_bare_result_results",
         "mailbox_path" => "mailbox_path_results",
+        "store_warnings" => "store_warnings_results",
         "side_effect_idempotency" => "side_effect_idempotency_results",
         "workflow_run_graph" => "workflow_run_graph_results",
         "first_use_error" => "first_use_error_results",
@@ -142,6 +144,23 @@ internal static class NewKinds
         return Js.Obj(("read_file", TypeName(read)), ("mask", TypeName(mask)), ("mailbox_pop_empty", TypeName(popped)), ("blob_store_members", Js.ArrOf(members.Select(m => (object?)m))));
     }
 
+    /// <summary>`store_warnings`: the codes Warnings() answers on each class that opens a store file, for a file ish made
+    /// private and for one it could not (a link, whose target ish leaves as it is).</summary>
+    private static JsonNode StoreWarnings()
+    {
+        static JsonNode Codes(IReadOnlyList<Ish.Harness.Types.Warning>? warnings) =>
+            new JsonArray((warnings ?? []).Select(warning => (JsonNode?)JsonValue.Create(warning.Code)).ToArray());
+
+        using var priv = new Persistence(path: Path.Combine(StorageDir(), "private.db"));
+        using var persistence = new Persistence(path: Path.Combine(StorageDir(), "persistence.db"));
+        using var mailbox = new Mailbox(path: Path.Combine(StorageDir(), "mailbox.db"));
+        using var controlPlane = new ControlPlaneServer(
+            port: 0, workspace: StorageDir(), databasePath: "control.sqlite3", adminApiKey: "conformance-admin-key-0123456789abcdef");
+        return Js.Obj(
+            ("persistence_private", Codes(priv.Warnings())), ("persistence", Codes(persistence.Warnings())),
+            ("mailbox", Codes(mailbox.Warnings())), ("control_plane", Codes(controlPlane.Warnings())));
+    }
+
     private static JsonNode MailboxPath()
     {
         Directory.CreateDirectory(StorageDir());
@@ -195,15 +214,15 @@ internal static class NewKinds
     {
         var called = new List<string>();
         object Step(string name) => new { city = "Oslo", days = 3 };
-        var graph = new Graph(entry: "plan");
+        using var graph = new Graph(entry: "plan");
         graph.AddNode("plan", (args, cancel) => { lock (called) called.Add("plan"); return Step("plan"); });
         graph.AddNode("book", (args, cancel) => { lock (called) called.Add("book"); return Step("book"); });
         graph.AddEdge("plan", "book");
         graph.AddEdge("book", "END");
         var valid = Host.ToJson(graph.Validate());
-        var workflow = new Workflow("trip-1");
+        using var workflow = new Workflow("trip-1");
         var run = Host.ToJson(workflow.RunGraph(graph, new { city = "Oslo" }));
-        var bad = new Graph(entry: "plan");
+        using var bad = new Graph(entry: "plan");
         bad.AddNode("plan", (args, cancel) => new { });
         JsonNode? unknownNodeError = null;
         try
@@ -216,7 +235,8 @@ internal static class NewKinds
         }
         try
         {
-            new Workflow("trip-2").RunGraph(bad, new { city = "Oslo" });
+            using var second = new Workflow("trip-2");
+            second.RunGraph(bad, new { city = "Oslo" });
         }
         catch (IshException error)
         {

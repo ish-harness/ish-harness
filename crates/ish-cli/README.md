@@ -21,8 +21,11 @@ ish run --model gpt-4o-mini --workspace . --mode readonly \
   --task "Summarize this project"
 ```
 
-- Set `OPENAI_API_KEY`; use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint.
+- Set `OPENAI_API_KEY` or `AZURE_AI_KEY`; use `OPENAI_BASE_URL` or `AZURE_AI_ENDPOINT` for an OpenAI-compatible endpoint
+  (with a custom endpoint the key may be left unset). These are the variables every ish model call reads.
 - The `readonly` default mounts read-only workspace tools.
+- `ish run` exits 0 when the run finished, 1 when it failed and 2 for a usage error, which includes a missing, empty
+  or unreadable task.
 - `--mode auto` enables file changes and host-shell execution, which is not restricted to the workspace at the operating-system level.
 
 See the [root README](https://github.com/ish-harness/ish-harness#rust-headless-task-runner) for task-file input and the complete safety scope.
@@ -37,8 +40,17 @@ ish code settings --format json --model <model>
 ish --version
 ```
 
-A headless run never prompts, sends nothing but model requests, ends with one JSON result line and exits with status
-0 (finished), 2 (bad configuration or usage), 3 (provider failure), 4 (context overflow) or 130 (interrupted). Every
-setting has a flag and an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
+A headless run never prompts, sends nothing but model requests and ends with one JSON result line. Its exit status:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Finished |
+| 1 | The run failed for a reason that is not the provider's: a tool, the `--db` store, a budget, a guardrail, the run loop itself |
+| 2 | Bad configuration or usage |
+| 3 | Provider failure |
+| 4 | Context overflow |
+| 130 | Interrupted |
+
+Every setting has a flag and an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
 `ISH_EFFORT`, `ISH_CONTEXT_WINDOW`, `ISH_MAX_OUTPUT_TOKENS`, `ISH_IMAGES`, `ISH_CONFIG_DIR`, `ISH_TRAJECTORY`,
 `ISH_LOG_DIR`). See `crates/ish-code/docs/coding-cli/headless-and-ci.md`.

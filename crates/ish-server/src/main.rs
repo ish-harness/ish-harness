@@ -1,10 +1,10 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--help") {
-        println!("ish-server [serve] [--host HOST] [--port PORT] [--db PATH] [--ui-dir PATH]\nish-server logs|workflows [--db PATH] [--limit N]\nish-server inspect <trace_id> [--db PATH]\nish-server inspect-workflow <workflow_id> [--db PATH]\nish-server memories [--db PATH]");
+        println!("ish-server [serve] [--host HOST] [--port PORT] [--db PATH] [--ui-dir PATH]\nish-server logs|workflows [--db PATH] [--limit N]\nish-server inspect <trace_id> [--db PATH]\nish-server inspect-workflow <workflow_id> [--db PATH]\nish-server memories [--db PATH]\n\nEnvironment of serve:\n  ISH_MAX_SESSIONS          sessions that may be live at once (default 64); one more is answered 503\n  ISH_SESSION_IDLE_SECONDS  seconds before an idle session is closed (default 1800; 0: never); it stays stored");
         return Ok(());
     }
     let command = args.first().cloned().unwrap_or_else(|| "serve".into());
@@ -64,12 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             workspace.join(path)
         }
     });
-    let db_path = PathBuf::from(db_path);
-    let db_path = if db_path.is_absolute() {
-        db_path
-    } else {
-        workspace.join(db_path)
-    };
+    let db_path = ish_server::control_plane_database_file(Path::new(&db_path), &workspace)?;
 
     let mut server = ish_server::spawn_studio_server_with_ui_dir(
         &host,
@@ -80,15 +75,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     )
     .map_err(std::io::Error::other)?;
 
+    for warning in server.warnings() {
+        eprintln!("ish-server: warning: {}", warning.message);
+    }
     println!("ish-server listening at http://{}:{}", host, server.port);
     println!("Workspace: {}", workspace.display());
     println!("API authentication: required (ISH_ADMIN_API_KEY)");
     println!("SQLite control state: {}", db_path.display());
-    println!("Press Ctrl-C to stop.");
+    println!("Press Ctrl-C (or send SIGTERM) to stop.");
 
-    tokio::signal::ctrl_c().await?;
-    server.stop();
+    let stop = wait_for_stop_signal().await?;
+    // Let open requests finish, then close the live sessions (turns, session MCP servers).
+    tokio::task::spawn_blocking(move || server.shutdown(stop.drain_timeout())).await?;
     Ok(())
+}
+
+/// What told the server to stop.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Stop {
+    /// Ctrl-C, Ctrl-Break or `SIGTERM`: whoever asked waits for the process.
+    Asked,
+    /// The console window is closing or the system is shutting down: Windows ends the process
+    /// about 5 s later, whatever it is doing.
+    Ending,
+}
+
+impl Stop {
+    /// How long open requests may take to finish; closing the live sessions comes after.
+    fn drain_timeout(self) -> std::time::Duration {
+        std::time::Duration::from_secs(match self {
+            Stop::Asked => 10,
+            Stop::Ending => 1,
+        })
+    }
+}
+
+/// Ctrl-C, or the service manager's stop request (`SIGTERM` under systemd or a container).
+#[cfg(unix)]
+async fn wait_for_stop_signal() -> std::io::Result<Stop> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result.map(|()| Stop::Asked),
+        _ = terminate.recv() => Ok(Stop::Asked),
+    }
+}
+
+/// Ctrl-C, Ctrl-Break, the console window closing, or the system shutting down.
+#[cfg(windows)]
+async fn wait_for_stop_signal() -> std::io::Result<Stop> {
+    use tokio::signal::windows;
+    let mut ctrl_break = windows::ctrl_break()?;
+    let mut close = windows::ctrl_close()?;
+    let mut shutdown = windows::ctrl_shutdown()?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result.map(|()| Stop::Asked),
+        _ = ctrl_break.recv() => Ok(Stop::Asked),
+        _ = close.recv() => Ok(Stop::Ending),
+        _ = shutdown.recv() => Ok(Stop::Ending),
+    }
 }
 
 fn run_inspection_command(command: &str, args: Vec<String>) -> Result<(), rusqlite::Error> {
@@ -181,5 +227,20 @@ mod tests {
             run_inspection_command(command, command_args).unwrap();
         }
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::Stop;
+
+    #[test]
+    fn a_closing_console_leaves_time_to_close_the_sessions() {
+        // Windows allows about 5 s in all
+        assert!(Stop::Ending.drain_timeout() < std::time::Duration::from_secs(5) / 2);
+        assert_eq!(
+            Stop::Asked.drain_timeout(),
+            std::time::Duration::from_secs(10)
+        );
     }
 }

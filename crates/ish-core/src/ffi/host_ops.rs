@@ -214,6 +214,22 @@ pub(crate) fn host_callback_owner(
     )))
 }
 
+/// Keep `kept` as `owner`'s `handler`. An owner closed meanwhile keeps nothing: its close removes
+/// the owner before the callbacks it keeps, so either that close finds this callback or the second
+/// owner check here fails and the callback is dropped (which closes it).
+pub(crate) fn keep_host_callback(
+    reg: &UniversalHandleRegistry,
+    owner: &str,
+    handler: &str,
+    kept: std::sync::Arc<RegisteredHostCallback>,
+) {
+    let key = (owner.to_owned(), handler.to_owned());
+    reg.host_callbacks.insert(key.clone(), kept);
+    if host_callback_owner(reg, owner, handler).is_err() {
+        drop(reg.host_callbacks.remove(&key));
+    }
+}
+
 /// The policy engine of one `data_policy.engine.*` call: the call's own host handler, or the one
 /// the data policy keeps.
 enum Engine<'a> {
@@ -684,12 +700,12 @@ enum StdioInput {
 }
 
 impl StdioInput {
-    fn open(host_reads: bool) -> Self {
+    fn open(host_reads: bool) -> Result<Self, String> {
         if host_reads {
-            return Self::Host;
+            return Ok(Self::Host);
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        super::spawn_thread("ish-stdio-input", move || {
             use std::io::Read as _;
             let mut stdin = std::io::stdin();
             let mut buffer = vec![0u8; STDIO_CHUNK_BYTES as usize];
@@ -706,8 +722,8 @@ impl StdioInput {
                     }
                 }
             }
-        });
-        Self::Process(receiver)
+        })?;
+        Ok(Self::Process(receiver))
     }
 
     /// The next chunk; empty at end of input.
@@ -830,7 +846,7 @@ fn mcp_server_serve_stdio(args: &Value, host: &dyn HostCall) -> Result<Value, St
             .is_some_and(|names| names.contains(name))
     };
     let (host_reads, host_writes) = (lists(STDIO_READ), lists(STDIO_WRITE));
-    let input = StdioInput::open(host_reads);
+    let input = StdioInput::open(host_reads)?;
     let mut pending: Vec<u8> = Vec::new();
     let mut overlong = false;
     let mut handled: u64 = 0;
@@ -1101,6 +1117,82 @@ mod tests {
         assert!(!reg
             .host_callbacks
             .contains_key(&(policy.clone(), POLICY_ENGINE.to_owned())));
+    }
+
+    fn kept_engine(
+        closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::sync::Arc<RegisteredHostCallback> {
+        let engine: std::sync::Arc<dyn HostCall + Send> =
+            std::sync::Arc::new(Mock::new(|_, _| Ok(json!({"allowed": true}))));
+        std::sync::Arc::new(RegisteredHostCallback::new(
+            engine,
+            Box::new(move || closed.store(true, std::sync::atomic::Ordering::SeqCst)),
+        ))
+    }
+
+    /// A host callback registered while its policy is closing (between the close's two steps) is
+    /// not left behind for the closed policy: it is closed.
+    #[test]
+    fn a_host_callback_registered_while_its_policy_closes_is_closed() {
+        let reg = global_registry();
+        let policy = create("data_policy.create");
+        let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let registered = closed.clone();
+        let owner = policy.clone();
+        crate::ffi::test_pause::set("data_policy.close.policy_removed", &policy, move || {
+            // What `ish_ffi_host_callback_open` does after its first owner check passed.
+            keep_host_callback(
+                global_registry(),
+                &owner,
+                POLICY_ENGINE,
+                kept_engine(registered.clone()),
+            );
+        });
+        let out = ish_invoke_json("handle.close", &json!({"handle": policy}).to_string());
+        crate::ffi::test_pause::clear(&policy);
+        assert!(out.contains("\"ok\":true"), "{out}");
+        assert!(!reg
+            .host_callbacks
+            .contains_key(&(policy.clone(), POLICY_ENGINE.to_owned())));
+        assert!(closed.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Closing a policy closes its kept callbacks outside the callback map's lock: a close notice
+    /// that reads the map returns.
+    #[test]
+    fn a_kept_callback_closes_outside_the_callback_map_lock() {
+        let policy = create("data_policy.create");
+        let key = (policy.clone(), POLICY_ENGINE.to_owned());
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        let looked_up = key.clone();
+        let engine: std::sync::Arc<dyn HostCall + Send> =
+            std::sync::Arc::new(Mock::new(|_, _| Ok(json!({"allowed": true}))));
+        keep_host_callback(
+            global_registry(),
+            &policy,
+            POLICY_ENGINE,
+            std::sync::Arc::new(RegisteredHostCallback::new(
+                engine,
+                Box::new(move || {
+                    let present = global_registry().host_callbacks.contains_key(&looked_up);
+                    let _ = seen_tx.send(present);
+                }),
+            )),
+        );
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let closer = std::thread::spawn(move || {
+            let out = ish_invoke_json("handle.close", &json!({"handle": policy}).to_string());
+            let _ = done_tx.send(out);
+        });
+        let present = seen_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the kept callback was never closed");
+        let out = done_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("closing the policy did not return");
+        closer.join().unwrap();
+        assert!(out.contains("\"ok\":true"), "{out}");
+        assert!(!present, "the callback is out of the map when it closes");
     }
 
     #[test]
@@ -1595,5 +1687,16 @@ mod tests {
         });
         let error = run("mcp.server.serve_stdio", stdio_payload(json!({})), &host).unwrap_err();
         assert!(error.contains("disk gone"));
+    }
+
+    /// Without a host read handler the process's standard input is read on a thread: when that
+    /// thread cannot start, the serve call fails with the error instead of panicking.
+    #[test]
+    fn stdio_fails_when_the_input_thread_cannot_start() {
+        let host = stdio_host(Vec::new(), |_, _| Ok(Value::Null));
+        let _refused = crate::ffi::test_pause::refuse_threads("ish-stdio-input");
+        let payload = stdio_payload(json!({"registered_handlers": [STDIO_WRITE, "tool:echo"]}));
+        let error = run("mcp.server.serve_stdio", payload, &host).unwrap_err();
+        assert_eq!(error, "failed to start ish-stdio-input thread: refused");
     }
 }

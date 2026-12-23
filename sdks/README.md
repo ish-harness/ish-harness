@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 5.0, with 498 operation names and 498 published request schemas.
+- **C ABI:** version 6.0, with 499 operation names and 499 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -46,9 +46,9 @@ Every default lives in Rust, and every SDK exposes the same setting to override 
 - Configured native targets: Linux x86-64, Linux ARM64 (AArch64), macOS ARM64, and Windows x86-64.
 - A shared library must match the host operating system and CPU architecture.
 - Python wheels, the TypeScript package, the `Ish.Harness` NuGet package, and the Maven artifact include native artifacts for those targets.
-- Go loads a matching Rust library that you build or point to with `ISH_NATIVE_LIBRARY`. Rust builds the crate for its selected target.
+- The Go module embeds the library for those targets, one Go module per platform (`sdks/go/native/<goos>-<goarch>`), and extracts it before loading. Rust builds the crate for its selected target. `ISH_NATIVE_LIBRARY` overrides the bundled copy.
 
-CI is configured to run the six-SDK conformance suite on all four native targets and compare normalized reports before the platform gate passes. See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for the scope and limits of that check.
+The Cross-SDK Behavioral Parity workflow (`.github/workflows/parity.yml`) runs on every push to `main` as part of CI, weekly, and on demand; a release needs it to pass. It runs the six-SDK conformance suite on all four native targets and compares the normalized reports. See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for the scope and limits of that check.
 
 ## Shared document retrieval (Rust core)
 
@@ -150,7 +150,7 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Area | Python | TypeScript | Go | C# | Java | Rust | Identical underneath |
 |---|---|---|---|---|---|---|---|
 | Async model | `async`/`await` (handlers return awaitables) | `Promise` | `*Future[T]` with `Wait()` (an asynchronous handler returns the function that awaits its result) | `Task<T>` | `CompletableFuture<T>` (handlers return `CompletionStage`) | `async fn` (Tokio) | Every async form runs the same Rust operation through the SDK's one generated async helper, with the same result and errors as the blocking form |
-| `Cancellation.wait` | blocks | returns a `Promise` (Node has one thread, so blocking would stop callbacks) | blocks | blocks | blocks | blocks | Rust decides the timeout (`WaitTimeout`) and the cancelled state; a pending wait keeps the process alive everywhere |
+| `Cancellation.wait` (Java: `Cancellation.await`, since every Java object has its own `wait`) | blocks | returns a `Promise` (Node has one thread, so blocking would stop callbacks) | blocks | blocks | blocks | blocks | Rust decides the timeout (`WaitTimeout`) and the cancelled state; a pending wait keeps the process alive everywhere |
 | Error types | `IshError` subclasses | `IshError` subclasses (of `Error`) | `Error` and one wrapper struct per class, checked with `errors.As` | `IshException` subclasses | `IshError` subclasses | `Error` with a typed class per code (`TryFrom<Error>`) | The same catalogue code, message, details and cause in every SDK |
 | Value types | `int`, `None` | `number` up to 2^53 and exact `bigint` beyond, `undefined` | `int64` / `*big.Int`, `nil` pointer | `long` / `Number`, `null` | `Long` / `BigInteger`, `null` | `i64` / `Number`, `None` | The same value and wire JSON; Rust's `JsonNumber` decides each number's kind |
 | Name spelling | `snake_case` | `camelCase` methods, wire-name members | `PascalCase` | `PascalCase` | `camelCase` methods | `snake_case` | One name per operation, member and constant; only the case convention differs |

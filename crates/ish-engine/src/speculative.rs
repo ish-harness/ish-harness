@@ -153,7 +153,7 @@ pub struct SpeculativeResult {
 /// accounting for speculative tool calls.
 pub async fn run_prefetch(
     owner: &crate::CoreRunner,
-    prompt: &str,
+    prompt: &[crate::types::MessagePart],
     trace_id: &str,
     cancellation: Option<CancellationToken>,
     parent_context: Option<crate::interceptors::TraceContext>,
@@ -197,7 +197,7 @@ pub async fn run_prefetch(
         .run_with_history_events_impl(crate::turn_loop::TurnLoopRunArgs {
             trace_id: format!("{trace_id}-draft-{}", uuid::Uuid::new_v4().simple()),
             system_prompt: None,
-            user_prompt: prompt.to_string(),
+            user_prompt: prompt.to_vec(),
             existing_history: None,
             session_id: None,
             on_event: None,
@@ -416,10 +416,17 @@ mod tests {
             Default::default(),
             config,
         );
-        let result = run_prefetch(&owner, "task", "trace", None, None, None)
-            .await
-            .unwrap()
-            .unwrap();
+        let result = run_prefetch(
+            &owner,
+            &crate::prompt_parts("task"),
+            "trace",
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(result.history.len(), 2);
         assert_eq!(result.history[0].role, "assistant");
@@ -447,9 +454,16 @@ mod tests {
             Default::default(),
             config,
         );
-        let result = run_prefetch(&owner, "task", "trace", None, None, None)
-            .await
-            .unwrap();
+        let result = run_prefetch(
+            &owner,
+            &crate::prompt_parts("task"),
+            "trace",
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert!(result.is_none());
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }

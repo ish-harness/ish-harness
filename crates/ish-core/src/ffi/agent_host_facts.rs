@@ -186,6 +186,15 @@ fn resolve_layers(
         }
         entries.push(listed);
     }
+    // One model handler per agent, whichever layers carry them (both would serve `__ish_model`).
+    if ["model_handler", "async_model_handler"]
+        .iter()
+        .all(|member| winners.iter().any(|(name, _)| name == member))
+    {
+        return Err(invalid_argument(
+            "model_handler and async_model_handler were both given: an agent takes one model handler",
+        ));
+    }
 
     applied.primitives_given = true;
     let mut primitives: Vec<Value> = Vec::new();

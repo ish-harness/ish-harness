@@ -14,13 +14,27 @@ interrupted run can resume cleanly.
 
 ## `/undo`
 
-Inside the `ish code` interactive session, `/undo` restores the Git workspace
-state captured just before the latest agent turn. It uses `git stash` and
-leaves the checkpoint stash in place.
+Inside the `ish code` interactive session, `/undo` restores the files of the Git workspace as they were just before
+the latest agent turn: files the turn changed or deleted get their earlier content back, and the index file is put
+back as it was (files Git ignores and the files of a nested repository are neither recorded nor restored). A file or
+folder is deleted only when the session saw a `write` or `edit` call of the turn create it; any other path that is
+new since the checkpoint, such as a file a command made or moved, is left in place and listed. Commits, branches and
+stashes are not undone. `/undo` prints what it restored, removed, left in place and could not restore, and when
+something could not be restored it keeps the checkpoint, so it can be run again.
+
+`/undo` does not cover commits or branch changes the turn made, submodules and nested repositories, or a workspace
+that is not in a Git repository. Your own edits to recorded files after the checkpoint are reverted with the turn's.
+Files are written back byte for byte; a file over 100 MiB that would have to be copied, or one that cannot be read, is
+not recorded and is listed. See [Undo checkpoints](interactive-repl.md#undo-checkpoints).
+
+The checkpoint is a commit under `refs/ish/undo/` made from a temporary index, with a copy of the index file in the
+Git folder, so taking it changes neither the working tree, the index, the stash list nor any file's modification
+time. No checkpoint is taken in `readonly` mode. A session keeps the latest prompt's checkpoint and removes it when
+it ends; what a killed session left is removed after seven days.
 
 ## Other session commands
 
-- `/compact` — compact older message turns.
+- `/compact` — drop older turns, keeping the system messages and the most recent turns whole.
 - `/clear` — reset active conversation messages.
 
 ## Programmatic checkpoints and state recovery
@@ -62,10 +76,11 @@ console.log(agent.run("Refactor src/auth.py.", { checkpoint_run_id: "cli-run-1" 
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::AgentRunRequest;
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let agent = Agent::new().model("gpt-4o-mini").persistence(Persistence::new().path("checkpoints.db"));
+    let persistence = Persistence::new(PersistenceOptions::new().path("checkpoints.db"))?;
+    let agent = Agent::new().model("gpt-4o-mini").persistence(&persistence);
     let first = agent.run_with("Refactor src/auth.py.", AgentRunRequest::new().checkpoint_run_id("cli-run-1"))?;
     println!("{}", first.content);
     // After an interruption: AgentRunRequest::new().checkpoint_run_id("cli-run-1").resume_checkpoint(true)
@@ -87,7 +102,12 @@ import (
 )
 
 func main() {
-	agent := ish.Agent{Model: "gpt-4o-mini", Persistence: &ish.Persistence{Path: "checkpoints.db"}}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Path: "checkpoints.db"})
+	if err != nil {
+		panic(err)
+	}
+	defer persistence.Close()
+	agent := ish.Agent{Model: "gpt-4o-mini", Persistence: persistence}
 	first, err := agent.RunWith("Refactor src/auth.py.", types.AgentRunRequest{CheckpointRunID: new("cli-run-1")})
 	if err != nil {
 		panic(err)
@@ -103,7 +123,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var agent = new Agent { Model = "gpt-4o-mini", Persistence = new Persistence { Path = "checkpoints.db" } };
+using var persistence = new Persistence(path: "checkpoints.db");
+var agent = new Agent { Model = "gpt-4o-mini", Persistence = persistence };
 Console.WriteLine(agent.Run("Refactor src/auth.py.", checkpointRunId: "cli-run-1").Content);
 // After an interruption: agent.Run("Refactor src/auth.py.", checkpointRunId: "cli-run-1", resumeCheckpoint: true)
 ```
@@ -117,7 +138,8 @@ import io.github.ishharness.types.*;
 
 public class Checkpoints {
   public static void main(String[] args) {
-    var agent = new Agent().withModel("gpt-4o-mini").withPersistence(new Persistence().withPath("checkpoints.db"));
+    var persistence = new Persistence(new PersistenceOptions().withPath("checkpoints.db"));
+    var agent = new Agent().withModel("gpt-4o-mini").withPersistence(persistence);
     var first = agent.run("Refactor src/auth.py.", new AgentRunRequest().withCheckpointRunId("cli-run-1"));
     System.out.println(first.getContent());
     // After an interruption: new AgentRunRequest().withCheckpointRunId("cli-run-1").withResumeCheckpoint(true)

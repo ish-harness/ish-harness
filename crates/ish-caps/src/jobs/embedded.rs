@@ -35,42 +35,82 @@ pub enum Candidate {
 }
 
 pub fn cache_root(configured: Option<&Path>) -> PathBuf {
+    cache_root_with(
+        configured,
+        &|name| std::env::var_os(name),
+        &std::env::temp_dir(),
+    )
+}
+
+/// [`cache_root`] reading variables through `var` and with `temp` as the temp folder. With no
+/// home or cache variable the root is the per-user folder under `temp` (`<temp>/ish-<uid>` on
+/// Unix, the folder stored tool output uses), never the shared temp folder itself.
+#[doc(hidden)]
+pub fn cache_root_with(
+    configured: Option<&Path>,
+    var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    temp: &Path,
+) -> PathBuf {
     if let Some(p) = configured {
         return p.to_path_buf();
     }
-    if let Some(p) = std::env::var_os("ISH_CACHE_DIR") {
+    if let Some(p) = var("ISH_CACHE_DIR") {
         return PathBuf::from(p);
     }
     #[cfg(windows)]
     {
-        if let Some(p) = std::env::var_os("LOCALAPPDATA") {
+        if let Some(p) = var("LOCALAPPDATA") {
             return PathBuf::from(p);
         }
     }
     #[cfg(target_os = "macos")]
     {
-        if let Some(h) = std::env::var_os("HOME") {
+        if let Some(h) = var("HOME") {
             return PathBuf::from(h).join("Library").join("Caches");
         }
     }
-    if let Some(p) = std::env::var_os("XDG_CACHE_HOME") {
+    if let Some(p) = var("XDG_CACHE_HOME") {
         return PathBuf::from(p);
     }
-    if let Some(h) = std::env::var_os("HOME") {
+    if let Some(h) = var("HOME") {
         return PathBuf::from(h).join(".cache");
     }
-    std::env::temp_dir()
+    per_user_fallback(temp)
+}
+
+/// The per-user folder under the temp folder `temp`; on Windows the temp folder is per-user
+/// already.
+fn per_user_fallback(temp: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        crate::os_sandbox::per_user_root_in(temp, crate::private::own_uid())
+    }
+    #[cfg(not(unix))]
+    {
+        temp.to_path_buf()
+    }
 }
 
 /// `<cache dir>/ish/<version>/<sha256>/ish-job-supervisor`, written once (temporary file, made executable,
 /// then renamed into place, so concurrent processes never see a partial file) and verified by its sha256
 /// before every start.
 pub fn cache_file(configured: Option<&Path>) -> std::io::Result<PathBuf> {
+    let root = cache_root(configured);
+    cache_file_in(&root, root == per_user_fallback(&std::env::temp_dir()))
+}
+
+/// [`cache_file`] under `root`. `per_user`: `root` is the per-user temp folder, which must be a
+/// real folder owned by this user (owner-only; made so when missing), else the cache is refused.
+#[doc(hidden)]
+pub fn cache_file_in(root: &Path, per_user: bool) -> std::io::Result<PathBuf> {
+    #[cfg(unix)]
+    if per_user {
+        crate::private::ensure_user_dir(root, crate::private::own_uid())?;
+    }
+    #[cfg(not(unix))]
+    let _ = per_user;
     let sha = sha256_hex();
-    let dir = cache_root(configured)
-        .join("ish")
-        .join(env!("CARGO_PKG_VERSION"))
-        .join(&sha);
+    let dir = root.join("ish").join(env!("CARGO_PKG_VERSION")).join(&sha);
     let name = if cfg!(windows) {
         "ish-job-supervisor.exe"
     } else {
@@ -97,7 +137,15 @@ pub fn cache_file(configured: Option<&Path>) -> std::io::Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
     }
-    std::fs::rename(&tmp, &path)?;
+    if let Err(error) = std::fs::rename(&tmp, &path) {
+        // A concurrent caller renamed its identical file into place first and has started it: Windows does
+        // not let a running program be replaced (access denied). The file in place is used when it is the
+        // right one (checked below); anything else is the rename's error.
+        let _ = std::fs::remove_file(&tmp);
+        if !std::fs::read(&path).is_ok_and(|existing| hex(&Sha256::digest(&existing)) == sha) {
+            return Err(error);
+        }
+    }
     // Verify what is on disk now (a concurrent writer renamed an identical file, or a hostile one did not).
     let written = std::fs::read(&path)?;
     if hex(&Sha256::digest(&written)) != sha {

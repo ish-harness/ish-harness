@@ -5,11 +5,15 @@ import { join } from "node:path";
 
 const sdkDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
-// A failing command throws (its status is the failure), so the script ends with it.
-execFileSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
-  cwd: repositoryRoot,
-  stdio: "inherit",
-});
+// ISH_PREBUILT_LIBRARY names a library built already (CI packages the one tested library, built by scripts/build_native_library.py);
+// without it the library is built here. A failing command throws (its status is the failure), so the script ends with it.
+const prebuilt = process.env.ISH_PREBUILT_LIBRARY?.trim();
+if (!prebuilt) {
+  execFileSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
+    cwd: repositoryRoot,
+    stdio: "inherit",
+  });
+}
 
 // The package-relative path of the bundled copy, from the generator's one platform table (the lookup of src/native.ts reads the same).
 const files = %%FILES%%;
@@ -24,7 +28,7 @@ const coreDestination = join(outputDirectory, coreName);
 // code-signature page hashes. Remove each prior artifact before copying the
 // freshly copied build, which is signed below, so Node validates the new signature.
 await rm(coreDestination, { force: true });
-await copyFile(join(process.env.CARGO_TARGET_DIR || join(repositoryRoot, "target"), "release", coreName), coreDestination);
+await copyFile(prebuilt || join(process.env.CARGO_TARGET_DIR || join(repositoryRoot, "target"), "release", coreName), coreDestination);
 if (process.platform === "darwin") {
   // Koffi loads the shared runtime through dlopen. Re-sign Rust's linker-signed
   // Mach-O outputs so macOS verifies their executable pages when Node loads them.

@@ -4,6 +4,12 @@
 //! Credentials come from the server's settings (`ControlPlaneSettings.provider_api_keys` and the
 //! provider environment variables), never from a request body: an `agent` member that names a key
 //! is rejected with `invalid_request`, at session creation and again when a turn is built.
+//!
+//! Three operator policies ([`ResolvedSettings`]) bound what the admin API may ask for: MCP servers
+//! with the `stdio` transport (a command run on this host) are refused unless
+//! `ISH_ALLOW_STDIO_MCP` enables them, an MCP server over HTTP at a non-public address is refused
+//! unless `ISH_ALLOW_PRIVATE_MCP_URLS` allows it, and an `agent.base_url` is accepted only when it
+//! is on `ISH_ALLOWED_BASE_URLS`, since the server's own provider key is sent there.
 
 use crate::{
     append_persistent_audit_event, json_response, AppState, AuthIdentity, ResolvedSettings,
@@ -12,7 +18,7 @@ use async_trait::async_trait;
 use http_body_util::{combinators::BoxBody, BodyExt, StreamBody};
 use hyper::body::{Bytes, Frame};
 use hyper::{HeaderMap, Method, Response, StatusCode};
-use ish_data_plane::events::{ConfigOption, UiError, UiErrorCode};
+use ish_data_plane::events::{ConfigOption, McpServerSpec, UiError, UiErrorCode};
 use ish_data_plane::tool_backend::ToolBackend;
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
 use ish_engine::http_api::{ApiReply, ApiRequest};
@@ -21,7 +27,7 @@ use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
 use ish_engine::{ModelBackend, RunnerConfig};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -234,7 +240,8 @@ impl AgentOptions {
         Ok(Self {
             provider,
             model: optional_str(map, "model")?,
-            base_url: optional_str(map, "base_url")?,
+            // a blank base_url is absent, as a blank key is
+            base_url: optional_str(map, "base_url")?.filter(|url| !url.trim().is_empty()),
             temperature: optional_f64(map, "temperature")?,
             max_output_tokens: optional_u64(map, "max_output_tokens")?,
             instructions,
@@ -347,6 +354,9 @@ pub struct ServerSessionFactory {
     settings: ResolvedSettings,
     /// Scripted models of `mock` sessions, so a script continues across the session's turns.
     scripts: Mutex<HashMap<String, Arc<ScriptedModel>>>,
+    /// The sessions whose latest prompt came from a caller that may use the server's provider
+    /// key ([`crate::may_use_server_key`]); a turn of any other session is refused that key.
+    server_key_sessions: Mutex<HashSet<String>>,
 }
 
 impl ServerSessionFactory {
@@ -356,6 +366,18 @@ impl ServerSessionFactory {
             db_path,
             settings,
             scripts: Mutex::new(HashMap::new()),
+            server_key_sessions: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Record, for the turn a prompt to session `id` starts, whether the prompt's caller may use
+    /// the server's provider key.
+    pub(crate) fn note_prompt_caller(&self, id: &str, may_use_server_key: bool) {
+        let mut sessions = self.server_key_sessions.lock();
+        if may_use_server_key {
+            sessions.insert(id.to_string());
+        } else {
+            sessions.remove(id);
         }
     }
 
@@ -377,14 +399,34 @@ impl ServerSessionFactory {
                 .clone();
             return Ok(model);
         }
-        let Some(key) = self.settings.provider_api_key(&options.provider) else {
-            return Err(UiError::new(
-                UiErrorCode::AuthRequired,
-                format!(
-                    "no server-side API key is configured for provider '{}'",
-                    options.provider
-                ),
-            ));
+        // a session's agent carries no key member (`admit` refuses one): its key is the server's,
+        // for a turn whose prompt came from a caller that may use it
+        let may_use_server_key = self.server_key_sessions.lock().contains(build.session_id);
+        let key = match self.settings.model_key(
+            &options.provider,
+            None,
+            options.base_url.as_deref(),
+            may_use_server_key,
+        ) {
+            Ok(Some(key)) => key,
+            Ok(None) => {
+                return Err(UiError::new(
+                    UiErrorCode::AuthRequired,
+                    format!(
+                        "no server-side API key is configured for provider '{}'",
+                        options.provider
+                    ),
+                )
+                .with_details(json!({
+                    "variables": ish_models::config::api_key_env_names(
+                        crate::canonical_provider(&options.provider),
+                    ),
+                })))
+            }
+            Err(crate::KeyRefusal::BaseUrl(message)) => return Err(invalid(message)),
+            Err(crate::KeyRefusal::ServerKeyNotAllowed) => {
+                return Err(invalid(crate::KeyRefusal::SERVER_KEY_NOT_ALLOWED))
+            }
         };
         let normalized = match options.provider.as_str() {
             "openai" | "openai-compatible" => "openai_chat",
@@ -407,6 +449,21 @@ impl ServerSessionFactory {
         }
         ish_models::model_backend_from_config(&Value::Object(config), None)
             .map_err(|error| invalid(format!("model configuration: {error}")))
+    }
+
+    /// Drop what the factory keeps for session `id` (its mock script, its prompt caller's
+    /// permission) once it is closed.
+    pub(crate) fn forget_session(&self, id: &str) {
+        self.scripts.lock().remove(id);
+        self.server_key_sessions.lock().remove(id);
+    }
+
+    /// How many sessions the factory keeps something for.
+    #[cfg(test)]
+    pub(crate) fn kept_sessions(&self) -> usize {
+        let mut ids: HashSet<String> = self.scripts.lock().keys().cloned().collect();
+        ids.extend(self.server_key_sessions.lock().iter().cloned());
+        ids.len()
     }
 
     fn tools_for(
@@ -451,6 +508,50 @@ fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
 }
 
 impl SessionFactory for ServerSessionFactory {
+    /// The operator's policy, on the options the session API parsed: the `agent` member is
+    /// checked (no key members; a `base_url` only from `ISH_ALLOWED_BASE_URLS` unless the
+    /// provider is `mock`), a `stdio` MCP server is refused unless `ISH_ALLOW_STDIO_MCP` is set,
+    /// and an HTTP MCP server at a non-public address unless `ISH_ALLOW_PRIVATE_MCP_URLS` is set.
+    fn admit(&self, agent: Option<&Value>, mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
+        if let Some(agent) = agent {
+            let agent = AgentOptions::parse(Some(agent))?;
+            if let (Some(url), false) = (&agent.base_url, agent.provider == "mock") {
+                self.settings.check_base_url(url).map_err(invalid)?;
+            }
+        }
+        if !self.settings.allow_stdio_mcp && mcp_servers.iter().any(|s| s.transport == "stdio") {
+            return Err(invalid(
+                "this server does not start MCP servers with the stdio transport (they run a \
+                 command on the server's host); the operator enables them with ISH_ALLOW_STDIO_MCP",
+            ));
+        }
+        if !self.settings.allow_private_mcp_urls {
+            for spec in mcp_servers.iter().filter(|s| s.transport != "stdio") {
+                if let Some(url) = &spec.url {
+                    crate::ssrf::check_public_url(url)
+                        .map(drop)
+                        .map_err(|reason| {
+                            invalid(format!(
+                                "MCP server '{}': {reason}; this server connects only to public \
+                             addresses unless the operator sets ISH_ALLOW_PRIVATE_MCP_URLS",
+                                spec.name
+                            ))
+                        })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn session_deleted(&self, id: &str) {
+        self.forget_session(id);
+    }
+
+    /// Every close, the idle one included, which passes no route of this server.
+    fn session_closed(&self, id: &str) {
+        self.forget_session(id);
+    }
+
     fn config_options(&self) -> Vec<ConfigOption> {
         vec![ConfigOption {
             key: "model".into(),
@@ -522,19 +623,24 @@ type ResponseBody = BoxBody<Bytes, Infallible>;
 
 /// An SSE reply: frames and keepalive comments from `stream`, ending with it. When the client
 /// leaves, hyper drops the body and with it the stream (a running turn is not cancelled).
-pub(crate) fn sse_response(stream: SseStream, keepalive: Duration) -> Response<ResponseBody> {
-    let frames = futures::stream::unfold(Some(stream), move |state| async move {
-        let mut stream = state?;
+pub(crate) fn sse_response(
+    stream: SseStream,
+    keepalive: Duration,
+    slot: Option<tokio::sync::OwnedSemaphorePermit>,
+) -> Response<ResponseBody> {
+    // The stream's slot is given back when the stream ends or its client goes.
+    let frames = futures::stream::unfold(Some((stream, slot)), move |state| async move {
+        let (mut stream, slot) = state?;
         match stream.next_frame_timeout(keepalive).await {
             SseNext::Frame(frame) => Some((
                 Ok::<_, Infallible>(Frame::data(Bytes::from(frame.to_wire()))),
-                Some(stream),
+                Some((stream, slot)),
             )),
             SseNext::Keepalive => Some((
                 Ok(Frame::data(Bytes::from_static(
                     KEEPALIVE_COMMENT.as_bytes(),
                 ))),
-                Some(stream),
+                Some((stream, slot)),
             )),
             SseNext::End => None,
         }
@@ -548,9 +654,11 @@ pub(crate) fn sse_response(stream: SseStream, keepalive: Duration) -> Response<R
         .unwrap()
 }
 
+const TOO_MANY_STREAMS: &str = "the server is serving its maximum number of event streams; requests that are not streams are still served";
+
 /// Answer one request under `/api/sessions`. The caller has authenticated it as a system admin.
 pub(crate) async fn handle(
-    state: &AppState,
+    state: &Arc<AppState>,
     auth: &AuthIdentity,
     method: &Method,
     path: &str,
@@ -558,20 +666,9 @@ pub(crate) async fn handle(
     headers: &HeaderMap,
     body: Vec<u8>,
 ) -> Option<Response<ResponseBody>> {
-    // A key in `agent` must never reach the store: check before the session is created.
-    if *method == Method::POST && path == "/api/sessions" {
-        if let Ok(Value::Object(request)) = serde_json::from_slice::<Value>(&body) {
-            if let Some(agent) = request.get("options").and_then(|o| o.get("agent")) {
-                if let Err(error) = AgentOptions::parse(Some(agent)) {
-                    return Some(json_response(
-                        StatusCode::from_u16(error.code.http_status())
-                            .unwrap_or(StatusCode::BAD_REQUEST),
-                        error.to_body(),
-                    ));
-                }
-            }
-        }
-    }
+    // A key in `agent`, a stdio MCP server or a base_url the operator did not allow never
+    // reaches the store: `ServerSessionFactory::admit` checks the parsed options of every session
+    // the session API creates or loads, whatever spelling of the route reached it.
     let request = ApiRequest {
         method: method.as_str().to_string(),
         path: path.to_string(),
@@ -591,31 +688,152 @@ pub(crate) async fn handle(
             .collect(),
         body,
     };
-    match state.sessions.handle(request).await {
-        ApiReply::NotMine => None,
-        ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE)),
-        ApiReply::Json {
-            status,
-            body: reply,
-        } => {
-            if status == 200 {
-                audit(state, auth, method, path, &reply);
+    // An event stream takes a slot before its request runs (a prompt's turn is not run without
+    // one): streams are long-lived, and some connections stay for the short requests that
+    // control or close them.
+    let stream_slot = if state.sessions.opens_stream(&request) {
+        let Ok(slot) = Arc::clone(&state.event_streams).try_acquire_owned() else {
+            return Some(json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"ok": false, "error": TOO_MANY_STREAMS, "max_streams": crate::MAX_EVENT_STREAMS}),
+            ));
+        };
+        Some(slot)
+    } else {
+        None
+    };
+    // A turn uses the server's provider key only when the caller of its prompt may use it.
+    if is_prompt(&state.sessions, method, path) {
+        if let Some(id) = session_segments(path).first() {
+            state
+                .session_factory
+                .note_prompt_caller(id, crate::may_use_server_key(auth));
+        }
+    }
+    let call = SessionCall {
+        state: Arc::clone(state),
+        auth: auth.clone(),
+        method: method.clone(),
+        path: path.to_string(),
+        request,
+        stream_slot,
+    };
+    if audit_event(method, path, &Value::Null).is_none() {
+        return call.carry_out().await;
+    }
+    // A route with an audit entry is carried out and recorded in a task of its own: the server
+    // drops the request's future when its client leaves, and that must not cut a close short or
+    // lose the entry. The server waits for these tasks before it closes its sessions.
+    let running = state.in_flight.enter(SESSION_CALLS.to_string(), usize::MAX);
+    let task = tokio::spawn(async move {
+        let _running = running;
+        call.carry_out().await
+    });
+    match task.await {
+        Ok(response) => response,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => Some(json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"ok": false, "error": "The server is stopping"}),
+        )),
+    }
+}
+
+/// One request of the session API, with what answering it needs.
+struct SessionCall {
+    state: Arc<AppState>,
+    auth: AuthIdentity,
+    method: Method,
+    path: String,
+    request: ApiRequest,
+    stream_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl SessionCall {
+    async fn carry_out(self) -> Option<Response<ResponseBody>> {
+        let Self {
+            state,
+            auth,
+            method,
+            path,
+            request,
+            stream_slot,
+        } = self;
+        let (state, auth, method, path) = (&state, &auth, &method, path.as_str());
+        match state.sessions.handle(request).await {
+            ApiReply::NotMine => None,
+            ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE, stream_slot)),
+            ApiReply::Json {
+                status,
+                body: reply,
+            } => {
+                // A prompt to a session that does not exist leaves nothing behind.
+                if status == 404 && is_prompt(&state.sessions, method, path) {
+                    if let Some(id) = session_segments(path).first() {
+                        state.session_factory.forget_session(id);
+                    }
+                }
+                if status == 200 {
+                    if let ("DELETE", [id]) = (method.as_str(), session_segments(path).as_slice()) {
+                        state.session_factory.forget_session(id);
+                    }
+                    // The session API has acted. An audit entry that cannot be written is never
+                    // dropped silently: the caller is told, with the result of what was done.
+                    if !audit(state, auth, method, path, &reply).await {
+                        return Some(json_response(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({
+                                "ok": false,
+                                "error": "The request was carried out, but its audit entry could not be recorded",
+                                "result": reply,
+                            }),
+                        ));
+                    }
+                }
+                Some(json_response(
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    reply,
+                ))
             }
-            Some(json_response(
-                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                reply,
-            ))
         }
     }
 }
 
-fn audit(state: &AppState, auth: &AuthIdentity, method: &Method, path: &str, reply: &Value) {
-    let segments: Vec<&str> = path
-        .trim_start_matches("/api/sessions")
+/// The key under which the session calls still running are counted.
+pub(crate) const SESSION_CALLS: &str = "session-calls";
+
+/// Whether a request is a prompt to a session (`POST /api/sessions/{id}/prompt`), in any
+/// spelling of the path the session API routes there.
+pub(crate) fn is_prompt(
+    api: &ish_engine::http_api::SessionApi,
+    method: &Method,
+    path: &str,
+) -> bool {
+    *method == Method::POST
+        && api.opens_stream(&ApiRequest {
+            method: method.as_str().to_string(),
+            path: path.to_string(),
+            query: None,
+            headers: Vec::new(),
+            body: Vec::new(),
+        })
+}
+
+/// The path segments after `/api/sessions`, percent-decoded as the session API reads them.
+fn session_segments(path: &str) -> Vec<String> {
+    path.strip_prefix("/api/sessions")
+        .unwrap_or_default()
         .split('/')
         .filter(|s| !s.is_empty())
-        .collect();
-    let event = match (method.as_str(), segments.as_slice()) {
+        .map(crate::decode_path_segment)
+        .collect()
+}
+
+/// The audit event of a session route and its details, for a route that has one.
+fn audit_event(method: &Method, path: &str, reply: &Value) -> Option<(&'static str, Value)> {
+    let segments = session_segments(path);
+    let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+    match (method.as_str(), segments.as_slice()) {
         ("POST", []) => Some((
             "SESSION_CREATED",
             json!({"session_id": reply.get("session_id")}),
@@ -626,37 +844,49 @@ fn audit(state: &AppState, auth: &AuthIdentity, method: &Method, path: &str, rep
         )),
         ("DELETE", [id]) => Some(("SESSION_CLOSED", json!({"session_id": id}))),
         _ => None,
-    };
-    if let Some((name, mut details)) = event {
-        details["tenant"] = json!(auth.tenant);
-        append_persistent_audit_event(state, name, details);
     }
 }
 
-/// A session API over an in-memory store with the mock factory, for tests that build `AppState` by hand.
+/// Record a session route's audit entry on the database write thread. False when the route has
+/// one and it could not be written.
+async fn audit(
+    state: &Arc<AppState>,
+    auth: &AuthIdentity,
+    method: &Method,
+    path: &str,
+    reply: &Value,
+) -> bool {
+    let Some((name, mut details)) = audit_event(method, path, reply) else {
+        return true;
+    };
+    details["tenant"] = json!(auth.tenant);
+    let recorded = crate::db_write(state, move |state| {
+        append_persistent_audit_event(state, name, details)
+    });
+    recorded.await == Ok(true)
+}
+
+/// A session API over an in-memory store with the mock factory, and the factory, for tests that
+/// build `AppState` by hand.
 #[cfg(test)]
-pub(crate) fn in_memory_api() -> (
-    ish_engine::http_api::SessionApi,
-    Arc<ish_engine::session::ProcessJobs>,
-) {
-    let jobs = ish_engine::session::ProcessJobs::new();
+pub(crate) fn in_memory_api() -> (ish_engine::http_api::SessionApi, Arc<ServerSessionFactory>) {
+    let factory = Arc::new(ServerSessionFactory::new(
+        std::env::temp_dir(),
+        std::env::temp_dir().join(format!("ish-session-unit-{}.sqlite3", uuid::Uuid::new_v4())),
+        ResolvedSettings::default(),
+    ));
     let host = ish_engine::session::SessionHost::new(ish_engine::session::SessionHostConfig {
         store: Arc::new(ish_engine::session::SessionStore::open_in_memory().unwrap()),
-        factory: Arc::new(ServerSessionFactory::new(
-            std::env::temp_dir(),
-            std::env::temp_dir().join("ish-session-unit.sqlite3"),
-            ResolvedSettings::default(),
-        )),
-        jobs: jobs.clone(),
+        factory: factory.clone(),
+        jobs: Arc::new(ish_engine::session::NoJobs),
     });
-    (
-        ish_engine::http_api::SessionApi::new(
-            host,
-            ish_engine::http_api::ApiPolicy {
-                allow_agent_options: true,
-                legacy_session_routes: true,
-            },
-        ),
-        jobs,
-    )
+    let api = ish_engine::http_api::SessionApi::new(
+        host,
+        ish_engine::http_api::ApiPolicy {
+            allow_agent_options: true,
+            legacy_session_routes: true,
+        },
+        ish_engine::http_api::ClientLimits::default(),
+    );
+    (api, factory)
 }

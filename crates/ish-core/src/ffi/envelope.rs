@@ -390,6 +390,29 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_classifies_the_numbers_of_one_text_in_one_answer() {
+        assert_eq!(
+            answer(
+                "JsonNumbers",
+                "[1, 9007199254740993, 1180591620717411303424, 150.0, -1e3]"
+            ),
+            json!({"ok": true, "data": {"variant": "JsonNumbers",
+                   "kinds": ["Integer53", "Integer64", "WideInteger", "Float", "Float"]}})
+        );
+        assert_eq!(
+            answer("JsonNumbers", "[]"),
+            json!({"ok": true, "data": {"variant": "JsonNumbers", "kinds": []}})
+        );
+        for refused in ["1", "[1, \"2\"]", "[null]", "{}"] {
+            assert_eq!(
+                answer("JsonNumbers", refused)["code"],
+                "invalid_argument",
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
     fn rust_decides_how_long_a_cancellation_wait_lasts() {
         for (timeout, variant, milliseconds) in [
             ("null", "Unlimited", 2_147_483_647u64),
@@ -427,6 +450,15 @@ mod host_value_tests {
         assert_eq!(
             answer("WaitTimeout", "-1")["error"],
             "the timeout must be a non-negative number of seconds"
+        );
+    }
+
+    #[test]
+    fn the_interrupt_check_interval_is_rusts_answer() {
+        // How often a host's blocking wait wakes for its runtime's interrupts is decided here, not in an SDK.
+        assert_eq!(
+            answer("InterruptCheck", "null"),
+            json!({"ok": true, "data": {"variant": "Every", "milliseconds": 50}})
         );
     }
 }
@@ -539,6 +571,7 @@ mod cancellable_tests {
                 "mcp.transport.start_stdio",
                 "remote_agent.run",
                 "sandbox.execute",
+                "web.fetch_page",
                 "workflow.run_step",
             ]
         );

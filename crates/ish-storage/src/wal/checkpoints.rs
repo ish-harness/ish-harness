@@ -62,7 +62,8 @@ pub struct RunnerCheckpointRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunnerSessionMessage {
     pub role: String,
-    pub content: Option<String>,
+    /// The message's typed parts (text, images, reasoning), stored as they are.
+    pub content: Vec<ish_data_plane::types::MessagePart>,
     pub tool_calls_json: Option<String>,
     pub tool_call_id: Option<String>,
     pub name: Option<String>,

@@ -10,22 +10,19 @@ For CLI installation and usage documentation, see the [ISH Code guide](https://i
 
 ## Install
 
-The installer builds the `ish` CLI (which includes `ish code`) from the public
-`ish-harness` source repository:
-
-- Runs on macOS or Linux and needs Git and Rust 1.97 or newer.
-- Installs to `~/.local/bin` without `sudo` and leaves shell startup files alone.
+Install the `ish` binary, which includes `ish code`, with Cargo (Rust 1.97 or newer):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/crates/ish-code/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
+cargo install ish-cli
 ish code --help
 ```
 
-| Variable | Effect |
-| --- | --- |
-| `ISH_CODE_INSTALL_DIR` | Install directory (default `~/.local/bin`) |
-| `ISH_HARNESS_REF` | `ish-harness` branch or tag to build (default `main`) |
+On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64.
+`scripts/install_ish.sh` in the repository downloads it, checks its sha256 and installs it to `~/.local/bin`:
+
+```sh
+ISH_VERSION=<version> sh install_ish.sh
+```
 
 ## Build from source
 
@@ -47,13 +44,39 @@ cat ./task.md | ./target/release/ish code run --task-file - --workspace . --mode
 | `code` | Interactive workspace session |
 | `run` | Headless task run for shells, CI and benchmarks |
 | `eval` | Run a JSONL task set |
-| `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` |
+| `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` with `--config-dir`, else in `ish/sessions.db` under the platform's per-user data folder |
 | `serve-mcp` | MCP stdio server |
+| `settings` | Prints the harness settings record of an invocation (`--format json`, the same options as `run`) |
 
 Interactive commands: `/help`, `/status`, `/clear`, `/compact`, `/undo`,
-`/model`, `/context`, `/skills`, `/plan`, `/history` and `/exit`. `/undo` uses
-Git stash checkpoints: it keeps pre-session work and restores the state from
-before the latest agent turn.
+`/model`, `/context`, `/skills`, `/plan`, `/history` and `/exit`.
+
+`/undo` puts the workspace's files back as they were before the latest agent turn. Before each turn (not in
+`readonly` mode) the session records the workspace's files as a commit under `refs/ish/undo/`, built with a temporary
+index, and copies the index file of the enclosing Git repository into its Git folder. The working tree, the index, the
+stash list and file modification times are left as they are.
+
+- Recorded: tracked, changed and untracked files.
+- Not recorded: the files Git ignores, the files of a nested repository, and a file over 100 MiB that has to be read,
+  which is named in a warning.
+
+A session keeps one checkpoint, the latest prompt's. It is removed when the session ends, and what a killed session
+left behind is removed after seven days.
+
+`/undo` writes back every recorded file the turn changed or deleted and puts the index file back as it was
+(staged, partly staged and unmerged entries, and files a sparse checkout leaves out). It deletes a file or folder
+only when it saw a `write` or `edit` call of the turn create it. Any other path that is new since the checkpoint
+(a file a command made or moved, a file Git ignored when the checkpoint was taken) is left in place and listed,
+never deleted. A commit the turn made, a branch it changed and a stash it pushed stay; `/undo` says so when `HEAD`
+moved.
+
+`/undo` prints what it restored, removed, left in place and could not restore. When something could not be
+restored (a folder now stands where a file was, another Git command holds the index lock) the checkpoint is kept:
+put that right and run `/undo` again. What it does not cover is listed in
+[the interactive session guide](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-code/docs/coding-cli/interactive-repl.md#undo-checkpoints).
+
+Ctrl-C during a turn cancels the turn, stops the command it was waiting for and returns to the prompt; at the prompt
+it ends the session. A turn that fails is reported and the session goes on with the conversation as it was.
 
 ## Headless `run`
 
@@ -61,12 +84,19 @@ before the latest agent turn.
 model/tool loop.
 
 - Pass one inline prompt or `--task-file`; `--task-file -` reads standard input.
-- JSON mode writes the serialized Rust `AgentResult` to stdout.
-- Diagnostics go to stderr, and failures exit nonzero.
+- With `--output-format json`, stdout holds one line, the run's JSON result (`answer`, `stop_reason`, `turns`,
+  `usage`, `tool_calls`, `background_jobs`, `warnings`, `duration_ms`, `exit_status`, `version`, and `error` when it
+  failed; `usage` has `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_tokens`, `cost_usd`,
+  `cost_is_estimate` and `cost_estimate_complete`).
+- With the default text format the answer streams to stdout and the result goes to `<log dir>/result.json`, or is the
+  last line on stderr. `eval` prints one serialized `AgentResult` per case.
+- Diagnostics go to stderr. Exit status: 0 finished, 1 the run failed for a reason that is not the provider's (a
+  tool, the `--db` store, a budget, a guardrail, the run loop itself), 2 bad configuration or usage, 3 provider
+  failure, 4 context overflow, 130 interrupted (a second signal exits at once).
 
 ### Every `run` option
 
-After installing with `install.sh`, this invocation uses every option `run`
+After installing, this invocation uses every option `run`
 accepts. Replace the model and paths for your environment:
 
 ```sh
@@ -91,7 +121,7 @@ exit statuses.
 | `--workspace`, `-w` | current directory |
 | `--model` | `ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini` |
 | `--mode` | `auto` |
-| `--output-format` | `text` (`json` for machine-readable `AgentResult`) |
+| `--output-format` | `text` (`json`: stdout holds only the one-line JSON result) |
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
@@ -102,20 +132,20 @@ exit statuses.
 | Mode | Behaviour |
 | --- | --- |
 | `auto` | Mounts mutation and host-shell tools without a prompt. Use a disposable workspace for untrusted tasks. |
-| `ask` | Interactive terminals show a preview and must confirm writes, deletes and process runs. Headless runs decline them. |
+| `ask` | The interactive session shows a preview of every `bash`, `write` and `edit` call (the command and the folder it runs in, or the file's change as the tool will apply it, with control characters shown as escapes) and runs it only after `y`; a call whose preview cannot be built is refused. A headless `run` refuses `ask` with exit status 2 before any request. |
 | `readonly` | Does not mount mutation or process tools. |
 
 ### Provider settings
 
 - `ISH_MODEL` (or `OPENAI_MODEL` / `AZURE_AI_MODEL`) selects the model.
-- `OPENAI_BASE_URL` selects an OpenAI-compatible endpoint, including
+- `OPENAI_BASE_URL` (or `AZURE_AI_ENDPOINT`) selects an OpenAI-compatible endpoint, including
   Azure-compatible services.
-- `OPENAI_API_KEY` or `AZURE_AI_API_KEY` holds the key.
+- `OPENAI_API_KEY` or `AZURE_AI_KEY` holds the key (`--api-key-env NAME` names another variable).
 
 ### Benchmarking
 
 - Launch one process per task, with the same task, workspace and model
   settings for each arm, and grade the resulting workspace independently.
 - Measure process wall time around the whole command.
-- `AgentResult` duration and model-call usage are separate measurements; their
+- The result's `duration_ms` and model-call usage are separate measurements; their
   difference is not pure harness CPU time.

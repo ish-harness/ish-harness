@@ -6,7 +6,7 @@ do not assert on every response. The SDKs also ship unit tests that call the pub
 This check closes what the case-based mutation sweep leaves open:
 
 1. Split each SDK's tests into independently runnable units (pytest file, node test file,
-   Go test function, JUnit class, the C# program) and run each once with the ABI trace on to
+   Go test function, JUnit class, the C# program, Rust test target) and run each once with the ABI trace on to
    learn which operations it reaches.
 2. For every (SDK, operation) still listed in ``mutation_survivors.json``, rerun a unit that
    reaches the operation with ``ISH_ABI_MUTATE=<operation>``. The unit must fail: a unit that
@@ -15,11 +15,20 @@ This check closes what the case-based mutation sweep leaves open:
    without ``--update`` they fail the check as stale entries (ratchet).
 
 Chained mode, as CI runs it: ``check_wrapper_fault_injection.py TRACE --mutate --out cases.json`` writes the
-pairs no conformance case could prove; ``check_unit_test_mutation.py --from cases.json [--full]`` tries to prove
-them with unit tests and compares what neither proves with the ledger. A pair neither proves must be in the ledger
-with a reviewed reason; with --full, ledger entries that are now proven must be removed (ratchet).
+pairs no conformance case could prove (survivors) and those no case could poison (vacuous);
+``check_unit_test_mutation.py --from cases.json [--full]`` tries to prove them with unit tests and compares what
+neither proves with the ledger. A survivor neither proves must be in the ledger with a reviewed reason; with --full,
+ledger entries that are now proven must be removed (ratchet).
 
-Usage: check_unit_test_mutation.py [--sdk go] [--limit N] [--update] [--from cases.json [--full]]
+A unit proves a pair when it passed without the hook (the tracing run) and fails with it, not by a timeout, after
+at least one call of the operation was really poisoned (the run did not write a ``~nochange`` row for every call).
+A unit that passes while every call had nothing to poison is vacuous: it proves nothing and never clears a pair.
+Pairs that stay vacuous are printed and written to ``mutation_vacuous.json`` next to the ``--from`` file
+(``--vacuous-out FILE`` to choose), so a pair that is never really poisoned stays visible.
+
+Usage: check_unit_test_mutation.py [--sdk go] [--limit N] [--seed N] [--update] [--from cases.json [--full]]
+       [--vacuous-out FILE]
+``--limit N`` takes N pairs per SDK, drawn with ``--seed`` (default: ``GITHUB_RUN_ID``, else random; printed).
 """
 
 from __future__ import annotations
@@ -39,13 +48,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import hooked_library  # noqa: E402
 import operation_exercise  # noqa: E402
+from sweep_common import HOST_SDKS, only_unchanged, option, sample, seed  # noqa: E402
 
 SURVIVORS = HERE / "mutation_survivors.json"
-LIB = ROOT / "target/release" / (
-    "ish_core.dll" if os.name == "nt" else "libish_core.dylib" if sys.platform == "darwin" else "libish_core.so")
 PY = ROOT / "sdks/python/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MAX_KILL_ATTEMPTS = 12
+TIMED_OUT = 124
 
 
 def units(sdk: str) -> list[tuple[str, list[str], Path]]:
@@ -74,14 +84,21 @@ def units(sdk: str) -> list[tuple[str, list[str], Path]]:
                           for m in re.findall(r"public static class (\w+Tests)\b", f.read_text(encoding="utf-8"))})
         return [(name, ["dotnet", "run", "--project", "sdks/csharp/tests/Ish.Harness.Tests.csproj", "-c", "Release",
                         "--", f"{name}."], ROOT) for name in classes]
+    if sdk == "rust":
+        # the crate's unit tests, then one unit per integration-test file of crates/ish-harness/tests
+        files = sorted((ROOT / "crates/ish-harness/tests").glob("*.rs"))
+        base = ["cargo", "test", "--locked", "-p", "ish-harness", "--features", f"ish-core/{hooked_library.FEATURE}",
+                "--target-dir", str(hooked_library.TARGET_DIR)]
+        return [("lib", [*base, "--lib"], ROOT),
+                *((f.stem, [*base, "--test", f.stem], ROOT) for f in files)]
     raise SystemExit(f"unknown sdk {sdk}")
 
 
 def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> tuple[int, float, list[str], str]:
     """(exit code, seconds, operations sent to Rust, the tail of the unit's output)."""
     trace = Path(tempfile.gettempdir()) / f"ish-unit-mut-{uuid.uuid4().hex}.tsv"
-    env = {**os.environ, "ANTHROPIC_BASE_URL": "", "ISH_NATIVE_LIBRARY": str(LIB),
-           "DOTNET_ROLL_FORWARD": "Major", "ISH_ABI_TRACE_FILE": str(trace), **extra}
+    env = {**os.environ, "ANTHROPIC_BASE_URL": "", "ISH_NATIVE_LIBRARY": str(hooked_library.LIBRARY),
+           "ISH_TEST_HOOK_LIBRARY": str(hooked_library.LIBRARY), "DOTNET_ROLL_FORWARD": "Major", "ISH_ABI_TRACE_FILE": str(trace), **extra}
     started = time.time()
     try:
         # Windows installs mvn as a .cmd file, which CreateProcess finds only by full path.
@@ -90,7 +107,7 @@ def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> 
         code = done.returncode
         output = (done.stdout or "") + (done.stderr or "")
     except subprocess.TimeoutExpired:
-        code, output = 124, "timed out after 600 s"
+        code, output = TIMED_OUT, "timed out after 600 s"
     rows = []
     if trace.exists():
         rows = [row[0] for row in operation_exercise.parse_trace(trace.read_text(errors="replace"))]
@@ -98,18 +115,57 @@ def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> 
     return code, time.time() - started, rows, "\n".join(output.splitlines()[-40:])
 
 
+def try_units(sdk: str, op: str, test_units: list, candidates: list) -> tuple[str, list[str]]:
+    """Reruns the ``candidates`` units with ``op`` poisoned until one proves it: ("killed by <unit>", notes), else
+    ("SURVIVED", ...) when a unit passed with a poisoned answer, ("vacuous", ...) when every unit that passed had
+    nothing poisoned, or ("error", ...) when the units only failed for other reasons."""
+    outcomes: list[str] = []
+    notes: list[str] = []
+    for _seconds, index in candidates:
+        unit_id, command, cwd = test_units[index]
+        code, _s, rows, output = run_unit(sdk, command, cwd, {"ISH_ABI_MUTATE": op})
+        unchanged = only_unchanged(rows, op)
+        if code == 0:
+            outcomes.append("vacuous" if unchanged else "SURVIVED")
+        elif code == TIMED_OUT:
+            outcomes.append("error")
+            notes.append(f"{unit_id} timed out")
+        elif unchanged or op not in rows:
+            outcomes.append("error")
+            notes.append(f"{unit_id} failed with nothing poisoned; its output ends:\n{output}")
+        else:
+            return f"killed by {unit_id}", notes
+    for wanted in ("SURVIVED", "error", "vacuous"):
+        if wanted in outcomes:
+            return wanted, notes
+    return "unreached", notes
+
+
 def main(argv: list[str]) -> int:
-    only = argv[argv.index("--sdk") + 1] if "--sdk" in argv else None
-    limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else None
+    only = option(argv, "--sdk")
+    limit = int(option(argv, "--limit") or 0) or None
     update = "--update" in argv
     data = json.loads(SURVIVORS.read_text())
     ledger = data["survivors"]
-    chained = "--from" in argv
+    source = option(argv, "--from")
+    chained = source is not None
+    case_vacuous: dict[str, dict[str, str]] = {}
+    swept_by_cases: dict[str, set[str]] = {}
     if chained:
-        swept = json.loads(Path(argv[argv.index("--from") + 1]).read_text())
+        swept = json.loads(Path(source).read_text())
+        if not swept.get("swept"):
+            print(f"Nothing to prove: {source} lists no swept pair; the case sweep reached nothing", file=sys.stderr)
+            return 1
         survivors = {sdk: {op: {"case": case} for op, case in ops.items()} for sdk, ops in swept["survivors"].items()}
+        case_vacuous = swept.get("vacuous", {})
+        for sdk, op in swept["swept"]:
+            swept_by_cases.setdefault(sdk, set()).add(op)
     else:
         survivors = ledger
+    vacuous_out = option(argv, "--vacuous-out") or (str(Path(source).with_name("mutation_vacuous.json")) if chained else None)
+    chosen_seed = seed(argv)
+    if limit:
+        print(f"Taking at most {limit} pairs per SDK, seed {chosen_seed} (repeat with --seed {chosen_seed})", flush=True)
     exposure = json.loads((HERE / "operation_exposure.json").read_text())
     # An SDK that never sends an operation itself (Rust does it for the SDK, or the SDK cannot host it)
     # has no wrapper whose result could be wrong.
@@ -118,18 +174,19 @@ def main(argv: list[str]) -> int:
                     if str(why).startswith("not_applicable:")
                     or (str(why).startswith("covered:") and "PyO3" not in str(why))}
               for sdk, rows in exposure.get("exceptions", {}).items()}
+    hooked_library.build()  # the hooks are in no released library
     errors: list[str] = []
+    never_poisoned: dict[str, dict[str, str]] = {}
     killed_total = 0
-    for sdk in ("python", "typescript", "go", "java", "csharp"):
+    for sdk in HOST_SDKS:
         if only and sdk != only:
             continue
-        targets = sorted(op for op in survivors.get(sdk, {}) if op not in exempt.get(sdk, set()))
-        if limit:
-            targets = targets[:limit]
+        wanted = set(survivors.get(sdk, {})) | set(case_vacuous.get(sdk, {}))
+        targets = sample([op for op in wanted if op not in exempt.get(sdk, set())], limit, chosen_seed)
         if not targets:
             continue
         test_units = units(sdk)
-        workers = 1 if sdk in ("java", "csharp") else 4
+        workers = 1 if sdk in ("java", "csharp", "rust") else 4
         print(f"[{sdk}] tracing {len(test_units)} test units", flush=True)
         with ThreadPoolExecutor(workers) as pool:
             baseline = list(pool.map(lambda u: run_unit(sdk, u[1], u[2], {}), test_units))
@@ -140,7 +197,11 @@ def main(argv: list[str]) -> int:
                 print(f"{sdk}: unit {test_units[index][0]} fails without mutation; its output ends:\n{output}", flush=True)
                 continue
             for op in set(ops):
-                reach.setdefault(op, []).append((seconds, index))
+                if not op.startswith("~"):
+                    reach.setdefault(op, []).append((seconds, index))
+        if not reach:
+            errors.append(f"{sdk}: no unit test sent Rust any operation; the ABI trace of the units is empty")
+            continue
         killed: list[str] = []
         for op in targets:
             # A unit named for the operation (test_ops_mutation_native_sandbox_tools.py for sandbox.tools) is tried
@@ -149,29 +210,34 @@ def main(argv: list[str]) -> int:
             candidates = sorted(reach.get(op, []), key=lambda c: (slug not in test_units[c[1]][0], c))[:MAX_KILL_ATTEMPTS]
             if not candidates:
                 print(f"unreached {sdk} {op}: no unit test sends it to Rust", flush=True)
-                continue
-            outcome = "SURVIVED"
-            for _seconds, index in candidates:
-                unit_id, command, cwd = test_units[index]
-                code, _s, rows, _out = run_unit(sdk, command, cwd, {"ISH_ABI_MUTATE": op})
-                if code != 0:
-                    outcome = f"killed by {unit_id}"
-                    break
-                if f"~nochange:{op}" in rows:
-                    outcome = "vacuous"
-                    break
-            print(f"{outcome:>30}  {sdk} {op}", flush=True)
-            if outcome.startswith("killed") or outcome == "vacuous":
+                outcome, notes = "unreached", []
+            else:
+                outcome, notes = try_units(sdk, op, test_units, candidates)
+                print(f"{outcome:>30}  {sdk} {op}", flush=True)
+                for note in notes:
+                    print(f"{'':>30}  {note}", flush=True)
+            if outcome.startswith("killed"):
                 killed.append(op)
+            elif op in case_vacuous.get(sdk, {}) and op not in survivors.get(sdk, {}):
+                # no case poisoned it and no unit proved it: listed, never counted as proven
+                never_poisoned.setdefault(sdk, {})[op] = f"case {case_vacuous[sdk][op]} vacuous; unit tests: {outcome}"
+            elif outcome == "vacuous":
+                never_poisoned.setdefault(sdk, {})[op] = "every unit reaching it had nothing to poison"
         if chained:
-            remaining = set(targets) - set(killed)
+            remaining = (set(survivors.get(sdk, {})) & set(targets)) - set(killed)
             for op in sorted(remaining):
                 if op not in ledger.get(sdk, {}):
                     errors.append(f"{sdk}: '{op}' survives a poisoned Rust answer in every case and unit test; the SDK "
                                   "is not using Rust's result. Assert on it in a test, or review it into mutation_survivors.json")
             if "--full" in argv:
-                for op in sorted(set(ledger.get(sdk, {})) - remaining):
-                    errors.append(f"{sdk}: '{op}' is now proven; remove it from mutation_survivors.json (ratchet)")
+                # proven: a case killed it (swept, neither a case survivor nor vacuous) or a unit test did
+                by_cases = swept_by_cases.get(sdk, set()) - set(survivors.get(sdk, {})) - set(case_vacuous.get(sdk, {}))
+                proven = by_cases | set(killed)
+                for op in sorted(ledger.get(sdk, {})):
+                    if op in proven:
+                        errors.append(f"{sdk}: '{op}' is now proven; remove it from mutation_survivors.json (ratchet)")
+                    elif op not in swept_by_cases.get(sdk, set()):
+                        errors.append(f"{sdk}: '{op}' is listed but no case reaches it (it was not swept); remove it (stale)")
             killed_total += len(killed)
             continue
         for op in killed:
@@ -180,6 +246,15 @@ def main(argv: list[str]) -> int:
             else:
                 errors.append(f"{sdk}: '{op}' is proven by a unit test; remove it from mutation_survivors.json (ratchet)")
         killed_total += len(killed)
+    if never_poisoned:
+        print(f"{sum(map(len, never_poisoned.values()))} pairs no case or unit test poisons (vacuous):", flush=True)
+        for sdk, ops in sorted(never_poisoned.items()):
+            for op, why in sorted(ops.items()):
+                print(f"  {sdk} {op}: {why}", flush=True)
+    if vacuous_out:
+        Path(vacuous_out).write_text(json.dumps(
+            {"vacuous": {sdk: dict(sorted(ops.items())) for sdk, ops in sorted(never_poisoned.items())}}, indent=2) + "\n")
+        print(f"Wrote {vacuous_out}", flush=True)
     if update and not chained:
         SURVIVORS.write_text(json.dumps(data, indent=2) + "\n")
         print(f"Updated {SURVIVORS.name}: {killed_total} pairs proven, "
@@ -188,7 +263,7 @@ def main(argv: list[str]) -> int:
     if errors:
         print("Unit-test mutation check failed:\n" + "\n".join(f"- {e}" for e in errors), file=sys.stderr)
         return 1
-    print(f"Unit-test mutation check passed: {killed_total} stale entries, no regressions.")
+    print(f"Unit-test mutation check passed: {killed_total} pairs proven by unit tests, no regressions.")
     return 0
 
 

@@ -548,7 +548,7 @@ pub fn prepare_durable_step_with_store(
     input: Value,
     requires_approval: bool,
 ) -> Result<DurableStepPreparation, String> {
-    let input_json = serde_json::to_string(&input).map_err(|e| e.to_string())?;
+    let input_json = ish_data_plane::canonical_json::to_string(&input);
     let existing = logger
         .read(workflow_id, step_name, step_key)
         .map_err(|e| format!("Workflow persistence read failed: {e}"))?;
@@ -688,7 +688,7 @@ pub fn finish_durable_step_with_store(
     if !duration_ms.is_finite() || duration_ms < 0.0 {
         return Err("workflow step duration_ms must be finite and non-negative".into());
     }
-    let input_json = serde_json::to_string(input).map_err(|e| e.to_string())?;
+    let input_json = ish_data_plane::canonical_json::to_string(input);
     match result {
         Ok(output) => {
             let output_json = serde_json::to_string(&output).map_err(|e| e.to_string())?;
@@ -1318,6 +1318,36 @@ mod durable_recovery_tests {
     use super::*;
     use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn step_input_is_stored_with_sorted_keys_whatever_the_host_order() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let input = serde_json::json!({"z": 1, "a": {"y": 2, "b": 3}});
+        let sorted = r#"{"a":{"b":3,"y":2},"z":1}"#;
+        assert!(matches!(
+            prepare_durable_step(&logger, "wf", "step", "key", input.clone(), false).unwrap(),
+            DurableStepPreparation::Execute { .. }
+        ));
+        assert_eq!(
+            logger.get_workflow_step_claims("wf").unwrap()[0].input_json,
+            sorted
+        );
+        finish_durable_step(
+            &logger,
+            "wf",
+            "step",
+            "key",
+            &input,
+            Ok(serde_json::json!(1)),
+            1.0,
+        )
+        .unwrap();
+        let steps = logger.get_workflow_steps("wf").unwrap();
+        assert!(!steps.is_empty());
+        for step in steps {
+            assert_eq!(step.input_json.as_deref(), Some(sorted));
+        }
+    }
 
     #[test]
     fn workflow_facade_builds_and_validates_declarative_control_flow() {

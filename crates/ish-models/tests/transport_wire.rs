@@ -105,7 +105,7 @@ async fn jitter_adds_up_to_25_percent() {
 }
 
 #[tokio::test]
-async fn retry_after_seconds_and_http_date_are_honoured_and_capped_at_60() {
+async fn retry_after_seconds_and_http_date_are_honoured() {
     // seconds
     let server = StubServer::start(vec![
         Reply::text(429, "slow").with_header("retry-after", "3"),
@@ -116,16 +116,7 @@ async fn retry_after_seconds_and_http_date_are_honoured_and_capped_at_60() {
     let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
     run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
     assert_eq!(clock.recorded(), vec![3.0]);
-    // capped
-    let server = StubServer::start(vec![
-        Reply::text(503, "slow").with_header("retry-after", "120"),
-        chat_stop("ok"),
-    ])
-    .await;
-    let clock = FakeClock::new(0.0);
-    let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
-    run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
-    assert_eq!(clock.recorded(), vec![60.0]);
+    // one above the 60 s maximum ends the call: provider_failures.rs
     // HTTP date, 10 s after the injected clock's now
     let when = httpdate::fmt_http_date(FakeClock::new(0.0).now + Duration::from_secs(10));
     let server = StubServer::start(vec![
@@ -173,6 +164,30 @@ async fn a_response_whose_headers_take_longer_than_headers_timeout_is_retried() 
     let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
     assert_eq!(result.unwrap().response.content.as_deref(), Some("on time"));
     assert_eq!(retries(&events).len(), 1);
+}
+
+#[tokio::test]
+async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
+    // the deadline is a single limit: whichever part of the request is slow, the call ends with
+    // the same error, once, and nothing is sent again
+    for round in 0..20 {
+        let server = StubServer::start(vec![
+            chat_stop("late").with_delay_headers(Duration::from_millis(1500)),
+            chat_stop("never asked for"),
+        ])
+        .await;
+        let m = model("openai_chat", "gpt-4.1", &server).with_timeout_seconds(0.1);
+        let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
+        match result {
+            Err(ModelError::RequestTransport(text)) => assert_eq!(
+                text, "request exceeded the configured deadline of 0.1 s",
+                "round {round}"
+            ),
+            other => panic!("round {round}: {other:?}"),
+        }
+        assert!(retries(&events).is_empty(), "round {round}");
+        assert_eq!(server.request_count(), 1, "round {round}");
+    }
 }
 
 #[tokio::test]
@@ -268,10 +283,19 @@ async fn the_usage_of_every_attempt_that_reports_usage_is_counted() {
         model("anthropic", "claude-sonnet-4-5", &server),
         &FakeClock::new(0.0),
     );
-    let (result, _) = run(&m, &[user("hi")], &[], &opts()).await;
+    let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
     let reply = result.unwrap();
     assert_eq!(reply.failed_attempts.len(), 1);
     assert_eq!(reply.failed_attempts[0].prompt_tokens, 7);
+    // The event that announces the next attempt carries it too.
+    let announced: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ModelEvent::Retry { usage, .. } => usage.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(announced, reply.failed_attempts);
     // final attempt: 10 uncached + 4 cache read + 2 cache write
     assert_eq!(reply.response.prompt_tokens, 16);
     assert_eq!(reply.response.cached_prompt_tokens, 4);
@@ -553,6 +577,161 @@ async fn a_request_without_room_is_not_sent() {
         server.requests()[0].json()["max_completion_tokens"],
         json!(8192)
     );
+}
+
+/// A plain `generate*` call returns one response and nothing else, so its token counts are those
+/// of every attempt the call was billed for: its own failed attempts and, in a cascade, those of
+/// the members that failed first.
+#[tokio::test]
+async fn a_plain_generate_result_counts_the_attempts_that_failed_before_it() {
+    use ish_models::ModelBackend;
+    let server = StubServer::start(vec![
+        broken("anthropic", "partial"),
+        anthropic_stop("whole"),
+    ])
+    .await;
+    let m = with_clock(
+        model("anthropic", "claude-sonnet-4-5", &server),
+        &FakeClock::new(0.0),
+    );
+    let response = m.generate(&[user("hi")]).await.unwrap();
+    assert_eq!(response.content.as_deref(), Some("whole"));
+    // 7 of the broken attempt, then 10 uncached + 4 cache read + 2 cache write
+    assert_eq!(response.prompt_tokens, 23);
+    assert_eq!(response.cached_prompt_tokens, 4);
+    assert_eq!(response.completion_tokens, 1 + 5);
+    assert_eq!(response.total_tokens, 29);
+
+    let first = StubServer::start(vec![broken("anthropic", "partial")]).await;
+    let second = StubServer::start(vec![chat_stop("whole")]).await;
+    let cascade = ish_models::ModelCascade {
+        providers: vec![
+            std::sync::Arc::new(
+                model("anthropic", "claude-sonnet-4-5", &first).with_retry_attempts(0),
+            ),
+            std::sync::Arc::new(model("openai_chat", "gpt-4.1", &second)),
+        ],
+    };
+    let response = cascade.generate(&[user("hi")]).await.unwrap();
+    assert_eq!(response.content.as_deref(), Some("whole"));
+    assert_eq!(response.prompt_tokens, 7 + 10);
+    assert_eq!(response.completion_tokens, 1 + 3);
+    let mut chunks = Vec::new();
+    let first = StubServer::start(vec![broken("anthropic", "partial")]).await;
+    let second = StubServer::start(vec![chat_stop("whole")]).await;
+    let cascade = ish_models::ModelCascade {
+        providers: vec![
+            std::sync::Arc::new(
+                model("anthropic", "claude-sonnet-4-5", &first).with_retry_attempts(0),
+            ),
+            std::sync::Arc::new(model("openai_chat", "gpt-4.1", &second)),
+        ],
+    };
+    let response = cascade
+        .generate_stream_with_tools(&[user("hi")], &[], &mut |chunk| chunks.push(chunk))
+        .await
+        .unwrap();
+    assert_eq!(response.prompt_tokens, 7 + 10);
+    assert_eq!(chunks, ["whole"]);
+}
+
+/// A chunk callback cannot take text back. Once text of the reply went to it, a stream that
+/// breaks ends the call: starting again would hand the callback the reply's beginning twice.
+/// A call that reports events (they carry the attempt's number) and a plain call without chunks
+/// are repeated as before.
+#[tokio::test]
+async fn a_stream_that_breaks_after_text_went_to_a_chunk_callback_is_not_repeated() {
+    use ish_models::ModelBackend;
+    for (provider, name) in PROVIDERS {
+        let server =
+            StubServer::start(vec![broken(provider, "par"), ok_for(provider, "whole")]).await;
+        let m = with_clock(model(provider, name, &server), &FakeClock::new(0.0));
+        let mut chunks = Vec::new();
+        let error = m
+            .generate_stream_with_tools_and_schema_model_error(
+                &[user("hi")],
+                &[],
+                None,
+                &mut |chunk| chunks.push(chunk),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error.cause(), ModelError::BrokenStream(_)),
+            "{provider}: {error:?}"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("not repeated: text of the reply had already gone to the chunk callback"),
+            "{provider}: {error}"
+        );
+        assert_eq!(chunks, ["par"], "{provider}");
+        assert_eq!(server.request_count(), 1, "{provider}");
+
+        // no chunk callback: the call starts again
+        let server =
+            StubServer::start(vec![broken(provider, "par"), ok_for(provider, "whole")]).await;
+        let m = with_clock(model(provider, name, &server), &FakeClock::new(0.0));
+        let response = m.generate(&[user("hi")]).await.unwrap();
+        assert_eq!(response.content.as_deref(), Some("whole"), "{provider}");
+        assert_eq!(server.request_count(), 2, "{provider}");
+    }
+    // a stream that breaks before any text reached the callback is repeated
+    let partial = Reply::sse_broken(vec![sse_frame(
+        None,
+        &json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"x\":"}}]}}]}).to_string(),
+    )]);
+    let server = StubServer::start(vec![partial, chat_stop("no tool")]).await;
+    let m = with_clock(
+        model("openai_chat", "gpt-4.1", &server),
+        &FakeClock::new(0.0),
+    );
+    let mut chunks = Vec::new();
+    m.generate_stream_with_tools(&[user("hi")], &[tool_def("read")], &mut |chunk| {
+        chunks.push(chunk)
+    })
+    .await
+    .unwrap();
+    assert_eq!(chunks, ["no tool"]);
+}
+
+/// The Gemini API's own spelling of a model name, `models/<id>`, is one `models/` in the path.
+#[tokio::test]
+async fn a_gemini_model_name_with_its_models_prefix_is_one_path_segment() {
+    for name in ["gemini-2.5-flash", "models/gemini-2.5-flash"] {
+        let server = StubServer::start(vec![ok_for("gemini", "x")]).await;
+        let m = model("gemini", name, &server);
+        run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
+        let path = server.requests()[0].path.clone();
+        assert!(
+            path.ends_with("/models/gemini-2.5-flash:streamGenerateContent")
+                && !path.contains("models/models"),
+            "{name}: {path}"
+        );
+
+        let server = StubServer::start(vec![Reply::json(
+            200,
+            &json!({"candidates":[{"content":{"parts":[{"text":"{\"q\":true}"}]}}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}),
+        )])
+        .await;
+        let client = ish_models::decisions::DecisionsClient::new(
+            "gemini".into(),
+            name.into(),
+            Some(server.url()),
+            "k".into(),
+        );
+        let questions = vec![ish_models::DecisionQuestion::Predicate {
+            name: "q".into(),
+            instructions: "is it".into(),
+        }];
+        client.decide("text", &questions).await.unwrap();
+        let path = server.requests()[0].path.clone();
+        assert!(
+            path.ends_with("/models/gemini-2.5-flash:generateContent"),
+            "{name}: {path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -873,4 +1052,30 @@ async fn a_failed_attempts_cost_is_priced_like_a_successful_reply() {
     );
     let reply = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
     assert_eq!(reply.failed_attempts[0].estimated_cost_usd, None);
+}
+
+/// A cascade holds a member's chunks back until the member succeeds, so it can drop the text of
+/// a broken attempt: the member is repeated as usual.
+#[tokio::test]
+async fn a_cascade_repeats_a_member_that_broke_after_text_and_hands_on_one_reply() {
+    use ish_models::ModelBackend;
+    let server = StubServer::start(vec![
+        broken("openai_chat", "par"),
+        ok_for("openai_chat", "whole"),
+    ])
+    .await;
+    let member = with_clock(model("openai_chat", "gpt-5", &server), &FakeClock::new(0.0));
+    let cascade = ish_models::cascade::ModelCascade {
+        providers: vec![std::sync::Arc::new(member)],
+    };
+    let mut chunks = Vec::new();
+    let response = cascade
+        .generate_stream_with_tools_and_schema_model_error(&[user("hi")], &[], None, &mut |chunk| {
+            chunks.push(chunk)
+        })
+        .await
+        .expect("repeated");
+    assert_eq!(chunks, ["whole"]);
+    assert_eq!(response.content.as_deref(), Some("whole"));
+    assert_eq!(server.request_count(), 2);
 }

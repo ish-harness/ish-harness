@@ -1,20 +1,45 @@
 name: Cross-SDK Behavioral Parity
 
+# CI calls this workflow on every push to main and on every manual CI run (the `conformance` job of ci.yml), and the release
+# publishes only a CI run in which all of it succeeded (release-all.yml). Run it by hand on a release candidate branch with
+# full_sweep to prove every fault-injection and mutation pair before the candidate is merged.
 on:
+  workflow_call:
+    inputs:
+      full_sweep:
+        description: Fail and poison every Rust operation for every SDK (all pairs), not a sample of 40
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      full_sweep:
+        description: Fail and poison every Rust operation for every SDK (all pairs), not a sample of 40
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "0 6 * * 0"
 
 permissions:
   contents: read
 
+env:
+  # The Rust toolchain of every job; ci.yml and release-all.yml set the same value (checked in ci.yml's python-source job).
+  RUST_TOOLCHAIN: "1.100.1"
+
+# Called from CI, github.workflow and github.event_name are CI's, so a run called from CI and a run started here by hand
+# never share a group (and never cancel each other).
 concurrency:
-  group: parity-${{ github.ref }}
+  group: parity-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   sdk-conformance:
+    # release-all.yml looks this job up by name in the CI run it releases: keep the names in step.
     name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -40,40 +65,43 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # A toolchain installed by version has neither by default; the generator formats the Rust SDK with rustfmt.
+          components: rustfmt, clippy
           targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
       - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: actions/setup-java@v4
+        run: python sdks/generator/generate.py
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
           cache-dependency-path: sdks/java/pom.xml
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows'
         with:
           msystem: MINGW64
@@ -88,7 +116,10 @@ jobs:
         run: uv sync --locked --extra dev
         working-directory: sdks/python
       - name: Install and build TypeScript SDK
+        # bash: PowerShell, Windows' default, would pass over a failure of any command but the last.
+        shell: bash
         run: |
+          set -euo pipefail
           npm ci
           npm run build
           npm run build:native
@@ -98,14 +129,14 @@ jobs:
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && !inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
       - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
-        # The scheduled run proves every operation/SDK pair (about 1,000 runs).
-        if: github.event_name == 'schedule'
+        # The scheduled run, and a run with full_sweep, proves every operation/SDK pair (about 1,000 runs).
+        if: github.event_name == 'schedule' || inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json"
       - name: Poison Rust answers and require the SDK results to change (sampled)
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && !inputs.full_sweep
         # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
         shell: bash
         run: |
@@ -113,7 +144,7 @@ jobs:
           python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
       - name: Poison Rust answers and require the SDK results to change (full sweep)
         # Cases first, then each SDK's own unit tests for what the cases did not prove.
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.full_sweep
         # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
         shell: bash
         run: |
@@ -125,7 +156,7 @@ jobs:
         run: sccache --show-stats
       - name: Retain cross-SDK conformance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-sdk-conformance-report-${{ matrix.platform }}
           path: sdks/conformance/last-results.json
@@ -136,21 +167,23 @@ jobs:
     name: Compare conformance across supported platforms
     needs: sdk-conformance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-linux-x86_64
           path: artifacts/linux-x86_64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-linux-aarch64
           path: artifacts/linux-aarch64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-macos-arm64
           path: artifacts/macos-arm64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-windows-x86_64
           path: artifacts/windows-x86_64

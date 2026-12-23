@@ -7,6 +7,7 @@ parameters (rules 4, 16, 23), and a response with one member is returned bare (r
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from csharp_util import BANNER, camel, doc, lit, member, pascal, tpl
@@ -89,6 +90,8 @@ class ClassesMixin:
             if h.get("list"):
                 return f"Core.Handles({name}, item => item.Handle())"
             return f"{name}.Handle()" if m.get("required") else f"{name}?.Handle()"
+        if m.get("empty_unset"):
+            return f"Core.Plain({name})"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return name
 
     def result_info(self, m: dict, resp: str | None) -> tuple[str | None, str]:
@@ -189,7 +192,44 @@ class ClassesMixin:
             if name in ("Agent", "Tool", "AsyncTool", "Subagent", "AsyncSubagent", "AgentStream"):
                 continue
             out.append(self.class_cs(name, c))
-        return "".join(out)
+        return pinned("".join(out))
+
+    def check_holds(self, texts: list[str]) -> None:
+        """Fails generation when an object an operation returns (the description's `result.kind == "object"`) or creates does not keep what it was given reachable:
+        the receiver and every handle given to the method are in its `pins_` (kept alive until the native call returned). Nothing outlives the call: what Rust
+        still uses afterwards it keeps itself (`handle.release`). A class with handle members keeps each in a property of its own."""
+        text = "".join(texts)
+        problems = []
+        for cname, c in self.classes.items():
+            region = re.search(rf"^public (?:sealed |static |partial )*class {cname}\b.*?^}}\n", text, re.M | re.S)
+            if region is None:
+                continue
+            body = region.group(0)
+            for m in c.get("methods", []):
+                if m.get("internal") or m["result"]["kind"] != "object":
+                    continue
+                static = bool(m["static"]) or c["kind"] == "static"
+                where = f"{cname}.{m['name']}"
+                sig = re.search(rf"^    public (?:static )?[\w.<>?]+ {pascal(m['name'])}\(.*?^    }}\n", body, re.M | re.S)
+                if sig is None:
+                    problems.append(f"{where} is not emitted")
+                    continue
+                method = sig.group(0)
+                pins = re.search(r"var pins_ = new object\?\[\] \{ (.*?) \};", method)
+                if pins is None or "GC.KeepAlive(pins_)" not in method:
+                    problems.append(f"{where} does not pin its receiver and arguments")
+                    continue
+                held = [x.strip() for x in pins.group(1).split(",")]
+                _, _, items = self.signature(m)
+                expected = ([] if static else ["this"]) + [v for v, q in items if q.get("handle") or q.get("kind") not in ("member", "cancellation")]
+                problems += [f"{where}: {x} is not in its pins_" for x in expected if x not in held]
+            for p in c["members"]:
+                if p.get("handle") and c.get("constructible", True) and not c.get("internal"):
+                    prop = member(p["name"], cname)
+                    if not re.search(rf"^    public [\w.<>?]+ {prop} \{{ get; (?:internal )?set; \}}", body, re.M) or f"{prop} = " not in body:
+                        problems.append(f"{cname} does not keep its {p['name']} handle member in a property")
+        if problems:
+            raise SystemExit("C#: an object does not keep what it was given reachable:\n  " + "\n  ".join(problems))
 
     def members_of(self, c: dict) -> list[dict]:
         return [m for m in c.get("members", []) if m["name"] != "is_async"]
@@ -554,11 +594,13 @@ class ClassesMixin:
                 out.append(f"    private {name}(HandleCell cell, {', '.join(t + ' ' + n for t, n in given)})\n    {{\n        _cell = cell;\n"
                            + "".join(f"        _{n} = {n};\n" for _, n in given) + "    }\n\n"
                            f"    /// <summary>A {name} over a handle Rust created (it releases the handle when closed), with the values its answer carried.</summary>\n"
-                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}), {', '.join(n for _, n in given)});\n\n")
+                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}), {', '.join(n for _, n in given)});\n\n"
+)
             else:
                 out.append(f"    private {name}(HandleCell cell)\n    {{\n        _cell = cell;\n    }}\n\n"
                            f"    /// <summary>A {name} over a handle Rust created (it releases the handle when closed).</summary>\n"
-                           f"    internal static {name} Adopt(string handle) => new(new HandleCell(handle, true, {lit(name)}));\n\n")
+                           f"    internal static {name} Adopt(string handle) => new(new HandleCell(handle, true, {lit(name)}));\n\n"
+)
         for m in c.get("members", []):
             alt_fn = bool(m.get("host")) and m["host"]["kind"] == "function" and m["host"].get("alternative")
             if m["name"] == "is_async" or (m.get("host") and m["host"]["kind"] not in ("tools", "subagents") and not alt_fn):
@@ -601,6 +643,10 @@ class ClassesMixin:
             pn = member(p["name"], name)
             read = f"_{camel(p['name'])}" if adopted else f"_created?.{member(pr['name'], cr['response'])}"
             out.append(f"    /// <summary>`{p['field']}` of the creator's answer, or none.</summary>\n    public {ty} {pn}()\n    {{\n        return {read};\n    }}\n\n")
+        for p in c.get("close_properties", []):
+            pr = self.fld(p["response"], p["field"])
+            out.append(f"    /// <summary>`{p['field']}` of Rust's answer to the close; none before it, and when it holds none.</summary>\n"
+                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseAnswer.HasValue ? Codec.Decode<Ish.Harness.Types.{p['response']}>(_cell.CloseAnswer.Value).{member(pr['name'], p['response'])} : null;\n    }}\n\n")
         if closable:
             out.append(self.close_cs(name, noop=ckind == "borrowed" or not has_handle))
         for m in c["methods"]:
@@ -616,12 +662,12 @@ class ClassesMixin:
 
     def pull_iteration_cs(self, item: str) -> str:
         """Synchronous and asynchronous iteration over `Next`, as AgentStream iterates (a stream that ended stays ended)."""
-        return (f"    /// <summary>Synchronous iteration: calls `Next` until the end.</summary>\n    public IEnumerator<{item}> GetEnumerator()\n    {{\n"
-                "        while (Volatile.Read(ref _ended) == 0)\n        {\n            var item = Next();\n            if (item is null)\n            {\n                Volatile.Write(ref _ended, 1);\n                yield break;\n            }\n            yield return item;\n        }\n    }\n\n"
+        return (f"    /// <summary>Synchronous iteration: calls `Next` until the end; leaving the loop early, or an error from a pull, closes the stream.</summary>\n    public IEnumerator<{item}> GetEnumerator()\n    {{\n"
+                "        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).\n        try\n        {\n            while (Volatile.Read(ref _ended) == 0)\n            {\n                var item = Next();\n                if (item is null)\n                {\n                    Volatile.Write(ref _ended, 1);\n                    yield break;\n                }\n                yield return item;\n            }\n        }\n        finally\n        {\n            if (Volatile.Read(ref _ended) == 0) Dispose();\n        }\n    }\n\n"
                 "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();\n\n"
-                f"    /// <summary>Asynchronous iteration: calls `NextAsync` until the end; cancelling the token closes the stream.</summary>\n    async IAsyncEnumerator<{item}> IAsyncEnumerable<{item}>.GetAsyncEnumerator(CancellationToken cancellationToken)\n    {{\n"
+                f"    /// <summary>Asynchronous iteration: calls `NextAsync` until the end; cancelling the token or leaving the loop early, or an error from a pull, closes the stream.</summary>\n    async IAsyncEnumerator<{item}> IAsyncEnumerable<{item}>.GetAsyncEnumerator(CancellationToken cancellationToken)\n    {{\n"
                 "        using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;\n"
-                "        while (Volatile.Read(ref _ended) == 0)\n        {\n            var item = await NextAsync().ConfigureAwait(false);\n            if (item is null)\n            {\n                Volatile.Write(ref _ended, 1);\n                yield break;\n            }\n            yield return item;\n        }\n    }\n\n")
+                "        try\n        {\n            while (Volatile.Read(ref _ended) == 0)\n            {\n                var item = await NextAsync().ConfigureAwait(false);\n                if (item is null)\n                {\n                    Volatile.Write(ref _ended, 1);\n                    yield break;\n                }\n                yield return item;\n            }\n        }\n        finally\n        {\n            await Runtime.DisposeLeft(Volatile.Read(ref _ended) == 0, DisposeAsync).ConfigureAwait(false);\n        }\n    }\n\n")
 
     def close_cs(self, name: str, noop: bool = False) -> str:
         body = "        _cell.Close();\n" if not noop else ""
@@ -653,6 +699,67 @@ class ClassesMixin:
                 f"    internal string Handle() => Cell().Id();\n\n")
 
 
+# An iterator (`IEnumerator<T> GetEnumerator()`) is not pinned: it makes no native call of its own, and a pin would live in its state between pulls.
+_PIN_SIGNATURE = re.compile(r"^    public (?P<static>static )?(?!.*(?:\bclass\b|\boperator\b|=>|\bIEnumerator<)).*\)( : (?:base|this)\(.*\))?$")
+
+
+def _object_params(signature: str) -> list[str]:
+    """The names of the parameters of a method that are objects (a handle object, options, a list of them): what the call keeps reachable besides its receiver."""
+    signature = re.split(r"\) : (?:base|this)\(", signature)[0].rstrip(")") + ")"
+    args = signature[signature.index("(") + 1:signature.rindex(")")]
+    depth, current, parts = 0, "", []
+    for ch in args:
+        depth += ch in "<(["
+        depth -= ch in ">)]"
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    names = []
+    for part in parts:
+        words = part.split("=")[0].split()
+        if len(words) >= 2 and words[0].rstrip("?") not in _PIN_SKIP and words[0] not in ("in", "ref", "out", "params", "this"):
+            names.append(words[-1])
+    return names
+
+
+_PIN_SKIP = {"string", "int", "long", "bool", "double", "float", "short", "byte", "char", "uint", "ulong", "decimal", "CancellationToken"}
+
+
+def pinned(text: str) -> str:
+    """Keeps the receiver and the object parameters of every public method and constructor of the emitted classes reachable until it returns: a local holds them
+    and a finally block keeps it alive (the runtime may treat an object as dead after its last use, which would let the finalizer release a handle Rust is using).
+    That is the whole of it: an object a call returns remembers nothing."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        m = _PIN_SIGNATURE.match(line)
+        if m and i + 1 < len(lines) and lines[i + 1] == "    {":
+            end = next((j for j in range(i + 2, len(lines)) if lines[j] == "    }"), None)
+            if end is not None:
+                held = ([] if m.group("static") else ["this"]) + _object_params(line)
+                out.append(line)
+                out.append("    {")
+                out.append(f"        var pins_ = new object?[] {{ {', '.join(held)} }};")
+                out.append("        try")
+                out.append("        {")
+                out.extend(("    " + b) if b else b for b in lines[i + 2:end])
+                out.append("        }")
+                out.append("        finally")
+                out.append("        {")
+                out.append("            GC.KeepAlive(pins_);")
+                out.append("        }")
+                out.append("    }")
+                i = end + 1
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+
+
 def names_of(self, c, m):
     """The C# property of a class member (by key)."""
     return member(m["name"], c["name"])
@@ -663,7 +770,8 @@ def names_of(self, c, m):
 # ====================================================================================================================
 class AgentMixin:
     def descriptor_cs(self, name: str, c: dict, names: dict[str, str]) -> str:
-        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {names[m['name']]});\n" for m in c["members"] if not m.get("host") and m["name"] != "is_async")
+        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {names[m['name']] if m.get('handle') else self.value_expr(m, names[m['name']])});\n"
+                       for m in c["members"] if not m.get("host") and m["name"] != "is_async")
         return (f"    /// <summary>The descriptor Rust sees (the members that are set; the function never leaves the host).</summary>\n    internal Dictionary<string, object?> Descriptor()\n    {{\n"
                 f"        var body = new Dictionary<string, object?>();\n{puts}        return body;\n    }}\n\n")
 
@@ -882,6 +990,9 @@ class AgentMixin:
         _link = link;
     }}
 
+    /// <summary>A stream that is dropped unread unlinks the token it owns from the caller's Cancellation, which would otherwise keep it.</summary>
+    ~AgentStream() => Finish();
+
     /// <summary>The pull side of a stream Rust already runs (the turn of a session): there is no host task to start or release.</summary>
     internal static AgentStream Adopt(string handle) => new(new HandleCell(handle, true, "AgentStream"), null, null, null);
 
@@ -914,8 +1025,10 @@ class AgentMixin:
     public Task<StreamEvent?> NextAsync() => Task.Run(Next);
 
     /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
-    public {dret} Demand(long n) =>
-        {demand_call};
+    public {dret} Demand(long n)
+    {{
+        return {demand_call};
+    }}
 
     /// <summary>The async form of `Demand`.</summary>
     public Task<{dret}> DemandAsync(long n) => Task.Run(() => Demand(n));
@@ -965,28 +1078,43 @@ class AgentMixin:
         }}
     }}
 
-    /// <summary>Synchronous iteration: calls `Next` until the end.</summary>
+    /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
     public IEnumerator<StreamEvent> GetEnumerator()
     {{
-        while (Volatile.Read(ref _ended) == 0)
+        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).
+        try
         {{
-            var item = Next();
-            if (item is null) yield break;
-            yield return item;
+            while (Volatile.Read(ref _ended) == 0)
+            {{
+                var item = Next();
+                if (item is null) yield break;
+                yield return item;
+            }}
+        }}
+        finally
+        {{
+            if (Volatile.Read(ref _ended) == 0) Dispose();
         }}
     }}
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>Asynchronous iteration: calls `NextAsync` until the end.</summary>
+    /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
     async IAsyncEnumerator<StreamEvent> IAsyncEnumerable<StreamEvent>.GetAsyncEnumerator(CancellationToken cancellationToken)
     {{
         using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;
-        while (Volatile.Read(ref _ended) == 0)
+        try
         {{
-            var item = await NextAsync().ConfigureAwait(false);
-            if (item is null) yield break;
-            yield return item;
+            while (Volatile.Read(ref _ended) == 0)
+            {{
+                var item = await NextAsync().ConfigureAwait(false);
+                if (item is null) yield break;
+                yield return item;
+            }}
+        }}
+        finally
+        {{
+            await Runtime.DisposeLeft(Volatile.Read(ref _ended) == 0, DisposeAsync).ConfigureAwait(false);
         }}
     }}
 }}
@@ -1000,4 +1128,4 @@ class AgentMixin:
         out.append(self.agent_class_cs())
         out.append(self.stream_cs())
         out.append("")
-        return "".join(out)
+        return pinned("".join(out))

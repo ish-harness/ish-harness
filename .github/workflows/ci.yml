@@ -5,69 +5,136 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_conformance_sweep:
+        description: Run the conformance job's fault injection and mutation over every operation/SDK pair (hours), not a sample
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  # The Rust toolchain of every job; parity.yml and release-all.yml set the same value (checked in the python-source job).
+  RUST_TOOLCHAIN: "1.100.1"
+
+# The event is part of the group: a manual run on main never cancels the push run that release-all.yml would release.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  conformance:
+    name: Conformance
+    # Every conformance case in all six SDKs on the four release platforms, the comparison of the four reports, and fault injection
+    # and mutation (a sample of 40 pairs; every pair with full_conformance_sweep). It runs on pushes to main and on manual runs, not
+    # on pull requests (about 90 minutes a platform, in parallel with the rest of CI). release-all.yml publishes only a CI run in
+    # which every job of it succeeded, looked up by name.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/parity.yml
+    permissions:
+      contents: read
+    with:
+      full_sweep: ${{ github.event_name == 'workflow_dispatch' && inputs.full_conformance_sweep }}
+
+  rust-msrv:
+    name: Rust minimum supported version (Cargo.toml rust-version)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - name: Read the minimum Rust version the workspace declares
+        id: msrv
+        run: python -c "import tomllib; print('rust_version=' + tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['rust-version'])" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ steps.msrv.outputs.rust_version }}
+          # The job supervisor is built for this musl target (static, no glibc).
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Build and test only: the lints run in the rust job on the pinned stable toolchain, whose clippy knows lints this version does not.
+      - name: Build the workspace with the minimum version
+        run: cargo build --workspace --locked
+      - name: Test the workspace with the minimum version
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Check the bundled library's feature set with the minimum version
+        run: cargo check -p ish-core --no-default-features --features "$(python scripts/build_native_library.py features linux)" --locked
+
   typescript-native-package:
     name: TypeScript npm package artifacts
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-      CARGO_INCREMENTAL: "0"
-      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+    # The npm package bundles the library native-c-abi built and tested (scripts/build_native_library.py), not a build of its own.
+    needs: native-c-abi
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-aarch64
+            abi: macos-arm64
             os: macos-15
             library: libish_core.dylib
           - platform: linux-x86_64
+            abi: linux-x86_64
             os: ubuntu-latest
             library: libish_core.so
           - platform: linux-aarch64
+            abi: linux-aarch64
             os: ubuntu-24.04-arm
             library: libish_core.so
           - platform: windows-x86_64
+            abi: windows-x86_64
             os: windows-latest
             library: ish_core.dll
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
-          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: actions/setup-node@v4
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - name: Build libish_core for the TypeScript C ABI binding
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-c-abi-${{ matrix.abi }}
+          path: ${{ runner.temp }}/c-abi
+      - name: Bundle the tested libish_core for the TypeScript C ABI binding
         run: node scripts/build-native.mjs
         working-directory: sdks/typescript
+        env:
+          ISH_PREBUILT_LIBRARY: ${{ runner.temp }}/c-abi/target/release/${{ matrix.library }}
       - run: npm ci
         working-directory: sdks/typescript
-      - run: npm test
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.abi }}
+          path: ${{ runner.temp }}/test-hooks
+      - name: Test the TypeScript SDK
+        run: npm test
         timeout-minutes: 20
         working-directory: sdks/typescript
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/${{ matrix.platform }}/${{ matrix.library }}
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
-      - uses: actions/upload-artifact@v6
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ matrix.library }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-typescript-native-${{ matrix.platform }}
           path: sdks/typescript/native/
@@ -79,19 +146,22 @@ jobs:
     needs: typescript-native-package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: actions/setup-node@v4
+        run: python sdks/generator/generate.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: ish-typescript-native-*
           path: sdks/typescript/native
@@ -112,12 +182,91 @@ jobs:
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
           node --input-type=module -e 'import { BlobTable } from "ish-harness"; const table = new BlobTable(); try { const digest = table.store("hello").metadata.sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (sha256 ${digest.slice(0, 8)})`); } finally { table.close(); }'
-      - uses: actions/upload-artifact@v6
+      - name: Install and exercise the npm tarball on Debian 11 (glibc 2.31, no OpenSSL 3)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/npm-smoke.mjs" <<'JS'
+          import { BlobTable } from "ish-harness";
+          const table = new BlobTable();
+          try {
+            const digest = table.store("hello").metadata.sha256;
+            if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest: ${digest}`);
+            console.log(`npm tarball smoke on an old distribution passed (sha256 ${digest.slice(0, 8)})`);
+          } finally {
+            table.close();
+          }
+          JS
+          # The bundled library must load with the distribution's own glibc and without libssl.so.3 (Debian 11 ships OpenSSL 1.1).
+          docker run --rm -v "$GITHUB_WORKSPACE/dist:/dist:ro" -v "$RUNNER_TEMP/npm-smoke.mjs:/npm-smoke.mjs:ro" node:22-bullseye-slim@sha256:5736e7ef1f3f2109be7ef8aea0cbdf931804aee9a18c6760507b8ded078b25a9 sh -c '
+            set -eu
+            if ldconfig -p | grep -q "libssl.so.3"; then echo "the image carries OpenSSL 3; the check would prove nothing" >&2; exit 1; fi
+            unset ISH_NATIVE_LIBRARY
+            mkdir /smoke && cd /smoke
+            npm install --no-audit --no-fund /dist/ish-harness-*.tgz >/dev/null
+            cp /npm-smoke.mjs . && node npm-smoke.mjs'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: ish-c-abi-*
+          path: ${{ runner.temp }}/c-abi
+      - name: The npm tarball bundles the four tested libraries byte for byte, and no other library
+        run: |
+          set -euo pipefail
+          c="$RUNNER_TEMP/c-abi"
+          tarballs=(dist/ish-harness-*.tgz)
+          python3 scripts/check_bundled_libraries.py "${tarballs[@]}" \
+            "native/linux-x86_64/libish_core.so=$c/ish-c-abi-linux-x86_64/target/release/libish_core.so" \
+            "native/linux-aarch64/libish_core.so=$c/ish-c-abi-linux-aarch64/target/release/libish_core.so" \
+            "native/macos-aarch64/libish_core.dylib=$c/ish-c-abi-macos-arm64/target/release/libish_core.dylib" \
+            "native/windows-x86_64/ish_core.dll=$c/ish-c-abi-windows-x86_64/target/release/ish_core.dll"
+      - name: The npm tarball holds no library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/ish-harness-*.tgz
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-typescript-npm-tarball
           path: dist/ish-harness-*.tgz
           if-no-files-found: error
           retention-days: 7
+
+  npm-package-smoke:
+    name: Install the npm tarball and load its bundled library (${{ matrix.os }})
+    # The assembled package as a user installs it, on every platform it bundles a library for, with no ISH_NATIVE_LIBRARY.
+    needs: typescript-npm-package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-typescript-npm-tarball
+          path: ${{ runner.temp }}/npm-tarball
+      - name: Install the tarball into a clean project and run it
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${ISH_NATIVE_LIBRARY:-}" ]]; then echo "ISH_NATIVE_LIBRARY must not be set" >&2; exit 1; fi
+          project="$RUNNER_TEMP/npm-consumer"
+          mkdir -p "$project"
+          cd "$project"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/npm-tarball/ish-harness-*.tgz
+          cat > smoke.mjs <<'JS'
+          import { BlobTable } from "ish-harness";
+          const table = new BlobTable();
+          try {
+            const digest = table.store("hello").metadata.sha256;
+            if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest: ${digest}`);
+            console.log(`npm package smoke passed on ${process.platform}-${process.arch}`);
+          } finally {
+            table.close();
+          }
+          JS
+          node smoke.mjs
 
   typescript-node-compat:
     name: TypeScript SDK runtime (Node ${{ matrix.node-version }})
@@ -128,29 +277,39 @@ jobs:
         node-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["22", "24", "26"]' || '["22"]') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: actions/setup-node@v4
+        run: python sdks/generator/generate.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-typescript-native-linux-x86_64
           path: sdks/typescript/native
       - run: npm ci
         working-directory: sdks/typescript
-      - run: npm test
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-linux-x86_64
+          path: ${{ runner.temp }}/test-hooks
+      - name: Test the TypeScript SDK
+        run: npm test
         timeout-minutes: 20
         working-directory: sdks/typescript
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/linux-x86_64/libish_core.so
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/libish_core.so
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
@@ -173,22 +332,25 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
-          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # A toolchain installed by version has neither by default; this job runs both.
+          components: rustfmt, clippy
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Validate ABI manifest
         if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/c/scripts/check_abi_manifest.py
@@ -201,6 +363,8 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked --no-fail-fast
+      - name: Test the ABI test hooks, which only a build with their feature has
+        run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
       - run: cargo build --workspace --locked
       - name: Check README code blocks compile or run against the SDKs
         if: matrix.platform == 'linux-x86_64'
@@ -208,14 +372,21 @@ jobs:
           npm ci --prefix sdks/typescript
           python3 sdks/conformance/check_readme_quickstarts.py
       - name: Build and test ish-core without the server feature (control_plane.* report feature_disabled)
+        # bash: PowerShell, Windows' default, would pass over a failed build when the test command after it passes.
+        shell: bash
         run: |
+          set -euo pipefail
           cargo build -p ish-core --no-default-features --features native-tls --locked
-          cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane
+          cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane 2>&1 | tee "$RUNNER_TEMP/control-plane-tests.log"
+          # A filter that matches no test must not pass.
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/control-plane-tests.log"
       - name: Keep TLS and C crypto stacks out of ish-core's default build
         if: matrix.platform == 'linux-x86_64'
         shell: bash
         run: |
-          if cargo tree -p ish-core -e normal --locked --prefix none | grep -E '^(rustls|tokio-rustls|aws-lc-rs|aws-lc-sys|ring) '; then
+          # The tree first: a failed cargo tree must fail the step, not read as "no match".
+          tree="$(cargo tree -p ish-core -e normal --locked --prefix none)"
+          if grep -E '^(rustls|tokio-rustls|aws-lc-rs|aws-lc-sys|ring) ' <<<"$tree"; then
             echo "ish-core's default build must not depend on a TLS or C crypto stack" >&2
             exit 1
           fi
@@ -228,8 +399,27 @@ jobs:
             echo "ish-cli on x86_64-unknown-linux-musl must not depend on openssl-sys or native-tls" >&2
             exit 1
           fi
+      - name: Keep OpenSSL and native-tls out of the bundled Linux libish_core, and keep the system root certificates in it
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          features="$(python3 scripts/build_native_library.py features linux)"
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            tree="$(cargo tree -p ish-core --no-default-features --features "$features" --target "$target" -e normal --locked --prefix none)"
+            if grep -E '^(openssl-sys|native-tls|webpki-roots) ' <<<"$tree"; then
+              echo "the bundled libish_core for $target must use rustls with the system root certificates only" >&2
+              exit 1
+            fi
+            grep -Eq '^rustls-native-certs ' <<<"$tree"
+          done
       - name: Check Rust lints
         if: matrix.platform == 'linux-x86_64'
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p ish-core --all-targets --locked --features abi-mutation-hook -- -D warnings
+          cargo clippy -p ish-caps --lib --locked -- -D warnings
+      - name: Check Rust lints on Windows
+        if: matrix.platform == 'windows-x86_64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Verify publishable crate packages without publishing
         if: matrix.platform == 'linux-x86_64'
@@ -241,63 +431,110 @@ jobs:
     name: Python source and lockfile validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: astral-sh/setup-uv@v10.4.1
+        run: python sdks/generator/generate.py
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - run: python -m compileall -q sdks/python/src/ish
       - run: uv lock --check --directory sdks/python
+      - name: Check every package version is the workspace version
+        run: python3 scripts/check_package_versions.py
+      - run: uv sync --locked --no-install-project --extra dev
+        working-directory: sdks/python
+      - name: Test the packaging, release and CI scripts (every scripts/test_*.py)
+        run: uv run --no-sync python -m pytest ../../scripts -v
+        working-directory: sdks/python
+      - name: The migration guides are what the generator makes of their design documents
+        run: python sdks/generator/migration_guide.py --check
+      - name: Every workflow installs the same Rust toolchain
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          found = {name: re.findall(r'^  RUST_TOOLCHAIN: "([^"]+)"$', Path(".github/workflows", name).read_text(), re.M)
+                   for name in ("ci.yml", "parity.yml", "release-all.yml")}
+          values = {tuple(v) for v in found.values()}
+          if len(values) != 1 or len(next(iter(values))) != 1:
+              raise SystemExit(f"RUST_TOOLCHAIN must be set once, to one value, in every workflow: {found}")
+          print(f"Rust toolchain {next(iter(values))[0]} in every workflow")
+          PY
 
   python-tests:
-    name: Python full suite (${{ matrix.python-version }})
+    name: Python full suite (${{ matrix.platform }}, ${{ matrix.python-version }})
     needs: native-wheels
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        # Every supported Python on Linux x86-64; one on each other platform, against that platform's wheel.
+        platform: [linux-x86_64]
         python-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13"]') }}
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            python-version: "3.13"
+          - platform: macos-arm64
+            os: macos-15
+            python-version: "3.13"
+          - platform: windows-x86_64
+            os: windows-latest
+            python-version: "3.13"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
       - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: astral-sh/setup-uv@v10.4.1
+        run: python sdks/generator/generate.py
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          python-version: ${{ matrix.python-version }}
-      - uses: actions/download-artifact@v7
-        with:
-          name: ish-wheel-linux-x86_64
+          name: ish-wheel-${{ matrix.platform }}
           path: sdks/python/.ci-wheel
       - run: uv sync --locked --no-install-project --extra dev --python ${{ matrix.python-version }}
         working-directory: sdks/python
       - name: Install the prebuilt platform wheel (bundles libish_core)
-        run: uv pip install --python .venv/bin/python --no-deps --reinstall .ci-wheel/*.whl
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheels=(.ci-wheel/*.whl)
+          if [[ ${#wheels[@]} -ne 1 || ! -f "${wheels[0]}" ]]; then echo "expected one wheel, found: ${wheels[*]}" >&2; exit 1; fi
+          uv pip install --python .venv --no-deps --reinstall "${wheels[0]}"
         working-directory: sdks/python
-      - run: uv run --no-sync --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test-hooks
+      - name: Test the Python SDK
+        run: uv run --no-sync --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
           ISH_ABI_RESPONSE_TRACE_FILE: ${{ runner.temp }}/abi-responses.txt
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
       - name: Check every response Rust returned against its closed response schema
-        run: python3 sdks/conformance/check_response_schemas.py "${{ runner.temp }}/abi-responses.txt"
+        run: python sdks/conformance/check_response_schemas.py "${{ runner.temp }}/abi-responses.txt"
       - run: uv run --no-sync --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
         working-directory: sdks/python
         env:
@@ -305,83 +542,90 @@ jobs:
 
   native-wheels:
     name: Build native wheel (${{ matrix.platform }})
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-      CARGO_INCREMENTAL: "0"
-      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+    # The wheel bundles the library native-c-abi built and tested (scripts/build_native_library.py), not a build of its own.
+    needs: native-c-abi
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux-x86_64
             os: ubuntu-latest
+            library: libish_core.so
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
+            library: libish_core.so
           - platform: macos-arm64
             os: macos-15
+            library: libish_core.dylib
           - platform: windows-x86_64
             os: windows-latest
+            library: ish_core.dll
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
-          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: astral-sh/setup-uv@v10.4.1
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - run: uv sync --locked --no-install-project --extra dev
         working-directory: sdks/python
-      - name: Build libish_core
-        if: matrix.platform != 'linux-aarch64'
-        run: cargo build -p ish-core --release --locked
-      - name: Build ARM64 libish_core without sccache
-        if: matrix.platform == 'linux-aarch64'
-        run: cargo build -p ish-core --release --locked
-        env:
-          # GitHub's ARM64 cache endpoint can reject sccache startup; build with rustc directly.
-          RUSTC_WRAPPER: ""
-      - name: Check the embedded job supervisor is static (no NEEDED entries)
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: ${{ runner.temp }}/c-abi
+      - name: Build the Python source distribution and install it in a fresh environment against the tested library
+        # Before the wheel build, which copies the library into the source tree: the sdist is pure Python, and the smoke fails
+        # when it finds a bundled library. release-all.yml publishes this file.
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          uv build --sdist --out-dir "$GITHUB_WORKSPACE/dist/sdist" sdks/python
+          python scripts/smoke_installed_sdist.py dist/sdist/*.tar.gz "$RUNNER_TEMP/c-abi/target/release/libish_core.so"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: matrix.platform == 'linux-x86_64'
+        with:
+          name: ish-python-sdist
+          path: dist/sdist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build wheel (pure Python plus the bundled libish_core)
+        shell: bash
+        run: python build_wheel.py --library "$RUNNER_TEMP/c-abi/target/release/${{ matrix.library }}" --out-dir dist
+      - name: Tag the Linux wheel manylinux_2_28 (auditwheel checks the bundled library against that policy and grafts nothing)
         if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          uv tool install patchelf==0.19.3.0
+          uv tool run auditwheel==6.8.2 repair --plat "manylinux_2_28_$(uname -m)" --wheel-dir dist/repaired dist/*.whl
+          # A grafted library (an ish_harness.libs folder) would mean the bundled library needs one the system may lack.
+          python3 - dist/repaired/*.whl <<'PY'
+          import sys, zipfile
+          grafted = [name for name in zipfile.ZipFile(sys.argv[1]).namelist() if ".libs/" in name]
+          if grafted:
+              sys.exit(f"auditwheel grafted libraries into the wheel: {grafted}")
+          PY
+          rm dist/*.whl
+          mv dist/repaired/*.whl dist/
+      - name: The wheel bundles the tested library byte for byte, and no other library
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*/ish-caps*')
-          if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
-          for bin in "${bins[@]}"; do
-            if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
-            file "$bin" | grep -Eq 'statically linked|static-pie linked'
-          done
-      - name: Build wheel (pure Python plus the bundled libish_core)
+          wheels=(dist/*.whl)
+          python scripts/check_bundled_libraries.py "${wheels[@]}" \
+            "native/${{ matrix.platform == 'macos-arm64' && 'macos-aarch64' || matrix.platform }}/${{ matrix.library }}=$RUNNER_TEMP/c-abi/target/release/${{ matrix.library }}"
+      - name: The wheel holds no library built for tests
         shell: bash
-        run: |
-          case "${{ runner.os }}" in
-            Windows) lib=target/release/ish_core.dll ;;
-            macOS) lib=target/release/libish_core.dylib ;;
-            *) lib=target/release/libish_core.so; strip --strip-unneeded "$lib" ;;
-          esac
-          python build_wheel.py --library "$lib" --out-dir dist
-      - name: Retag the Linux wheel as manylinux (auditwheel checks the bundled library's symbol versions)
-        if: runner.os == 'Linux'
-        run: |
-          uv tool install patchelf
-          uv tool run auditwheel repair --wheel-dir dist/repaired dist/*.whl
-          rm dist/*.whl
-          mv dist/repaired/*.whl dist/
+        run: python scripts/check_no_test_hooks.py dist/*.whl
       - name: Install built wheel in the test environment
         run: >-
           python -c "import glob,os,pathlib,subprocess; env=pathlib.Path('.venv'); py=env/('Scripts/python.exe' if os.name == 'nt' else 'bin/python'); wheels=glob.glob('../../dist/*.whl'); assert len(wheels)==1, wheels; subprocess.run(['uv','pip','install','--python',str(py),'--reinstall','--no-deps',wheels[0]],check=True)"
@@ -391,6 +635,11 @@ jobs:
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
+      - name: A verified TLS model call with the bundled Linux library (a throwaway CA through SSL_CERT_FILE; refused without it)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: uv run --no-sync --python 3.12 python ../../scripts/smoke_tls_model_call.py
+        working-directory: sdks/python
       - name: Install TypeScript dependencies for conformance source checks
         if: matrix.platform == 'linux-x86_64'
         run: npm ci --ignore-scripts
@@ -416,9 +665,7 @@ jobs:
         working-directory: sdks/python
         env:
           ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-wheel-${{ matrix.platform }}
           path: dist/*.whl
@@ -455,20 +702,24 @@ jobs:
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
           targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows'
         with:
           msystem: MINGW64
@@ -477,24 +728,44 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - run: cargo build -p ish-core --release --locked
+      # The one libish_core every SDK package bundles (npm, wheels, NuGet, Maven, Go): Linux in the manylinux_2_28 container with rustls
+      # and the system's root certificates, Windows with the C runtime linked in. The build ends with the portability check: Linux no
+      # NEEDED entry outside glibc's runtime (no libssl or libcrypto) and no glibc symbol above 2.28; Windows no VC runtime or UCRT import;
+      # macOS nothing outside the system.
+      - name: Build libish_core as the packages bundle it, and check it is portable
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/build_native_library.py build --out target/release
       - name: Check the embedded job supervisor is static (no NEEDED entries)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*/ish-caps*')
+          mapfile -t bins < <(find target/manylinux/*/release/build -name ish-job-supervisor.bin -path '*/ish-caps*')
           if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
           for bin in "${bins[@]}"; do
             if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
             file "$bin" | grep -Eq 'statically linked|static-pie linked'
           done
+      - name: Load the library on the oldest supported Linux (Rocky Linux 8, glibc 2.28, no OpenSSL 3)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          # The C client is compiled in the manylinux_2_28 image of the build (glibc 2.28, already pulled), so the Rocky Linux image
+          # needs no package installation.
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/io" -w /io "$(python scripts/build_native_library.py image "$(uname -m)")" \
+            cc -std=c11 -Wall -Wextra -Werror -I sdks/c/include sdks/c/examples/c/abi_smoke.c -ldl -o target/release/ish_abi_smoke_glibc228
+          docker run --rm -v "$PWD:/io:ro" rockylinux/rockylinux:8@sha256:e8a49c5403b687db05d4d67333fa45808fbe74f36e683cec7abb1f7d0f2338c6 sh -c '
+            set -eu
+            if ldconfig -p | grep -q "libssl.so.3"; then echo "the image carries OpenSSL 3; the check would prove nothing" >&2; exit 1; fi
+            ldd --version | head -n 1
+            /io/target/release/ish_abi_smoke_glibc228 /io/target/release/libish_core.so'
       - name: Compile C ABI client (Linux and macOS)
         if: runner.os != 'Windows'
         run: cc -std=c11 -Wall -Wextra -Werror -I sdks/c/include sdks/c/examples/c/abi_smoke.c ${{ matrix.ldflags }} -o target/release/ish_abi_smoke
       - name: Set up MSVC toolchain
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
       - name: Compile C ABI client (Windows)
@@ -508,15 +779,39 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& target\release\ish_abi_smoke.exe "$env:GITHUB_WORKSPACE\${{ matrix.library }}"'
+      # For the SDK unit tests that need an operation to fail. It has its own target folder and its own artifact, so no package can take it;
+      # scripts/check_no_test_hooks.py refuses a package that holds such a library, and is proved here on this one.
+      # Not in bash: on Windows its PATH puts Git's link.exe before the linker.
+      - name: Build the test-only libish_core (abi-mutation-hook)
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo build -p ish-core --locked --features abi-mutation-hook --target-dir target/test-hooks
+      - name: The package check refuses the test-only libish_core
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="target/test-hooks/debug/$(basename "${{ matrix.library }}")"
+          if refusal="$(python scripts/check_no_test_hooks.py "$library" 2>&1)"; then
+            echo "the package check accepted a library built for tests: $refusal" >&2
+            exit 1
+          fi
+          echo "$refusal"
+          grep -q "it holds .*ISH_ABI_FAULT_INJECT" <<<"$refusal"
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: |
             LICENSE
             sdks/c/include/ish.h
             ${{ matrix.library }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.platform }}
+          path: target/test-hooks/debug/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
           if-no-files-found: error
           retention-days: 7
 
@@ -543,31 +838,35 @@ jobs:
     env:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: actions/download-artifact@v7
+        run: python sdks/generator/generate.py
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: .
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test-hooks
       - name: Test C# SDK (generated; tests/Program.cs runs every test)
         run: dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj --configuration Release
+        env:
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
       - name: Build C# NuGet packages
         run: |
           dotnet pack sdks/csharp/Ish.Harness.csproj --configuration Release --output dist/nuget
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ish-csharp-packages-${{ matrix.platform }}
-          path: dist/nuget/*.nupkg
-          if-no-files-found: error
-          retention-days: 7
 
   java-sdk:
     name: Test and package Java SDK (${{ matrix.platform }})
@@ -593,42 +892,40 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: actions/download-artifact@v7
+        run: python sdks/generator/generate.py
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: .
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
           cache-dependency-path: sdks/java/pom.xml
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test-hooks
       - name: Test and package Java SDK (generated; mvn runs the JUnit tests)
         run: mvn -f sdks/java/pom.xml install
+        env:
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
       - name: Print Windows JVM crash dump on failure
         if: failure()
         shell: bash
         run: |
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
-      - name: Export Java package and POM for clean-consumer smoke test
-        run: |
-          python -c "import pathlib, shutil, tomllib; v=tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version']; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness'/v; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in (f'ish-harness-{v}.jar', f'ish-harness-{v}.pom')]"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ish-java-package-${{ matrix.platform }}
-          path: dist/java-package/*
-          if-no-files-found: error
-          retention-days: 7
 
   go-sdk:
     name: Test Go SDK (${{ matrix.platform }})
@@ -638,15 +935,23 @@ jobs:
       matrix:
         include:
           - platform: linux-x86_64
+            module: linux-amd64
+            bundled: linux-x86_64
             os: ubuntu-latest
             library: target/release/libish_core.so
           - platform: linux-aarch64
+            module: linux-arm64
+            bundled: linux-aarch64
             os: ubuntu-24.04-arm
             library: target/release/libish_core.so
           - platform: macos-arm64
+            module: darwin-arm64
+            bundled: macos-aarch64
             os: macos-15
             library: target/release/libish_core.dylib
           - platform: windows-x86_64
+            module: windows-amd64
+            bundled: windows-x86_64
             os: windows-latest
             library: target/release/ish_core.dll
     runs-on: ${{ matrix.os }}
@@ -654,18 +959,21 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       RUST_BACKTRACE: full
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: .
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: msys2/setup-msys2@v2
+        run: python sdks/generator/generate.py
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows'
         with:
           msystem: MINGW64
@@ -674,76 +982,127 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - name: Download the test-only library (its hook fails a chosen operation; never packaged)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-test-hooks-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test-hooks
       - name: Test Go SDK (generated; the unit tests live in sdks/go/tests)
         run: go vet ./... && go test -v ./...
         working-directory: sdks/go
+        env:
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      # The Go module as a user gets it: the library embedded in this platform's module (sdks/go/native/<goos>-<goarch>, staged as the
+      # release stages it) and extracted to the user's own cache folder, with no ISH_NATIVE_LIBRARY.
+      - name: Stage the tested library into this platform's Go module
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "sdks/go/native/${{ matrix.module }}/native/${{ matrix.bundled }}"
+          cp "${{ matrix.library }}" "sdks/go/native/${{ matrix.module }}/native/${{ matrix.bundled }}/"
+      - name: Test the Go SDK on its own bundled library (no ISH_NATIVE_LIBRARY)
+        shell: bash
+        working-directory: sdks/go
+        env:
+          ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/go-bundled-cache"
+          env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 ./ish ./tests
+          # The library the tests loaded is the module's copy, extracted under the cache folder the lookup chose.
+          found="$(find "$cache/ish/native" -name "$(basename "${{ matrix.library }}")" -type f | wc -l)"
+          if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $cache/ish/native, found $found" >&2; exit 1; fi
+
+  managed-packages:
+    name: Assemble the NuGet package and the Maven jars with every platform's library
+    # The files the release publishes (release-all.yml downloads them from this run): each package bundles the four libraries
+    # native-c-abi built and tested, byte for byte (scripts/assemble_managed_packages.py checks it).
+    needs: native-c-abi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: ish-c-abi-*
+          path: dist/ci-native
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - name: Pack the NuGet package and the Maven jars with the tested libraries
+        run: python3 scripts/assemble_managed_packages.py --native dist/ci-native --out dist/prepared
+      - name: No NuGet package or Maven jar holds a library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/prepared
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-nuget-package
+          path: dist/prepared/nuget/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-maven-package
+          path: dist/prepared/java/*
+          if-no-files-found: error
+          retention-days: 7
 
   managed-package-smoke:
     name: Test clean managed-package consumers (${{ matrix.platform }})
-    needs: [native-c-abi, csharp-sdk, java-sdk]
+    # The packages as published, on every platform they bundle a library for, with no ISH_NATIVE_LIBRARY: each consumer must load its
+    # package's own copy.
+    needs: managed-packages
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux-x86_64
             os: ubuntu-latest
-            library: target/release/libish_core.so
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
-            library: target/release/libish_core.so
           - platform: macos-arm64
             os: macos-15
-            library: target/release/libish_core.dylib
           - platform: windows-x86_64
             os: windows-latest
-            library: target/release/ish_core.dll
     runs-on: ${{ matrix.os }}
     env:
-      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       ISH_MAVEN_PACKAGE_DIR: ${{ github.workspace }}/dist/java-package
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          go-version: "1.26"
-          cache: false
-      - name: Generate the SDK sources (not committed)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: actions/download-artifact@v7
-        with:
-          name: ish-c-abi-${{ matrix.platform }}
-          path: .
-      - uses: actions/download-artifact@v7
-        with:
-          name: ish-csharp-packages-${{ matrix.platform }}
+          name: ish-nuget-package
           path: dist/nuget
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: ish-java-package-${{ matrix.platform }}
+          name: ish-maven-package
           path: dist/java-package
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - name: Install and run clean NuGet and Maven consumers
-        run: python sdks/conformance/smoke_managed_packages.py
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ish-managed-sdk-packages-${{ matrix.platform }}
-          path: |
-            dist/nuget/*.nupkg
-            dist/java-package/ish-harness-*.jar
-          if-no-files-found: error
-          retention-days: 7
+      - name: Install and run clean NuGet and Maven consumers on the bundled libraries
+        run: python sdks/conformance/smoke_managed_packages.py --bundled
 
   linux-cgroup:
     name: Supervisor cgroup cases (delegated user scope)
@@ -754,17 +1113,21 @@ jobs:
       # The cgroup cases fail instead of reporting a skip when delegation is unavailable.
       ISH_REQUIRE_CGROUP: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Start the user manager (cgroup delegation)
         run: |
           set -euo pipefail
@@ -822,17 +1185,21 @@ jobs:
       ISH_PORTABLE_SUPERVISOR: "1"
       TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
           cache: false
-      - name: Generate the SDK sources (not committed)
-        run: python3 sdks/generator/generate.py
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install the musl C toolchain (bundled SQLite and ring)
         run: |
           set -euo pipefail
@@ -846,25 +1213,27 @@ jobs:
           set -euo pipefail
           export "CC_${TARGET//-/_}=musl-gcc"
           cargo build -p ish-cli --release --locked --target "$TARGET"
+      - name: Test the tarball packager and the install script
+        run: python3 -m unittest -v scripts/test_package_ish_release.py
       - name: Package the tarball and its sha256
         run: |
           set -euo pipefail
           version="$(python3 -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version'])")"
-          name="ish-${version}-${TARGET}"
           echo "ISH_VERSION=$version" >> "$GITHUB_ENV"
-          echo "ISH_ARCHIVE=${name}.tar.gz" >> "$GITHUB_ENV"
-          rm -rf dist/release && mkdir -p "dist/release/stage/$name"
-          cp "target/${TARGET}/release/ish" "dist/release/stage/$name/ish"
-          strip --strip-unneeded "dist/release/stage/$name/ish"
-          cp LICENSE "dist/release/stage/$name/LICENSE"
-          cp docs/assets/ish-logo.svg "dist/release/stage/$name/ish-logo.svg"
-          tar --sort=name --owner=0 --group=0 --numeric-owner -C dist/release/stage -czf "dist/release/${name}.tar.gz" "$name"
-          (cd dist/release && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
-          rm -rf dist/release/stage
+          echo "ISH_ARCHIVE=ish-${version}-${TARGET}.tar.gz" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/stripped"
+          cp "target/${TARGET}/release/ish" "$RUNNER_TEMP/stripped/ish"
+          strip --strip-unneeded "$RUNNER_TEMP/stripped/ish"
+          rm -rf dist/release
+          # The packager is the tested one (scripts/test_package_ish_release.py): one top folder named like the
+          # tarball, holding ish, LICENSE and ish-logo.svg; reproducible.
+          python3 scripts/package_ish_release.py package --binary "$RUNNER_TEMP/stripped/ish" --target "$TARGET" \
+            --version "$version" --out dist/release
           ls -l dist/release
       - name: Check the binary is static for this architecture
         run: |
           set -euo pipefail
+          python3 scripts/package_ish_release.py check "dist/release/${ISH_ARCHIVE}"
           mkdir -p "$RUNNER_TEMP/unpacked"
           (cd dist/release && sha256sum -c "${ISH_ARCHIVE}.sha256")
           tar -xzf "dist/release/${ISH_ARCHIVE}" -C "$RUNNER_TEMP/unpacked"
@@ -880,12 +1249,19 @@ jobs:
           out="$("$bin" --version)"
           echo "$out"
           [[ "${out##* }" == "$ISH_VERSION" ]]
+      - name: The static ish tarball holds no library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/release
       - name: Start the stub model server and a download server
         run: |
           set -euo pipefail
           python3 scripts/stub_model_server.py --host 127.0.0.1 --port 8089 > "$RUNNER_TEMP/stub.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/stub.pid"
-          python3 -m http.server 8088 --bind 127.0.0.1 --directory dist/release > "$RUNNER_TEMP/http.log" 2>&1 &
+          # The release download layout: the files at the root (the manual install) and under v<version>/ (the
+          # install script fetches $ISH_RELEASE_BASE/v$ISH_VERSION/<file>). dist/release itself stays two files.
+          mkdir -p "$RUNNER_TEMP/download/v${ISH_VERSION}"
+          cp dist/release/* "$RUNNER_TEMP/download/"
+          cp dist/release/* "$RUNNER_TEMP/download/v${ISH_VERSION}/"
+          python3 -m http.server 8088 --bind 127.0.0.1 --directory "$RUNNER_TEMP/download" > "$RUNNER_TEMP/http.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/http.pid"
           for port in 8088 8089; do
             for _ in $(seq 1 30); do
@@ -905,9 +1281,18 @@ jobs:
           else
             apk add --no-cache curl >/dev/null
           fi
+          mkdir /tmp/manual && cd /tmp/manual
+          # The manual one-line install: download, check sha256, unpack.
+          curl -fsSLO "http://127.0.0.1:8088/$ISH_ARCHIVE" -O "http://127.0.0.1:8088/$ISH_ARCHIVE.sha256"
+          sha256sum -c "$ISH_ARCHIVE.sha256"
+          tar -xzf "$ISH_ARCHIVE"
+          out="$("./${ISH_ARCHIVE%.tar.gz}/ish" --version)"
+          echo "$out"
+          [ "${out##* }" = "$ISH_VERSION" ]
           cd /tmp
-          # The one-line install: download, check sha256, unpack.
-          curl -fsSLO "http://127.0.0.1:8088/$ISH_ARCHIVE" -O "http://127.0.0.1:8088/$ISH_ARCHIVE.sha256" && sha256sum -c "$ISH_ARCHIVE.sha256" && tar -xzf "$ISH_ARCHIVE" && install -m 0755 "${ISH_ARCHIVE%.tar.gz}/ish" /usr/local/bin/ish
+          # The install script, as released: it fetches $ISH_RELEASE_BASE/v$ISH_VERSION/<tarball> and its sha256.
+          ISH_RELEASE_BASE=http://127.0.0.1:8088 ISH_INSTALL_DIR=/usr/local/bin sh /install_ish.sh
+          [ "$(command -v ish)" = /usr/local/bin/ish ]
           out="$(ish --version)"
           echo "$out"
           [ "${out##* }" = "$ISH_VERSION" ]
@@ -921,11 +1306,12 @@ jobs:
           cat /tmp/result.json
           grep -q "stub answer" /tmp/result.json
           SCRIPT
-          for image in debian:stable-slim alpine:3; do
+          for image in debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e; do
             echo "== $image =="
             docker run --rm --network host \
               -e ISH_ARCHIVE -e ISH_VERSION -e STUB_KEY=stub-key \
               -v "$RUNNER_TEMP/container-smoke.sh:/smoke.sh:ro" \
+              -v "$PWD/scripts/install_ish.sh:/install_ish.sh:ro" \
               "$image" sh /smoke.sh
           done
       - name: Stop the helper servers
@@ -934,7 +1320,7 @@ jobs:
           for f in stub http; do
             if [[ -f "$RUNNER_TEMP/$f.pid" ]]; then kill "$(cat "$RUNNER_TEMP/$f.pid")" 2>/dev/null || true; fi
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-tarball-${{ matrix.platform }}
           path: dist/release/*
@@ -946,8 +1332,8 @@ jobs:
     needs: ish-release-tarball
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-tarball-linux-x86_64
           path: dist/release
@@ -974,7 +1360,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/headless"
-          for image in debian:stable-slim alpine:3; do
+          for image in debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e; do
             name="${image%%:*}"
             echo "== $image =="
             docker run --rm --network host \
@@ -992,6 +1378,7 @@ jobs:
             cat "$out/stdout.json"
             python3 scripts/check_headless_run.py --stdout "$out/stdout.json" --log-dir "$out/logs" \
               --trajectory "$out/logs/trajectory.json" --answer "stub answer" --tool bash --tool-output hi \
+              --stderr "$out/stderr.txt" --scan-dir "$out" \
               --exit-code "$(cat "$out/exit-code")"
           done
       - name: Stop the stub model

@@ -1,4 +1,7 @@
 use crate::connector::SharedStorageConnector;
+use crate::private_fs::{
+    create_database_parent, database_file, expand_home, prepare_private_database,
+};
 use parking_lot::{Condvar, Mutex};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -19,9 +22,10 @@ use checkpoints::{
 pub use checkpoints::{RunnerCheckpointRecord, RunnerCheckpointStatus, RunnerSessionMessage};
 pub use evaluation_runs::EvaluationRunSummary;
 
+/// A stored session message: role, typed content parts, tool calls (JSON text, as given), tool call id, name.
 pub type SessionMessageRow = (
     String,
-    Option<String>,
+    Vec<ish_data_plane::types::MessagePart>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -100,6 +104,20 @@ fn sqlite_path_mode(path: Option<&str>) -> WalMode {
     } else {
         WalMode::DiskSync
     }
+}
+
+/// The file a SQLite path or DSN (`sqlite:` forms, a plain path, a `file:` URI) opens, as the store
+/// opens it: a plain path with a leading `~` expanded, a `file:` URI read as SQLite reads it (an
+/// empty or `localhost` authority, percent escapes decoded, the query and fragment dropped).
+/// `None` for an in-memory or temporary store (`:memory:`, `file::memory:`, `mode=memory`,
+/// `vfs=memdb`, an empty path).
+pub fn sqlite_database_file(dsn: &str) -> Result<Option<PathBuf>, String> {
+    let (_, path) = parse_sqlite_dsn(dsn)?;
+    let Some(path) = path.filter(|path| path != ":memory:") else {
+        return Ok(None);
+    };
+    let path = expand_home(Path::new(&path), std::env::home_dir())?;
+    database_file(&path).map_err(|error| error.to_string())
 }
 
 /// Classify whether a SQLite path or DSN selects in-memory storage.
@@ -181,9 +199,10 @@ CREATE TABLE IF NOT EXISTS approval_resume_claims (
 );
 
 CREATE TABLE IF NOT EXISTS session_messages (
+    message_id INTEGER PRIMARY KEY,
     session_id TEXT,
     role TEXT,
-    content TEXT,
+    content_json TEXT NOT NULL,
     tool_calls_json TEXT,
     tool_call_id TEXT,
     name TEXT,
@@ -229,6 +248,21 @@ CREATE TABLE IF NOT EXISTS evaluation_run_claims (
     run_id TEXT PRIMARY KEY,
     claimed_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evaluation_run_claim_owners (
+    run_id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    lease_until REAL NOT NULL
+);
+-- An owner record belongs to one claim row. The triggers stay in the file, so they also hold for a
+-- process that writes claims and knows nothing of owners.
+CREATE TRIGGER IF NOT EXISTS evaluation_run_claim_ended AFTER DELETE ON evaluation_run_claims
+BEGIN
+    DELETE FROM evaluation_run_claim_owners WHERE run_id = OLD.run_id;
+END;
+CREATE TRIGGER IF NOT EXISTS evaluation_run_claim_made AFTER INSERT ON evaluation_run_claims
+BEGIN
+    DELETE FROM evaluation_run_claim_owners WHERE run_id = NEW.run_id;
+END;
 
 CREATE TABLE IF NOT EXISTS runner_checkpoints (
     run_id TEXT PRIMARY KEY,
@@ -383,7 +417,7 @@ pub enum LogOperation {
     SaveSessionMessage {
         session_id: String,
         role: String,
-        content: Option<String>,
+        content: Vec<ish_data_plane::types::MessagePart>,
         tool_calls_json: Option<String>,
         tool_call_id: Option<String>,
         name: Option<String>,
@@ -483,6 +517,8 @@ pub struct SqliteWalLogger {
     ring_buffer: Arc<Mutex<NonOverwritingRingBuffer>>,
     condvar: Arc<Condvar>,
     diagnostics: Arc<Mutex<PersistenceDiagnostics>>,
+    /// What opening the store could not do to its file (see [`Self::warnings`]).
+    warnings: Arc<[ish_data_plane::types::Warning]>,
     commit_latencies: Arc<Mutex<VecDeque<f64>>>,
 }
 
@@ -643,30 +679,15 @@ impl SqliteWalLogger {
                 .map(|logger| (logger, None))
                 .map_err(|error| error.to_string());
         };
-        // SQLite handles file: URIs itself, including any query parameters.
-        if path.starts_with("file:") {
-            return Self::new_with_settings(path, selected_mode, capacity, policy, settings)
-                .map(|logger| (logger, Some(PathBuf::from(path))))
-                .map_err(|error| error.to_string());
-        }
-        let path = Path::new(path);
-        let path = match path.strip_prefix("~") {
-            Ok(relative) => std::env::home_dir()
-                .ok_or("cannot expand '~': home directory unavailable")?
-                .join(relative),
-            Err(_) => path.to_path_buf(),
-        };
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent).map_err(|error| {
-                format!(
-                    "cannot create SQLite directory '{}': {error}",
-                    parent.display()
-                )
-            })?;
-        }
+        // SQLite opens a file: URI itself, with its query parameters; the file it names gets the same
+        // folders and owner-only handling as a plain path.
+        let path = expand_home(Path::new(path), std::env::home_dir())?;
+        create_database_parent(&path).map_err(|error| {
+            format!(
+                "cannot create the SQLite directory of '{}': {error}",
+                path.display()
+            )
+        })?;
         Self::new_with_settings(&path, selected_mode, capacity, policy, settings)
             .map(|logger| (logger, Some(path)))
             .map_err(|error| error.to_string())
@@ -703,6 +724,12 @@ impl SqliteWalLogger {
         policy: OverflowPolicy,
         settings: WalSqliteSettings,
     ) -> Result<Self, rusqlite::Error> {
+        let warning = prepare_private_database(path.as_ref()).map_err(|error| {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("cannot prepare the database file: {error}")),
+            )
+        })?;
         let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", settings.synchronous())?;
@@ -710,12 +737,14 @@ impl SqliteWalLogger {
         conn.execute_batch(INIT_SCHEMA)?;
         snapshots::ensure_snapshot_revision(&mut conn)?;
         snapshots::ensure_approval_resume_claim_revision(&mut conn)?;
+        tracing::ensure_session_message_parts(&mut conn)?;
         Ok(Self {
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
             wal_mode: mode,
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
             condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
+            warnings: warning.into_iter().collect(),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
         })
     }
@@ -732,12 +761,14 @@ impl SqliteWalLogger {
         conn.execute_batch(INIT_SCHEMA)?;
         snapshots::ensure_snapshot_revision(&mut conn)?;
         snapshots::ensure_approval_resume_claim_revision(&mut conn)?;
+        tracing::ensure_session_message_parts(&mut conn)?;
         Ok(Self {
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
             wal_mode: WalMode::Memory,
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
             condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
+            warnings: Arc::from([]),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
         })
     }
@@ -757,8 +788,15 @@ impl SqliteWalLogger {
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
             condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
+            warnings: Arc::from([]),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
         }
+    }
+
+    /// What opening the store could not do to keep its files readable by their owner only (empty when
+    /// nothing went wrong). A run with this store reports them in its result's `warnings`.
+    pub fn warnings(&self) -> &[ish_data_plane::types::Warning] {
+        &self.warnings
     }
 
     /// Configure the bounded diagnostic FIFO shared by logger clones.
@@ -842,6 +880,11 @@ impl SqliteWalLogger {
             WalBackend::Sqlite(conn) => Some(conn),
             WalBackend::Connector(_) => None,
         }
+    }
+
+    /// Whether a host connector backs the store: writing or flushing it calls the host.
+    pub fn is_connector_backed(&self) -> bool {
+        matches!(self.backend, WalBackend::Connector(_))
     }
 
     pub(crate) fn storage_connector(&self) -> Option<&SharedStorageConnector> {
@@ -1123,14 +1166,16 @@ impl SqliteWalLogger {
                     .is_some_and(|stored| {
                         stored.len() == messages.len()
                             && stored.iter().zip(messages).all(|(row, message)| {
-                                row.get("role") == Some(&serde_json::json!(message.role))
-                                    && row.get("content")
-                                        == Some(&serde_json::json!(message.content))
-                                    && row.get("tool_calls_json")
-                                        == Some(&serde_json::json!(message.tool_calls_json))
-                                    && row.get("tool_call_id")
-                                        == Some(&serde_json::json!(message.tool_call_id))
-                                    && row.get("name") == Some(&serde_json::json!(message.name))
+                                connector_backend::stored_message(row).is_ok_and(|stored| {
+                                    stored
+                                        == (
+                                            message.role.clone(),
+                                            message.content.clone(),
+                                            message.tool_calls_json.clone(),
+                                            message.tool_call_id.clone(),
+                                            message.name.clone(),
+                                        )
+                                })
                             })
                     });
                 if stored_session == session_id && requested_messages_match {
@@ -1183,12 +1228,10 @@ impl SqliteWalLogger {
                         created = strictly_later_timestamp(created, created)?;
                     }
                     let key = format!("{run_id}:{expected_revision}:{index:08}");
-                    message_rows.push(serde_json::json!({
-                        "session_id":sid,"role":message.role,"content":message.content,
-                        "tool_calls_json":message.tool_calls_json,"tool_call_id":message.tool_call_id,
-                        "name":message.name,"created_at":created,"_sequence":created.to_bits(),
-                        "_connector_key":key
-                    }));
+                    let mut row =
+                        connector_backend::message_row(sid, message, created, created.to_bits());
+                    row["_connector_key"] = serde_json::json!(key);
+                    message_rows.push(row);
                 }
             }
             record["revision"] = serde_json::json!(next_revision);
@@ -1335,12 +1378,12 @@ impl SqliteWalLogger {
                     created_at = strictly_later_timestamp(created_at, created_at)?;
                 }
                 tx.execute(
-                    "INSERT INTO session_messages (session_id, role, content, tool_calls_json, tool_call_id, name, created_at)
+                    "INSERT INTO session_messages (session_id, role, content_json, tool_calls_json, tool_call_id, name, created_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         session_id,
                         message.role,
-                        message.content,
+                        tracing::parts_json(&message.content).map_err(|error| error.to_string())?,
                         message.tool_calls_json,
                         message.tool_call_id,
                         message.name,
@@ -1650,11 +1693,11 @@ impl SqliteWalLogger {
                 created_at,
             } => {
                 conn.execute(
-                    "INSERT INTO session_messages VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "INSERT INTO session_messages (session_id, role, content_json, tool_calls_json, tool_call_id, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         session_id,
                         role,
-                        content,
+                        tracing::parts_json(content)?,
                         tool_calls_json,
                         tool_call_id,
                         name,
@@ -1842,12 +1885,14 @@ impl SqliteWalLogger {
         match &self.backend {
             WalBackend::Sqlite(conn) => {
                 let conn = conn.lock();
-                conn.execute_batch("BEGIN IMMEDIATE;")?;
+                // Rolled back when dropped: a failed operation leaves no transaction open on the connection.
+                let tx =
+                    rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
                 for (seq, op) in &uncommitted {
-                    Self::apply_op_to_conn(&conn, op)?;
+                    Self::apply_op_to_conn(&tx, op)?;
                     last_flushed = *seq;
                 }
-                conn.execute_batch("COMMIT;")?;
+                tx.commit()?;
             }
             WalBackend::Connector(connector) => {
                 for (seq, op) in &uncommitted {
@@ -2619,6 +2664,7 @@ mod runner_checkpoint_store_tests {
         SqliteWalLogger, WalMode,
     };
     use crate::InMemoryStorageConnector;
+    use ish_data_plane::types::MessagePart;
     use rusqlite::params;
     use std::sync::{Arc, Barrier};
 
@@ -2749,6 +2795,54 @@ mod runner_checkpoint_store_tests {
                 ("sqlite".to_string(), Some(path.to_string()))
             );
         }
+    }
+
+    #[test]
+    fn a_file_uri_store_is_the_owner_only_file_it_names() {
+        #[cfg(unix)]
+        let _umask = crate::store_file_tests::Umask022::set();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("nested").join("traces.db");
+        let uri = crate::store_file_tests::file_uri(&path, "mode=rwc");
+        let (logger, _) =
+            SqliteWalLogger::open_sqlite_path(Some(&uri), None, 16, OverflowPolicy::Reject)
+                .unwrap();
+        logger.start_trace("t", "agent", "prompt", 1.0).unwrap();
+        assert!(path.is_file());
+        assert!(
+            !std::path::Path::new("file:").exists(),
+            "no folder named after the URI"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&directory.path().join("nested/traces.db-wal")), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+        }
+        drop(logger);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistence_store_is_owner_only_including_wal_and_shm() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::store_file_tests::with_umask_022(|| {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("nested").join("traces.db");
+            let (logger, _) =
+                SqliteWalLogger::open_sqlite_path(path.to_str(), None, 16, OverflowPolicy::Reject)
+                    .unwrap();
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&directory.path().join("nested/traces.db-wal")), 0o600);
+            assert_eq!(mode(&directory.path().join("nested/traces.db-shm")), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+            drop(logger);
+        });
     }
 
     #[test]
@@ -3163,14 +3257,14 @@ mod runner_checkpoint_store_tests {
             let messages = vec![
                 RunnerSessionMessage {
                     role: "assistant".into(),
-                    content: Some("Calling tool".into()),
+                    content: vec![MessagePart::text("Calling tool")],
                     tool_calls_json: Some("[]".into()),
                     tool_call_id: None,
                     name: None,
                 },
                 RunnerSessionMessage {
                     role: "tool".into(),
-                    content: Some("Tool result".into()),
+                    content: vec![MessagePart::text("Tool result")],
                     tool_calls_json: None,
                     tool_call_id: Some("call-1".into()),
                     name: Some("lookup".into()),
@@ -3223,6 +3317,291 @@ mod runner_checkpoint_store_tests {
         assert!(timestamps.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
+    /// The messages of a turn with every part type: text, an image, reasoning with every field, tool
+    /// calls, and a tool result with its call id.
+    fn every_part_type() -> Vec<RunnerSessionMessage> {
+        let image = MessagePart::Image {
+            media_type: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        };
+        let calls = vec![ish_data_plane::types::ToolCall {
+            id: "call_1".into(),
+            name: "lookup".into(),
+            arguments: serde_json::json!({"z": 1, "a": [1.5, "x"]}),
+        }];
+        vec![
+            RunnerSessionMessage {
+                role: "user".into(),
+                content: vec![MessagePart::text("look"), image.clone()],
+                tool_calls_json: None,
+                tool_call_id: None,
+                name: None,
+            },
+            RunnerSessionMessage {
+                role: "assistant".into(),
+                content: vec![
+                    MessagePart::Reasoning {
+                        text: Some("thinking".into()),
+                        signature: Some("sig".into()),
+                        encrypted: Some("enc".into()),
+                        provider_data: Some(serde_json::json!({"id": "rs_1", "n": 1.25})),
+                    },
+                    MessagePart::text("calling"),
+                ],
+                tool_calls_json: Some(serde_json::to_string(&calls).unwrap()),
+                tool_call_id: None,
+                name: None,
+            },
+            RunnerSessionMessage {
+                role: "assistant".into(),
+                content: vec![],
+                tool_calls_json: Some(serde_json::to_string(&calls).unwrap()),
+                tool_call_id: None,
+                name: None,
+            },
+            RunnerSessionMessage {
+                role: "tool".into(),
+                content: vec![MessagePart::text("result"), image],
+                tool_calls_json: None,
+                tool_call_id: Some("call_1".into()),
+                name: Some("lookup".into()),
+            },
+        ]
+    }
+
+    fn assert_round_trip(label: &str, rows: Vec<super::SessionMessageRow>) {
+        let expected = every_part_type();
+        assert_eq!(rows.len(), expected.len(), "{label}");
+        for (row, message) in rows.into_iter().zip(expected) {
+            assert_eq!(row.0, message.role, "{label}");
+            assert_eq!(row.1, message.content, "{label}");
+            let calls = |text: Option<&str>| {
+                text.map(|text| {
+                    serde_json::from_str::<Vec<ish_data_plane::types::ToolCall>>(text).unwrap()
+                })
+            };
+            assert_eq!(
+                calls(row.2.as_deref()),
+                calls(message.tool_calls_json.as_deref()),
+                "{label}"
+            );
+            assert_eq!(row.3, message.tool_call_id, "{label}");
+            assert_eq!(row.4, message.name, "{label}");
+        }
+    }
+
+    #[test]
+    fn session_messages_round_trip_every_part_type() {
+        let directory = tempfile::tempdir().unwrap();
+        let loggers = [
+            ("memory", SqliteWalLogger::in_memory().unwrap()),
+            (
+                "disk",
+                SqliteWalLogger::new(directory.path().join("disk.sqlite")).unwrap(),
+            ),
+            (
+                "tiered",
+                SqliteWalLogger::new_with_mode(
+                    directory.path().join("tiered.sqlite"),
+                    super::WalMode::Tiered,
+                    16,
+                    super::OverflowPolicy::Reject,
+                )
+                .unwrap(),
+            ),
+            (
+                "connector",
+                SqliteWalLogger::from_connector(
+                    Arc::new(InMemoryStorageConnector::new()),
+                    super::WalMode::Memory,
+                    16,
+                    super::OverflowPolicy::Reject,
+                ),
+            ),
+        ];
+        for (label, logger) in &loggers {
+            for (index, message) in every_part_type().iter().enumerate() {
+                logger
+                    .save_session_message(
+                        "session",
+                        &message.role,
+                        &message.content,
+                        message.tool_calls_json.as_deref(),
+                        message.tool_call_id.as_deref(),
+                        message.name.as_deref(),
+                        1.0 + index as f64,
+                    )
+                    .unwrap();
+            }
+            assert_round_trip(label, logger.get_session_messages("session").unwrap());
+
+            logger
+                .save_runner_checkpoint(
+                    "run",
+                    None,
+                    0,
+                    RunnerCheckpointStatus::Ready,
+                    &state("ready"),
+                    1.0,
+                )
+                .unwrap();
+            logger
+                .complete_runner_checkpoint("run", 1, 2.0, Some("completed"), &every_part_type())
+                .unwrap();
+            assert_round_trip(label, logger.get_session_messages("completed").unwrap());
+        }
+    }
+
+    /// A store written by 0.2.0 kept only the text of a message: each row loads as one text part, a row
+    /// without text as no part, and new rows keep every part.
+    #[test]
+    fn a_0_2_0_session_message_table_is_migrated() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("old.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE session_messages (session_id TEXT, role TEXT, content TEXT, tool_calls_json TEXT, tool_call_id TEXT, name TEXT, created_at REAL);
+                 INSERT INTO session_messages VALUES ('s', 'user', 'hello \"quoted\"', NULL, NULL, NULL, 1.0);
+                 INSERT INTO session_messages VALUES ('s', 'assistant', NULL, '[{\"id\":\"c\",\"name\":\"t\",\"arguments\":{}}]', NULL, NULL, 2.0);",
+            )
+            .unwrap();
+        }
+        let logger = SqliteWalLogger::new(&path).unwrap();
+        logger
+            .save_session_message(
+                "s",
+                "tool",
+                &every_part_type()[3].content,
+                None,
+                Some("c"),
+                None,
+                3.0,
+            )
+            .unwrap();
+        let rows = logger.get_session_messages("s").unwrap();
+        assert_eq!(rows[0].1, vec![MessagePart::text("hello \"quoted\"")]);
+        assert!(rows[1].1.is_empty());
+        assert!(rows[1].2.is_some());
+        assert_eq!(rows[2].1, every_part_type()[3].content);
+        drop(logger);
+        // Opening again finds nothing left to migrate.
+        let reopened = SqliteWalLogger::new(&path).unwrap();
+        assert_eq!(reopened.get_session_messages("s").unwrap(), rows);
+    }
+
+    /// 0.2.0 inserts messages without naming the columns. On a new store and on a converted one that
+    /// insert is an error, and the stored messages stay as they are.
+    #[test]
+    fn the_message_insert_of_0_2_0_fails_and_changes_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let converted = directory.path().join("converted.sqlite");
+        rusqlite::Connection::open(&converted)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE session_messages (session_id TEXT, role TEXT, content TEXT, tool_calls_json TEXT, tool_call_id TEXT, name TEXT, created_at REAL);",
+            )
+            .unwrap();
+        for path in [converted, directory.path().join("new.sqlite")] {
+            let logger = SqliteWalLogger::new(&path).unwrap();
+            let parts = [MessagePart::text("kept")];
+            logger
+                .save_session_message("s", "user", &parts, None, None, None, 1.0)
+                .unwrap();
+            let old = rusqlite::Connection::open(&path).unwrap();
+            let error = old
+                .execute(
+                    "INSERT INTO session_messages VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    rusqlite::params![
+                        "s",
+                        "assistant",
+                        "text",
+                        None::<String>,
+                        None::<String>,
+                        None::<String>,
+                        2.0
+                    ],
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains("8 columns"), "{error}");
+            let rows = logger.get_session_messages("s").unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].1, parts);
+        }
+    }
+
+    /// Messages load in the order they were saved, also after the clock was set back.
+    #[test]
+    fn session_messages_load_in_the_order_they_were_saved() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        for (text, at) in [("first", 5.0), ("second", 1.0)] {
+            logger
+                .save_session_message(
+                    "s",
+                    "user",
+                    &[MessagePart::text(text)],
+                    None,
+                    None,
+                    None,
+                    at,
+                )
+                .unwrap();
+        }
+        let rows = logger.get_session_messages("s").unwrap();
+        assert_eq!(rows[0].1, [MessagePart::text("first")]);
+        assert_eq!(rows[1].1, [MessagePart::text("second")]);
+    }
+
+    /// A file whose mode ish does not change is said on the store and on its clones.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_store_opens_with_a_warning() {
+        let directory = tempfile::tempdir().unwrap();
+        let (target, link) = (
+            directory.path().join("real.db"),
+            directory.path().join("x.db"),
+        );
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let logger = SqliteWalLogger::new(&link).unwrap().clone();
+        assert_eq!(logger.warnings().len(), 1, "{:?}", logger.warnings());
+        assert!(logger.warnings()[0].message.contains("not a regular file"));
+        assert!(SqliteWalLogger::new(&target).unwrap().warnings().is_empty());
+    }
+
+    #[test]
+    fn a_failed_tiered_flush_rolls_back_and_leaves_no_transaction_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("tiered-failure.sqlite");
+        let logger = SqliteWalLogger::new_with_mode(
+            &path,
+            super::WalMode::Tiered,
+            8,
+            super::OverflowPolicy::Reject,
+        )
+        .unwrap();
+        let super::WalBackend::Sqlite(conn) = &logger.backend else {
+            unreachable!("a file store is SQLite")
+        };
+        conn.lock()
+            .execute_batch(
+                "CREATE TRIGGER refuse_bad BEFORE INSERT ON traces WHEN NEW.trace_id = 'bad' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        logger.start_trace("good", "agent", "prompt", 1.0).unwrap();
+        logger.start_trace("bad", "agent", "prompt", 2.0).unwrap();
+        assert!(logger.flush().is_err());
+        let conn = conn.lock();
+        assert!(conn.is_autocommit(), "no transaction is left open");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM traces", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            count, 0,
+            "the operations before the failed one are rolled back"
+        );
+    }
+
     #[test]
     fn checkpoint_completion_flushes_tiered_rows_in_same_commit() {
         let directory = tempfile::tempdir().unwrap();
@@ -3248,7 +3627,7 @@ mod runner_checkpoint_store_tests {
             .save_session_message(
                 "tiered-session",
                 "user",
-                Some("queued before completion"),
+                &[MessagePart::text("queued before completion")],
                 None,
                 None,
                 None,
@@ -3263,7 +3642,7 @@ mod runner_checkpoint_store_tests {
                 Some("tiered-session"),
                 &[RunnerSessionMessage {
                     role: "assistant".into(),
-                    content: Some("final".into()),
+                    content: vec![MessagePart::text("final")],
                     tool_calls_json: None,
                     tool_call_id: None,
                     name: None,
@@ -3282,6 +3661,7 @@ mod runner_checkpoint_store_tests {
 mod connector_parity_tests {
     use super::*;
     use crate::{InMemoryStorageConnector, StorageConnector};
+    use ish_data_plane::types::MessagePart;
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -3474,6 +3854,156 @@ mod connector_parity_tests {
     }
 
     #[test]
+    fn a_connector_session_message_written_by_0_2_0_loads_as_one_text_part() {
+        let connector = Arc::new(InMemoryStorageConnector::new());
+        for (key, content, at) in [("a", json!("hello"), 1.0), ("b", Value::Null, 2.0)] {
+            connector
+                .put(
+                    "session_messages",
+                    key,
+                    json!({"session_id":"s","role":"user","content":content,"tool_calls_json":null,
+                           "tool_call_id":null,"name":null,"created_at":at,"_sequence":0}),
+                )
+                .unwrap();
+        }
+        let logger =
+            SqliteWalLogger::from_connector(connector, WalMode::Memory, 16, OverflowPolicy::Reject);
+        let rows = logger.get_session_messages("s").unwrap();
+        assert_eq!(rows[0].1, vec![MessagePart::text("hello")]);
+        assert!(rows[1].1.is_empty());
+    }
+
+    /// What 0.2.0 does with a row: it reads the text from `content` and parses `tool_calls_json`. It must
+    /// stop there, not load a message without its text.
+    #[test]
+    fn a_connector_session_message_cannot_be_loaded_without_its_parts_by_0_2_0() {
+        let connector = Arc::new(InMemoryStorageConnector::new());
+        let logger = SqliteWalLogger::from_connector(
+            connector.clone(),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        let calls = r#"[{"id":"c","name":"t","arguments":{}}]"#;
+        logger
+            .save_session_message(
+                "s",
+                "assistant",
+                &[MessagePart::text("hello")],
+                Some(calls),
+                None,
+                None,
+                1.0,
+            )
+            .unwrap();
+        logger.flush().unwrap();
+        let rows = connector
+            .query("session_messages", &Default::default(), None, false, None)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get("content"), None);
+        let tool_calls = rows[0]["tool_calls_json"].as_str().unwrap();
+        assert!(serde_json::from_str::<Value>(tool_calls).is_err());
+        let loaded = logger.get_session_messages("s").unwrap();
+        assert_eq!(loaded[0].1, vec![MessagePart::text("hello")]);
+        assert_eq!(loaded[0].2.as_deref(), Some(calls));
+    }
+
+    /// 0.2.0 completed the checkpoint, its answer was lost, and 0.2.1 retries the same completion.
+    #[test]
+    fn a_checkpoint_completed_by_0_2_0_is_completed_again_by_the_same_retry() {
+        let connector = Arc::new(InMemoryStorageConnector::new());
+        let logger = SqliteWalLogger::from_connector(
+            connector.clone(),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        logger
+            .save_runner_checkpoint(
+                "run",
+                None,
+                0,
+                RunnerCheckpointStatus::Ready,
+                "{\"checkpoint_version\":1}",
+                1.0,
+            )
+            .unwrap();
+        let messages = [RunnerSessionMessage {
+            role: "assistant".into(),
+            content: vec![MessagePart::text("done")],
+            tool_calls_json: Some("[]".into()),
+            tool_call_id: None,
+            name: None,
+        }];
+        let mut record = connector.get("runner_checkpoints", "run").unwrap().unwrap();
+        let revision = record["revision"].as_u64().unwrap();
+        record["revision"] = json!(revision + 1);
+        record["status"] = json!("completed");
+        record["completion_session_id"] = json!("s");
+        record["completion_messages"] = json!([{
+            "session_id": "s", "role": "assistant", "content": "done", "tool_calls_json": "[]",
+            "tool_call_id": null, "name": null, "created_at": 2.0, "_sequence": 2.0_f64.to_bits(),
+        }]);
+        connector.put("runner_checkpoints", "run", record).unwrap();
+        let retried = logger
+            .complete_runner_checkpoint("run", revision, 2.0, Some("s"), &messages)
+            .unwrap();
+        assert_eq!(retried.status, RunnerCheckpointStatus::Completed);
+        let rows = logger.get_session_messages("s").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, messages[0].content);
+        // Another answer is still a conflict.
+        let mut other = messages.clone();
+        other[0].content = vec![MessagePart::text("something else")];
+        assert!(logger
+            .complete_runner_checkpoint("run", revision, 2.0, Some("s"), &other)
+            .unwrap_err()
+            .contains("revision conflict"));
+    }
+
+    #[test]
+    fn an_authorised_retry_claims_the_same_input_written_with_another_key_order() {
+        let sqlite = SqliteWalLogger::in_memory().unwrap();
+        let connector = SqliteWalLogger::from_connector(
+            Arc::new(InMemoryStorageConnector::new()),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        for logger in [&sqlite, &connector] {
+            // Stored with sorted keys (0.2.0), retried with the host's insertion order.
+            let stored = r#"{"a":1,"nested":{"x":true,"y":[1,2]}}"#;
+            let retried = r#"{"nested":{"y":[1,2],"x":true},"a":1}"#;
+            assert!(logger
+                .claim_workflow_step("wf", "step", "key", stored, 1.0)
+                .unwrap());
+            logger
+                .resolve_workflow_step_claim("wf", "step", "key", "retry", None, None, 2.0)
+                .unwrap();
+            assert!(
+                logger
+                    .claim_workflow_step("wf", "step", "key", retried, 3.0)
+                    .unwrap(),
+                "the authorised retry is claimed"
+            );
+            // A different input is still refused.
+            logger
+                .resolve_workflow_step_claim("wf", "step", "key", "retry", None, None, 4.0)
+                .unwrap();
+            assert!(!logger
+                .claim_workflow_step(
+                    "wf",
+                    "step",
+                    "key",
+                    r#"{"a":2,"nested":{"x":true,"y":[1,2]}}"#,
+                    5.0
+                )
+                .unwrap());
+        }
+    }
+
+    #[test]
     fn workflow_finish_replays_an_identical_snapshot_after_interrupted_claim_update() {
         let connector = Arc::new(InMemoryStorageConnector::new());
         let logger = SqliteWalLogger::from_connector(
@@ -3616,7 +4146,7 @@ mod connector_parity_tests {
             .unwrap();
         let messages = [RunnerSessionMessage {
             role: "assistant".into(),
-            content: Some("done".into()),
+            content: vec![MessagePart::text("done")],
             tool_calls_json: None,
             tool_call_id: None,
             name: None,
@@ -3677,7 +4207,15 @@ mod connector_parity_tests {
             )
             .unwrap();
         logger
-            .save_session_message("session-1", "user", Some("hello"), None, None, None, 1.0)
+            .save_session_message(
+                "session-1",
+                "user",
+                &[MessagePart::text("hello")],
+                None,
+                None,
+                None,
+                1.0,
+            )
             .unwrap();
         let traces = logger.list_traces(10).unwrap();
         let spans = logger.list_spans_with_parents("trace-1").unwrap();
@@ -3772,14 +4310,14 @@ mod connector_parity_tests {
         let completion_messages = vec![
             RunnerSessionMessage {
                 role: "user".into(),
-                content: Some("resume me".into()),
+                content: vec![MessagePart::text("resume me")],
                 tool_calls_json: None,
                 tool_call_id: None,
                 name: None,
             },
             RunnerSessionMessage {
                 role: "assistant".into(),
-                content: Some("done".into()),
+                content: vec![MessagePart::text("done")],
                 tool_calls_json: None,
                 tool_call_id: None,
                 name: None,
@@ -3862,5 +4400,82 @@ mod connector_parity_tests {
             .get("side_effect_idempotency", "idem-1")
             .unwrap()
             .is_some());
+    }
+}
+
+#[cfg(test)]
+mod database_file_tests {
+    use super::*;
+
+    /// The file SQLite itself reports for the store `dsn` opens (`None`: in memory).
+    fn opened_file(dsn: &str) -> Option<PathBuf> {
+        let (_, path) = parse_sqlite_dsn(dsn).unwrap();
+        let (logger, _) =
+            SqliteWalLogger::open_sqlite_path(path.as_deref(), None, 16, OverflowPolicy::Reject)
+                .unwrap();
+        let super::WalBackend::Sqlite(conn) = &logger.backend else {
+            panic!("not a SQLite store: {dsn}");
+        };
+        let file = conn
+            .lock()
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        file
+    }
+
+    fn canonical(path: &Path) -> PathBuf {
+        path.canonicalize()
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    #[test]
+    fn the_database_file_is_the_file_sqlite_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = |name: &str| directory.path().join(name);
+        // A URI path: forward slashes, a leading slash before a Windows drive, spaces escaped.
+        let uri_path = |path: &Path| {
+            let slashed = path
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace(' ', "%20");
+            if slashed.starts_with('/') {
+                slashed
+            } else {
+                format!("/{slashed}")
+            }
+        };
+        let plain = file("plain.db");
+        let dsns = [
+            plain.to_string_lossy().into_owned(),
+            format!(
+                "sqlite:///{}",
+                uri_path(&file("dsn.db")).trim_start_matches('/')
+            ),
+            format!("file:{}?mode=rwc", uri_path(&file("query.db"))),
+            format!("file://{}", uri_path(&file("empty authority.db"))),
+            format!(
+                "file://localhost{}?cache=shared#part",
+                uri_path(&file("host.db"))
+            ),
+        ];
+        for dsn in &dsns {
+            let expected = sqlite_database_file(dsn)
+                .unwrap()
+                .unwrap_or_else(|| panic!("no file for {dsn}"));
+            let opened = opened_file(dsn).unwrap_or_else(|| panic!("{dsn} opened in memory"));
+            assert_eq!(canonical(&expected), canonical(&opened), "{dsn}");
+        }
+        for dsn in [
+            ":memory:".to_string(),
+            "file::memory:".to_string(),
+            format!("file:{}?mode=memory", uri_path(&file("memory.db"))),
+            format!("file:{}?vfs=memdb", uri_path(&file("memdb.db"))),
+        ] {
+            assert_eq!(sqlite_database_file(&dsn).unwrap(), None, "{dsn}");
+            assert_eq!(opened_file(&dsn), None, "{dsn}");
+        }
+        assert!(!file("memory.db").exists() && !file("memdb.db").exists());
+        assert!(sqlite_database_file("file://elsewhere/x.db").is_err());
     }
 }

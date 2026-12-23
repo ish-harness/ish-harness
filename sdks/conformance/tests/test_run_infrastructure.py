@@ -111,3 +111,80 @@ def test_the_rust_runner_builds_in_a_target_directory_of_its_own(monkeypatch):
     target = builds[0][builds[0].index("--target-dir") + 1]
     assert target == str(run.RUST_RUNNER_TARGET_DIR)
     assert target != shared  # negative: the shared target (libish_core.rlib among others) is never the runner's
+
+
+def test_two_prepared_runs_write_the_java_classpath_to_files_of_their_own(tree, monkeypatch):
+    monkeypatch.setenv("JAVA_HOME", "/somewhere/jdk")  # set, so no JDK is looked for and PATH is left alone
+    monkeypatch.setattr(run, "PREBUILT_COMMANDS", {})
+    monkeypatch.setattr(run, "JAVA_CLASSPATH_FILE", None)
+    at_exit = []
+    monkeypatch.setattr(run.atexit, "register", lambda function, *args, **kwargs: at_exit.append(lambda: function(*args, **kwargs)))
+    dependencies = ["/m2/first.jar", "/m2/second.jar"]  # what Maven resolves in the first run and in the second
+    written = []
+
+    def tool_run(args, **kwargs):
+        """Stands in for Maven and javac: Maven writes this run's classpath to the file `-Dmdep.outputFile=` names."""
+        for arg in args:
+            if arg.startswith("-Dmdep.outputFile="):
+                path = Path(arg.split("=", 1)[1])
+                path.write_text(dependencies[len(written)] + "\n", encoding="utf-8")
+                written.append(path)
+
+    monkeypatch.setattr(run, "_tool_run", tool_run)
+    classpaths = []
+    for _ in dependencies:
+        run.PREBUILT_COMMANDS.clear()  # a run starts with nothing prepared
+        run.prepare_managed_runners(["java"])
+        command = run.command_for("java")
+        classpaths.append(command[command.index("-cp") + 1].split(os.pathsep))
+    first, second = written
+    assert first != second
+    shared = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
+    assert shared not in (first, second)  # negative: not the one name every run and every user of the machine would write
+    if os.name != "nt":
+        assert first.stat().st_mode & 0o077 == 0  # negative: no other user can read or replace it
+    # the second run left the first run's file alone, and each run's command has the classpath its own Maven wrote
+    assert first.read_text(encoding="utf-8").strip() == "/m2/first.jar"
+    assert second.read_text(encoding="utf-8").strip() == "/m2/second.jar"
+    assert "/m2/first.jar" in classpaths[0] and "/m2/second.jar" not in classpaths[0]
+    assert "/m2/second.jar" in classpaths[1] and "/m2/first.jar" not in classpaths[1]
+    # each file is removed when its run ends
+    assert len(at_exit) == 2
+    for end_of_run in at_exit:
+        end_of_run()
+    assert not first.exists() and not second.exists()
+
+
+def test_the_java_command_of_a_run_that_was_not_prepared_reads_no_classpath_file(monkeypatch):
+    monkeypatch.setattr(run, "PREBUILT_COMMANDS", {})
+    monkeypatch.setattr(run, "JAVA_CLASSPATH_FILE", None)
+    with pytest.raises(RuntimeError, match="prepare_managed_runners"):
+        run.command_for("java")  # negative: it does not pick up a file an earlier run or another user left in the temp directory
+
+
+def test_the_sweeps_build_the_hooks_into_folders_of_their_own(monkeypatch):
+    """A library with the test hooks is never where the packaged one is (target/release), and every other build has no hook feature."""
+    import hooked_library
+    builds = []
+    monkeypatch.setattr(run, "_tool_run", lambda args, **kwargs: builds.append(args))
+    monkeypatch.setattr(hooked_library.subprocess, "run", lambda args, **kwargs: builds.append(args))
+    monkeypatch.setattr(run.shutil, "copy2", lambda source, target: None)
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: None)
+    monkeypatch.setattr(Path, "exists", lambda self, **k: False)
+    monkeypatch.setenv("ISH_NATIVE_LIBRARY", "")
+    for name in ("HOOKED", "SDK_LIB", "RUST_RUNNER_TARGET_DIR"):
+        monkeypatch.setattr(run, name, getattr(run, name))
+    run.command_for("rust")
+    run.rust_runner_without_server()
+    assert len(builds) == 2 and not any(hooked_library.FEATURE in arg for build in builds for arg in build)
+    builds.clear()
+
+    run.use_hooked_library()
+    run.command_for("rust")
+    run.rust_runner_without_server()
+    assert len(builds) == 3
+    own = str(run.ROOT / "target" / "abi-hooks")
+    for build in builds:
+        assert hooked_library.FEATURE in build[build.index("--features") + 1].split(",")
+        assert build[build.index("--target-dir") + 1].startswith(own)
+    assert str(run.SDK_LIB).startswith(own) and os.environ["ISH_NATIVE_LIBRARY"] == str(run.SDK_LIB)

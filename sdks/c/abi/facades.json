@@ -892,7 +892,10 @@
         "workspace": "workspace",
         "admin_api_key": "admin_api_key"
       },
-      "doc": "The Control Plane server started in process."
+      "doc": "The Control Plane server started in process.",
+      "properties": {
+        "warnings": "warnings"
+      }
     },
     "CycleDetector": {
       "kind": "handle",
@@ -1487,7 +1490,10 @@
         }
       ],
       "excluded": {},
-      "doc": "A mailbox of messages; durable (stored in SQLite) when `path` is set."
+      "doc": "A mailbox of messages; durable (stored in SQLite) when `path` is set.",
+      "properties": {
+        "warnings": "warnings"
+      }
     },
     "McpClient": {
       "kind": "handle",
@@ -2024,7 +2030,8 @@
         "persistence.argument.check": "a host-reported kind of a persistence argument judged by Rust (the generated client operation), not a method of an open store"
       },
       "properties": {
-        "db_path": "db_path"
+        "db_path": "db_path",
+        "warnings": "warnings"
       },
       "doc": "Durable storage of snapshots, steps, spans, intents and sessions.",
       "creator_alternatives": [
@@ -2203,6 +2210,9 @@
         }
       ],
       "excluded": {},
+      "close_properties": {
+        "close_warnings": "warnings"
+      },
       "properties": {
         "kernel_isolation_backend": "kernel_isolation_backend",
         "root_dir": "root_dir"

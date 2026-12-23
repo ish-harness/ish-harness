@@ -15,7 +15,12 @@ pub mod http_api;
 pub mod session;
 pub mod speculative;
 pub mod sse;
+#[cfg(test)]
+mod stream_attempt_tests;
 pub mod subagents;
+#[cfg(test)]
+mod test_python;
+pub mod usage_scopes;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,7 +33,7 @@ use crate::models::CostRateRequirement;
 pub use crate::models::ModelBackend;
 use crate::permissions::SecurityPolicyError;
 pub use crate::persistence::SqliteWalLogger;
-use crate::types::{AgentResult, ChatMessage, ModelUsage, ToolCall};
+use crate::types::{AgentResult, ChatMessage, MessagePart, ModelUsage, ToolCall};
 
 pub mod errors;
 pub use errors::{
@@ -48,6 +53,7 @@ pub mod transcript;
 pub mod compaction;
 pub mod context_archive;
 pub mod counting;
+pub(crate) mod history_shape;
 #[cfg(test)]
 mod loop_acceptance;
 pub mod loop_engine;
@@ -95,6 +101,40 @@ pub struct CoreRunner {
     pub model: Arc<dyn ModelBackend>,
     pub tools: HashMap<String, Arc<dyn ToolBackend>>,
     pub config: RunnerConfig,
+}
+
+/// A text prompt as parts: one text part, or none for an empty prompt (no new user message).
+pub(crate) fn prompt_parts(text: impl Into<String>) -> Vec<MessagePart> {
+    let text = text.into();
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![MessagePart::text(text)]
+    }
+}
+
+/// A prompt as it is stored and sent: each image within the model's image limits (`None`: the
+/// limits of an unknown model), no empty text. The first image that cannot be decoded, or that
+/// stays over the byte limit after scaling, is an error with its place among `parts`.
+pub fn prepare_prompt(
+    parts: Vec<MessagePart>,
+    image_limits: Option<ish_models::limits::ImageLimits>,
+) -> Result<Vec<MessagePart>, CoreRunnerError> {
+    let policy = ish_models::images::ImagePolicy::new(true, image_limits);
+    let mut prepared = Vec::with_capacity(parts.len());
+    for (index, part) in parts.into_iter().enumerate() {
+        match part {
+            MessagePart::Text { text } if text.is_empty() => {}
+            MessagePart::Image { media_type, data } => {
+                let (media_type, data) =
+                    ish_models::images::prepare_image(&media_type, &data, &policy)
+                        .map_err(|reason| CoreRunnerError::InvalidPromptImage { index, reason })?;
+                prepared.push(MessagePart::Image { media_type, data });
+            }
+            part => prepared.push(part),
+        }
+    }
+    Ok(prepared)
 }
 
 impl CoreRunner {
@@ -147,6 +187,7 @@ impl CoreRunner {
         mut config: RunnerConfig,
     ) -> Self {
         config.max_turns = max_turns;
+        config.keep_original_caps();
         config.artifact_barrier = Some(artifact_barrier);
         let mut tool_map = HashMap::new();
         for t in tools {
@@ -267,7 +308,7 @@ impl CoreRunner {
             .run_with_history_events_parented(
                 trace_id,
                 system_prompt,
-                user_prompt,
+                prompt_parts(user_prompt),
                 None,
                 None,
                 on_event,
@@ -288,7 +329,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             None,
@@ -318,7 +359,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             on_event,
@@ -364,7 +405,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             None,
@@ -386,7 +427,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             Some(on_event),
@@ -411,7 +452,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             Some(on_event),
@@ -434,11 +475,39 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
+            prompt_parts(user_prompt),
+            existing_history,
+            None,
+            Some(on_event),
+            Some(cancellation),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// A streaming, cancellable run whose prompt is made of parts: text and images. Each image is
+    /// held to the model's image limits first; one that cannot be sent refuses the run
+    /// ([`CoreRunnerError::InvalidPromptImage`]) before anything is sent or stored. The text of
+    /// the parts is what the input guardrail checks.
+    pub async fn run_with_parts_streaming_cancellable(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: Vec<MessagePart>,
+        existing_history: Option<Vec<ChatMessage>>,
+        on_event: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+        cancellation: CancellationToken,
+    ) -> Result<AgentResult, CoreRunnerError> {
+        self.run_with_history_events_typed_parented(
+            trace_id,
+            system_prompt,
             user_prompt,
             existing_history,
             None,
             Some(on_event),
             Some(cancellation),
+            None,
             None,
             None,
         )
@@ -459,7 +528,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             None,
@@ -485,7 +554,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             Some(on_event),
@@ -533,7 +602,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             None,
@@ -560,7 +629,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             Some(on_event),
@@ -576,7 +645,7 @@ impl CoreRunner {
         &self,
         trace_id: String,
         system_prompt: Option<String>,
-        user_prompt: String,
+        user_prompt: Vec<MessagePart>,
         existing_history: Option<Vec<ChatMessage>>,
         session_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
@@ -584,7 +653,7 @@ impl CoreRunner {
         checkpoint: Option<RunnerCheckpointOptions>,
         parent_context: Option<crate::interceptors::TraceContext>,
     ) -> Result<AgentResult, String> {
-        self.run_with_history_events_typed(
+        self.run_with_history_events_typed_parented(
             trace_id,
             system_prompt,
             user_prompt,
@@ -594,6 +663,7 @@ impl CoreRunner {
             cancellation,
             checkpoint,
             parent_context,
+            None,
         )
         .await
         .map_err(|error| error.to_string())
@@ -604,7 +674,7 @@ impl CoreRunner {
         &self,
         trace_id: String,
         system_prompt: Option<String>,
-        user_prompt: String,
+        user_prompt: Vec<MessagePart>,
         existing_history: Option<Vec<ChatMessage>>,
         session_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
@@ -647,7 +717,7 @@ impl CoreRunner {
         self.run_with_history_events_typed_parented(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             on_event,
@@ -664,7 +734,7 @@ impl CoreRunner {
         &self,
         trace_id: String,
         system_prompt: Option<String>,
-        user_prompt: String,
+        user_prompt: Vec<MessagePart>,
         existing_history: Option<Vec<ChatMessage>>,
         session_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
@@ -673,6 +743,20 @@ impl CoreRunner {
         parent_context: Option<crate::interceptors::TraceContext>,
         parent_span_id: Option<String>,
     ) -> Result<AgentResult, CoreRunnerError> {
+        // Before anything runs, is stored or is sent. From here on the prompt is the prepared one.
+        let image_limits = self.model.resolved_limits().image_limits;
+        let has_image = |part: &MessagePart| matches!(part, MessagePart::Image { .. });
+        let user_prompt = if user_prompt.iter().any(has_image) {
+            // Decoding and scaling an image takes the processor for a while: not on a worker that
+            // other runs share.
+            tokio::task::spawn_blocking(move || prepare_prompt(user_prompt, image_limits))
+                .await
+                .map_err(|error| {
+                    CoreRunnerError::Other(format!("preparing the prompt: {error}"))
+                })??
+        } else {
+            prepare_prompt(user_prompt, image_limits)?
+        };
         // Drafting changes the effective prompt, initial source data, and
         // remaining budgets. Keep checkpoint creation and resume identities
         // stable by disabling drafting for every checkpointed invocation.

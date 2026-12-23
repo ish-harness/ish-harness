@@ -10,6 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
+import close_tests  # noqa: E402
+import codec_tests  # noqa: E402
+import redaction_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
@@ -43,4 +46,11 @@ def render(spec):
     files["../tests/generated_values.rs"] = facade_tests.rust_values()
     files["../tests/generated_typing.rs"] = typing_tests.rust(emitter.Emitter(description), description)
     files["envelope_tests.rs"] = envelope_tests.rust(description)
+    files["../tests/generated_codec.rs"] = codec_tests.rust()
+    warnings_tests = close_tests.rust_module(description)
+    if warnings_tests:
+        # Under src/tests, a test root of the crate: a child module of `classes`, whose kept answer is private.
+        files["tests/generated_warnings.rs"] = warnings_tests
+        files["classes.rs"] += '\n#[cfg(test)]\n#[path = "tests/generated_warnings.rs"]\nmod warnings_tests;\n'
+    files["../tests/generated_redaction.rs"] = redaction_tests.rust()
     return {name: rustfmt(text) for name, text in files.items()}

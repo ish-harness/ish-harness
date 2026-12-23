@@ -159,44 +159,60 @@ static const char *bind_symbols(IshLib *lib) {{
     return NULL;
 }}
 
+#ifndef _WIN32
 static char *copy_error(ish_dl_handle handle, const char *text) {{
     return (!handle && text) ? strdup(text) : NULL;
 }}
-
-#ifndef _WIN32
-static void close_if(ish_dl_handle handle) {{
-    if (handle) dlclose(handle);
-}}
 #endif
 
-static char *win_error(void) {{
 #ifdef _WIN32
+/* The UTF-8 text as UTF-16 (malloc'd), or NULL when it is not valid UTF-8. Windows' wide calls take any path; the ANSI ones only what the
+ * code page can spell. */
+static wchar_t *widen(const char *text) {{
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof *wide) : NULL;
+    if (wide && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, size) != size) {{
+        free(wide);
+        return NULL;
+    }}
+    return wide;
+}}
+
+/* A wide text as an allocated UTF-8 copy, or NULL. */
+static char *utf8_of(const wchar_t *text) {{
+    int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    char *copy = size > 0 ? malloc((size_t)size) : NULL;
+    if (copy && WideCharToMultiByte(CP_UTF8, 0, text, -1, copy, size, NULL, NULL) != size) {{
+        free(copy);
+        copy = NULL;
+    }}
+    return copy;
+}}
+
+/* The operating system's text of the last error, as UTF-8 (malloc'd), or NULL. */
+static char *win_error(void) {{
     DWORD err = GetLastError();
-    LPSTR buf = NULL;
-    DWORD len = FormatMessageA(
+    LPWSTR buf = NULL;
+    DWORD len = FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-        NULL, err, 0, (LPSTR)&buf, 0, NULL);
+        NULL, err, 0, (LPWSTR)&buf, 0, NULL);
     if (!len || !buf) return NULL;
-    char *copy = _strdup(buf);
+    char *copy = utf8_of(buf);
     LocalFree(buf);
     return copy;
-#else
-    return NULL;
-#endif
 }}
+#endif
 
+/* Opens the library at the absolute path. Windows: the wide call, and the library's own dependencies are searched for in its folder and
+ * the system folders only (never the current folder or PATH). */
 static ish_dl_handle open_handle(const char *path, char **reason_out) {{
 #ifdef _WIN32
-    if (!reason_out) return GetModuleHandleA(path);
-    ish_dl_handle handle = LoadLibraryA(path);
-    if (!handle) *reason_out = win_error();
+    wchar_t *wide = widen(path);
+    ish_dl_handle handle = wide ? LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) : NULL;
+    if (!handle && wide) *reason_out = win_error();
+    free(wide);
     return handle;
 #else
-    if (!reason_out) {{
-        ish_dl_handle existing = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
-        close_if(existing);
-        return existing;
-    }}
     ish_dl_handle handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     *reason_out = copy_error(handle, dlerror());
     return handle;

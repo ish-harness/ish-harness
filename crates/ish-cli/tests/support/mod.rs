@@ -251,3 +251,74 @@ pub fn last_line(bytes: &[u8]) -> String {
 pub fn status(output: &Output) -> i32 {
     output.status.code().unwrap_or(-1)
 }
+
+/// Prepares `cmd` so that [`interrupt`] can reach the process it starts. On Windows the child gets
+/// a process group of its own (a console event is sent to a group) and this process a console to
+/// send it through when it has none; on Unix nothing is needed.
+pub fn interruptible(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Fails when this process already has a console, which is as good.
+        unsafe { console::AllocConsole() };
+        cmd.creation_flags(console::CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd
+}
+
+/// Interrupts `child` as its user or a runner would: SIGTERM on Unix, Ctrl-Break on Windows (a
+/// process in a group of its own does not get Ctrl-C).
+pub fn interrupt(child: &std::process::Child) {
+    #[cfg(unix)]
+    {
+        let sent = Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success(), "kill -TERM {}", child.id());
+    }
+    #[cfg(windows)]
+    {
+        let sent =
+            unsafe { console::GenerateConsoleCtrlEvent(console::CTRL_BREAK_EVENT, child.id()) };
+        assert!(
+            sent != 0,
+            "Ctrl-Break was not sent: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+}
+
+#[cfg(windows)]
+mod console {
+    pub const CTRL_BREAK_EVENT: u32 = 1;
+    pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn AllocConsole() -> i32;
+        pub fn GenerateConsoleCtrlEvent(event: u32, process_group: u32) -> i32;
+    }
+}
+
+/// Waits (at most a minute) until `done` holds, checking every 50 ms.
+pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Waits until the file at `path` stops growing: whatever wrote it has ended.
+pub fn wait_until_it_stops_growing(path: &Path) {
+    let size = || std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let mut before = size();
+    wait_until("the file stopped growing", || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let now = size();
+        let stopped = now == before;
+        before = now;
+        stopped
+    });
+}

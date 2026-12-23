@@ -23,6 +23,18 @@ pub(crate) fn chat_reply(content: &str, prompt_tokens: u64, completion_tokens: u
     http(&format!("data: {text}\n\ndata: {done}\n\ndata: [DONE]\n\n"))
 }
 
+/// A Chat Completions reply that calls the tool `name` with `arguments`.
+pub(crate) fn chat_tool_call_reply(name: &str, arguments: &serde_json::Value) -> String {
+    let call = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+        {"index": 0, "id": "call_1", "type": "function",
+         "function": {"name": name, "arguments": arguments.to_string()}}]}}]});
+    let done = json!({
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+    });
+    http(&format!("data: {call}\n\ndata: {done}\n\ndata: [DONE]\n\n"))
+}
+
 /// An Anthropic Messages reply with `text` and its token counts.
 pub(crate) fn anthropic_reply(text: &str, input_tokens: u64, output_tokens: u64) -> String {
     let events = [

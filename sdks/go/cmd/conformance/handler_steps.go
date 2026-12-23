@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,6 +27,8 @@ func runHandlerStep(client *IshClient, step map[string]any) (answer map[string]a
 	steps := map[string]func(*IshClient, map[string]any) (map[string]any, error){
 		"handler_overlap": handlerOverlap, "handler_cancel_poll": handlerCancelPoll, "async_handler_refusal": asyncHandlerRefusal,
 		"host_task_cancel": hostTaskCancel, "token_release": tokenRelease, "lazy_close": lazyClose, "storage_directory": storageDirectory,
+		"close_warnings":       closeWarnings,
+		"failing_model_stream": failingModelStream,
 	}
 	for key, run := range steps {
 		if spec, named := step[key].(map[string]any); named {
@@ -306,6 +309,57 @@ func lazyClose(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	_, use := metrics.Snapshot()
 	second := metrics.Close()
 	return map[string]any{"first_close_ok": first == nil, "use_code": errorCode(use), "second_close_ok": second == nil}, nil
+}
+
+// failingModelStream: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
+func failingModelStream(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, errors.New("the model is down")
+	}
+	stream, err := ish.Agent{ModelHandler: model}.Stream("go")
+	if err != nil {
+		return nil, err
+	}
+	var loopCode, resultCode any
+	for _, err := range stream.Events() {
+		if err != nil {
+			loopCode = errorCode(err)
+		}
+	}
+	if _, err := stream.Result(); err != nil {
+		resultCode = errorCode(err)
+	}
+	if err := stream.Close(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"loop_code": loopCode, "result_code": resultCode}, nil
+}
+
+// closeWarnings: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.
+func closeWarnings(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	directory := os.Getenv("ISH_CONFORMANCE_STORAGE_DIR")
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: &directory})
+	if err != nil {
+		return nil, err
+	}
+	none := func() (bool, error) {
+		warnings, err := sandbox.CloseWarnings()
+		return warnings == nil, err
+	}
+	answer := map[string]any{}
+	for _, at := range []string{"before", "after", "closed_twice"} {
+		empty, err := none()
+		if err != nil {
+			return nil, err
+		}
+		answer[at] = empty
+		if at != "closed_twice" {
+			if err := sandbox.Close(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return answer, nil
 }
 
 // storageDirectory: a Context built over a storage directory answers it from StorageDirectory() right after construction, and one built

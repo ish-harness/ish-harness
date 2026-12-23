@@ -9,16 +9,38 @@ use ish_data_plane::acp::jsonrpc::{self, RpcError};
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use tokio::sync::{mpsc, oneshot};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot, Notify};
 
 type Waiting = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, RpcError>>>>>;
+
+/// The bytes a client has not read yet past which the server stops producing updates (see
+/// [`Link::room`]).
+pub const MAX_QUEUED_BYTES: usize = 8 * 1024 * 1024;
+
+/// The lines queued for the writer: how many bytes wait, and a signal when some are written.
+#[derive(Default)]
+pub(crate) struct Queued {
+    bytes: AtomicUsize,
+    written: Notify,
+}
+
+impl Queued {
+    /// The writer wrote `bytes` of the queue.
+    pub(crate) fn written(&self, bytes: usize) {
+        self.bytes.fetch_sub(bytes, Ordering::SeqCst);
+        self.written.notify_waiters();
+    }
+}
 
 /// Sends messages to the client and tracks the requests waiting for its answer.
 #[derive(Clone)]
 pub struct Link {
-    out: mpsc::UnboundedSender<Value>,
+    out: mpsc::UnboundedSender<Vec<u8>>,
+    pub(crate) queued: Arc<Queued>,
+    limit: usize,
     next_id: Arc<AtomicI64>,
     waiting: Waiting,
 }
@@ -36,9 +58,13 @@ impl Drop for WaitGuard {
 }
 
 impl Link {
-    pub fn new(out: mpsc::UnboundedSender<Value>) -> Self {
+    /// A link whose lines (each a message and its line end) go to `out`; `limit`: see
+    /// [`Link::room`].
+    pub fn new(out: mpsc::UnboundedSender<Vec<u8>>, limit: usize) -> Self {
         Self {
             out,
+            queued: Arc::default(),
+            limit,
             next_id: Arc::new(AtomicI64::new(1)),
             waiting: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -46,7 +72,63 @@ impl Link {
 
     /// Queue one message for the writer. Returns `false` when the connection is gone.
     pub fn send(&self, message: Value) -> bool {
-        self.out.send(message).is_ok()
+        let mut line = serde_json::to_vec(&message).unwrap_or_default();
+        line.push(b'\n');
+        self.queued.bytes.fetch_add(line.len(), Ordering::SeqCst);
+        self.out.send(line).is_ok()
+    }
+
+    /// [`Self::room`], given up (`false`) when nothing at all is written for `stall`.
+    pub(crate) async fn room_unless_stalled(&self, times: usize, stall: Duration) -> bool {
+        loop {
+            let written = self.queued.written.notified();
+            tokio::pin!(written);
+            written.as_mut().enable();
+            if self.queued.bytes.load(Ordering::SeqCst) <= self.limit.saturating_mul(times) {
+                return true;
+            }
+            tokio::select! {
+                _ = written => {}
+                _ = self.out.closed() => return true,
+                _ = tokio::time::sleep(stall) => return false,
+            }
+        }
+    }
+
+    /// The result of `writer`, or `None` when it wrote nothing at all for `stall`.
+    pub(crate) async fn finish_unless_stalled<T>(
+        &self,
+        writer: &mut tokio::task::JoinHandle<T>,
+        stall: Duration,
+    ) -> Option<Result<T, tokio::task::JoinError>> {
+        loop {
+            let written = self.queued.written.notified();
+            tokio::pin!(written);
+            written.as_mut().enable();
+            tokio::select! {
+                ended = &mut *writer => return Some(ended),
+                _ = written => {}
+                _ = tokio::time::sleep(stall) => return None,
+            }
+        }
+    }
+
+    /// Wait until at most `times` the limit of bytes wait to be written (or the writer is gone).
+    /// Whoever produces messages from something it can read later waits here, so a client that
+    /// stops reading does not make the queue grow.
+    pub(crate) async fn room(&self, times: usize) {
+        loop {
+            let written = self.queued.written.notified();
+            tokio::pin!(written);
+            written.as_mut().enable();
+            if self.queued.bytes.load(Ordering::SeqCst) <= self.limit.saturating_mul(times) {
+                return;
+            }
+            tokio::select! {
+                _ = written => {}
+                _ = self.out.closed() => return,
+            }
+        }
     }
 
     pub fn notify(&self, method: &str, params: Value) {
@@ -74,6 +156,12 @@ impl Link {
             return Err(connection_closed());
         }
         rx.await.unwrap_or_else(|_| Err(connection_closed()))
+    }
+
+    /// Send a request whose answer nobody waits for (it is dropped when it comes).
+    pub(crate) fn request_unanswered(&self, method: &str, params: Value) {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        self.send(jsonrpc::request(&Value::from(id), method, params));
     }
 
     /// Route the client's response to the request waiting for it. An answer nobody waits for

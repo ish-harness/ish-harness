@@ -3,9 +3,11 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"weak"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
@@ -100,6 +102,70 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
+}
+
+// 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer.
+func TestAnIntegerAbove2To53RoundTripsExactly(t *testing.T) {
+	load(t)
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer context.Close()
+	if _, err := context.Set("n", int64(9007199254740993)); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := context.Get("n")
+	if err != nil || entry == nil {
+		t.Fatalf("get: %v %v", entry, err)
+	}
+	if text := fmt.Sprint(entry.Value); text != "9007199254740993" {
+		t.Fatalf("the integer came back as %s (%T)", text, entry.Value)
+	}
+}
+
+// A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other handle; the
+// closed object stays closed.
+func TestReleasingAHandleAfterItsCloseIsHarmless(t *testing.T) {
+	load(t)
+	first, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := first.ContextHandle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if _, err := second.Set("k", 1); err != nil {
+		t.Fatal(err)
+	}
+	release := func() {
+		t.Helper()
+		answer, err := core.Call[types.HandleReleaseResponse]("handle.release", map[string]any{"handle": handle})
+		if err != nil || answer.Closed {
+			t.Fatalf("a release of the closed handle answered %+v %v", answer, err)
+		}
+	}
+	release()
+	release()
+	if _, err := first.Get("k"); codeOf(t, err) != "handle_closed" {
+		t.Fatalf("the closed context answered: %v", err)
+	}
+	gone := weak.Make(first)
+	first = nil
+	requireCollected(t, "the closed context", gone)
+	if entry, err := second.Get("k"); err != nil || entry == nil || fmt.Sprint(entry.Value) != "1" {
+		t.Fatalf("the other context: %+v %v", entry, err)
+	}
+	release()
 }
 
 func TestAsyncFormMatchesBlockingForm(t *testing.T) {
@@ -198,7 +264,10 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := 0
-	for range stream.Events() {
+	for _, err := range stream.Events() {
+		if err != nil {
+			t.Fatal(err)
+		}
 		events++
 	}
 	if events == 0 {
@@ -370,8 +439,9 @@ func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "requires url") {
 		t.Fatalf("the class's url was not sent: %v", err)
 	}
-	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:1/other"})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/agent") {
+	// An error names a URL's host and port only, so the two differ by port.
+	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:2/other"})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/") || strings.Contains(err.Error(), "127.0.0.1:2/") {
 		t.Fatalf("the class's url did not stand: %v", err)
 	}
 	_, err = ish.RemoteAgent{}.Run("hello")

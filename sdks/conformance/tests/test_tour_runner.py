@@ -137,3 +137,15 @@ def test_a_measured_duration_is_masked_but_a_constant_zero_is_not(tmp_path):
     assert rt.mask('{"duration_ms":0.58}', [tmp_path]) == '{"duration_ms":<n>}'
     assert rt.mask('{"duration_ms":0}', [tmp_path]) == '{"duration_ms":0}'
     assert rt.mask('{"avg_duration_ms":0.5}', [tmp_path]) == '{"avg_duration_ms":0.5}'
+
+
+def test_no_language_is_refused_before_anything_runs():
+    for langs in ("", ",", " , "):
+        try:
+            rt.main(["--langs", langs])
+        except SystemExit as stop:
+            assert stop.code == 2  # the argument error, before a library is looked for or a program built
+        else:
+            raise AssertionError(f"--langs {langs!r} was accepted")
+    with pytest.raises(ValueError):
+        rt.compare({}, [])

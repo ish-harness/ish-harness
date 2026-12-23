@@ -149,7 +149,9 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         body["tools"] = json!(crate::schema_annotations::strip_tool_annotations(
             input.tools
         ));
-        body["parallel_tool_calls"] = json!(true);
+        if input.parallel_tool_calls {
+            body["parallel_tool_calls"] = json!(true);
+        }
     }
     if let Some(format) = input
         .schema
@@ -168,17 +170,35 @@ struct PartialCall {
     arguments: String,
 }
 
+impl PartialCall {
+    /// The call has its name and a complete JSON object as arguments, so nothing of it is missing.
+    fn is_whole(&self) -> bool {
+        !self.name.is_empty()
+            && serde_json::from_str::<serde_json::Map<String, Value>>(&self.arguments).is_ok()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ChatStream {
     text: String,
     reasoning: BTreeMap<&'static str, String>,
     details: Vec<Value>,
     details_by_index: BTreeMap<u64, usize>,
-    calls: BTreeMap<u64, PartialCall>,
+    /// Tool calls in the order they started.
+    calls: Vec<PartialCall>,
+    /// The call each `index` currently names.
+    call_by_index: BTreeMap<u64, usize>,
+    /// The call the last fragment went to (a fragment without `index` or `id` continues it).
+    last_call: Option<usize>,
     usage: Usage,
+    /// The reported `total_tokens`.
+    total: Option<u64>,
     finish: Option<FinishReason>,
     refusal: bool,
+    /// A finish reason was seen: the reply is complete.
     done: bool,
+    /// `[DONE]` was seen: nothing follows.
+    ended: bool,
 }
 
 const REASONING_FIELDS: [(&str, &str); 2] = [
@@ -187,6 +207,43 @@ const REASONING_FIELDS: [(&str, &str); 2] = [
 ];
 
 impl ChatStream {
+    /// The call a tool-call fragment belongs to. `index` names a call unless it arrives with an
+    /// id other than that call's (a server that reuses one index for parallel calls). Without
+    /// `index`, the id names the call; a fragment with neither continues the previous call,
+    /// unless it is not the first in its chunk or carries a name while the previous call already
+    /// has one, which starts a new call.
+    fn call_slot(&mut self, call: &Value, position: usize) -> usize {
+        let id = call
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty());
+        let named = call
+            .pointer("/function/name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| !name.is_empty());
+        let found = match call.get("index").and_then(Value::as_u64) {
+            Some(index) => self.call_by_index.get(&index).copied().filter(|&slot| {
+                let existing = &self.calls[slot].id;
+                id.is_none_or(|id| existing.is_empty() || existing == id)
+            }),
+            None => match id {
+                Some(id) => self.calls.iter().position(|existing| existing.id == id),
+                None => self
+                    .last_call
+                    .filter(|&slot| position == 0 && !(named && !self.calls[slot].name.is_empty())),
+            },
+        };
+        let slot = found.unwrap_or_else(|| {
+            self.calls.push(PartialCall::default());
+            self.calls.len() - 1
+        });
+        if let Some(index) = call.get("index").and_then(Value::as_u64) {
+            self.call_by_index.insert(index, slot);
+        }
+        self.last_call = Some(slot);
+        slot
+    }
+
     fn merge_detail(&mut self, fragment: &Value) {
         let index = fragment.get("index").and_then(Value::as_u64);
         let slot = index.and_then(|index| self.details_by_index.get(&index).copied());
@@ -225,18 +282,27 @@ impl StreamParser for ChatStream {
         out: &mut StreamOut,
     ) -> Result<(), StreamFailure> {
         if data.as_str() == Some("[DONE]") {
-            self.done = true;
+            // Servers that never send a finish reason exist: `[DONE]` ends their reply when every
+            // tool call in it is whole. A gateway that closes an upstream failure with `[DONE]`
+            // must not turn a cut-off call into one that runs: with one, the stream is broken and
+            // retried like one that closed early.
+            self.done = self.done || self.calls.iter().all(PartialCall::is_whole);
+            self.ended = true;
             return Ok(());
         }
-        if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
-            return Err(StreamFailure::Fatal(format!(
-                "Provider stream error: {error}"
-            )));
-        }
-        if data.get("type").and_then(Value::as_str) == Some("error") {
-            return Err(StreamFailure::Fatal(format!(
-                "Provider stream error: {data}"
-            )));
+        let error = data.get("error").filter(|error| !error.is_null());
+        if error.is_some() || data.get("type").and_then(Value::as_str) == Some("error") {
+            let detail = error.unwrap_or(data);
+            return Err(crate::proto::stream_error(
+                format!("Provider stream error: {detail}"),
+                &[
+                    detail.get("type"),
+                    detail.get("code"),
+                    detail.get("status"),
+                    data.get("code"),
+                    data.get("status"),
+                ],
+            ));
         }
         if let Some(usage) = data.get("usage").filter(|usage| usage.is_object()) {
             if let Some(prompt) = usage_u64(usage, "/prompt_tokens") {
@@ -251,6 +317,7 @@ impl StreamParser for ChatStream {
                 .unwrap_or(self.usage.cached);
             self.usage.reasoning = usage_u64(usage, "/completion_tokens_details/reasoning_tokens")
                 .unwrap_or(self.usage.reasoning);
+            self.total = usage_u64(usage, "/total_tokens").or(self.total);
         }
         let Some(choice) = data.pointer("/choices/0") else {
             return Ok(());
@@ -262,24 +329,32 @@ impl StreamParser for ChatStream {
                     out.text.push(text.to_string());
                 }
             }
-            for (key, name) in REASONING_FIELDS {
-                if let Some(text) = delta.get(key).and_then(Value::as_str) {
-                    if !text.is_empty() {
-                        self.reasoning.entry(name).or_default().push_str(text);
-                        out.reasoning.push(text.to_string());
-                    }
-                }
-            }
+            // A server may carry the same reasoning in several fields of one delta (OpenRouter
+            // sends `reasoning` and `reasoning_details`): each field is kept to be sent back in
+            // its own place, but the text is streamed once, from `reasoning_details` when it has
+            // text, else from the first field that has some.
+            let mut streamed: Vec<String> = Vec::new();
             if let Some(fragments) = delta.get("reasoning_details").and_then(Value::as_array) {
                 for fragment in fragments {
                     if let Some(text) = fragment.get("text").and_then(Value::as_str) {
                         if !text.is_empty() {
-                            out.reasoning.push(text.to_string());
+                            streamed.push(text.to_string());
                         }
                     }
                     self.merge_detail(fragment);
                 }
             }
+            for (key, name) in REASONING_FIELDS {
+                if let Some(text) = delta.get(key).and_then(Value::as_str) {
+                    if !text.is_empty() {
+                        self.reasoning.entry(name).or_default().push_str(text);
+                        if streamed.is_empty() {
+                            streamed.push(text.to_string());
+                        }
+                    }
+                }
+            }
+            out.reasoning.extend(streamed);
             if delta
                 .get("refusal")
                 .and_then(Value::as_str)
@@ -289,11 +364,8 @@ impl StreamParser for ChatStream {
             }
             if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
                 for (position, call) in calls.iter().enumerate() {
-                    let index = call
-                        .get("index")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(position as u64);
-                    let entry = self.calls.entry(index).or_default();
+                    let slot = self.call_slot(call, position);
+                    let entry = &mut self.calls[slot];
                     if let Some(id) = call.get("id").and_then(Value::as_str) {
                         if !id.is_empty() {
                             entry.id = id.to_string();
@@ -319,7 +391,11 @@ impl StreamParser for ChatStream {
                 out.text.push(text.to_string());
             }
         }
-        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+        if let Some(reason) = choice
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .filter(|reason| !reason.is_empty())
+        {
             self.done = true;
             // A repeated finish reason is tolerated: the first one wins unless it was `stop`.
             let mapped = match reason {
@@ -340,46 +416,54 @@ impl StreamParser for ChatStream {
         self.done
     }
 
+    fn ended(&self) -> bool {
+        self.ended
+    }
+
     fn usage(&self) -> Usage {
-        self.usage
+        self.finalized_usage()
     }
 
     fn finish(self: Box<Self>) -> Parsed {
+        let usage = self.finalized_usage();
         let mut parsed = Parsed {
             text: self.text,
-            usage: self.usage,
+            usage,
             finish: self.finish,
             ..Parsed::default()
         };
+        // The readable reasoning text is held by one part only, as it was streamed: the
+        // `reasoning_details` part when its fragments have text, else the first field's part.
+        // Every part keeps its own value to be sent back.
+        let details_text: String = self
+            .details
+            .iter()
+            .filter_map(|detail| detail.get("text").and_then(Value::as_str))
+            .collect();
+        let mut text_given = !details_text.is_empty();
         for (field_name, text) in self.reasoning {
             let mut part = ReasoningPart::with_field(field_name, Value::String(text.clone()));
-            part.text = Some(text);
+            if !text_given {
+                part.text = Some(text);
+                text_given = true;
+            }
             parsed.reasoning.push(part);
         }
         if !self.details.is_empty() {
-            let text: String = self
-                .details
-                .iter()
-                .filter_map(|detail| detail.get("text").and_then(Value::as_str))
-                .collect();
             let mut part = ReasoningPart::with_field(
                 field::CHAT_REASONING_DETAILS,
                 Value::Array(self.details),
             );
-            if !text.is_empty() {
-                part.text = Some(text);
+            if !details_text.is_empty() {
+                part.text = Some(details_text);
             }
             parsed.reasoning.push(part);
         }
-        for (index, call) in self.calls {
-            let id = if call.id.is_empty() {
-                format!("call_{index}")
-            } else {
-                call.id
-            };
-            match parse_arguments(&id, &call.name, &call.arguments) {
+        // A call without an id gets one when the reply is complete (`assign_call_ids`).
+        for call in self.calls {
+            match parse_arguments(&call.id, &call.name, &call.arguments) {
                 Ok(arguments) => parsed.tool_calls.push(ToolCall {
-                    id,
+                    id: call.id,
                     name: call.name,
                     arguments,
                 }),
@@ -390,5 +474,30 @@ impl StreamParser for ChatStream {
             parsed.finish = Some(FinishReason::Refusal);
         }
         parsed
+    }
+}
+
+/// Count reasoning tokens reported outside the completion into it: see
+/// [`ChatStream::finalized_usage`].
+pub(crate) fn count_reasoning(usage: &mut Usage, total: Option<u64>) {
+    let reasoning = usage.reasoning;
+    let outside = reasoning > 0
+        && (reasoning > usage.completion
+            || total == Some(usage.prompt + usage.completion + reasoning));
+    if outside {
+        usage.completion += reasoning;
+    }
+}
+
+impl ChatStream {
+    /// The usage with reasoning counted in the completion. OpenAI counts reasoning tokens inside
+    /// `completion_tokens`; some servers (xAI) report them outside it. They are added when the
+    /// report itself shows they are outside: more reasoning than completion tokens, or a
+    /// `total_tokens` of prompt + completion + reasoning. A report where they are inside never
+    /// matches either.
+    fn finalized_usage(&self) -> Usage {
+        let mut usage = self.usage;
+        count_reasoning(&mut usage, self.total);
+        usage
     }
 }
