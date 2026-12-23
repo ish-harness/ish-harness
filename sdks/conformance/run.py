@@ -2336,8 +2336,21 @@ def newest_rust_input_mtime():
     return max((path.stat().st_mtime for path in inputs if path.is_file()), default=0.0)
 
 
+def stale_typescript_build():
+    """Why the built TypeScript SDK, which its runner imports, is not the one of the sources; None when it is."""
+    package = ROOT / "sdks" / "typescript"
+    built = package / "dist" / "index.js"
+    remedy = "run `npm run build` in sdks/typescript"
+    if not built.is_file():
+        return f"{built} is missing: {remedy}"
+    sources = [*package.joinpath("src").rglob("*.ts"), package / "tsconfig.json"]
+    if built.stat().st_mtime < max(path.stat().st_mtime for path in sources):
+        return f"{built} is older than the TypeScript sources: {remedy}"
+    return None
+
+
 def ensure_native_artifacts_current(sdks):
-    """Refuse to run SDK cases against native artifacts older than the Rust sources.
+    """Refuse to run SDK cases against native artifacts older than the Rust sources, or a TypeScript build older than its own.
 
     A stale library silently runs old behavior, so a "pass" would say nothing
     about the current tree. The shared C library, which every SDK loads, is rebuilt
@@ -2357,8 +2370,10 @@ def ensure_native_artifacts_current(sdks):
             print(f"native library {SDK_LIB.name} is older than the Rust sources; rebuilding", flush=True)
             _tool_run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
     # Every SDK reaches Rust through the same shared C library (SDK_LIB), checked above.
+    if "typescript" in sdks and (reason := stale_typescript_build()):
+        stale.append(reason)
     if stale:
-        raise SystemExit("stale native artifacts would make these results meaningless:\n  - "
+        raise SystemExit("stale build artifacts would make these results meaningless:\n  - "
                          + "\n  - ".join(stale)
                          + "\nRebuild them, or set ISH_CONFORMANCE_ALLOW_STALE=1 to run anyway.")
 
