@@ -91,7 +91,10 @@ def paths(tmp_path):
     relative = f"ish-lookup-{{os.getpid()}}.test"
     with open(relative, "wb") as written:
         written.write(b"not a library")
-    yield {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test"), "relative": relative}}
+    drive = os.path.splitdrive(os.getcwd())[0]
+    yield {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test"), "relative": relative,
+           "drive_relative": (drive if drive.endswith(":") else "") + relative,  # a share has no drive letter: the plain relative name
+           "rooted": os.path.splitdrive(os.path.abspath(relative))[1].replace("/", "\\\\")}}
     os.remove(relative)
 
 
@@ -179,6 +182,15 @@ def test_a_library_in_a_folder_whose_name_is_not_ascii_loads(tmp_path):
     copy = folder / os.path.basename(source)
     shutil.copyfile(source, copy)
     _loader._unload(_loader._open(str(copy), lambda opened: None))
+
+
+def test_a_file_that_is_not_a_library_fails_to_load_with_the_system_loaders_own_message_as_the_cause(paths):
+    with pytest.raises(OSError) as own:
+        C.CDLL(paths["file"], winmode=_loader.WINDOWS_SEARCH)
+    with pytest.raises(IshError) as refused:
+        _loader._open(paths["file"], lambda opened: None)
+    assert (refused.value.code, refused.value.details.path) == ("library_load_failed", paths["file"])
+    assert isinstance(refused.value.__cause__, OSError) and str(refused.value.__cause__) == str(own.value) != ""
 '''
 
 
@@ -191,8 +203,9 @@ import assert from "node:assert/strict";
 import {{ spawnSync }} from "node:child_process";
 import {{ copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync }} from "node:fs";
 import {{ tmpdir }} from "node:os";
-import {{ basename, dirname, isAbsolute, join }} from "node:path";
+import {{ basename, dirname, isAbsolute, join, parse, resolve }} from "node:path";
 import {{ test }} from "node:test";
+import koffi from "koffi";
 import {{ IshError }} from "../dist/errors.js";
 import {{ bundledRelative, locateLibrary, openAndRelease }} from "../dist/native.js";
 
@@ -212,7 +225,9 @@ const relative = `ish-lookup-${{process.pid}}.test`;
 writeFileSync(relative, "not a library");
 process.on("exit", () => rmSync(relative, {{ force: true }}));
 const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test"), relative }};
-const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing|relative)\\}}/g, (_, key) => paths[key]));
+paths.drive_relative = (/^[A-Za-z]:/.exec(process.cwd())?.[0] ?? "") + relative;
+paths.rooted = resolve(relative).slice(parse(resolve(relative)).root.length - 1).replaceAll("/", "\\\\"); // the root ends in a separator, that of a share too
+const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing|relative|drive_relative|rooted)\\}}/g, (_, key) => paths[key]));
 
 for (const [name, configured, outcome] of CASES) {{
   test(`the lookup outcome is the same in every SDK: ${{name}}`, () => {{
@@ -281,6 +296,14 @@ test("a library in a folder whose name is not ASCII loads", () => {{
     rmSync(dirname(folder), {{ recursive: true, force: true }});
   }}
 }});
+
+test("a file that is not a library fails to load with the system loader's own message as the cause", () => {{
+  let refused;
+  assert.throws(() => openAndRelease(paths.file), (error) => (refused = error) instanceof IshError);
+  assert.deepEqual([refused.code, {{ ...refused.details }}], ["library_load_failed", {{ path: paths.file }}]);
+  assert.ok(refused.cause instanceof Error && refused.cause.message.trim() !== "", String(refused.cause));
+  if (process.platform !== "win32") assert.throws(() => koffi.load(paths.file), {{ message: refused.cause.message }});
+}});
 '''
 
 
@@ -322,7 +345,17 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 		t.Fatal(err)
 	}}
 	t.Cleanup(func() {{ os.Remove(relative) }})
-	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test", "{{relative}}", relative).Replace
+	current, err := os.Getwd()
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	drive := filepath.VolumeName(current)
+	rooted := strings.ReplaceAll(strings.TrimPrefix(filepath.Join(current, relative), drive), "/", `\\`)
+	if !strings.HasSuffix(drive, ":") {{
+		drive = "" // a share has no drive letter: the plain relative name
+	}}
+	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test", "{{relative}}", relative,
+		"{{drive_relative}}", drive+relative, "{{rooted}}", rooted).Replace
 	codeOf := func(code *string) string {{
 		if code == nil {{
 			return ""
@@ -524,6 +557,17 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
+// ownFolder is a new folder only its owner can enter or write, whatever the umask: t.TempDir alone follows the umask, and the loader refuses a
+// folder the group can write.
+func ownFolder(t *testing.T) string {{
+	t.Helper()
+	folder := t.TempDir()
+	if err := os.Chmod(folder, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	return folder
+}}
+
 // The bundled native library is extracted to one content-addressed file in a folder of the user's own, never to a new file per process and
 // never to a shared folder (the same rule as Java's Kernel.extractBytes).
 func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
@@ -556,7 +600,7 @@ func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
 }}
 
 func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T) {{
-	base := t.TempDir()
+	base := ownFolder(t)
 	data := []byte("ish native extraction probe damaged " + t.Name())
 	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil {{
@@ -993,7 +1037,7 @@ func TestAFolderOthersCanWriteOrALinkIsRefused(t *testing.T) {{
 	_, err = native.ExtractBytesIn(shared, true, "libprobe.so", data)
 	refused(t, err)
 
-	base := t.TempDir()
+	base := ownFolder(t)
 	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil {{
 		t.Fatal(err)
@@ -1004,8 +1048,8 @@ func TestAFolderOthersCanWriteOrALinkIsRefused(t *testing.T) {{
 	_, err = native.ExtractBytesIn(base, false, "libprobe.so", data)
 	refused(t, err)
 
-	elsewhere := t.TempDir()
-	linked := t.TempDir()
+	elsewhere := ownFolder(t)
+	linked := ownFolder(t)
 	if err := os.Symlink(elsewhere, filepath.Join(linked, "native")); err != nil {{
 		t.Fatal(err)
 	}}
@@ -1018,7 +1062,7 @@ func TestAFileOthersCanWriteOrALinkIsReplaced(t *testing.T) {{
 	if runtime.GOOS == "windows" {{
 		t.Skip("Windows files carry access lists, not Unix modes")
 	}}
-	base := t.TempDir()
+	base := ownFolder(t)
 	data := []byte("ish native extraction probe replaced " + t.Name())
 	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil {{
@@ -1080,8 +1124,17 @@ public static class GeneratedLibraryLookupTests
         return (file, directory, Path.Combine(root, "missing", "libish_core.test"), relative);
     }}
 
+    // The root of a path without its last separator: "C:" or a share on Windows, nothing elsewhere.
+    private static string Root(string path) => Path.GetPathRoot(path)!.TrimEnd('/', '\\\\');
+
+    // A share has no drive letter: the plain relative name.
+    private static string Drive(string path) => Root(path).EndsWith(':') ? Root(path) : "";
+
+    private static string Rooted(string path) => path[Root(path).Length..].Replace('/', '\\\\');
+
     private static string? Fill(string? text, (string File, string Directory, string Missing, string Relative) paths) =>
-        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing).Replace("{{relative}}", paths.Relative);
+        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing).Replace("{{relative}}", paths.Relative)
+            .Replace("{{drive_relative}}", Drive(Environment.CurrentDirectory) + paths.Relative).Replace("{{rooted}}", Rooted(Path.GetFullPath(paths.Relative)));
 
     private static void Case(string? configured, string outcome)
     {{
@@ -1164,6 +1217,28 @@ public static class GeneratedLibraryLookupTests
             Directory.Delete(root, true);
         }}
     }}
+''')
+    out.append('''
+    [Test]
+    public static void AFileThatIsNotALibraryFailsToLoadWithTheSystemLoadersOwnMessageAsTheCause()
+    {
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {
+            var file = Path.Combine(root, "libish_core.test");
+            File.WriteAllText(file, "not a library");
+            // The system loader's own text is the last line of what .NET raises (on Linux and macOS a line per place it tried).
+            var own = Check.Throws<Exception>(() => System.Runtime.InteropServices.NativeLibrary.Load(file), "the system loader").Message.TrimEnd().Split('\\n')[^1];
+            var refused = Check.Throws<IshException>(() => Library.Open(file), "a file that is not a library");
+            Check.Equal("library_load_failed", refused.Code, "code");
+            Check.Equal(file, refused.Details["path"].GetString(), "details.path");
+            Check.That(own.Trim() != "" && refused.InnerException is { } cause && cause.Message.Contains(own), $"the cause holds the loader's text {own}: {refused.InnerException}");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 ''')
     out.append(f'''
     /// <summary>A failure a library cannot word about itself is worded here: a child process (this runner, running only the probe below) that

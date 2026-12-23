@@ -285,7 +285,11 @@ mod tests {
         for (code, entry) in catalogue()["codes"].as_object().unwrap() {
             let mut sample = Map::new();
             for (name, schema) in entry["details"].as_object().unwrap() {
-                let kind = schema["type"].as_str().unwrap_or("string");
+                // A member that may be null lists its types: the first is the one it has with a value.
+                let kind = schema["type"]
+                    .as_str()
+                    .or_else(|| schema["type"][0].as_str())
+                    .unwrap_or("string");
                 sample.insert(
                     name.clone(),
                     match kind {
@@ -558,6 +562,8 @@ mod cancellable_tests {
             [
                 "a2a.message.send",
                 "agent.run",
+                "agent.stream.advance",
+                "async_fleet.drain",
                 "data_policy.engine.check",
                 "data_policy.engine.sanitize",
                 "data_policy.engine.unmask",
@@ -571,6 +577,7 @@ mod cancellable_tests {
                 "mcp.transport.start_stdio",
                 "remote_agent.run",
                 "sandbox.execute",
+                "session.events.advance",
                 "web.fetch_page",
                 "workflow.run_step",
             ]

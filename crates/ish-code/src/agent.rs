@@ -8,7 +8,10 @@
 use ish_caps::coding_tools::ToolSelection;
 use ish_context::{ContextStore, SkillCatalog};
 use ish_data_plane::tool_backend::{ToolCallContext, ToolCallError, ToolOutput};
-use ish_engine::presets::{assemble_prompt, read_workspace_instructions, Preset};
+use ish_engine::presets::{
+    assemble_prompt, read_only_toggle_warnings, read_workspace_instructions, tool_groups,
+    workspace_subagents, Preset, ToolToggles, WORKSPACE_SKILL_FOLDERS,
+};
 use ish_engine::{Agent, AgentBuilder, ModelBackend, PlanState, RunnerConfig, ToolBackend};
 use ish_storage::{OverflowPolicy, SqliteWalLogger, WalMode};
 use serde_json::{json, Value};
@@ -222,6 +225,20 @@ pub fn create_coding_agent(
     if let Some(error) = config.guardrail_config_error.clone() {
         return Err(format!("ModelConfigurationError: {error}"));
     }
+    // Read-only mode mounts none of the tool groups, as for every SDK; the run's warnings name them.
+    let read_only = mode == "readonly";
+    let toggles = ToolToggles {
+        planner: options.planner,
+        subagents: options.subagents,
+        skills: options.skills,
+        context: options.context_tools,
+        ..ToolToggles::default()
+    };
+    let groups = tool_groups(&toggles, read_only);
+    let mounted = |group: &str| groups.contains(&group);
+    if read_only {
+        config.startup_warnings = read_only_toggle_warnings(&toggles);
+    }
     config.agent_name = "ish_coder".into();
     config.resolve_source_data_in_rust = true;
     config.full_tool_results = options.full_tool_results;
@@ -256,32 +273,23 @@ pub fn create_coding_agent(
 
     let created = crate::undo::Recorder::default();
     let mut tools = workspace_tools(&sandbox, &mode, &created)?;
-    let plan = options.planner.then(PlanState::new);
+    let plan = mounted("planner").then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
     }
-    if options.subagents {
+    if mounted("subagents") {
         // One `task` tool; each child works read-only with `read`, `grep` and `glob`. The engine reports each
         // finished child as a `subagent` event, which the trajectory nests under the call.
-        let read_only = sandbox
+        let child_tools = sandbox
             .coding_tools(&ToolSelection {
                 read_only_mode: true,
                 ..ToolSelection::default()
             })
             .tools;
-        let names: Vec<Value> = read_only.iter().map(|t| json!(t.name())).collect();
-        let definitions = json!([
-            {"name": "explorer", "description": "Reads the workspace and reports what it finds.",
-             "instructions": "You are the read-only explorer subagent. Inspect the requested workspace and report findings; do not modify files.",
-             "tools": names},
-            {"name": "verifier", "description": "Checks a claim against the workspace and reports.",
-             "instructions": "You are the read-only verifier subagent. Check the requested claim against the workspace and report; do not modify files.",
-             "tools": names},
-        ]);
         let dispatch = ish_engine::subagents::build_dispatch_tool(
-            &definitions,
+            &workspace_subagents(),
             &model,
-            &read_only,
+            &child_tools,
             &config,
             0,
             Vec::new(),
@@ -294,8 +302,8 @@ pub fn create_coding_agent(
         }
     }
     let catalog = SkillCatalog::new();
-    if options.skills {
-        for relative in [".agents/skills", ".ish/skills", "skills"] {
+    if mounted("skills") {
+        for relative in WORKSPACE_SKILL_FOLDERS {
             let path = workspace.join(relative);
             if path.exists() {
                 let _ = catalog.add_search_path(&path.to_string_lossy());
@@ -313,10 +321,10 @@ pub fn create_coding_agent(
         .name("ish_coder")
         .instructions(instructions)
         .tools(tools);
-    if options.context_tools {
+    if mounted("context") {
         builder = builder.context(context.clone());
     }
-    if options.skills {
+    if mounted("skills") {
         builder = builder.skills(catalog.clone(), Some(8));
     }
     let agent = builder.build()?;
@@ -393,8 +401,23 @@ impl ToolBackend for RecordedTool {
     fn read_only(&self) -> bool {
         self.inner.read_only()
     }
+    fn declared_read_only(&self) -> bool {
+        self.inner.declared_read_only()
+    }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn own_tool(&self) -> bool {
+        self.inner.own_tool()
+    }
+    fn named_by_ish(&self) -> bool {
+        self.inner.named_by_ish()
+    }
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        self.inner.output_reader()
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        self.inner.result_limit()
     }
     fn parallel_safe(&self) -> bool {
         self.inner.parallel_safe()
@@ -464,8 +487,23 @@ impl ToolBackend for ApprovedTool {
     fn read_only(&self) -> bool {
         self.inner.read_only()
     }
+    fn declared_read_only(&self) -> bool {
+        self.inner.declared_read_only()
+    }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn own_tool(&self) -> bool {
+        self.inner.own_tool()
+    }
+    fn named_by_ish(&self) -> bool {
+        self.inner.named_by_ish()
+    }
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        self.inner.output_reader()
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        self.inner.result_limit()
     }
     fn parallel_safe(&self) -> bool {
         false
@@ -1278,6 +1316,75 @@ mod preview_tests {
         let stored = output.raw_output_path.expect("the stored output is named");
         let whole = std::fs::read_to_string(&stored).unwrap();
         assert!(whole.contains("\n5000"), "{}", stored.display());
+    }
+
+    use ish_data_plane::tool_backend::ResultLimit;
+    use ish_engine::ToolBackend;
+    use serde_json::Value;
+
+    /// A tool whose every answer a wrapper has to pass on differs from the trait's default.
+    struct Telling;
+
+    #[async_trait::async_trait]
+    impl ToolBackend for Telling {
+        fn name(&self) -> &str {
+            "telling"
+        }
+        fn description(&self) -> &str {
+            "d"
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok("told".into())
+        }
+        fn read_only(&self) -> bool {
+            true
+        }
+        fn declared_read_only(&self) -> bool {
+            false
+        }
+        fn own_tool(&self) -> bool {
+            true
+        }
+        fn named_by_ish(&self) -> bool {
+            false
+        }
+        fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+            Some(Arc::new(Telling))
+        }
+        fn result_limit(&self) -> ResultLimit {
+            ResultLimit::Chars(7)
+        }
+    }
+
+    /// What `tool` says of itself beside its name, text and schema.
+    fn told(tool: &dyn ToolBackend) -> (bool, bool, bool, bool, Option<String>, ResultLimit) {
+        (
+            tool.read_only(),
+            tool.declared_read_only(),
+            tool.own_tool(),
+            tool.named_by_ish(),
+            tool.output_reader().map(|reader| reader.name().to_string()),
+            tool.result_limit(),
+        )
+    }
+
+    #[test]
+    fn an_approved_or_recorded_tool_says_of_itself_what_its_tool_does() {
+        use super::{ApprovedTool, RecordedTool};
+        let workspace = Workspace::new("wrapped-tool");
+        let sandbox = Arc::new(workspace.sandbox());
+        let recorded = RecordedTool {
+            inner: Arc::new(Telling),
+            sandbox: sandbox.clone(),
+            created: crate::undo::Recorder::default(),
+        };
+        assert_eq!(told(&recorded), told(&Telling));
+        let approved = ApprovedTool {
+            inner: Arc::new(recorded),
+            sandbox,
+            confirm: |_, _| true,
+        };
+        assert_eq!(told(&approved), told(&Telling));
     }
 
     #[test]

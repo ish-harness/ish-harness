@@ -21,14 +21,27 @@ What a row requires
 What differs per document (DocRules): the classes that must be gone (`IshClient`, `ClientOptions` in both; `AcpServer` from 0.2.1) and whether
 section 6 is keyed by `IshClient` method names (0.2.0) or by operation names (0.2.1).
 
+Lines of 0.2.0 that are gone
+  Section 7 of the 0.2.1 document is held to all six API locks. A line of a 0.2.0 lock that the lock of today does not have must be
+  named by a row of the document, in the `Before` cell of a table:
+  * `Cls.member`, `Cls()` (the constructor) or `Cls` (the type itself), with or without `types.` / `errors.`, in any spelling of
+    the six languages (`storage_directory` also names `getStorageDirectory`, `StorageDirectoryAsync` and `get_storage_directory`).
+    `*` stands for any text. In sections 1 to 5 a row whose Before and After are the same names nothing.
+  * in section 7 only, a line of the lock with `*` for any text and `<handle>` for each class of the section's `<handle>` list.
+  A section 7 row holds for the languages of its first cell, and each of its names must match a line that is gone in each of them, so a
+  row cannot outlive its reason. The 0.2.0 locks are in sdks/generator/api/0.2.0.tar.xz (CI's checkout has no history); each is
+  checked against its git blob id of the 0.2.0 commit.
+
 Usage: check_design_surface.py [--lock PATH] [--doc PATH] [--quiet]
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
+import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,6 +51,18 @@ DOC_020 = ROOT / "docs/design/simple-api-before-after.md"
 DOC_021 = ROOT / "docs/design/0.2.1-before-after.md"
 DOC = DOC_021  # the document of the current release
 LOCK = ROOT / "sdks/generator/api/python.txt"
+LOCKS = ROOT / "sdks/generator/api"
+LOCKS_020 = LOCKS / "0.2.0.tar.xz"
+# the git blob ids of the six locks in the 0.2.0 commit (b6d5e58): `git ls-tree b6d5e58 sdks/generator/api/`
+BLOBS_020 = {
+    "python": "fc7143f3482b3d03f7169a2878849ffb4e42f662",
+    "typescript": "0798dd44fb014cc11d687e33f14b9e7f111cdf0e",
+    "go": "1b890ea0cbfe8969911f951953d2c56e2c8df24a",
+    "csharp": "f82df800f0d1a4ff9b509ac0f97c1e01d66738d3",
+    "java": "cc28ebe31f2de92d2eddbefc153c330a73e31460",
+    "rust": "812588d29a365a850d28566da32294e965e64c6e",
+}
+LANGUAGES = {"Python": "python", "TypeScript": "typescript", "Go": "go", "C#": "csharp", "Java": "java", "Rust": "rust"}
 
 
 @dataclass(frozen=True)
@@ -431,6 +456,148 @@ def check(spec: Spec, lock_text: str, rules: DocRules = RULES_021) -> list[str]:
     return outstanding
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# The lines of the 0.2.0 locks that are gone
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def locks_020() -> dict[str, str]:
+    """The six API locks of 0.2.0, by language."""
+    locks = {}
+    with tarfile.open(LOCKS_020) as archive:
+        for language, blob in BLOBS_020.items():
+            data = archive.extractfile(f"{language}.txt").read()
+            if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != blob:
+                raise ValueError(f"{LOCKS_020.name}: {language}.txt is not the lock of 0.2.0")
+            locks[language] = data.decode("utf-8")
+    return locks
+
+
+def removed_lines(before: dict[str, str], now: dict[str, str]) -> dict[str, list[str]]:
+    """The declarations of each lock of `before` that the lock of `now` does not have."""
+    return {language: sorted(set(filter(None, text.split("\n"))) - set(now[language].split("\n"))) for language, text in before.items()}
+
+
+# owner and member of a lock line; the first pattern that matches is taken
+LINE_SYMBOLS = {
+    "python": [r"[\w.]+: (?:@\w+(?:\([^)]*\))? )*(?:async )?(?:def|class|field|name|__all__|export) (\w+)(?:\.(\w+))?"],
+    "typescript": [r"[\w.]+: export (?:declare )?(?:abstract )?(?:type|class|interface|const|function|enum) (\w+)",
+                   r"[\w.]+: (\w+)\.(?:(?:static|get|readonly) )*\[?([\w.]+)"],
+    "go": [r"func \w+\.\(\*?(\w+)(?:\[\w+\])?\) (\w+)", r"func \w+\.New(\w+)(\()", r"field \w+\.(\w+)\.(\w+)", r"(?:type|const|var|func) \w+\.(\w+)"],
+    "csharp": [r"[\w.]+/(\w+): .*?(\w+)(?:<[^>(]*>)?(?=\(| \{ ?get| =|;|$)", r"[\w.]+: .*?(?:class|enum|struct|interface|record|delegate) (\w+)"],
+    "java": [r"(\w+): (?:\w+ )*(?:class|interface|enum|record) \1\b", r"(\w+): .*?(\w+)(?:\(|$)"],
+    "rust": [r"(?:async )?(?:fn|field|const|variant|struct|enum|impl|callback) ish\.(?:[a-z]\w*\.)*([A-Z]\w*)(?:(?:::|\.)(\w+))?"],
+}
+
+
+def fold(name: str) -> str:
+    """One spelling for the names of all six languages."""
+    return name.replace("_", "").lower()
+
+
+def line_symbol(language: str, line: str) -> str | None:
+    """`owner`, `owner.member` or `owner()` (a constructor) of a lock line, folded; None when the line cannot be read."""
+    m = next(filter(None, (re.match(pattern, line) for pattern in LINE_SYMBOLS[language])), None)
+    if m is None:
+        return None
+    owner, member = m.group(1), (m.group(2) if m.re.groups > 1 else None) or ""
+    if member in ("__init__", "constructor", "(") or (language == "rust" and member == "new") or (language in ("java", "csharp") and member == owner):
+        return fold(owner) + "()"
+    if language == "java":  # `getX()` and `withX(value)` are the member `x`
+        member = re.sub(r"^(?:get|with)(?=[A-Z])", "", member)
+    if language == "rust":
+        member = re.sub(r"^get_", "", member)
+    member = re.sub(r"(?<=.)(?:with)?(?:async)?$", "", fold(member), count=1)
+    return fold(owner) + ("." + member if member else "")
+
+
+@dataclass
+class Name:
+    """One name of a Before cell."""
+
+    line: int
+    text: str  # as written
+    languages: tuple
+    must_match: bool  # a name of section 7
+
+
+def document_names(text: str) -> tuple[list[Name], list[str]]:
+    """The names of 0.2.0 that the document's tables give, and the classes `<handle>` stands for."""
+    names, handles, section, header = [], [], "", False
+    for number, line in enumerate(text.split("\n"), 1):
+        h2 = re.match(r"^## (\d+)\.", line)
+        if h2:
+            section = h2.group(1)
+        if section == "7" and line.startswith("`<handle>` stands for"):
+            handles = re.findall(r"`(\w+)`", line)
+        if not line.startswith("|"):
+            header = False
+            continue
+        cells = split_cells(line)
+        if any(cell.startswith("Before") for cell in cells):
+            header = True
+            continue
+        if not header or section == "" or all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
+            continue
+        if section == "7":
+            languages = tuple(LANGUAGES.values()) if cells[0] == "all" else tuple(LANGUAGES[name.strip()] for name in cells[0].split(","))
+            names += [Name(number, span, languages, True) for span in re.findall(r"`([^`]+)`", cells[1])]
+        elif code_span(cells[0]) != code_span(cells[1]):
+            names += [Name(number, span, tuple(LANGUAGES.values()), False) for span in re.findall(r"`([^`]+)`", cells[0])]
+    return names, handles
+
+
+def symbol_pattern(text: str) -> str | None:
+    """The folded pattern of a name such as `types.X.member`, `X.method(params) -> result`, `X(params)` or `X`; None for any other text."""
+    m = re.match(r"^(?:types\.|errors\.)?_?([A-Z][\w*]*|\*)(?:\.([\w*]+))?(\()?(?=[^\w*]|$)", text)
+    if m is None:
+        return None
+    if m.group(2):
+        return fold(m.group(1)) + "." + fold(m.group(2))
+    return fold(m.group(1)) + ("()" if m.group(3) else "")
+
+
+def line_patterns(text: str, handles: list[str]) -> list[str]:
+    """A section 7 name that is a lock line (it has a space or `: `), once per handle."""
+    return [text.replace("<handle>", handle) for handle in handles] if "<handle>" in text else [text]
+
+
+def glob(pattern: str) -> re.Pattern:
+    """`*` is any text; every other character stands for itself."""
+    return re.compile(".*".join(map(re.escape, pattern.split("*"))), re.S)
+
+
+def unnamed_lines(text: str, gone: dict[str, list[str]]) -> list[str]:
+    """What is wrong between the document and the lines that are gone: a line no row names, a name of section 7 that names none."""
+    names, handles = document_names(text)
+    problems, named = [], {language: set() for language in gone}
+    symbols = {language: [(line, line_symbol(language, line)) for line in lines] for language, lines in gone.items()}
+    unused_handles = set(handles)
+    for name in names:
+        is_line = " " in name.text and name.must_match
+        symbol = None if is_line else symbol_pattern(name.text)
+        if name.must_match and not is_line and symbol is None:
+            problems.append(f"before-after:{name.line}: cannot read the name `{name.text}`")
+            continue
+        for language in filter(gone.__contains__, name.languages):
+            found = set()
+            if is_line:
+                for handle, pattern in zip(handles if "<handle>" in name.text else [""], line_patterns(name.text, handles)):
+                    lines = {line for line in gone[language] if glob(pattern).fullmatch(line)}
+                    if lines:
+                        unused_handles.discard(handle)
+                    found |= lines
+            elif symbol is not None:
+                found = {line for line, have in symbols[language] if have is not None and glob(symbol).fullmatch(have)}
+            if name.must_match and not found:
+                problems.append(f"before-after:{name.line}: `{name.text}` names no line that is gone from the {language} lock")
+            named[language] |= found
+    problems += [f"before-after:section 7: `<handle>` stands for {handle}, which no row needs" for handle in sorted(unused_handles)]
+    for language, lines in gone.items():
+        problems += [f"{language}: gone since 0.2.0 and named by no row of the document: {line}" for line in lines if line not in named[language]]
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--lock", type=Path, default=LOCK)
@@ -441,6 +608,9 @@ def main(argv: list[str] | None = None) -> int:
     if not any(row.kind != "unparsed" for row in spec.rows):
         raise ValueError(f"no judged design rows in {args.doc}")
     outstanding = check(spec, args.lock.read_text(encoding="utf-8"), rules_for(args.doc))
+    if args.doc == DOC and args.lock == LOCK:
+        now = {language: (LOCKS / f"{language}.txt").read_text(encoding="utf-8") for language in BLOBS_020}
+        outstanding += unnamed_lines(args.doc.read_text(encoding="utf-8"), removed_lines(locks_020(), now))
     judged = sum(1 for r in spec.rows if r.kind != "unparsed")
     if not args.quiet:
         for line in outstanding:

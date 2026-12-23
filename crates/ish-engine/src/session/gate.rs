@@ -38,12 +38,6 @@ pub struct GatedTool {
     records: Mutex<HashMap<String, CallRecord>>,
 }
 
-/// [`is_read_only`] as a session's gate takes it: a function of the host application is read-only only when the
-/// application said so itself (in a run one that says nothing counts as read-only).
-fn declared_read_only(tool: &dyn ToolBackend) -> bool {
-    tool.host_function().unwrap_or_else(|| is_read_only(tool))
-}
-
 /// What the session's gate goes by for one tool.
 #[derive(Clone, Copy)]
 pub(crate) struct GateRule {
@@ -100,7 +94,9 @@ impl GatedTool {
         delegation: Option<super::delegate::Delegation>,
     ) -> Self {
         let rule = GateRule {
-            read_only: declared_read_only(&*inner),
+            read_only: inner
+                .host_function()
+                .unwrap_or_else(|| is_read_only(&*inner)),
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
         };
@@ -384,11 +380,20 @@ impl ToolBackend for GatedTool {
     fn read_only(&self) -> bool {
         self.inner.read_only()
     }
+    fn declared_read_only(&self) -> bool {
+        self.inner.declared_read_only()
+    }
     fn mutates(&self) -> bool {
         self.inner.mutates()
     }
     fn hands_off_work(&self) -> bool {
         self.inner.hands_off_work()
+    }
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        self.inner.output_reader()
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        self.inner.result_limit()
     }
     fn own_tool(&self) -> bool {
         self.inner.own_tool()
@@ -396,8 +401,8 @@ impl ToolBackend for GatedTool {
     fn takes_every_spelling(&self) -> bool {
         self.inner.takes_every_spelling()
     }
-    fn declared_read_only(&self) -> bool {
-        self.inner.declared_read_only()
+    fn named_by_ish(&self) -> bool {
+        self.inner.named_by_ish()
     }
     fn host_function(&self) -> Option<bool> {
         self.inner.host_function()

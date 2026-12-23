@@ -244,10 +244,57 @@ fn prepare_image_uncached(
     ))
 }
 
-/// The text an image becomes for a model that takes no images (or with images off).
-pub fn omitted_note(media_type: &str, data_base64: &str) -> String {
+/// The file each message's image came from, when it is known: the message is the only-image result
+/// of a tool call that names a file path. One entry per message.
+pub fn image_paths<'a, M>(
+    messages: &'a [M],
+    calls: impl Fn(&'a M) -> &'a [crate::types::ToolCall],
+    call_id: impl Fn(&'a M) -> Option<&'a str>,
+    images: impl Fn(&'a M) -> usize,
+) -> Vec<Option<String>> {
+    let mut paths = std::collections::HashMap::new();
+    messages
+        .iter()
+        .map(|message| {
+            // A provider can use an id again in a later turn: the latest call counts.
+            for call in calls(message) {
+                paths.insert(call.id.as_str(), &call.arguments);
+            }
+            if images(message) != 1 {
+                return None;
+            }
+            path_argument(paths.get(call_id(message)?)?)
+        })
+        .collect()
+}
+
+/// The path argument of a call on one line, at most 300 characters.
+fn path_argument(arguments: &serde_json::Value) -> Option<String> {
+    let path = ish_data_plane::tool_arguments::PATH_NAMES
+        .iter()
+        .find_map(|name| arguments.get(*name)?.as_str())?;
+    let line: String = path
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(300)
+        .collect();
+    (!line.is_empty()).then_some(line)
+}
+
+/// What a note that replaces an image says about it: type, size and, when known, its file.
+pub fn describe_image(media_type: &str, data_base64: &str, path: Option<&str>) -> String {
     let bytes = data_base64.len() / 4 * 3;
-    format!("[image not shown: this model takes no images ({media_type}, about {bytes} bytes)]")
+    let file = path.map_or(String::new(), |path| format!(", file {path}"));
+    format!("{media_type}, about {bytes} bytes{file}")
+}
+
+/// The text an image becomes for a model that takes no images (or with images off).
+pub fn omitted_note(media_type: &str, data_base64: &str, path: Option<&str>) -> String {
+    format!(
+        "[image not shown: this model takes no images ({})]",
+        describe_image(media_type, data_base64, path)
+    )
 }
 
 /// Apply the policy to every image of the conversation. Images off: each becomes a text note. A
@@ -262,21 +309,32 @@ pub fn prepare_messages(messages: &[WireMessage], policy: &ImagePolicy) -> Vec<W
     }) {
         return messages.to_vec();
     }
+    let paths = image_paths(
+        messages,
+        |message| &message.tool_calls,
+        |message| message.tool_call_id.as_deref(),
+        |message| message.images().count(),
+    );
     messages
         .iter()
-        .map(|message| {
+        .zip(paths)
+        .map(|(message, path)| {
+            let path = path.as_deref();
             let mut message = message.clone();
             message.parts = message
                 .parts
                 .iter()
                 .map(|part| match part {
                     WirePart::Image { media_type, data } if !policy.enabled => {
-                        WirePart::Text(omitted_note(media_type, data))
+                        WirePart::Text(omitted_note(media_type, data, path))
                     }
                     WirePart::Image { media_type, data } => {
                         match prepare_image(media_type, data, policy) {
                             Ok((media_type, data)) => WirePart::Image { media_type, data },
-                            Err(error) => WirePart::Text(format!("[{error}]")),
+                            Err(error) => WirePart::Text(match path {
+                                Some(path) => format!("[{error} (file {path})]"),
+                                None => format!("[{error}]"),
+                            }),
                         }
                     }
                     other => other.clone(),
@@ -379,6 +437,48 @@ mod tests {
         };
         let error = prepare_image("image/png", &png(8, 8), &policy).unwrap_err();
         assert!(error.starts_with("image could not be converted"), "{error}");
+    }
+
+    #[test]
+    fn a_note_in_place_of_an_image_names_its_file() {
+        let call = |id: &str, arguments| crate::types::ToolCall {
+            id: id.into(),
+            name: "read".into(),
+            arguments,
+        };
+        let result = |id: &str, data: &str| {
+            WireMessage::tool_result(id, Some("read"), "text").with_part(WirePart::Image {
+                media_type: "image/png".into(),
+                data: data.into(),
+            })
+        };
+        let messages = [
+            WireMessage::text("user", "look").with_part(WirePart::Image {
+                media_type: "image/png".into(),
+                data: png(8, 8),
+            }),
+            WireMessage::new("assistant").with_tool_calls(vec![
+                call("a", serde_json::json!({"path": "shots/one\n.png"})),
+                call("b", serde_json::json!({"file_path": "two.png"})),
+            ]),
+            result("a", &png(8, 8)),
+            result("b", "!!!"),
+            // the same id again, now for another file
+            WireMessage::new("assistant")
+                .with_tool_calls(vec![call("a", serde_json::json!({"path": "three.png"}))]),
+            result("a", &png(8, 8)),
+        ];
+        let off = prepare_messages(&messages, &ImagePolicy::new(false, None));
+        assert!(!off[0].text_content().contains("file"));
+        assert!(off[2]
+            .text_content()
+            .ends_with("bytes, file shots/one .png)]"));
+        assert!(off[3].text_content().contains(", file two.png)"));
+        assert!(off[5].text_content().contains(", file three.png)"));
+        let on = prepare_messages(&messages, &ImagePolicy::new(true, None));
+        let broken = on[3].text_content();
+        assert!(broken.contains("image could not be decoded"), "{broken}");
+        assert!(broken.ends_with("(file two.png)]"), "{broken}");
     }
 
     #[test]

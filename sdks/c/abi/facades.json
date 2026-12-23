@@ -438,6 +438,11 @@
           "op": "agent.options.validate"
         },
         {
+          "name": "configuration",
+          "call": "self_request",
+          "op": "agent.configuration"
+        },
+        {
           "name": "start_session",
           "call": "self_request",
           "op": "session.start",
@@ -1163,6 +1168,10 @@
         {
           "name": "finish_run",
           "op": "eval.run.finish"
+        },
+        {
+          "op": "eval.run.release",
+          "name": "release_run_claim"
         }
       ],
       "internal_methods": [
@@ -1173,10 +1182,6 @@
         {
           "op": "eval.run.claim",
           "name": "claim_run"
-        },
-        {
-          "op": "eval.run.release",
-          "name": "release_run_claim"
         },
         {
           "op": "eval.run.save_claimed",
@@ -2558,11 +2563,15 @@
         {
           "name": "format",
           "op": "trace.context.format"
+        },
+        {
+          "name": "trajectory",
+          "op": "trace.trajectory"
         }
       ],
       "internal_methods": [],
       "excluded": {},
-      "doc": "W3C trace context helpers (static)."
+      "doc": "W3C trace context helpers, and a finished run as an ATIF trajectory (static)."
     },
     "Web": {
       "kind": "static",
@@ -3297,6 +3306,10 @@
         {
           "op": "session.job_output",
           "name": "job_output"
+        },
+        {
+          "op": "session.trajectory",
+          "name": "trajectory"
         }
       ],
       "internal_methods": [],
@@ -3335,7 +3348,11 @@
       "methods": [
         {
           "op": "session.events.advance",
-          "name": "next"
+          "name": "next",
+          "result_member": "event",
+          "supplied": [
+            "after"
+          ]
         }
       ],
       "internal_methods": [],

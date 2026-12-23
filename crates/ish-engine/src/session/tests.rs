@@ -6,6 +6,7 @@ use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
 use futures::FutureExt;
 use ish_data_plane::events::{SettingsChange, StopReason};
+use ish_data_plane::tool_backend::ResultLimit;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
@@ -1818,6 +1819,60 @@ impl ToolBackend for RawOutputTool {
         out.raw_output_path = Some(self.path.clone());
         Ok(out)
     }
+}
+
+/// A tool whose every answer a wrapper has to pass on differs from the trait's default.
+struct Telling;
+
+#[async_trait]
+impl ToolBackend for Telling {
+    fn name(&self) -> &str {
+        "telling"
+    }
+    fn description(&self) -> &str {
+        "d"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Ok("told".into())
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn declared_read_only(&self) -> bool {
+        false
+    }
+    fn own_tool(&self) -> bool {
+        true
+    }
+    fn named_by_ish(&self) -> bool {
+        false
+    }
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        Some(Arc::new(Telling))
+    }
+    fn result_limit(&self) -> ResultLimit {
+        ResultLimit::Chars(7)
+    }
+}
+
+/// What `tool` says of itself beside its name, text and schema.
+fn told(tool: &dyn ToolBackend) -> (bool, bool, bool, bool, Option<String>, ResultLimit) {
+    (
+        tool.read_only(),
+        tool.declared_read_only(),
+        tool.own_tool(),
+        tool.named_by_ish(),
+        tool.output_reader().map(|reader| reader.name().to_string()),
+        tool.result_limit(),
+    )
+}
+
+#[tokio::test]
+async fn a_gated_tool_says_of_itself_what_its_tool_does() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let gated = super::gate::GatedTool::new(Arc::new(Telling), session, None);
+    assert_eq!(told(&gated), told(&Telling));
 }
 
 #[tokio::test]

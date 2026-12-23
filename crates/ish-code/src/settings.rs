@@ -15,6 +15,7 @@ use ish_data_plane::crypto::hash_sha256;
 use ish_engine::presets::{
     resolved_configuration, Preset, ToolToggles, CODING_TOOLS, READ_ONLY_TOOLS,
 };
+use ish_models::ModelBackend;
 use serde_json::{json, Map, Value};
 
 include!(concat!(env!("OUT_DIR"), "/embedded_sources.rs"));
@@ -50,7 +51,9 @@ const CODE_CONFIG: &str = "crates/ish-code/src/config.rs";
 const CODE_AGENT: &str = "crates/ish-code/src/agent.rs";
 const CODE_HEADLESS: &str = "crates/ish-code/src/headless.rs";
 const CODE_MODEL: &str = "crates/ish-code/src/model.rs";
-const CODE_ATIF: &str = "crates/ish-code/src/atif.rs";
+const ENGINE_ATIF: &str = "crates/ish-engine/src/atif.rs";
+const MODEL_SETTINGS: &str = "crates/ish-models/src/settings.rs";
+const MODEL_TRANSPORT: &str = "crates/ish-models/src/transport.rs";
 const ENGINE_AGENT_PRESETS: &str = "crates/ish-engine/src/agent_presets.rs";
 const ENGINE_PRESETS: &str = "crates/ish-engine/src/presets.rs";
 
@@ -190,8 +193,8 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
         },
         Entry {
             name: "trajectory",
-            value: json!({"format": crate::atif::SCHEMA_VERSION, "path": s.trajectory.as_ref().map(|p| p.display().to_string())}),
-            places: own(CODE_ATIF, "pub const SCHEMA_VERSION"),
+            value: json!({"format": ish_engine::atif::SCHEMA_VERSION, "path": s.trajectory.as_ref().map(|p| p.display().to_string())}),
+            places: own(ENGINE_ATIF, "pub const SCHEMA_VERSION"),
         },
         Entry {
             name: "log_dir",
@@ -214,6 +217,46 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
             places: own(CODE_AGENT, "ish-setting: max_turns"),
         },
     ];
+    // What the model's requests use, as the model resolves it.
+    if let Some(model) = crate::model::provider_model(s)
+        .settings()
+        .into_iter()
+        .next()
+    {
+        for (name, value, places) in [
+            (
+                "retries",
+                json!(model.retries),
+                own(MODEL_TRANSPORT, "pub const DEFAULT_RETRY_ATTEMPTS"),
+            ),
+            (
+                "timeouts",
+                json!(model.timeouts),
+                own(MODEL_TRANSPORT, "pub const DEFAULT_CONNECT_TIMEOUT_SECONDS"),
+            ),
+            (
+                "preserve_thinking",
+                json!(model.preserve_thinking),
+                own(MODEL_SETTINGS, "pub preserve_thinking"),
+            ),
+            (
+                "parallel_tool_calls",
+                json!(model.parallel_tool_calls),
+                own(MODEL_SETTINGS, "pub parallel_tool_calls"),
+            ),
+            (
+                "image_limits",
+                json!(model.image_limits),
+                own(MODEL_SETTINGS, "pub image_limits"),
+            ),
+        ] {
+            out.push(Entry {
+                name,
+                value,
+                places,
+            });
+        }
+    }
     // The preset's resolved configuration and the engine defaults of this run, each with the line that defines it.
     let toggles = ToolToggles {
         planner: options.planner,

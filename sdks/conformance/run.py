@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -186,6 +187,7 @@ class MockState:
     def __init__(self, case):
         self.case = case
         self.requests = []
+        self.request_bodies = []  # the same requests as the text they were sent as
         self.request_meta = []
         self.mcp_http_notifications = []
         self.otel_requests = []
@@ -203,7 +205,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
-        body = json.loads(self.rfile.read(length))
+        sent = self.rfile.read(length)
+        body = json.loads(sent)
         if self.path in ("/v1/mcp", "/v1/mcp-annotated"):
             method = body.get("method")
             if "id" not in body:
@@ -246,6 +249,15 @@ class MockHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(response)
             return
+        if self.path.startswith("/v1/refusing/"):  # a provider that takes no request for an hour; not a call of the case's own run
+            response = b'{"error":{"message":"too many requests"}}'
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Retry-After", "3600")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
         if self.path == "/v1/traces":
             with self.state.lock:
                 self.state.otel_requests.append({
@@ -262,6 +274,7 @@ class MockHandler(BaseHTTPRequestHandler):
             return
         with self.state.lock:
             self.state.requests.append(body)
+            self.state.request_bodies.append(sent.decode())
             self.state.request_meta.append({
                 "path": self.path,
                 "headers": {
@@ -298,7 +311,8 @@ class MockHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(response)
                 return
-            streamed = stream_frames(case.get("provider", "openai_chat"), step["body"]) if wants_stream(case.get("provider", "openai_chat"), self.path, body) and status == 200 else None
+            provider = step.get("provider") or case.get("provider", "openai_chat")  # a step may answer for another provider than the case's
+            streamed = stream_frames(provider, step["body"]) if wants_stream(provider, self.path, body) and status == 200 else None
             response = streamed if streamed is not None else json.dumps(step["body"]).encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/event-stream" if streamed is not None else "application/json")
@@ -1178,11 +1192,11 @@ def case_library(case):
         # Built on demand (and rebuilt whenever the cached copy is older than the main library), like the Rust runner's variant: the same sources without the `server` feature, in a target
         # directory of its own so the shared library is not overwritten.
         target_dir = (hooked_library.TARGET_DIR if HOOKED else Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")) / "without-server"
-        _tool_run(["cargo", "build", "-p", "ish-core", "--release", "--locked", "--no-default-features", *features("wasm,native-tls"),
+        _tool_run(["cargo", "build", "-p", "ish-core", "--release", "--locked", "--no-default-features", *features("wasm,native-tls,node-api"),
                    "--target-dir", str(target_dir)], cwd=ROOT, check=True)
         shutil.copy2(target_dir / "release" / SDK_LIB.name, path)
     if not path.is_file():
-        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features --features wasm,native-tls` "
+        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features --features wasm,native-tls,node-api` "
                          "and copy libish_core there (or set ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY)")
     return path
 
@@ -1444,6 +1458,8 @@ def run_one(sdk, case):
         # The data of the case kind `filled_members` ("a filled member is never shown"): the runners read their only input here.
         "ISH_CONFORMANCE_FILLED_MEMBERS": str(HERE / "filled_members.json"),
         "ISH_CONFORMANCE_MCP_SERVER_SCRIPT": str(HERE / "fixtures" / "mcp_stdio_server.py"),
+        # The same peer as the command line a McpClient takes ("$mcp_server" in a public_runs case).
+        "ISH_CONFORMANCE_MCP_SERVER_LINE": shlex.join([sys.executable, str(HERE / "fixtures" / "mcp_stdio_server.py")]),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
     # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...).
@@ -1559,6 +1575,8 @@ def run_one(sdk, case):
             "facade_bare_result_results": output.get("facade_bare_result_results"),
             "mailbox_path_results": output.get("mailbox_path_results"),
             "store_warnings_results": output.get("store_warnings_results"),
+            "public_surface_results": output.get("public_surface_results"),
+            "public_runs_results": output.get("public_runs_results"),
             "workflow_run_graph_results": output.get("workflow_run_graph_results"),
             "stream_result_early_results": output.get("stream_result_early_results"),
             "optional_function_option_results": output.get("optional_function_option_results"),
@@ -1645,6 +1663,9 @@ def run_one(sdk, case):
             "abi_validation_probe_count": len(abi_validation_probe_results) if isinstance(abi_validation_probe_results, list) else 0,
             "abi_validation_probe_digest": abi_validation_probe_digest,
         }
+        if case["kind"] == "public_runs":
+            # compared between the SDKs as text, so the order of the members and the form of the numbers count too
+            actual["request_bodies"] = state.request_bodies
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
         expected = CheckedExpectations(expected_on_this_system(case))
@@ -1942,7 +1963,7 @@ def run_one(sdk, case):
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
-                    "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
+                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -2332,8 +2353,21 @@ def newest_rust_input_mtime():
     return max((path.stat().st_mtime for path in inputs if path.is_file()), default=0.0)
 
 
+def stale_typescript_build():
+    """Why the built TypeScript SDK, which its runner imports, is not the one of the sources; None when it is."""
+    package = ROOT / "sdks" / "typescript"
+    built = package / "dist" / "index.js"
+    remedy = "run `npm run build` in sdks/typescript"
+    if not built.is_file():
+        return f"{built} is missing: {remedy}"
+    sources = [*package.joinpath("src").rglob("*.ts"), package / "tsconfig.json"]
+    if built.stat().st_mtime < max(path.stat().st_mtime for path in sources):
+        return f"{built} is older than the TypeScript sources: {remedy}"
+    return None
+
+
 def ensure_native_artifacts_current(sdks):
-    """Refuse to run SDK cases against native artifacts older than the Rust sources.
+    """Refuse to run SDK cases against native artifacts older than the Rust sources, or a TypeScript build older than its own.
 
     A stale library silently runs old behavior, so a "pass" would say nothing
     about the current tree. The shared C library, which every SDK loads, is rebuilt
@@ -2353,8 +2387,10 @@ def ensure_native_artifacts_current(sdks):
             print(f"native library {SDK_LIB.name} is older than the Rust sources; rebuilding", flush=True)
             _tool_run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
     # Every SDK reaches Rust through the same shared C library (SDK_LIB), checked above.
+    if "typescript" in sdks and (reason := stale_typescript_build()):
+        stale.append(reason)
     if stale:
-        raise SystemExit("stale native artifacts would make these results meaningless:\n  - "
+        raise SystemExit("stale build artifacts would make these results meaningless:\n  - "
                          + "\n  - ".join(stale)
                          + "\nRebuild them, or set ISH_CONFORMANCE_ALLOW_STALE=1 to run anyway.")
 

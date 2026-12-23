@@ -1,0 +1,113 @@
+// The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes.
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
+
+namespace Ish.Harness.Conformance;
+
+internal static class PublicSurface
+{
+    public static JsonNode Run(JsonNode? testCase)
+    {
+        var probe = Js.Str(Js.At(testCase, "probe"));
+        return probe switch
+        {
+            "refused_with_a_wait" => RefusedWithAWait(),
+            "fleet_store_warnings" => FleetStoreWarnings(),
+            "run_claim" => RunClaim(),
+            "pulls" => Pulls().GetAwaiter().GetResult(),
+            _ => throw new InvalidOperationException($"no probe {probe}"),
+        };
+    }
+
+    private static JsonNode RefusedWithAWait()
+    {
+        var model = new JsonObject
+        {
+            ["provider"] = "openai_chat",
+            ["name"] = "gpt-4.1",
+            ["base_url"] = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL") + "/refusing",
+            ["api_key"] = "conformance-test-key",
+            ["retry_attempts"] = 1,
+        };
+        try
+        {
+            new Agent { ModelConfig = model }.Run("x");
+        }
+        catch (ModelFailureError error)
+        {
+            return Js.Obj(("code", error.Code), ("retry_after_seconds", error.Details?.RetryAfterSeconds));
+        }
+        return Js.Obj(("code", null));
+    }
+
+    private static JsonNode FleetStoreWarnings()
+    {
+        static JsonNode Codes(string name)
+        {
+            using var fleet = new Fleet([], dbPath: Path.Combine(Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR") ?? "", name));
+            return new JsonArray((fleet.Warnings() ?? []).Select(warning => (JsonNode?)JsonValue.Create(warning.Code)).ToArray());
+        }
+        return Js.Obj(("private", Codes("private.db")), ("linked", Codes("fleet.db")));
+    }
+
+    private static JsonNode RunClaim()
+    {
+        using var persistence = new Persistence();
+        EvalRun Prepare() => Evaluation.PrepareRun([new EvalCase { Id = "a", Input = "x" }], persistence: persistence, runId: "run-1");
+        using var abandoned = Prepare();
+        var claimed = false;
+        try
+        {
+            Prepare().Dispose();
+        }
+        catch (IshException)
+        {
+            claimed = true;
+        }
+        var released = Evaluation.ReleaseRunClaim("run-1", persistence: persistence);
+        var again = Evaluation.ReleaseRunClaim("run-1", persistence: persistence);
+        Prepare().Dispose();
+        return Js.Obj(("claimed", claimed), ("released", released.Released), ("run_id", released.RunId), ("released_again", again.Released), ("prepared_again", true));
+    }
+
+    private static async Task<JsonNode> Pulls()
+    {
+        using var gate = new ManualResetEventSlim();
+        var agent = new Agent
+        {
+            ModelHandler = (_, chunks) =>
+            {
+                chunks.Send("a");
+                gate.Wait(TimeSpan.FromSeconds(30));
+                foreach (var text in new[] { "b", "c", "d" }) chunks.Send(text);
+                return new ModelResponse { Content = "abcd" };
+            },
+        };
+        using var stream = await agent.StreamAsync("x");
+        while ((await stream.NextAsync())!.EventType != "token")
+        {
+        }
+        var stop = new Cancellation();
+        var waiting = stream.NextAsync(cancellation: stop);
+        stop.Cancel();
+        string? cancelled = null;
+        try
+        {
+            await waiting;
+        }
+        catch (IshException error)
+        {
+            cancelled = error.Code;
+        }
+        var atOnce = Task.WhenAll(stream.NextAsync(), stream.NextAsync());
+        gate.Set();
+        StreamEvent?[] events = [.. await atOnce, await stream.NextAsync()];
+        while (await stream.NextAsync() is not null)
+        {
+        }
+        var texts = new JsonArray(events.Select(item => Host.ToJson(item!.Data)).ToArray());
+        return Js.Obj(("cancelled", cancelled), ("texts", texts), ("content", stream.Result().Content));
+    }
+}

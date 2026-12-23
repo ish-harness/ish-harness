@@ -44,9 +44,9 @@ MANYLINUX_IMAGES = {
     "aarch64": "quay.io/pypa/manylinux_2_28_aarch64@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6",
 }
 FEATURES = {
-    "linux": "wasm,server,rustls-tls-native-roots",
-    "macos": "wasm,server,native-tls",
-    "windows": "wasm,server,native-tls",
+    "linux": "wasm,server,rustls-tls-native-roots,node-api",
+    "macos": "wasm,server,native-tls,node-api",
+    "windows": "wasm,server,native-tls,node-api",
 }
 FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
 # The C runtime of glibc and the dynamic loader: present on every glibc Linux.

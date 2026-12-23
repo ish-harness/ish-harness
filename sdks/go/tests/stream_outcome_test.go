@@ -8,9 +8,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+	"weak"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
@@ -128,5 +133,72 @@ func TestAFailedSessionTurnEndsItsStreamsWithTurnEndAndItsResultReportsTheFailur
 	}
 	if ended == nil || ended["stop_reason"] != "error" || !strings.Contains(fmt.Sprint(ended["message"]), "the provider is down") {
 		t.Fatalf("turn_end in the session's event stream: %v", ended)
+	}
+}
+
+// failedStream streams a run whose model fails with an error the caller can watch being collected.
+//
+//go:noinline
+func failedStream(t *testing.T) (*ish.AgentStream, weak.Pointer[boom]) {
+	t.Helper()
+	raised := make(chan weak.Pointer[boom], 1)
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		err := &boom{text: "the model is down"}
+		raised <- weak.Make(err)
+		return types.ModelResponse{}, err
+	}
+	stream, err := (ish.Agent{ModelHandler: model}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event, err := stream.Next(); event != nil || err != nil {
+		t.Fatalf("the stream of a failed run: %v, %v", event, err)
+	}
+	return stream, <-raised
+}
+
+// A failed run's error is kept for the result to name as its cause; a closed stream has no result, so it keeps nothing and delivers nothing.
+func TestAClosedStreamKeepsNothingAndDeliversNothing(t *testing.T) {
+	load(t)
+	stream, raised := failedStream(t)
+	collect()
+	if raised.Value() == nil {
+		t.Fatal("the error of the failed run was dropped before its stream was closed")
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if event, err := stream.Next(); event != nil || err == nil || codeOf(t, err) != "stream_closed" {
+		t.Fatalf("a pull after the close: %v, %v", event, err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); raised.Value() != nil && time.Now().Before(deadline); {
+		collect()
+	}
+	if raised.Value() != nil {
+		t.Fatal("a closed stream keeps the error of its failed run")
+	}
+	runtime.KeepAlive(stream)
+}
+
+// An event that cannot be decoded fails the pull that took it, once; the next pull goes on behind it.
+func TestAnEventThatCannotBeDecodedFailsItsPullOnly(t *testing.T) {
+	load(t)
+	texts := []string{"a", "b", "c"}
+	stream, err := ish.Agent{ModelHandler: streamingModel(texts...)}.Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for event, err := stream.Next(); event.Data != "a"; event, err = stream.Next() {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pulls := *(**core.Pulls)(reflect.ValueOf(stream).Elem().FieldByName("pulls").Addr().UnsafePointer())
+	if event, err := core.NextEvent[[]int](pulls, pulls.Turn(), nil, false); event != nil || err == nil {
+		t.Fatalf("a pull of an event of another shape: %v, %v", event, err)
+	}
+	if event, err := stream.NextAsync().Wait(); err != nil || event.Data != "c" {
+		t.Fatalf("the pull behind it: %+v, %v", event, err)
 	}
 }

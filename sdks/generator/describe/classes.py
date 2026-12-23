@@ -70,7 +70,7 @@ class ClassBuilder:
     def member(self, f: dict, **extra) -> dict:
         m = {"key": f["key"], "name": f["name"], "type": f["type"], "required": f["required"], "nullable": f["nullable"],
              "doc": f["doc"], "plain": f.get("plain", False)}
-        for k in ("default", "handle", "host", "const"):
+        for k in ("default", "handle", "host", "const", "secret"):
             if k in f:
                 m[k] = f[k]
         m.update(extra)
@@ -171,7 +171,7 @@ class ClassBuilder:
         for f in self.fields(request):
             if f.get("host"):
                 host_keys.add(f["key"])
-        omit = set(m.get("omit", []))
+        omit = set(m.get("omit", [])) | set(m.get("supplied", []))  # `supplied`: the class gives the member itself (the `after` of a pull)
         form = m.get("form")
         groups0 = self.any_of(call)
         if static and not form and groups0 and all((self.field(request, k) or {}).get("handle") for k in groups0[0]):
@@ -237,6 +237,8 @@ class ClassBuilder:
                "short_form": bool(host_opts or member_opts), "doc": self.method_doc(call, request)}
         if m.get("durable_op"):
             out["durable_op"] = m["durable_op"]
+        if m.get("supplied"):
+            out["supplied"] = m["supplied"]
         if m.get("requires_variant"):
             out["requires_variant"] = m["requires_variant"]
         if m.get("stored_functions"):
@@ -533,8 +535,8 @@ class ClassBuilder:
                                   "members": [dict(x) for x in e["members"]] + [self.member(f) for f in self.fields("AgentRunRequest") if f["key"] in c["value"]["per_run"] and f["key"] != "user_prompt"]}
                 out["result"] = {"kind": "whole", "type": type_of("AgentRunResponse")} if m["name"] == "run" else {"kind": "object", "class": "AgentStream"}
                 out["response"] = "AgentRunResponse" if m["name"] == "run" else None
-            elif m["op"].startswith("session."):
-                # A session operation takes the agent definition (`agent`) beside its own members: the positional ones are the
+            elif m["name"] != "validate":
+                # Such an operation takes the agent definition (`agent`) beside its own members: the positional ones are the
                 # required members, the rest are options (a struct named `options` is flat, like every named option).
                 r = self.op_types[m["op"]]
                 rest = [f for f in self.fields(r["request"]) if f["key"] not in ("agent", self.runtime["agent"]["sessions"]["host_key"])]
@@ -547,7 +549,7 @@ class ClassBuilder:
                 out["options"] = {"host": [{"kind": "cancellation", "name": "cancellation", "required": False}] if self.cancellable(call) else [],
                                   "members": self.flatten([self.member(f, positional=False, required=False) for f in rest if not f["required"]])}
                 out["cancellable"] = self.cancellable(call)
-                out["short_form"] = True
+                out["short_form"] = bool(out["options"]["host"] or out["options"]["members"])
                 out["result"] = self.result_of(r["response"], {**m, "name": m["name"]}) if not m.get("ack") else {"kind": "ack"}
                 out["doc"] = self.method_doc(call, r["request"])
             else:

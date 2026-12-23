@@ -66,8 +66,24 @@ fn a_cancelled_streamed_run_ends_the_loop_and_its_result_is_cancelled() {
     stream.close().unwrap();
 }
 
-/// A loopback model server that refuses every request (HTTP 400). Returns the base URL.
-fn failing_model_server() -> String {
+/// A loopback model server that refuses every request (HTTP 400) after `delay`. Returns the base URL.
+fn failing_model_server(delay: std::time::Duration) -> String {
+    model_server(
+        delay,
+        "400 Bad Request",
+        "application/json",
+        json!({"error": {"message": "the provider is down", "type": "invalid_request_error"}})
+            .to_string(),
+    )
+}
+
+/// A loopback model server that gives every request the same answer after `delay`. Returns the base URL.
+fn model_server(
+    delay: std::time::Duration,
+    status: &'static str,
+    content_type: &'static str,
+    answer: String,
+) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -93,10 +109,10 @@ fn failing_model_server() -> String {
                 .unwrap_or(0);
             let mut body = vec![0_u8; length];
             let _ = stream.read_exact(&mut body);
-            let body = json!({"error": {"message": "the provider is down", "type": "invalid_request_error"}}).to_string();
+            std::thread::sleep(delay);
             let reply = format!(
-                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
             );
             let _ = stream.write_all(reply.as_bytes());
         }
@@ -106,7 +122,7 @@ fn failing_model_server() -> String {
 
 #[test]
 fn a_failed_session_turn_ends_its_streams_with_turn_end_and_its_result_reports_the_failure() {
-    let base_url = failing_model_server();
+    let base_url = failing_model_server(std::time::Duration::ZERO);
     let session = Agent::new()
         .model_config(json!({"provider": "openai_chat", "name": "fixture", "base_url": base_url, "api_key": "fixture", "retry_attempts": 0}))
         .start_session()
@@ -145,4 +161,78 @@ fn a_failed_session_turn_ends_its_streams_with_turn_end_and_its_result_reports_t
     log.close().unwrap();
     turn.close().unwrap();
     session.close().unwrap();
+}
+
+/// What a provider sends is parsed with a limit of 128 levels: however deep it nests, the run ends with a result or an error.
+#[test]
+fn a_provider_answer_nested_100000_levels_deep_ends_the_run_and_not_the_process() {
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    let finish =
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}).to_string();
+    let call = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
+        {"index": 0, "id": "call_1", "type": "function", "function": {"name": "look", "arguments": deep}}
+    ]}}]})
+    .to_string();
+    let text = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": deep}, "finish_reason": "stop"}]})
+        .to_string();
+    for frames in [vec![deep.clone()], vec![call, finish], vec![text]] {
+        let body: String = frames
+            .iter()
+            .map(String::as_str)
+            .chain(["[DONE]"])
+            .map(|frame| format!("data: {frame}\n\n"))
+            .collect();
+        let base_url = model_server(
+            std::time::Duration::ZERO,
+            "200 OK",
+            "text/event-stream",
+            body,
+        );
+        let run = Agent::new()
+            .model_config(json!({"provider": "openai_chat", "name": "fixture", "base_url": base_url, "api_key": "fixture", "retry_attempts": 0}))
+            .max_turns(2)
+            .run("x");
+        match run {
+            Ok(response) => println!("ended: {:?}", response.stop_reason),
+            Err(error) => println!("refused: {:.200}", error.to_string()),
+        }
+    }
+}
+
+/// The stream of a model that sends "a", waits until it is let go, then sends "b"; read up to "a".
+fn gated_stream() -> (AgentStream, std::sync::mpsc::Sender<()>) {
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    let agent = Agent::new().model_handler(move |_, chunks: ModelChunks| {
+        chunks.send("a")?;
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(60));
+        chunks.send("b")?;
+        Ok(types::ModelResponse::new().content("ab"))
+    });
+    let stream = agent.stream("x").unwrap();
+    while stream.next().unwrap().unwrap().data != "a" {}
+    (stream, release)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_pull_takes_no_event() {
+    let (stream, release) = gated_stream();
+    let waiting = tokio::time::timeout(std::time::Duration::from_millis(1), stream.next_async());
+    assert!(waiting.await.is_err());
+    release.send(()).unwrap();
+    assert_eq!(stream.next_async().await.unwrap().unwrap().data, "b");
+    stream.close().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocking_pull_takes_the_event_a_dropped_one_waited_for() {
+    let (stream, release) = gated_stream();
+    let waiting = tokio::time::timeout(std::time::Duration::from_millis(1), stream.next_async());
+    assert!(waiting.await.is_err());
+    release.send(()).unwrap();
+    let blocking = tokio::task::spawn_blocking(move || stream.next().unwrap().unwrap().data);
+    assert_eq!(blocking.await.unwrap(), "b");
 }

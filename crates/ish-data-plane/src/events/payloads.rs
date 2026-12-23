@@ -191,7 +191,7 @@ pub struct UnconfinedAsk {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionRequested {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -72,6 +72,12 @@ try {
 }
 ```
 
+`nextAsync` called while an earlier pull is still pending waits for that same event, so a pull raced against a timer (`Promise.race`) loses none when you pull again. An event that arrives in between is the answer of the promise you gave up on: keep that promise when other work runs before the next pull. A blocking `next` does not wait for the pending pull and competes with it for the event: go on with `nextAsync`.
+
+## Worker threads
+
+The SDK works in `node:worker_threads`. A worker may finish, call `process.exit()` or be terminated while its calls run: what they still ask of its functions fails, and the process goes on.
+
 ## State, policy and servers
 
 ```typescript

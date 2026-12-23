@@ -86,7 +86,13 @@ def lookup(description: dict) -> str:
            f"  private static final String MESSAGE = {json.dumps(message)};\n"
            f"  private static final List<String> FILES = List.of({', '.join(json.dumps(f) for f in sorted(lib.FILES.values()))});\n\n"
            '  private static String fill(String text, Path root) {\n    return text == null ? null : text.replace("{file}", root.resolve("libish_core.test").toString()).replace("{directory}", root.resolve("directory").toString())'
-           '.replace("{missing}", root.resolve("missing").resolve("libish_core.test").toString()).replace("{relative}", RELATIVE);\n  }\n\n'
+           '.replace("{missing}", root.resolve("missing").resolve("libish_core.test").toString()).replace("{relative}", RELATIVE)'
+           '.replace("{drive_relative}", drive(Path.of("").toAbsolutePath().toString()) + RELATIVE).replace("{rooted}", rooted(Path.of(RELATIVE).toAbsolutePath().toString()));\n  }\n\n'
+           '  /** The root of a path without its last separator: "C:" or a share on Windows, nothing elsewhere. */\n'
+           '  private static String root(String path) {\n    return path.substring(0, Path.of(path).getRoot().toString().length() - 1);\n  }\n\n'
+           '  /** A share has no drive letter: the plain relative name. */\n'
+           '  private static String drive(String path) {\n    return root(path).endsWith(":") ? root(path) : "";\n  }\n\n'
+           '  private static String rooted(String path) {\n    return path.substring(root(path).length()).replace(\'/\', \'\\\\\');\n  }\n\n'
            "  /** The relative name of an existing regular file in the current folder (made by the test that names it). */\n"
            '  private static final String RELATIVE = "ish-lookup-" + ProcessHandle.current().pid() + ".test";\n\n'
            "  private static void prepare(Path root) throws IOException {\n"

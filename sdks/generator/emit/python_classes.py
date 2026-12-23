@@ -357,13 +357,12 @@ class ClassesMixin:
         options = "options" if m["options"]["members"] else "{}"
         args = f'self, {call["op"]!r}, {call["members_key"]!r}, {call["host_key"]!r}, {host!r}, _FIELDS, [{", ".join(flat)}], {parents}, types.{m["response"]}, {options}, {tuple(m["options"]["names"])!r}'
         if r["kind"] == "ack":
-            return f"        agent_operation({args})\n", f"        await agent_operation_async({args})\n"
-        if r["kind"] != "object":
-            member = f'.{ident(r["name"])}' if r["kind"] == "bare" else ""
-            awaited = f"(await agent_operation_async({args}))" if member else f"await agent_operation_async({args})"
-            return f"        return agent_operation({args}){member}\n", f"        return {awaited}{member}\n"
-        take = f'        return adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)\n'
-        return f"        answer = agent_operation({args})\n{take}", f"        answer = await agent_operation_async({args})\n{take}"
+            return f"        agent_operation({args}, lambda _answer: None)\n", f"        await agent_operation_async({args}, lambda _answer: None)\n"
+        if r["kind"] == "whole":
+            take = "lambda answer: answer"
+        else:
+            take = f'lambda answer: adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)'
+        return f"        return agent_operation({args}, {take})\n", f"        return await agent_operation_async({args}, {take})\n"
 
     def agent_methods(self, c: dict) -> str:
         out = []

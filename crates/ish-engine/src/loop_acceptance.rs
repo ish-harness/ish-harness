@@ -605,6 +605,64 @@ async fn stuck_guard_nudges_once_per_repeated_call_and_never_ends_the_run() {
     );
 }
 
+/// The tool results (or, for calls written as text, the user messages) of a run whose model sends
+/// `calls` on each of its first four turns, with the guard's setting.
+async fn answers_to_repeated(
+    calls: impl Fn(usize) -> Vec<ToolCall> + Send + Sync + 'static,
+    enable_circuit_breaker: bool,
+) -> Vec<String> {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(move |n, _| match n {
+        0..=3 => reply(None, calls(n)),
+        _ => reply(Some("done"), vec![]),
+    });
+    let config = RunnerConfig {
+        enable_circuit_breaker,
+        ..RunnerConfig::default()
+    };
+    let result = runner(model, vec![tool], 30, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "done");
+    let tools = result.history.iter().filter(|m| m.role == "tool");
+    tools.map(|m| m.text()).collect()
+}
+
+#[tokio::test]
+async fn a_repeated_rejected_call_gets_the_nudge_like_one_that_ran() {
+    let nudge = crate::stuck::stuck_nudge(3);
+    for (name, arguments) in [
+        ("read", json!("{not json")),
+        ("no_such_tool", json!({})),
+        ("read", json!({"path": 5})),
+    ] {
+        let sent = arguments.clone();
+        let one = move |n: usize| vec![call(&format!("c{n}"), name, sent.clone())];
+        let answers = answers_to_repeated(one.clone(), true).await;
+        let nudged: Vec<bool> = answers.iter().map(|a| a.contains(&nudge)).collect();
+        assert_eq!(nudged, [false, false, true, false], "{name} {arguments}");
+        assert!(answers[2].starts_with(&answers[0]), "{}", answers[2]);
+        // The guard's switch covers these calls too.
+        let answers = answers_to_repeated(one, false).await;
+        assert!(answers.iter().all(|a| !a.contains(&nudge)));
+    }
+}
+
+#[tokio::test]
+async fn a_rejected_call_repeated_within_one_reply_gets_the_nudge() {
+    let three = |n: usize| {
+        (0..3)
+            .map(|i| call(&format!("c{n}_{i}"), "no_such_tool", json!({})))
+            .collect()
+    };
+    let answers = answers_to_repeated(three, true).await;
+    let nudge = crate::stuck::stuck_nudge(3);
+    let nudged = answers.iter().filter(|a| a.contains(&nudge)).count();
+    assert_eq!((answers.len(), nudged), (12, 1));
+    assert!(answers[2].contains(&nudge));
+}
+
 #[tokio::test]
 async fn the_same_call_with_a_different_result_each_time_gets_no_nudge() {
     let tool = Arc::new(Probe::new("edit", false, false, true));
@@ -1488,4 +1546,221 @@ async fn a_session_with_an_unstored_result_works_in_every_later_run() {
             .unwrap();
         assert_eq!(result.content, "done", "{prompt}");
     }
+}
+
+/// A tool of the caller's with one large answer, whose middle no cut shows.
+struct Large(ish_data_plane::tool_backend::ResultLimit, &'static str);
+
+impl Large {
+    fn text() -> String {
+        (0..4_000).map(|n| format!("line é {n}\n")).collect()
+    }
+}
+
+#[async_trait]
+impl ToolBackend for Large {
+    fn name(&self) -> &str {
+        self.1
+    }
+    fn description(&self) -> &str {
+        "a large result"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        self.0
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Ok(Self::text())
+    }
+}
+
+fn last_result(history: &[ChatMessage]) -> String {
+    let mut results = history.iter().filter(|m| m.role == "tool");
+    results.next_back().map(|m| m.text()).unwrap_or_default()
+}
+
+fn archive_named_in(text: &str) -> String {
+    let start = text.find("context_archive_").expect("the archive is named");
+    text[start..start + "context_archive_".len() + 64].to_string()
+}
+
+/// A model that calls `large` and then reads the archive its cut result names to the end.
+fn reads_it_all(collected: Arc<Mutex<String>>) -> Arc<Scripted> {
+    let archive = Arc::new(Mutex::new(String::new()));
+    Scripted::new(move |n, history| {
+        if n == 0 {
+            return reply(None, vec![call("c0", "large", json!({}))]);
+        }
+        let result = last_result(history);
+        let mut arguments = json!({});
+        if n == 1 {
+            *archive.lock() = archive_named_in(&result);
+        } else {
+            let page: Value = serde_json::from_str(&result).expect("a page");
+            assert!(result.chars().count() < 14_000, "a page is bounded");
+            let part = page["messages"][0]["content"][0]["text"].as_str().unwrap();
+            collected.lock().push_str(part);
+            if page["next_offset"].is_null() {
+                return reply(Some("done"), vec![]);
+            }
+            arguments["offset"] = page["next_offset"].clone();
+            arguments["char_offset"] = page["next_char_offset"].clone();
+        }
+        arguments["archive_id"] = json!(archive.lock().clone());
+        let id = format!("c{n}");
+        reply(None, vec![call(&id, "ish_read_context_archive", arguments)])
+    })
+}
+
+#[tokio::test]
+async fn a_large_result_of_the_callers_tool_is_cut_and_readable_whole() {
+    use ish_data_plane::tool_backend::ResultLimit;
+    // One call, and two in one reply (the batch path): both are cut.
+    for calls in [1, 2] {
+        let model = Scripted::new(move |n, _| match n {
+            0 => reply(
+                None,
+                (0..calls)
+                    .map(|i| call(&format!("c{i}"), "large", json!({})))
+                    .collect(),
+            ),
+            _ => reply(Some("done"), vec![]),
+        });
+        let tool = Arc::new(Large(ResultLimit::Run, "large"));
+        let result = runner(model, vec![tool], 10, RunnerConfig::default())
+            .run("t".into(), None, "go".into())
+            .await
+            .unwrap();
+        let shown = last_result(&result.history);
+        assert!(shown.chars().count() < 12_400, "{}", shown.len());
+        assert!(shown.starts_with("line é 0\n") && shown.ends_with("line é 3999\n"));
+        assert!(shown.contains("characters omitted"), "{shown}");
+    }
+    let collected = Arc::new(Mutex::new(String::new()));
+    let tool = Arc::new(Large(ResultLimit::Run, "large"));
+    let result = runner(
+        reads_it_all(collected.clone()),
+        vec![tool],
+        30,
+        RunnerConfig::default(),
+    )
+    .run("t".into(), None, "go".into())
+    .await
+    .unwrap();
+    assert_eq!(result.content, "done");
+    assert!(*collected.lock() == Large::text(), "nothing is lost");
+}
+
+#[tokio::test]
+async fn the_tool_then_the_agent_says_how_much_of_a_result_is_shown() {
+    use ish_data_plane::tool_backend::ResultLimit;
+    let whole = Large::text().chars().count();
+    for (tool, agent, whole_shown) in [
+        (ResultLimit::Run, 12_000, false),
+        (ResultLimit::Run, 0, true),
+        (ResultLimit::Run, whole, true),
+        (ResultLimit::Chars(0), 12_000, true),
+        (ResultLimit::Chars(whole), 12_000, true),
+        (ResultLimit::Chars(500), 0, false),
+        (ResultLimit::Own, 12_000, true),
+    ] {
+        let model = Scripted::new(|n, _| match n {
+            0 => reply(None, vec![call("c0", "large", json!({}))]),
+            _ => reply(Some("done"), vec![]),
+        });
+        let config = RunnerConfig {
+            max_tool_result_chars: agent,
+            ..RunnerConfig::default()
+        };
+        let result = runner(model, vec![Arc::new(Large(tool, "large"))], 10, config)
+            .run("t".into(), None, "go".into())
+            .await
+            .unwrap();
+        let shown = last_result(&result.history);
+        assert_eq!(shown == Large::text(), whole_shown, "{tool:?} {agent}");
+    }
+    // Without the reader (its name is a tool of the caller's) a cut would lose the rest.
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![call("c0", "ish_read_context_archive", json!({}))],
+        ),
+        _ => reply(Some("done"), vec![]),
+    });
+    let tool = Arc::new(Large(ResultLimit::Run, "ish_read_context_archive"));
+    let result = runner(model, vec![tool], 10, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert!(last_result(&result.history) == Large::text());
+}
+
+#[tokio::test]
+async fn a_cut_result_stays_readable_in_the_next_run_of_its_session_only() {
+    use ish_data_plane::tool_backend::ResultLimit;
+    let dir = tempfile::tempdir().unwrap();
+    let logger = crate::persistence::SqliteWalLogger::new(dir.path().join("s.sqlite")).unwrap();
+    let config = RunnerConfig {
+        wal_logger: Some(logger),
+        ..RunnerConfig::default()
+    };
+    let run = |session: &'static str, model: Arc<Scripted>, tool: Arc<dyn ToolBackend>| {
+        let core = runner(model, vec![tool], 10, config.clone());
+        async move {
+            core.run_with_session_history("t".into(), None, "go".into(), None, Some(session.into()))
+                .await
+                .unwrap()
+        }
+    };
+    let large = || Arc::new(Large(ResultLimit::Run, "large")) as Arc<dyn ToolBackend>;
+    let first = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("c0", "large", json!({}))]),
+        _ => reply(Some("done"), vec![]),
+    });
+    let result = run("one", first, large()).await;
+    let named = archive_named_in(&last_result(&result.history));
+    let reads = |named: String| {
+        Scripted::new(move |n, _| match n {
+            0 => reply(
+                None,
+                vec![call(
+                    "r0",
+                    "ish_read_context_archive",
+                    json!({"archive_id": named}),
+                )],
+            ),
+            _ => reply(Some("done"), vec![]),
+        })
+    };
+    let result = run("one", reads(named.clone()), large()).await;
+    let page = last_result(&result.history);
+    assert!(page.contains("line é 500"), "{page}");
+    // Another session whose tool prints the name gets nothing.
+    struct Echo(String);
+    #[async_trait]
+    impl ToolBackend for Echo {
+        fn name(&self) -> &str {
+            "large"
+        }
+        fn description(&self) -> &str {
+            "prints a name"
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok(self.0.clone())
+        }
+    }
+    let echo = || Arc::new(Echo(named.clone())) as Arc<dyn ToolBackend>;
+    let first = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("c0", "large", json!({}))]),
+        _ => reply(Some("done"), vec![]),
+    });
+    run("two", first, echo()).await;
+    let result = run("two", reads(named.clone()), echo()).await;
+    let page = last_result(&result.history);
+    assert!(!page.contains("line é"), "{page}");
 }

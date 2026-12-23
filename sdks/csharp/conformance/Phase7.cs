@@ -172,6 +172,8 @@ internal static partial class Runner
             ("facade_bare_result_results", c.NewKindResult("facade_bare_result")),
             ("mailbox_path_results", c.NewKindResult("mailbox_path")),
             ("store_warnings_results", c.NewKindResult("store_warnings")),
+            ("public_surface_results", c.NewKindResult("public_surface")),
+            ("public_runs_results", c.NewKindResult("public_runs")),
             ("side_effect_idempotency_results", c.NewKindResult("side_effect_idempotency")),
             ("workflow_run_graph_results", c.NewKindResult("workflow_run_graph")),
             ("first_use_error_results", c.NewKindResult("first_use_error")),

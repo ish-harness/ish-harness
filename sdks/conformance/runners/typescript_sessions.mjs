@@ -2,14 +2,18 @@
 // `loadSession`, `serveHttp`, `serveAcp`). The member `session` of a case says what the agent has, what its model answers and how the
 // session is driven; every runner reports the same observation.
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { Agent, AsyncTool, Persistence, Subagent, Tool } from "../../typescript/dist/index.js";
+import { setImmediate as nextRound } from "node:timers/promises";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { Agent, AsyncTool, Persistence, Sandbox, Subagent, Tool } from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 
 const WAIT = 30; // seconds: the longest any wait takes before the case fails
 export const ACP_CHILD = "ISH_CONFORMANCE_ACP_CHILD";
+const BEHAVIOURS = ["answer", "meet", "wait_for_cancel", "throw", "call_session"]; // what a function of the case does; `answer` when it names none
 
 /** A promise that is resolved from outside; `reached` waits for it, 30 seconds at most. */
 class Latch {
@@ -36,6 +40,8 @@ class Observed {
     this.events = [];
     this.policy = [];
     this.requests = [];
+    this.session = undefined; // the session the function of `call_session` calls
+    this.sessionCalls = [];
     this.started = new Latch();
     this.cancelled = false;
     this.cancelSeen = new Latch();
@@ -46,6 +52,14 @@ class Observed {
     const given = args.order ?? args.prompt;
     this.calls.push(`${name} ${given}`);
     return `${name} handled ${given}`;
+  }
+
+  /** A function that answers, throws or calls its own session, without waiting. */
+  answer(item, args) {
+    const answer = this.record(item.name, args);
+    if (item.behaviour === "throw") throw new Error(`${item.name} failed on ${args.order ?? args.prompt}`);
+    if (item.behaviour === "call_session") for (const call of item.session_calls) this.sessionCalls.push(callSession(this.session, call));
+    return answer;
   }
 
   /** Returns only while the other session's call is in flight too. */
@@ -69,11 +83,13 @@ class Observed {
     const text = JSON.stringify(request.messages);
     this.requests.push(request);
     const reply = this.spec.model.find((entry) => text.includes(entry.match) && text.includes(entry.requires ?? ""));
+    if (reply.throw !== undefined) throw new Error(reply.throw);
     return { content: reply.content, tool_calls: reply.tool_calls ?? [] };
   }
 
   decide(request) {
     this.policy.push({ action: request.action, target_tool: request.target_tool, payload: request.payload });
+    if (this.spec.policy_throws !== undefined) throw new Error(this.spec.policy_throws);
     return { allowed: !this.spec.policy_denies.includes(request.payload), reason: "denied by the policy" };
   }
 
@@ -93,17 +109,23 @@ class Observed {
       persistence: store,
       tools: tools.map((tool) => this.tool(tool)),
       workflows: (spec.workflows ?? []).map((tool) => this.tool(tool)),
-      subagents: (spec.subagents ?? []).map((item) => new Subagent(item.name, item.description, (args) => this.record(item.name, args))),
+      subagents: (spec.subagents ?? []).map((item) => this.subagent(item)),
       ...(spec.model !== undefined
         ? { model_handler: (request) => this.model(request) }
         : { model_config: { provider: "openai_chat", name: "gpt-4.1", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" } }),
-      ...(spec.policy_denies !== undefined ? { policy_handler: (request) => this.decide(request), sanitize_literal_arguments: true } : {}),
+      ...(spec.policy_denies !== undefined || spec.policy_throws !== undefined ? { policy_handler: (request) => this.decide(request), sanitize_literal_arguments: true } : {}),
       ...(spec.on_event !== undefined ? { on_event: (event) => this.event(event) } : {}),
       ...(spec.persistence_hooks ? { persistence_hooks: { start_trace: () => null } } : {}),
     });
   }
 
+  subagent(item) {
+    if (![undefined, "answer", "throw", "call_session"].includes(item.behaviour)) throw new Error(`unknown behaviour '${item.behaviour}' of '${item.name}'`);
+    return new Subagent(item.name, item.description, (args) => this.answer(item, args));
+  }
+
   tool(item) {
+    if (!BEHAVIOURS.includes(item.behaviour ?? "answer")) throw new Error(`unknown behaviour '${item.behaviour}' of '${item.name}'`);
     const options = {
       ...(item.read_only !== undefined ? { read_only: item.read_only } : {}),
       ...(item.requires_approval !== undefined ? { requires_approval: item.requires_approval } : {}),
@@ -114,16 +136,27 @@ class Observed {
     if (item.behaviour === "wait_for_cancel") {
       return new AsyncTool(item.name, item.description, "order: string", (args, cancellation) => this.waitForCancel(item.name, args, cancellation), options);
     }
-    return new Tool(item.name, item.description, "order: string", (args) => this.record(item.name, args), options);
+    return new Tool(item.name, item.description, "order: string", (args) => this.answer(item, args), options);
   }
 
-  /** What the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the tool results
-   * the last one carried. */
+  /** The tool results of its own turn (after the last user message) each model request carried. */
+  resultsRead() {
+    return this.requests.map(({ messages }) => {
+      const last = messages.findLastIndex((message) => message.role === "user");
+      return messages.slice(last).filter((message) => message.role === "tool").map((message) => message.content);
+    });
+  }
+
+  /** What the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool results
+   * the last one carried, and what the session answered a function that called it. */
   report() {
     const offered = (this.requests[0]?.tools ?? []).map((tool) => tool.function.name).sort();
     const messages = this.requests.at(-1)?.messages ?? [];
     const results = messages.filter((message) => message.role === "tool").map((message) => message.content.map((part) => part.text).join(""));
-    return { calls: [...this.calls], policy: this.policy, offered, tool_results: results, event_types: this.events.map((event) => event.type) };
+    return {
+      calls: [...this.calls], policy: this.policy, offered, tool_results: results, event_types: this.events.map((event) => event.type),
+      session_calls: this.sessionCalls,
+    };
   }
 }
 
@@ -136,6 +169,30 @@ function outcome(call) {
     if (error instanceof IshError) return { code: error.code };
     throw error;
   }
+}
+
+/** What the session answers one call of a function that runs in its turn: a value, or the code of the error. */
+function callSession(session, call) {
+  try {
+    if (call.call === "config") return { config: session.config().map(({ key, value }) => ({ key, value })) };
+    if (call.call === "set_mode") return { mode: session.setMode(call.mode) };
+    if (call.call === "prompt") {
+      session.prompt(call.text);
+      return { prompt: "started" };
+    }
+  } catch (error) {
+    if (error instanceof IshError) return { code: error.code };
+    throw error;
+  }
+  throw new Error(`unknown session call '${call.call}'`);
+}
+
+/** Collects what nothing refers to, and lets the finalizers run. */
+async function collectGarbage() {
+  setFlagsFromString("--expose_gc");
+  await nextRound();
+  runInNewContext("gc")();
+  await nextRound();
 }
 
 /** One turn of a session read to its end by blocking calls; each permission request is recorded and gets the next of `answers`. */
@@ -152,13 +209,13 @@ function turn(observed, session, prompt, answers, permissions) {
   return outcome(() => stream.result());
 }
 
-/** One turn read by asynchronous calls, so asynchronous functions run meanwhile; `cancel`: it is cancelled while its function runs. */
-async function turnAsync(observed, session, prompt, cancel) {
+/** One turn read by asynchronous calls, so asynchronous functions run meanwhile; `stop` is called while its function runs. */
+async function turnAsync(observed, session, prompt, stop) {
   const stream = await session.promptAsync(prompt);
   for await (const event of stream) {
-    if (cancel && event.event_type === "tool_start") {
+    if (stop !== undefined && event.event_type === "tool_start") {
       await observed.started.reached("the function's start");
-      await session.cancelAsync();
+      await stop();
     }
   }
   return outcome(() => stream.result());
@@ -172,14 +229,21 @@ function sessionOptions(spec) {
   };
 }
 
+/** A session of a new agent of the case, of which the caller keeps no reference. */
+function startSession(observed, store, spec) {
+  return observed.agent(store).startSession(sessionOptions(spec));
+}
+
 /** Every prompt as a turn of one session. */
-function driveSession(spec, store) {
+async function driveSession(spec, store) {
   const observed = new Observed(spec);
   const permissions = [];
   const answers = [...(spec.answers ?? [])];
-  const session = observed.agent(store).startSession(sessionOptions(spec));
+  const session = startSession(observed, store, spec);
+  observed.session = session;
   let turns;
   try {
+    if (spec.drop_agent) await collectGarbage(); // the session alone keeps the agent's functions
     turns = spec.prompts.map((prompt) => turn(observed, session, prompt, answers, permissions));
   } finally {
     session.close();
@@ -192,22 +256,29 @@ function driveSession(spec, store) {
     out.as_in_run = {
       turns: same(spec.prompts.map((prompt) => outcome(() => agent.run(prompt))), turns),
       calls: same(run.calls, observed.calls), policy: same(run.policy, observed.policy), events: same(run.events, observed.events),
+      tool_results: same(run.resultsRead(), observed.resultsRead()),
     };
   }
   return out;
 }
 
-/** The first prompt is cancelled while its function runs; the session then answers the others. */
-async function driveCancel(spec, store) {
+/** The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts. */
+async function driveStopped(spec, store) {
   const observed = new Observed(spec);
   const session = await observed.agent(store).startSessionAsync();
+  const closes = spec.drive === "close";
+  const stop = () => (closes ? session.closeAsync() : session.cancelAsync());
   const turns = [];
-  try {
-    for (const [index, prompt] of spec.prompts.entries()) turns.push(await turnAsync(observed, session, prompt, index === 0));
-    if (observed.calls.length > 0) await observed.cancelSeen.reached("the function's cancellation");
-  } finally {
-    await session.closeAsync();
+  for (const [index, prompt] of spec.prompts.entries()) {
+    try {
+      turns.push(await turnAsync(observed, session, prompt, index === 0 ? stop : undefined));
+    } catch (error) {
+      if (!(error instanceof IshError)) throw error;
+      turns.push({ code: error.code });
+    }
   }
+  if (observed.calls.length > 0) await observed.cancelSeen.reached("the function's cancellation");
+  if (!closes) await session.closeAsync();
   // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
   const { tool_results: _results, ...report } = observed.report();
   return { turns, permissions: [], function_cancelled: observed.cancelled, ...report };
@@ -219,30 +290,115 @@ async function driveTwoSessions(spec, store) {
   const agent = observed.agent(store);
   const sessions = [];
   for (const _prompt of spec.prompts) sessions.push(await agent.startSessionAsync());
-  const turns = await Promise.all(sessions.map((session, index) => turnAsync(observed, session, spec.prompts[index], false)));
+  const turns = await Promise.all(sessions.map((session, index) => turnAsync(observed, session, spec.prompts[index])));
   for (const session of sessions) await session.closeAsync();
   return { turns, calls: observed.calls.sort() };
 }
 
-/** A session started by the first of `agents` (each a list of tools) and loaded by every later one from the store reopened on the same file;
- * one prompt per agent. */
-function driveLoad(spec, store, path) {
+/** A session started by the first of `agents` (each a list of tools) and loaded by every later one, each with a store of its own
+ * on the same file; one prompt per agent. */
+function driveLoad(spec, path) {
   const [turns, permissions, answers, ids, reports] = [[], [], [...(spec.answers ?? [])], [], []];
   for (const [index, tools] of spec.agents.entries()) {
-    const opened = index === 0 ? store : new Persistence({ path });
+    const store = new Persistence({ path });
     const observed = new Observed(spec);
-    const agent = observed.agent(opened, tools);
+    const agent = observed.agent(store, tools);
     const session = index === 0 ? agent.startSession(sessionOptions(spec)) : agent.loadSession(ids[0]);
     ids.push(session.id());
     turns.push(turn(observed, session, spec.prompts[index], answers, permissions));
     session.close();
-    opened.close();
+    store.close();
     reports.push(observed.report());
   }
   return {
     turns, permissions, same_session: new Set(ids).size === 1, calls: reports.map((report) => report.calls),
     offered: reports.map((report) => report.offered), tool_results: reports.at(-1).tool_results,
   };
+}
+
+/** The folder of the case's sandbox, with its `files`. */
+function writeFiles(spec, folder) {
+  const root = join(folder, "work");
+  for (const [name, text] of Object.entries(spec.files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  return root;
+}
+
+/** The text of each of the case's `files` now, null for one that is gone. */
+function readFiles(spec, root) {
+  const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+  return Object.fromEntries(Object.keys(spec.files).map((name) => [name, read(join(root, name))]));
+}
+
+/** A session started in the folder `cwd`, which is then removed; each of `loads` loads it, with a `cwd` or none, and prompts it or is refused. */
+function driveMovedFolder(spec, folder) {
+  const observed = new Observed(spec);
+  const root = writeFiles(spec, folder);
+  const store = new Persistence({ path: join(folder, "sessions.db") });
+  const sandbox = new Sandbox({ root_dir: root });
+  const loads = [];
+  try {
+    const agent = observed.agent(store);
+    agent.sandbox = sandbox;
+    const first = agent.startSession({ cwd: spec.cwd });
+    const started = first.id();
+    first.close();
+    rmSync(join(root, spec.cwd), { recursive: true });
+    for (const load of spec.loads) {
+      let session;
+      try {
+        session = load.cwd === undefined ? agent.loadSession(started) : agent.loadSession(started, { cwd: load.cwd });
+      } catch (error) {
+        if (!(error instanceof IshError)) throw error;
+        loads.push({ refused: error.code, says_why: load.refusal !== undefined && error.message.includes(load.refusal) });
+        continue;
+      }
+      try {
+        const answered = turn(observed, session, load.prompt, [], []);
+        loads.push({ same_session: session.id() === started, turn: answered, files: readFiles(spec, root) });
+      } finally {
+        session.close();
+      }
+    }
+  } finally {
+    sandbox.close();
+    store.close();
+  }
+  return { loads, folder_came_back: existsSync(join(root, spec.cwd)), model_requests: observed.requests.length };
+}
+
+/** An agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal of its start. */
+function driveFolders(spec, folder) {
+  const observed = new Observed(spec);
+  const root = writeFiles(spec, folder);
+  const store = new Persistence({ path: join(folder, "sessions.db") });
+  const sandbox = new Sandbox({ root_dir: root });
+  const sessions = [];
+  try {
+    const agent = observed.agent(store);
+    agent.sandbox = sandbox;
+    for (const cwd of spec.cwds) {
+      let session;
+      try {
+        session = agent.startSession({ cwd });
+      } catch (error) {
+        if (!(error instanceof IshError)) throw error;
+        sessions.push({ refused: error.code, names_the_cwd: error.message.includes(`'${cwd}'`) });
+        continue;
+      }
+      try {
+        sessions.push(turn(observed, session, spec.prompts[0], [], []));
+      } finally {
+        session.close();
+      }
+    }
+  } finally {
+    sandbox.close();
+    store.close();
+  }
+  return { sessions, files: readFiles(spec, root), model_requests: observed.requests.length, tool_results: observed.report().tool_results };
 }
 
 /** The session API of `serveHttp`, driven by a plain HTTP client. */
@@ -331,24 +487,32 @@ async function driveAcp(spec, folder) {
   };
 }
 
-/** The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and whether it names the member. */
-export async function sessionFunctions(testCase) {
-  const spec = testCase.session;
-  const folder = testCase.storage_path;
-  mkdirSync(folder, { recursive: true });
+const DRIVES = { session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions, http: driveHttp };
+
+async function drive(spec, folder) {
   const path = join(folder, "sessions.db");
   if (spec.drive === "acp") return driveAcp(spec, folder);
+  if (spec.drive === "load") return driveLoad(spec, path);
+  if (spec.drive === "folders") return driveFolders(spec, folder);
+  if (spec.drive === "moved_folder") return driveMovedFolder(spec, folder);
+  if (!Object.hasOwn(DRIVES, spec.drive)) throw new Error(`unknown drive '${spec.drive}'`);
   const store = new Persistence({ path });
   try {
-    if (spec.drive === "two_sessions") return await driveTwoSessions(spec, store);
-    if (spec.drive === "load") return driveLoad(spec, store, path);
-    if (spec.drive === "http") return await driveHttp(spec, store);
-    if (spec.drive === "cancel") return await driveCancel(spec, store);
-    return driveSession(spec, store);
-  } catch (error) {
-    if (!(error instanceof IshError)) throw error;
-    return { refused: error.code, names_the_member: ["persistence_hooks", "host_persistence"].some((name) => error.message.includes(name)) };
+    return await DRIVES[spec.drive](spec, store);
   } finally {
     store.close();
+  }
+}
+
+/** The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and whether its message begins
+ * with the name of the case's `refused_member`. */
+export async function sessionFunctions(testCase) {
+  const spec = testCase.session;
+  mkdirSync(testCase.storage_path, { recursive: true });
+  try {
+    return await drive(spec, testCase.storage_path);
+  } catch (error) {
+    if (!(error instanceof IshError)) throw error;
+    return { refused: error.code, names_the_member: spec.refused_member !== undefined && error.message.startsWith(`${spec.refused_member}: `) };
   }
 }

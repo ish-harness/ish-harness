@@ -82,6 +82,16 @@ impl StuckGuard {
         }
         None
     }
+
+    /// Records a call and appends its nudge, when it earns one, to `result`, the text the model
+    /// gets for it. Every answered call goes through here: one that ran, and one that was
+    /// rejected before it could (an unknown tool, arguments that do not parse or do not fit).
+    pub fn answer(&mut self, tool: &str, arguments: &serde_json::Value, result: &mut String) {
+        if let Some(nudge) = self.record(Fingerprint::new(tool, arguments, result)) {
+            result.push_str("\n\n");
+            result.push_str(&nudge);
+        }
+    }
 }
 
 #[cfg(test)]

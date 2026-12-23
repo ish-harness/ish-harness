@@ -80,10 +80,10 @@ the Rust schema has a typed entry point in each SDK, under the same name in the
 language's spelling (`max_total_tokens`, `MaxTotalTokens`, `withMaxTotalTokens`). This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The SDK inventory (`public-api-surface.json`) is read from the API locks of all six
-SDKs: 61,045 declarations (python 8,237, typescript 6,589, go 8,637, csharp 7,261, java 16,980, rust 13,341). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 342 cases (316 at level `sdk`, 26
-`rust_tests` cases at level `rust`) and 1,922 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
+SDKs: 62,917 declarations (python 8,486, typescript 6,797, go 8,920, csharp 7,509, java 17,499, rust 13,706). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 400 cases (372 at level `sdk`, 28
+`rust_tests` cases at level `rust`) and 2,260 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
 `typescript`, `csharp`, `java` and `go`, each `rust` case in Rust alone); the Rust inventory
-(`rust-public-api-surface.json`) holds 16,243 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
+(`rust-public-api-surface.json`) holds 17,070 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
 that raises the SDK's ApprovalRequired error ends the run with `approval_required` and Rust's text; one Rust pull stream
 (lazy start, verbatim events, cancel-and-wait early stop); one cancel code (`stream_cancelled`) that also reaches the
 running host callback; Rust-raised pending workflow approvals; a cancellable event-bus wait; exact big integers and
@@ -118,10 +118,10 @@ strict run must complete all 1,922 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 526
+The strict gate also runs a generated ABI validation sweep over all 529
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 526 published request schemas. The 2026-12-04 historical full report
+request property in the 529 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -245,6 +245,48 @@ and runs `cargo package` so each archive is built and checked. It never uploads
 or publishes packages. This verifies the package manifests and isolated builds
 against the current workspace source; a registry release still has to publish
 internal crates in dependency order.
+
+Then use the archives as a user of the registry would:
+
+```bash
+python3 sdks/conformance/check_crate_install.py
+```
+
+It packs every publishable crate, extracts the archives, installs `ish` from them with `cargo install`, lets that `ish`
+run a task in which a stub model on the loopback address calls `bash` once, and builds and runs a program that uses
+`ish-harness`. A file missing from an archive fails it, and so does a command that did not run or did not run under the
+job supervisor the binary carries. It needs several GB of disk; `--target-dir` says where.
+
+The install is what the documentation tells users to type, `cargo install ish-cli`, so it is not `--locked`: Cargo takes
+the newest compatible version of every dependency, and a new release of one that breaks the build fails the check. The
+`ISH_*` variables of the calling environment are removed first, because `ISH_PORTABLE_SUPERVISOR=1`, which CI sets,
+builds another job supervisor than a user gets. The program that uses `ish-harness` starts from this workspace's
+`Cargo.lock`.
+
+## Check which addresses ish contacts
+
+```bash
+cargo build -p ish-cli
+python3 sdks/conformance/check_network_isolation.py --ish target/debug/ish
+```
+
+On Linux, it runs `ish run` and `ish code run` against a stub model in a network namespace of its own and records every
+packet, over IPv4 and IPv6. Any address other than the model's fails it, a DNS lookup included, and the failure names the
+process that sent the packet when its socket is still open, else the processes that ran at that moment. Before the runs,
+the check sends one TCP and one UDP packet over each IP version and requires that they are recorded. Where no way
+to get a namespace (`unshare`, or `unshare` through `sudo`) allows all of this, it exits 3 and says `NOT CHECKED`; it never
+passes unchecked.
+
+It does not cover:
+
+- IPv6 on a system without it. Connecting over IPv6 must then fail, and the last line says `no IPv6 connection can be
+  opened here`; an attempt of `ish` fails too, but is not reported.
+- Unix sockets: they send no packets, so a connection to a local daemon is not seen.
+- `ish code serve-acp`, signing in (`ish code login`) and the terminal interface: only the two headless commands run.
+- The released binary: CI checks the debug build of the same commit, not the static archive a release publishes.
+- macOS and Windows, where the check exits 3.
+
+## Check the packed NuGet and Maven packages
 
 The release CI job packs the C# NuGet package (`Ish.Harness`) and installs it into
 a clean temporary .NET consumer. That consumer calls the shared Rust library and

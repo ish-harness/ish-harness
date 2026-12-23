@@ -40,7 +40,7 @@ import functools as _functools
 
 @_functools.singledispatch
 def _redacted(value: object) -> object:
-    return "<redacted>"
+    return "@@REDACTED@@"
 
 
 @_redacted.register(type(None))
@@ -50,12 +50,12 @@ def _redacted_unset(value: None) -> None:
 
 @_redacted.register
 def _redacted_text(value: str) -> str:
-    return value and "<redacted>"
+    return value and "@@REDACTED@@"
 
 
 @_redacted.register
 def _redacted_names(value: dict) -> dict:
-    return {key: "<redacted>" for key in value}
+    return {key: "@@REDACTED@@" for key in value}
 
 
 @_redacted.register(list)
@@ -65,8 +65,8 @@ def _redacted_items(value: list) -> list:
 
 
 def _redacted_item(item: object) -> object:
-    # the only objects in a secret list are name-value pairs: the name is shown
-    return {"name": item.get("name"), "value": "<redacted>"} if isinstance(item, dict) else _redacted(item)
+    # a name-value pair shows its name; any other object (a provider entry) shows its keys
+    return {"name": item.get("name"), "value": "@@REDACTED@@"} if isinstance(item, dict) and "value" in item else _redacted(item)
 
 
 def _redacted_member(value: object, name: str, secret: tuple[str, ...]) -> str:
@@ -108,7 +108,8 @@ class TypesMixin:
                 t = self.T[name]
                 if t["kind"] == "struct":
                     for f in t["fields"]:
-                        todo.extend(refs(f["type"]))
+                        if not f.get("answer"):
+                            todo.extend(refs(f["type"]))
                 elif t["kind"] == "union":
                     todo.extend(t["variants"])
             self._reach = seen
@@ -155,7 +156,7 @@ class TypesMixin:
         out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom enum import Enum\n"
                "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
-               + ("" if internal else REDACTED + OPEN + "\n\n\n")
+               + ("" if internal else REDACTED.replace("@@REDACTED@@", self.d["runtime"]["debug_text"]["placeholder"]) + OPEN + "\n\n\n")
                + ("from .types import *  # noqa: F403\nfrom .types import _Open, _redacted_repr  # noqa: F401\n\n\n" if internal else "\n")]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
@@ -324,6 +325,9 @@ class TypesMixin:
             lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
+        sent = tuple(ident(f["name"]) for f in ordered if f.get("null_sent"))
+        if sent:
+            lines.append(f"    #: Required members of any JSON type: None is sent as null.\n    _null_sent: ClassVar[tuple[str, ...]] = {sent!r}\n")
         if t.get("extra") == "send":
             lines.append("    #: Members this SDK version does not know: Rust writes them into the request beside the known ones.\n    extra: dict[str, Any] | None = None\n")
         elif not t["fields"]:

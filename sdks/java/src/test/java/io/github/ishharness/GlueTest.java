@@ -379,4 +379,163 @@ class GlueTest {
     }
     System.out.println(loop + "; " + result);
   }
+
+  /** The jobs of a fleet go on when the call that waits for them is cancelled: that call fails with stream_cancelled and a later one waits for them again. The core says when it runs the drain: it writes each operation it starts to the file ISH_ABI_TRACE_FILE names, which it reads once per process, so the test runs in a child JVM. */
+  @Test
+  void aCancelledDrainLeavesTheJobsRunning(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+    ProcessBuilder builder = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp",
+        System.getProperty("java.class.path"), DrainChild.class.getName());
+    builder.environment().put("ISH_ABI_TRACE_FILE", folder.resolve("abi.txt").toString());
+    Process child = builder.redirectErrorStream(true).start();
+    String output = new String(child.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(0, child.waitFor(), output);
+    assertTrue(output.contains("the drain was cancelled"), output);
+  }
+
+  /** The child's part. */
+  public static final class DrainChild {
+    public static void main(String[] args) throws Exception {
+      cancelADrainOnceTheCoreRunsIt();
+      System.out.println("the drain was cancelled");
+      System.exit(0);
+    }
+  }
+
+  /** Whether the core has started a fleet drain in this process. */
+  private static boolean drainStarted() throws java.io.IOException {
+    java.nio.file.Path trace = java.nio.file.Path.of(System.getenv("ISH_ABI_TRACE_FILE"));
+    return java.nio.file.Files.exists(trace) && java.nio.file.Files.readString(trace).contains("async_fleet.drain\t");
+  }
+
+  private static void cancelADrainOnceTheCoreRunsIt() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Subagent worker = new Subagent("worker", "Blocks until released.", (args, cancel) -> {
+      started.countDown();
+      try {
+        release.await(60, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return "done";
+    });
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      String job = fleet.launch("worker", "x").getJob().getJobId();
+      assertTrue(started.await(20, TimeUnit.SECONDS), "the job never started");
+      Cancellation cancellation = new Cancellation();
+      CompletableFuture<IshError> ended = new CompletableFuture<>();
+      Thread.ofPlatform().daemon().start(() -> {
+        try {
+          fleet.drain(new AsyncFleetDrainRequest().withTimeoutSeconds(60).withCancellation(cancellation));
+          ended.complete(null);
+        } catch (IshError error) {
+          ended.complete(error);
+        }
+      });
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+      while (!drainStarted()) {
+        assertTrue(System.nanoTime() < deadline, "the drain never started");
+        Thread.sleep(5);
+      }
+      cancellation.cancel();
+      assertEquals("stream_cancelled", ended.get(20, TimeUnit.SECONDS).getCode());
+      assertEquals("running", fleet.get(job).getStatus());
+      release.countDown();
+      assertTrue(fleet.drain(new AsyncFleetDrainRequest().withTimeoutSeconds(30)).getIdle(), "the fleet is not idle after its job ended");
+      assertEquals("completed", fleet.get(job).getStatus());
+    } finally {
+      release.countDown();
+    }
+  }
+
+  private static Agent sessionAgent() {
+    return new Agent().withSessionId("alone").withModelConfig(Map.of("provider", "openai_chat", "name", "fixture", "api_key", "fixture"));
+  }
+
+  /** A pull whose future the caller cancels, or whose time runs out, takes no event: the next pull has it. */
+  @Test
+  void aPullWhoseFutureWasGivenUpTakesNoEvent() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    Agent agent = new Agent().withModelHandler((request, sink) -> {
+      sink.send("a");
+      try {
+        release.await(60, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      sink.send("b");
+      return new ModelResponse().withContent("done");
+    });
+    try (AgentStream stream = agent.stream("x")) {
+      while (!"a".equals(String.valueOf(stream.next().get().getData()))) {
+        continue;
+      }
+      assertTrue(stream.nextAsync().cancel(true));
+      CompletableFuture<java.util.Optional<StreamEvent>> timed = stream.nextAsync().orTimeout(1, TimeUnit.MILLISECONDS);
+      java.util.concurrent.CompletionException late = assertThrows(java.util.concurrent.CompletionException.class, timed::join);
+      assertTrue(late.getCause() instanceof java.util.concurrent.TimeoutException, String.valueOf(late.getCause()));
+      release.countDown();
+      assertEquals("b", String.valueOf(stream.nextAsync().join().get().getData()));
+    } finally {
+      release.countDown();
+    }
+  }
+
+  /** An event that cannot be decoded fails the pull that took it, once, blocking or not; the next pull goes on behind it. */
+  @Test
+  void anEventThatCannotBeDecodedFailsItsPullOnly() throws Exception {
+    try (AgentStream stream = agentAnswering("a", "b", "c").stream("x")) {
+      Field cell = AgentStream.class.getDeclaredField("stream");
+      cell.setAccessible(true);
+      PullQueue<String> pulls = new PullQueue<>("agent.stream.advance", (HandleCell) cell.get(stream), answer -> {
+        String text = answer.path("event").path("data").asText();
+        if (text.equals("a") || text.equals("b")) {
+          throw new IllegalArgumentException("cannot decode " + text);
+        }
+        return text;
+      });
+      List<String> seen = new ArrayList<>();
+      for (int pull = 0; !seen.contains("c"); pull++) {
+        try {
+          seen.add(pull % 2 == 0 ? pulls.next(null) : pulls.nextAsync(null).join());
+        } catch (IllegalArgumentException | java.util.concurrent.CompletionException error) {
+          seen.add(error instanceof IllegalArgumentException ? error.getMessage() : error.getCause().getMessage());
+        }
+      }
+      assertEquals(List.of("cannot decode a", "cannot decode b", "c"), seen.subList(seen.size() - 3, seen.size()));
+    }
+  }
+
+  private static final List<String> LAYER_REQUESTS = java.util.Collections.synchronizedList(new ArrayList<>());
+
+  static void recordLayers(java.lang.foreign.MemorySegment operation, java.lang.foreign.MemorySegment payload) {
+    if (operation.reinterpret(Long.MAX_VALUE).getString(0).equals("agent.request.layer")) {
+      LAYER_REQUESTS.add(payload.reinterpret(Long.MAX_VALUE).getString(0));
+    }
+  }
+
+  /** The agent's own members are the only layer of a session, as in every SDK: nothing lies over them. */
+  @Test
+  void aSessionStartAndLoadSendTheAgentsMembersAsOneLayer() throws Exception {
+    Class<?> pointer = java.lang.foreign.MemorySegment.class;
+    java.lang.invoke.MethodHandle recorder = java.lang.invoke.MethodHandles.lookup()
+        .findStatic(GlueTest.class, "recordLayers", java.lang.invoke.MethodType.methodType(void.class, pointer, pointer));
+    Agent agent = sessionAgent();
+    Field call = Native.class.getDeclaredField("call");
+    call.setAccessible(true);
+    java.lang.invoke.MethodHandle original = (java.lang.invoke.MethodHandle) call.get(Ish.library());
+    call.set(Ish.library(), java.lang.invoke.MethodHandles.foldArguments(original, recorder));
+    LAYER_REQUESTS.clear();
+    try (AgentSession session = agent.startSession(); AgentSession loaded = agent.loadSession(session.id())) {
+      assertEquals(session.id(), loaded.id());
+    } finally {
+      call.set(Ish.library(), original);
+    }
+    assertEquals(2, LAYER_REQUESTS.size());
+    for (String request : LAYER_REQUESTS) {
+      com.fasterxml.jackson.databind.JsonNode layers = Wire.parse(request).get("layers");
+      assertEquals(1, layers.size(), request);
+      assertEquals("alone", layers.get(0).get("session_id").textValue());
+    }
+  }
 }

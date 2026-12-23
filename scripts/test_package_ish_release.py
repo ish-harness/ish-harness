@@ -8,16 +8,19 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 PACKAGE = HERE / "package_ish_release.py"
 INSTALL = HERE / "install_ish.sh"
-TOP = "ish-0.2.1-x86_64-unknown-linux-musl"
+# The version the workspace gives every crate, `ish` included.
+VERSION = tomllib.loads((HERE.parent / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+TOP = f"ish-{VERSION}-x86_64-unknown-linux-musl"
 LAYOUT = [TOP, f"{TOP}/LICENSE", f"{TOP}/ish", f"{TOP}/ish-logo.svg"]
 
 
-def fake_elf(path, machine, text="ish 0.2.1"):
+def fake_elf(path, machine, text=f"ish {VERSION}"):
     """A minimal static ELF for `machine` (62 x86_64, 183 aarch64) that prints `text` and a newline, then exits 0."""
     msg = (text + "\n").encode()
     if machine == 62:
@@ -46,7 +49,7 @@ def host_arch():
 HOST_SYSTEM = "apple-darwin" if sys.platform == "darwin" else "unknown-linux-musl"
 
 
-def fake_program(path, text="ish 0.2.1"):
+def fake_program(path, text=f"ish {VERSION}"):
     """A program this machine can run that prints `text`: a real Mach-O on macOS, a minimal static ELF elsewhere."""
     if sys.platform == "darwin":
         source = pathlib.Path(f"{path}.c")
@@ -106,7 +109,7 @@ class Base(unittest.TestCase):
         env = dict(os.environ, PATH=f"{self.tools}{os.pathsep}{os.environ.get('PATH', '')}")
         return subprocess.run([sys.executable, str(PACKAGE), *args], capture_output=True, text=True, env=env)
 
-    def package(self, out, arch="x86_64", version="0.2.1"):
+    def package(self, out, arch="x86_64", version=VERSION):
         binary = self.root / "ish"
         fake_elf(binary, 62 if arch == "x86_64" else 183)
         return self.run_packager("package", "--binary", str(binary), "--target", f"{arch}-unknown-linux-musl",
@@ -138,9 +141,9 @@ class PackageTest(Base):
         binary = self.root / "ish"
         fake_elf(binary, 183)
         wrong = self.run_packager("package", "--binary", str(binary), "--target", "x86_64-unknown-linux-musl",
-                                  "--version", "0.2.1", "--out", str(self.root / "o"))
+                                  "--version", VERSION, "--out", str(self.root / "o"))
         self.assertNotEqual(wrong.returncode, 0)
-        self.assertNotEqual(self.package(self.root / "o", version="0.2.1-rc1").returncode, 0)
+        self.assertNotEqual(self.package(self.root / "o", version=f"{VERSION}-rc1").returncode, 0)
         self.readelf(" 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n")
         dynamic = self.package(self.root / "o")
         self.assertNotEqual(dynamic.returncode, 0)
@@ -198,15 +201,15 @@ class OtherSystemsTest(Base):
     def build(self, target, make=None, **options):
         binary = self.root / "program"
         (make or (fake_pe if "windows" in target else fake_macho))(binary, **options)
-        return self.run_packager("package", "--binary", str(binary), "--target", target, "--version", "0.2.1",
+        return self.run_packager("package", "--binary", str(binary), "--target", target, "--version", VERSION,
                                  "--out", str(self.root / "o"))
 
     def test_packages_checks_and_unpacks_each_target(self):
         for target, options, name, program in [
-            ("aarch64-apple-darwin", {}, "ish-0.2.1-aarch64-apple-darwin.tar.gz", "ish"),
-            ("x86_64-apple-darwin", {"cpu": 0x01000007}, "ish-0.2.1-x86_64-apple-darwin.tar.gz", "ish"),
-            ("x86_64-pc-windows-msvc", {}, "ish-0.2.1-x86_64-pc-windows-msvc.zip", "ish.exe"),
-            ("aarch64-pc-windows-msvc", {"machine": 0xAA64}, "ish-0.2.1-aarch64-pc-windows-msvc.zip", "ish.exe"),
+            ("aarch64-apple-darwin", {}, f"ish-{VERSION}-aarch64-apple-darwin.tar.gz", "ish"),
+            ("x86_64-apple-darwin", {"cpu": 0x01000007}, f"ish-{VERSION}-x86_64-apple-darwin.tar.gz", "ish"),
+            ("x86_64-pc-windows-msvc", {}, f"ish-{VERSION}-x86_64-pc-windows-msvc.zip", "ish.exe"),
+            ("aarch64-pc-windows-msvc", {"machine": 0xAA64}, f"ish-{VERSION}-aarch64-pc-windows-msvc.zip", "ish.exe"),
         ]:
             with self.subTest(target):
                 done = self.build(target, **options)
@@ -246,19 +249,19 @@ class InstallerTest(Base):
     def setUp(self):
         super().setUp()
         self.arch = host_arch()
-        self.top = f"ish-0.2.1-{self.arch}-{HOST_SYSTEM}"
+        self.top = f"ish-{VERSION}-{self.arch}-{HOST_SYSTEM}"
         self.name = f"{self.top}.tar.gz"
-        self.release = self.root / "rel/v0.2.1"
+        self.release = self.root / f"rel/v{VERSION}"
         self.bin = self.root / "bin"
 
     def release_archive(self):
         binary = self.root / "ish"
         fake_program(binary)
         return self.run_packager("package", "--binary", str(binary), "--target", f"{self.arch}-{HOST_SYSTEM}",
-                                 "--version", "0.2.1", "--out", str(self.release))
+                                 "--version", VERSION, "--out", str(self.release))
 
     def install(self, path=None):
-        env = dict(os.environ, ISH_VERSION="0.2.1", ISH_INSTALL_DIR=str(self.bin),
+        env = dict(os.environ, ISH_VERSION=VERSION, ISH_INSTALL_DIR=str(self.bin),
                    ISH_RELEASE_BASE=f"file://{self.root / 'rel'}")
         if path is not None:
             env["PATH"] = path
@@ -278,7 +281,7 @@ class InstallerTest(Base):
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["ish"])
         self.assertEqual((self.bin / "ish").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.bin / "ish").read_bytes(), (self.root / "ish").read_bytes())
-        self.assertIn("ish 0.2.1 installed to", done.stdout)
+        self.assertIn(f"ish {VERSION} installed to", done.stdout)
 
     def test_says_what_to_do_on_windows(self):
         self.release.mkdir(parents=True)
