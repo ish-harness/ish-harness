@@ -454,6 +454,227 @@ fn git_is_covered_only_in_a_session_folders_own_repository() {
     assert!(covered("cd ../own && git status"));
 }
 
+/// `cd vendored && git status` in a submodule, and in a folder that only says it is one.
+#[test]
+fn git_is_covered_in_a_submodule_of_the_sessions_repository() {
+    let place = place();
+    let main = place.folders.cwd().path().to_path_buf();
+    let rules = rules(&["git status"]);
+    for folder in [
+        "main/.git/modules/lib",
+        "main/.git/worktrees/tree",
+        "main/.git/other/lib",
+        "main/lib",
+        "main/tree",
+        "main/fake",
+        "main/fake.git/modules/lib",
+        "outside/.git/modules/lib",
+    ] {
+        std::fs::create_dir_all(main.parent().unwrap().join(folder)).unwrap();
+    }
+    let covered = |folder: &str, gitdir: &str| {
+        std::fs::write(main.join(folder).join(".git"), gitdir).unwrap();
+        place.covered(&rules, &format!("cd {folder} && git status"))
+    };
+    let worktree = main.join(".git/worktrees/tree");
+    assert!(covered("lib", "gitdir: ../.git/modules/lib\n"));
+    assert!(covered(
+        "tree",
+        &format!("gitdir: {}\n", worktree.display())
+    ));
+    for gitdir in [
+        "gitdir: ../.git\n",
+        "gitdir: ../.git/modules\n",
+        "gitdir: ../.git/other/lib\n",
+        "gitdir: ../.git/modules/missing\n",
+        "gitdir: ../.git/modules/../../fake.git/modules/lib\n",
+        "gitdir: ../fake.git/modules/lib\n",
+        "gitdir: ../../outside/.git/modules/lib\n",
+        "../.git/modules/lib\n",
+        "",
+    ] {
+        assert!(!covered("fake", gitdir), "{gitdir:?}");
+    }
+}
+
+/// The hook's program is `tools/check`: moving `tools` away and another folder in its place names it nowhere.
+#[test]
+fn a_folder_that_holds_what_runs_later_is_not_moved_or_replaced() {
+    let place = place();
+    let main = place.folders.cwd().path().to_path_buf();
+    for folder in [
+        "tools",
+        "evil",
+        "plain",
+        "repo/.git",
+        ".git/hooks",
+        "stage/tools",
+        "a",
+    ] {
+        std::fs::create_dir_all(main.join(folder)).unwrap();
+    }
+    std::fs::write(main.join("tools/check"), "x").unwrap();
+    #[cfg(unix)]
+    for (to, name) in [
+        ("tools", "to-tools"),
+        ("tools/check", "to-check"),
+        ("plain", "to-plain"),
+    ] {
+        std::os::unix::fs::symlink(to, main.join(name)).unwrap();
+    }
+    let rules = rules(&[
+        "mv",
+        "rm",
+        "cp",
+        "ln",
+        "rmdir",
+        "install",
+        "git mv",
+        "git rm",
+        "git -C tools",
+        "ls",
+        "mv tools",
+    ]);
+    let programs = [main.join("tools/check")];
+    let scope = CommandScope {
+        programs: &programs,
+        ..place.scope()
+    };
+    let covered = |text: &str| {
+        let rules: Vec<&CommandRule> = rules.iter().collect();
+        covered_on(text, &rules, &scope, false).is_ok()
+    };
+    for text in [
+        "mv tools old",
+        "mv ./sub/../tools old",
+        "rm -rf tools",
+        "rm -rf repo",
+        "rm -r .",
+        "cp -r evil/check tools",
+        "cp -t tools evil/check",
+        "cp -ttools evil/check",
+        "cp -rttools evil/check",
+        "cp --target-directory=tools evil/check",
+        "ln -sfn evil tools",
+        "rmdir repo",
+        "install evil/check tools",
+        "git mv tools old",
+        "git rm -r tools",
+        "cd sub && mv ../tools old",
+        "cp x .git",
+        "cp -r stage/tools .",
+        "cp -r stage/tools stage/evil .",
+        "cp -at . stage/tools",
+        "cp -r a/. .",
+        "cp -R a/ .",
+        "cp -r .. .",
+        "cp --parents a/b .",
+        "cp -b a.txt .",
+        "cp -T a.txt tools",
+        "cp -l tools/check x",
+        "cp -rl tools x",
+        "cp -s tools x",
+        "cp .",
+        "mv tools/check x",
+        "mv evil/check plain/../tools",
+        "mv -t . stage/tools",
+        "mv stage/tools .",
+        "mv a/ .",
+        "ln tools/check x",
+        "ln -s tools x",
+        "ln -sT evil tools",
+        "ln -s stage/tools",
+        "cd tools && ln -s evil check",
+        "cd tools && ln -s ../evil/check",
+        "install -m 755 a.txt tools/check",
+        "install -m755 -t tools check",
+        "install -d plain tools",
+        "rm -- plain tools",
+        "git mv plain -k tools",
+        "git rm -r --pathspec-from-file=x",
+        "git rm ':/tools/check'",
+        "git rm 't*'",
+        "git -C tools rm check",
+        "git -C tools mv check x",
+        "/usr/bin/env-less/mv tools old",
+    ] {
+        assert!(!covered(text), "{text}");
+    }
+    for text in [
+        "mv plain old",
+        "rm -rf plain",
+        "cp -r a.txt plain",
+        "git rm -r plain",
+        "ls tools",
+        "cd sub && rm a.txt",
+        "cp a.txt .",
+        "cp a.txt . && cp b.txt .",
+        "cp -rp a stage .",
+        "cp evil/check plain",
+        "cp -t . a.txt",
+        "cp --target-directory=. a.txt",
+        "cp a.txt plain/new",
+        "mv a.txt sub",
+        "mv -f a.txt b.txt plain",
+        "install a.txt plain",
+        "install -m 644 -D a.txt plain/x/y",
+        "install -d plain/new",
+        "ln -s a.txt plain",
+        "cd plain && ln -s ../a.txt",
+        "git mv a.txt plain",
+        "git rm plain/x",
+    ] {
+        assert!(covered(text), "{text}");
+    }
+    // The way in is closed also while the folder is away.
+    #[cfg(unix)]
+    for text in [
+        "cp evil/check to-tools",
+        "cp x to-check",
+        "ln -sfn evil to-tools",
+        "rm to-check",
+    ] {
+        assert!(!covered(text), "{text}");
+    }
+    // `-n` and `-T` replace the link itself, which nothing runs.
+    #[cfg(unix)]
+    for text in [
+        "ln -sfn evil to-plain",
+        "ln -sfT evil to-plain",
+        "cp a.txt to-plain",
+    ] {
+        assert!(covered(text), "{text}");
+    }
+    std::fs::rename(main.join("tools"), main.join("old")).unwrap();
+    for text in [
+        "mv evil tools",
+        "mv evil Tools",
+        "install -d tools",
+        "cp -r evil tools",
+        "cp -r evil Tools",
+        "ln -s evil tools",
+    ] {
+        assert!(!covered(text), "{text}");
+    }
+}
+
+/// A program's folder changes nothing about what its options do.
+#[test]
+fn an_option_that_skips_a_check_is_seen_under_the_programs_full_path() {
+    let place = place();
+    let rules = rules(&["/usr/bin/git commit", "/usr/bin/git push"]);
+    for text in ["/usr/bin/git commit -m x", "/usr/bin/git push -n origin"] {
+        assert!(place.covered(&rules, text), "{text}");
+    }
+    for text in [
+        "/usr/bin/git commit --no-verify -m x",
+        "/usr/bin/git commit -nm x",
+        "/usr/bin/git push --no-verify",
+    ] {
+        assert!(!place.covered(&rules, text), "{text}");
+    }
+}
+
 /// The same with git itself: the shell's environment keeps it out of a bare repository that nobody named.
 #[cfg(unix)]
 #[test]
@@ -540,11 +761,29 @@ fn a_program_that_path_finds_in_the_workspace_is_not_covered() {
     let at = |folder: &str| main.join(folder).display().to_string();
     for path in [
         "/usr/bin:/bin".to_string(),
-        format!("{}:/bin", at("empty")),
         format!("/bin:{}", at(".venv/bin")),
+        format!("/bin:{}", at("empty")),
         at("../outside/bin"),
     ] {
         assert!(covered(&path, "ls"), "{path}");
+        assert!(covered(&path, "ls && ls"), "{path}");
+    }
+    // An activated virtual environment without an `ls`. The first command of a longer line can put one there.
+    for path in [
+        format!("{}:/bin", at("empty")),
+        format!("/no/such:{}:/bin", at("not-there")),
+    ] {
+        for text in ["ls", "cd sub && ls", "cd empty && ls -l"] {
+            assert!(covered(&path, text), "{path} {text}");
+        }
+        for text in [
+            "ls && ls",
+            "echo x; ls",
+            "echo x | ls",
+            "cd sub && ls && ls",
+        ] {
+            assert!(!covered(&path, text), "{path} {text}");
+        }
     }
     for path in [
         format!("{}:/bin", at(".venv/bin")),
@@ -555,6 +794,7 @@ fn a_program_that_path_finds_in_the_workspace_is_not_covered() {
         "/bin:".to_string(),
     ] {
         assert!(!covered(&path, "ls"), "{path}");
+        assert!(!covered(&path, "ls && ls"), "{path}");
         // The shell's own.
         assert!(covered(&path, "echo x"), "{path}");
     }
@@ -597,6 +837,8 @@ fn options_that_change_what_a_command_does_are_asked_about() {
         "git grep",
         "git commit",
         "git fetch",
+        "git pull",
+        "git ls-remote",
         "cargo doc",
         "wc",
         "du",
@@ -614,6 +856,11 @@ fn options_that_change_what_a_command_does_are_asked_about() {
         "git diff --stat -- sub",
         "git push origin main",
         "git push -n origin",
+        "git push origin main:refs/heads/a::b",
+        "git commit -m 'fix Foo::bar'",
+        "git commit -m std::mem",
+        "git grep std::mem",
+        "git grep -e std::mem -- sub",
         "git commit -am 'a message' --no-edit",
         "git fetch origin",
         "cargo doc --no-deps",
@@ -651,6 +898,11 @@ fn options_that_change_what_a_command_does_are_asked_about() {
         // The address of a remote names a program.
         "git fetch 'ext::sh -c evil'",
         "git push ext::evil main",
+        "git push --repo=ext::evil",
+        "git push --no-verify origin",
+        "git push --no-veri origin",
+        "git pull ext::evil",
+        "git ls-remote my-1.x+y::evil",
         "git fetch --upload-pack=evil origin",
         "cargo doc --open",
         "wc --files0-from=a.txt",

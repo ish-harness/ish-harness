@@ -5,17 +5,29 @@
 //! starting at all) is a failure of the hook, which blocks too, unless the user's file says `"on_failure": "continue"`
 //! for it. Nothing a hook prints changes the call. What it prints reaches the model only when it blocked the call.
 //!
-//! A project's hook is started from a private copy of its files as they were checked, so that no command can change
-//! them in between: a script finds the project in its working folder, not beside itself (`dirname "$0"`).
+//! A shell exits with 2 on some errors of its own too (`sh` on a syntax error), and that blocks the call like any other
+//! 2, whatever `on_failure` says. A script that wants `"on_failure": "continue"` to hold for its errors checks its own
+//! steps and exits with 1 (`step || exit 1`).
+//!
+//! `ISH_PROJECT_DIR` is the project's folder for a project's hook, and the session's working folder for the user's.
+//!
+//! A project's hook starts in place where the sandbox keeps commands from writing its files. Elsewhere it starts from
+//! a private copy of the files its command names, as they were checked, so that no command can change them in between:
+//! what such a script looks for beside itself (`dirname "$0"`, an import) is not there, and the report says so.
+//!
+//! The command of a hook must not name a file that the hook itself or the agent creates or changes: the files it names
+//! are part of what the user trusted, so a hook of a project does not start once one of them came or changed, and a
+//! `before_tool` hook then blocks every call.
 //!
 //! A hook ends with its process group. A process that left the group (`setsid`, a daemon) goes on after it.
 
-use super::file::Origin;
-use super::project::{named_files, ProgramFile};
+use crate::session::trust::project::{named_files, ProgramFile};
+use crate::settings::file::Origin;
 use ish_caps::hook_command::{
     hook_environment, is_plain_name, resolve_program, run_hook_command, HookCommand, HookEnd,
     HookRun,
 };
+use ish_caps::workspace::FolderSet;
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -70,13 +82,25 @@ pub const MAX_MESSAGE_CHARS: usize = 4_000;
 /// The most bytes of a prompt or a tool result a hook is given.
 pub const MAX_INPUT_TEXT_BYTES: usize = 256 * 1024;
 
+/// How a hook is started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HookStart {
+    InPlace,
+    /// From a private copy of the project's files: a command could change them where they are.
+    Copy,
+    /// Not at all: a command could change what it starts, and nobody checked that. It is reported as not started, and
+    /// before a tool call it blocks as any hook that fails.
+    Never,
+}
+
 /// A hook that may run: from the user's file, or from a project the user trusts with this very content. Only
 /// `resolve` makes one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hook {
-    pub(super) entry: HookEntry,
+    pub(crate) entry: HookEntry,
     /// The files of the project it is started from, as they were when the user trusted them.
-    pub(super) files: Vec<ProgramFile>,
+    pub(crate) files: Vec<ProgramFile>,
+    pub(crate) start: HookStart,
 }
 
 impl Hook {
@@ -235,7 +259,7 @@ pub struct HookResult {
     /// The tool call does not run because of this hook, whatever the status.
     pub blocks: bool,
     pub exit_code: Option<i32>,
-    /// What it printed (stderr, else stdout), at most [`MAX_MESSAGE_CHARS`].
+    /// What it printed (stderr, else stdout), at most [`MAX_MESSAGE_CHARS`], and a remark if it ran from a copy.
     pub message: String,
     /// Part of its output is not in `message`.
     pub truncated: bool,
@@ -280,16 +304,37 @@ pub enum HookVerdict {
 /// Runs the hooks of one session.
 #[derive(Clone, Debug)]
 pub struct HookRunner {
-    pub session_id: String,
-    /// The session's working folder.
-    pub cwd: PathBuf,
-    /// Every folder of the session, the working folder first.
-    pub folders: Vec<PathBuf>,
-    /// The whole environment of a hook ([`HookRunner::environment`]).
-    pub env: BTreeMap<String, String>,
-    /// A folder of ish's own, where no tool and no command of the session writes: the copies hooks start from.
-    pub private: PathBuf,
+    session_id: String,
+    cwd: PathBuf,
+    folders: Vec<PathBuf>,
+    env: BTreeMap<String, String>,
+    private: PathBuf,
 }
+
+/// The name of a folder of copies starts so; an id follows.
+const COPIES: &str = "hook-";
+
+/// Removes the copies a run left behind that did not end by itself. One that may still run is younger.
+fn remove_old_copies(private: &Path) {
+    // The end of a hook after its time limit takes a moment too.
+    let oldest = MAX_TIMEOUT + Duration::from_secs(60);
+    for entry in std::fs::read_dir(private).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let id = name.to_str().and_then(|name| name.strip_prefix(COPIES));
+        let ours = id.is_some_and(|id| uuid::Uuid::try_parse(id).is_ok());
+        // Of the entry itself: a link is no folder.
+        let old = entry.metadata().is_ok_and(|entry| {
+            let age = entry.modified().ok().and_then(|at| at.elapsed().ok());
+            entry.is_dir() && age.is_some_and(|age| age > oldest)
+        });
+        if ours && old {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+const FROM_A_COPY: &str = "(It ran from a private copy of the files its command names, because the sandbox does not \
+    protect them where they are: other files beside them were not there. ISH_PROJECT_DIR names the project's folder.)";
 
 /// A hook's output as text to show: without control characters, at most [`MAX_MESSAGE_CHARS`]; whether it was cut.
 fn shown(text: &str) -> (String, bool) {
@@ -351,7 +396,7 @@ fn block_message(result: &HookResult) -> String {
 }
 
 /// Refuses a program that `PATH` finds in a folder of the session, where a command may have put it.
-pub(super) fn in_no_folder(program: &Path, folders: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn in_no_folder(program: &Path, folders: &[PathBuf]) -> Result<(), String> {
     let real = canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
     let inside = |path: &Path| {
         folders
@@ -374,7 +419,7 @@ struct Prepared {
     name: PathBuf,
     args: Vec<String>,
     /// They last as long as the hook runs.
-    _copies: Option<Copies>,
+    copies: Option<Copies>,
 }
 
 /// The private copies of one run, removed with this value.
@@ -382,7 +427,7 @@ struct Copies(PathBuf);
 
 impl Copies {
     fn new(private: &Path) -> Result<Self, String> {
-        let folder = private.join(format!("hook-{}", uuid::Uuid::new_v4().simple()));
+        let folder = private.join(format!("{COPIES}{}", uuid::Uuid::new_v4().simple()));
         // Each in turn: what is made on the way to the last one is not private.
         let make = ish_data_plane::private_fs::create_private_dir_all;
         make(private)
@@ -424,7 +469,26 @@ impl Drop for Copies {
 }
 
 impl HookRunner {
-    /// The environment for [`Self::env`]: ish's own without its provider keys (`provider_key_vars` besides the
+    /// `folders`: every folder of the session, the working folder first. `env`: the whole environment of a hook
+    /// ([`Self::environment`]). `private`: a folder of ish's own, where no tool and no command of the session writes,
+    /// for the copies hooks start from; what a crashed run left there is removed.
+    pub fn new(
+        session_id: String,
+        folders: &FolderSet,
+        env: BTreeMap<String, String>,
+        private: PathBuf,
+    ) -> Self {
+        remove_old_copies(&private);
+        Self {
+            session_id,
+            cwd: folders.cwd().path().to_path_buf(),
+            folders: folders.iter().map(|f| f.path().to_path_buf()).collect(),
+            env,
+            private,
+        }
+    }
+
+    /// The environment for [`Self::new`]: ish's own without its provider keys (`provider_key_vars` besides the
     /// standard ones) and the declared secrets.
     pub fn environment(
         provider_key_vars: &[String],
@@ -447,7 +511,14 @@ impl HookRunner {
 
     /// What to start, once it is sure that it is still what the user trusted.
     fn prepare(&self, hook: &Hook) -> Result<Prepared, String> {
-        // Every file the answer about the project was about, not only this hook's.
+        if hook.start == HookStart::Never {
+            return Err(
+                "a command could change the file in the workspace that it starts, and the sandbox does not protect it"
+                    .into(),
+            );
+        }
+        // Every file the answer about the project was about, not only this hook's, and read anew each time: a change
+        // within one tick of the file system's clock, or through a mapping, need not show in size, times and inode.
         let trusted: Vec<(&ProgramFile, Option<Vec<u8>>)> = hook
             .files
             .iter()
@@ -469,6 +540,9 @@ impl HookRunner {
                 let Some(bytes) = bytes else {
                     continue;
                 };
+                if hook.start == HookStart::InPlace {
+                    continue;
+                }
                 let copies = match &mut copies {
                     Some(copies) => copies,
                     none => none.insert(Copies::new(&self.private)?),
@@ -502,7 +576,7 @@ impl HookRunner {
             },
             program,
             args: words.split_off(1),
-            _copies: copies,
+            copies,
         })
     }
 
@@ -541,14 +615,18 @@ impl HookRunner {
                 phase: HookPhase::Started,
             };
             on_report(started.clone());
+            let mut env = self.env.clone();
+            env.insert("ISH_PROJECT_DIR".into(), cwd.to_string_lossy().into_owned());
+            let mut copied = false;
             let run = match self.prepare(hook) {
                 Ok(start) => {
+                    copied = start.copies.is_some();
                     run_hook_command(HookCommand {
                         program: &start.program,
                         name: &start.name,
                         args: &start.args,
                         cwd,
-                        env: &self.env,
+                        env: &env,
                         input: &stdin,
                         timeout: hook.entry.timeout.min(MAX_TIMEOUT),
                     })
@@ -562,11 +640,16 @@ impl HookRunner {
                     took: Duration::ZERO,
                 },
             };
-            let result = result_of(run, &hook.entry);
+            let mut result = result_of(run, &hook.entry);
             let verdict = result.blocks.then(|| HookVerdict::Blocked {
                 hook_id: hook.id(),
                 message: block_message(&result),
             });
+            if copied {
+                let end = if result.message.is_empty() { "" } else { "\n" };
+                result.message.push_str(end);
+                result.message.push_str(FROM_A_COPY);
+            }
             on_report(HookReport {
                 phase: HookPhase::Finished(result),
                 ..started
@@ -620,6 +703,7 @@ mod tests {
                 origin: Origin::User,
             },
             files: vec![],
+            start: HookStart::InPlace,
         }
     }
 
@@ -927,11 +1011,12 @@ mod tests {
             json!({"hooks": {"before_tool": [{"command": command}]}}).to_string(),
         )
         .unwrap();
-        let folder = ish_caps::folders::Folder::open(folder).unwrap();
-        let state = crate::user_settings::project::ProjectState::read(&folder).unwrap();
+        let folder = ish_caps::workspace::Folder::open(folder).unwrap();
+        let state = crate::session::trust::project::ProjectState::read(&folder).unwrap();
         Hook {
             entry: state.loaded.unwrap().settings.hooks.remove(0),
             files: state.programs,
+            start: HookStart::Copy,
         }
     }
 
@@ -968,11 +1053,96 @@ mod tests {
                 assert!(path.starts_with(&private) && path.ends_with(name), "{path}");
                 assert!(!Path::new(path).exists(), "{path}");
             }
-            assert_eq!(lines[1..], [folder.to_str().unwrap(), "one"]);
+            assert_eq!(lines[1..], [folder.to_str().unwrap(), "one", FROM_A_COPY]);
         }
         assert_eq!(std::fs::read_dir(&work.runner.private).unwrap().count(), 0);
         let mode = std::fs::metadata(&work.runner.private).unwrap();
         assert_eq!(mode.permissions().mode() & 0o777, 0o700);
+    }
+
+    /// `check.sh` reads `lib.txt` beside it, which its command does not name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_of_two_files_works_in_place_and_says_why_it_fails_from_a_copy() {
+        let work = work();
+        let folder = work.root.join("extra");
+        let body = "cat \"$(dirname \"$0\")/lib.txt\" || exit 1";
+        script(&folder.join("check.sh"), body);
+        std::fs::write(folder.join("lib.txt"), "found").unwrap();
+        let mut hook = project_hook(&folder, &["./check.sh"]);
+        let (verdict, reports) = work.check(std::slice::from_ref(&hook)).await;
+        assert!(!message(&verdict).unwrap().contains(FROM_A_COPY));
+        let result = results(&reports)[0];
+        assert_eq!(result.status, HookStatus::Failed);
+        assert!(result.message.contains("lib.txt") && result.message.ends_with(FROM_A_COPY));
+        hook.start = HookStart::InPlace;
+        let (verdict, reports) = work.check(std::slice::from_ref(&hook)).await;
+        assert_eq!(verdict, HookVerdict::Pass);
+        assert_eq!(results(&reports)[0].message, "found");
+        // Changed since: not in place either.
+        script(&folder.join("check.sh"), "exit 0");
+        let (_, reports) = work.check(&[hook]).await;
+        assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_is_told_the_projects_folder() {
+        let work = work();
+        let user = before("echo $ISH_PROJECT_DIR");
+        let mut project = user.clone();
+        project.entry.origin = Origin::Project(work.root.join("extra"));
+        let (_, reports) = work.check(&[user, project]).await;
+        let told: Vec<_> = results(&reports)
+            .iter()
+            .map(|r| r.message.clone())
+            .collect();
+        let folder = |name: &str| work.root.join(name).display().to_string();
+        assert_eq!(told, [folder("main"), folder("extra")]);
+    }
+
+    /// The user's check of every call lies in the workspace, and nothing protects it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_that_must_not_start_blocks_as_one_that_fails() {
+        let work = work();
+        let mut hook = before("touch ran");
+        hook.start = HookStart::Never;
+        let (verdict, reports) = work.check(std::slice::from_ref(&hook)).await;
+        assert!(message(&verdict).unwrap().contains("could not be started"));
+        assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+        assert!(results(&reports)[0].message.contains("does not protect it"));
+        hook.entry.continues_on_failure = true;
+        assert_eq!(work.check(&[hook]).await.0, HookVerdict::Pass);
+        assert!(!work.root.join("main/ran").exists());
+    }
+
+    #[test]
+    fn what_a_crashed_run_left_is_removed_and_nothing_else() {
+        let work = work();
+        let private = work.root.join("private");
+        let id = || format!("hook-{}", uuid::Uuid::new_v4().simple());
+        let (old, young, file, link) = (id(), id(), id(), id());
+        for name in [&old, &young, &"hook-mine".to_string(), &"other".to_string()] {
+            std::fs::create_dir_all(private.join(name)).unwrap();
+        }
+        std::fs::write(private.join(&old).join("copy"), "x").unwrap();
+        std::fs::write(private.join(&file), "x").unwrap();
+        std::os::unix::fs::symlink(work.root.join("extra"), private.join(&link)).unwrap();
+        let set = |name: &str, age: Duration| {
+            let at = std::time::SystemTime::now() - age;
+            let folder = std::fs::File::open(private.join(name)).unwrap();
+            folder.set_modified(at).unwrap();
+        };
+        let long_ago = MAX_TIMEOUT * 2;
+        for name in [&old, &file, &link, "hook-mine", "other"] {
+            set(name, long_ago);
+        }
+        set(&young, MAX_TIMEOUT - Duration::from_secs(5));
+        let folders = FolderSet::new(&work.root.join("main")).unwrap();
+        let _ = HookRunner::new("s".into(), &folders, BTreeMap::new(), private.clone());
+        assert!(!private.join(&old).exists());
+        for name in [&young, &file, &link, "hook-mine", "other"] {
+            assert!(private.join(name).exists(), "{name}");
+        }
+        assert!(work.root.join("extra").exists());
     }
 
     /// Trusted through a link, then the link is turned to another file.

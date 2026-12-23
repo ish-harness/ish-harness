@@ -9,10 +9,12 @@
 //! A store that cannot be relied on (unreadable, changed by another user) is an error: nothing is trusted by it, and
 //! it is left as it is.
 
-use super::project::{main_repository, ProjectState};
-use super::rules::{Effect, Rule, RuleSource, Subject};
-use super::ContentHash;
-use ish_caps::folders::{Folder, FolderIdentity};
+pub mod project;
+
+use crate::session::rules::{Effect, Rule, RuleSource, Subject};
+use crate::session::trust::project::{main_repository, ProjectState};
+use crate::settings::ContentHash;
+use ish_caps::workspace::{Folder, FolderIdentity};
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

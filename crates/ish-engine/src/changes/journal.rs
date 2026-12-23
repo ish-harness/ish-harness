@@ -431,6 +431,20 @@ impl Journal {
         Ok(open)
     }
 
+    /// The files change from now on: no restore goes on, also none that got to every file and
+    /// whose end was not written down.
+    pub(crate) fn restores_ended(&self) -> Result<(), String> {
+        self.end_restores(None)?;
+        self.write(|conn| {
+            conn.execute(
+                "UPDATE change_checkpoints SET restoring=NULL WHERE session=?1 AND restoring IS NOT NULL",
+                [&self.session],
+            )
+            .map(|_| ())
+            .map_err(failed)
+        })
+    }
+
     /// The restore of checkpoint `seq` goes on, and has these files left.
     pub(crate) fn go_on(&self, seq: i64, files: &[Vec<u8>]) -> Result<(), String> {
         self.write(|conn| {

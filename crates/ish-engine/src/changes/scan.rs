@@ -489,6 +489,10 @@ impl Scanner<'_> {
 
     fn repository(&mut self, mut repo: Repository, folder: &Path) {
         repo.until = Some(self.budget.began + self.limits.scan_time);
+        #[cfg(test)]
+        {
+            repo.limit = super::hooks::GIT_LIMIT.get();
+        }
         self.repositories += 1;
         if self.repositories > MOST_REPOSITORIES {
             self.leave(

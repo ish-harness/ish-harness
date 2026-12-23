@@ -169,3 +169,19 @@ impl SessionHost {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Run before a release, with `--ignored`: every session operation has its body.
+    #[test]
+    #[ignore = "session operations are still being built"]
+    fn no_session_operation_answers_that_it_is_not_built() {
+        let left: Vec<&str> = include_str!("operations.rs")
+            .split(concat!("not_", "built(\""))
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .filter(|name| name.starts_with("session."))
+            .collect();
+        assert!(left.is_empty(), "not built: {left:?}");
+    }
+}

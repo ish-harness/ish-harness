@@ -5,12 +5,12 @@
 //! in a folder that is named (`node ./server`), and what a program loads by itself (its imports, scripts it calls). The
 //! trust question lists what is covered.
 
-use super::file::{load_project, HeaderEntry, Loaded, SettingsFile};
-use super::ContentHash;
 use crate::presets::WORKSPACE_INSTRUCTION_FILES;
-use ish_caps::folders::Folder;
+use crate::settings::file::{load_project, HeaderEntry, Loaded, SettingsFile};
+use crate::settings::ContentHash;
 use ish_caps::hook_command::is_plain_name;
 use ish_caps::shell::STANDARD_SECRET_VARIABLES;
+use ish_caps::workspace::Folder;
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
 use serde_json::json;
 use std::io::Read;
@@ -75,7 +75,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 
 /// A regular file that a word of a command names.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct NamedFile {
+pub(crate) struct NamedFile {
     /// The place of the word, and of the file's name in it.
     pub word: usize,
     pub start: usize,
@@ -127,7 +127,7 @@ fn links_on_the_way(path: &Path) -> Vec<PathBuf> {
 
 /// The regular files the words of a command name, from `base`: the program unless it is found on `PATH`, and each
 /// argument that is a path (also after `=`, and attached to an option of one letter).
-pub(super) fn named_files(words: &[String], base: &Path) -> Vec<NamedFile> {
+pub(crate) fn named_files(words: &[String], base: &Path) -> Vec<NamedFile> {
     let mut found = Vec::new();
     for (n, word) in words.iter().enumerate() {
         if n == 0 && is_plain_name(word) {
@@ -168,7 +168,7 @@ pub(super) fn named_files(words: &[String], base: &Path) -> Vec<NamedFile> {
 }
 
 /// Every command the file starts, each with its program first.
-pub(super) fn commands(file: &SettingsFile) -> Vec<Vec<String>> {
+pub(crate) fn commands(file: &SettingsFile) -> Vec<Vec<String>> {
     let servers = file.mcp_servers.iter().filter_map(|server| {
         let program = server.command.clone()?;
         Some([vec![program], server.args.clone()].concat())
@@ -246,7 +246,7 @@ impl ProjectState {
 
 /// Why a project's file may not be used: it names a variable that holds one of the user's own credentials, which would
 /// hand it to a program of the project. `secrets`: the session's provider key variables and `secret_env_vars`.
-pub(super) fn takes_a_credential(file: &SettingsFile, secrets: &[String]) -> Option<String> {
+pub(crate) fn takes_a_credential(file: &SettingsFile, secrets: &[String]) -> Option<String> {
     let own = |name: &str| {
         STANDARD_SECRET_VARIABLES
             .iter()
@@ -437,12 +437,12 @@ mod tests {
     #[test]
     fn a_project_takes_no_credential_of_the_users() {
         let file = |variable: &str| SettingsFile {
-            mcp_servers: vec![super::super::file::ServerEntry {
+            mcp_servers: vec![crate::settings::file::ServerEntry {
                 name: "a".into(),
                 transport: "stdio".into(),
                 command: Some("x".into()),
                 args: vec![],
-                env: vec![super::super::file::EnvEntry {
+                env: vec![crate::settings::file::EnvEntry {
                     name: "KEY".into(),
                     from_env: variable.into(),
                 }],

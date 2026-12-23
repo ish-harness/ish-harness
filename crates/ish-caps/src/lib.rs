@@ -1,8 +1,11 @@
 pub(crate) use ish_data_plane::abi;
 pub use os_sandbox as sandbox;
 
+pub mod change_preview;
 pub mod coding_tools;
+pub mod command_rule;
 pub mod file_tools;
+pub mod hook_command;
 pub mod jobs;
 pub mod live_output;
 pub mod mcp;
@@ -15,6 +18,7 @@ mod sandbox_tools;
 pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;
+pub mod workspace;
 
 pub use coding_tools::{
     coding_tool_catalog, declares_read_only, read_only_foreign_tools, MountedTools, ToolSelection,

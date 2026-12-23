@@ -222,7 +222,7 @@ impl ChangeTracker {
 
     /// The secrets the session knows: a file that holds one is never copied, and what is kept of
     /// the conversation is masked. Set it before the first call is recorded.
-    pub fn mask_with(&self, masker: ish_data_plane::masking::SecretMasker) {
+    pub fn mask_with(&self, masker: ish_data_plane::redact::Redactor) {
         self.inner.objects.mask_with(masker);
     }
 
@@ -263,7 +263,7 @@ impl ChangeTracker {
         let mut live = self.inner.lock()?;
         self.inner.objects.turn_starts();
         // a restore that was cut short is not finished once the files change again
-        live.journal.end_restores(None)?;
+        live.journal.restores_ended()?;
         let masker = self.inner.objects.text_masker();
         let mask = |text: &str| match &masker {
             Some(masker) => masker.mask(text),
@@ -1366,6 +1366,9 @@ pub fn recover_session(root: &Path, session: &str) -> Result<Vec<String>, String
 /// Remove everything kept for `session` in the store folder `root`: when the session is deleted.
 /// A restore that was cut short is [finished or taken back](recover_session) first; when that is
 /// not possible, nothing is removed. The answer is that of [`recover_session`].
+///
+/// It waits for a copy that a cancelled call of the session is still writing, and reads and
+/// deletes files: async code calls it on a thread that may block.
 pub fn remove_session(root: &Path, session: &str) -> Result<Vec<String>, String> {
     let notes = recover_session(root, session)?;
     let folder = journal::session_folder(root, session);

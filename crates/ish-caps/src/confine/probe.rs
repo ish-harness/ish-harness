@@ -9,6 +9,8 @@ pub(super) struct Machine {
     pub status: ConfinementStatus,
     /// Linux: a mount namespace can be made.
     pub mounts: bool,
+    /// Linux: and a `/dev/pts` in it.
+    pub terminals: bool,
 }
 
 static MACHINE: OnceLock<Machine> = OnceLock::new();
@@ -18,6 +20,7 @@ pub(super) fn find_nothing() -> bool {
     let machine = Machine {
         status: ConfinementStatus::nothing("a test took it away"),
         mounts: false,
+        terminals: false,
     };
     MACHINE.set(machine).is_ok()
 }
@@ -27,6 +30,7 @@ pub(super) fn machine() -> &'static Machine {
         look().unwrap_or_else(|reason| Machine {
             status: ConfinementStatus::nothing(reason),
             mounts: false,
+            terminals: false,
         })
     })
 }
@@ -128,12 +132,18 @@ fn look() -> Result<Machine, String> {
     let ground =
         Ground::new().map_err(|e| format!("could not make a folder to test it in: {e}"))?;
     let mut policy = ground.policy();
-    policy.mounts = true;
-    let mounts = attempt(&ground, &policy).is_ok();
-    if !mounts {
-        policy.mounts = false;
-        attempt(&ground, &policy)?;
+    // The most first; what cannot be had is left out.
+    let ways = [(true, true), (true, false), (false, false)];
+    let mut result = Ok(());
+    for (mounts, terminals) in ways {
+        (policy.mounts, policy.terminals) = (mounts, terminals);
+        result = attempt(&ground, &policy);
+        if result.is_ok() {
+            break;
+        }
     }
+    result?;
+    let (mounts, terminals) = (policy.mounts, policy.terminals);
     let mut limits = vec![Limit::ProcessPriority];
     if !mounts {
         limits.push(Limit::FileMetadataWritable);
@@ -150,7 +160,31 @@ fn look() -> Result<Machine, String> {
             reason: None,
         },
         mounts,
+        terminals,
     })
+}
+
+/// Whether a pseudo-terminal can be made, and is the first one of its `/dev/pts`.
+///
+/// # Safety
+/// System calls only.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+unsafe fn makes_first_terminal() -> bool {
+    // The numbers are the kernel's, the same on both architectures.
+    const TIOCSPTLCK: u32 = 0x4004_5431;
+    const TIOCGPTN: u32 = 0x8004_5430;
+    const TIOCGPTPEER: u32 = 0x5441;
+    let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
+    let main = libc::open(c"/dev/ptmx".as_ptr(), flags);
+    let (unlock, mut number) = (0i32, -1i32);
+    main >= 0
+        && libc::ioctl(main, TIOCSPTLCK as _, &unlock) == 0
+        && libc::ioctl(main, TIOCGPTN as _, &mut number) == 0
+        && number == 0
+        && libc::ioctl(main, TIOCGPTPEER as _, flags) >= 0
 }
 
 /// Confines a child under `policy` and has it try everything the policy refuses, and one thing it allows.
@@ -163,7 +197,7 @@ fn attempt(ground: &Ground, policy: &Policy) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
     const FAILED: i32 = 1 << 24;
-    const TRIALS: [&str; 9] = [
+    const TRIALS: [&str; 10] = [
         "writing in a writable folder was refused",
         "writing outside the writable folders was not refused",
         "reading a hidden file was not refused",
@@ -173,6 +207,7 @@ fn attempt(ground: &Ground, policy: &Policy) -> Result<(), String> {
         "changing the mode of a file outside the writable folders was not refused",
         "changing or replacing a protected file was not refused",
         "/dev/shm was not the commands' own",
+        "a pseudo-terminal of its own could not be made",
     ];
     let text = |path: &std::path::Path| {
         CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())
@@ -189,6 +224,7 @@ fn attempt(ground: &Ground, policy: &Policy) -> Result<(), String> {
         path("in/moved")?,
     );
     let mounts = policy.mounts;
+    let terminals = policy.terminals;
     let shared = std::path::Path::new("/dev/shm").canonicalize();
     let shared = mounts && shared.is_ok_and(|at| at.is_dir() && !ground.folder.starts_with(at));
     let mut child = super::confined_command(
@@ -221,6 +257,7 @@ fn attempt(ground: &Ground, policy: &Policy) -> Result<(), String> {
                         && libc::unlink(locked.as_ptr()) != 0
                         && libc::rename(above.as_ptr(), moved.as_ptr()) != 0),
                 !shared || libc::open(c"/dev/shm/new".as_ptr(), create, 0o600) >= 0,
+                !terminals || makes_first_terminal(),
             ];
             let first = results.iter().position(|ok| !ok).unwrap_or(TRIALS.len());
             Err(std::io::Error::from_raw_os_error(FAILED + first as i32))
@@ -369,6 +406,7 @@ fn look() -> Result<Machine, String> {
                 reason: None,
             },
             mounts: false,
+            terminals: false,
         }),
         Some(10) => Err("writing in a writable folder was refused".into()),
         Some(11) => Err("writing outside the writable folders was not refused".into()),

@@ -461,7 +461,8 @@ impl ServerProcess {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
-    async fn wait_leader(&mut self, limit: Duration) -> bool {
+    /// Whether the process itself exits within `limit`. It is not reaped: its group can still be ended.
+    pub(crate) async fn wait_leader(&mut self, limit: Duration) -> bool {
         let deadline = Instant::now() + limit;
         loop {
             if self.leader_exited() {

@@ -13,23 +13,23 @@
 //!
 //! The instructions and skills of a folder that is not trusted are left out of the prompt and the commands.
 
-use super::file::{load_user, Loaded, Origin, Sandbox, ServerEntry, SettingsFile};
-use super::hooks::{in_no_folder, Hook};
-use super::project::{
+use crate::session::rules::{Effect, Rule, ServerOrigin};
+use crate::session::trust::project::{
     commands, named_files, takes_a_credential, NamedFile, ProgramFile, ProjectState,
 };
-use super::rules::{Effect, Rule, ServerOrigin};
-use super::trust::{FolderStore, TrustStatus};
-use super::ContentHash;
+use crate::session::trust::{FolderStore, TrustStatus};
+use crate::session::user_hooks::{in_no_folder, Hook, HookStart};
+use crate::settings::file::{load_user, Loaded, Origin, Sandbox, ServerEntry, SettingsFile};
+use crate::settings::ContentHash;
 use ish_caps::command_rule::{quote, shown};
-use ish_caps::folders::{Folder, FolderSet};
 use ish_caps::hook_command::{is_plain_name, resolve_program};
+use ish_caps::workspace::{Folder, FolderSet};
 use ish_data_plane::events::{McpServerSpec, Mode};
-use ish_data_plane::paths::canonicalize;
+use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-/// The word for hooks and servers that do not run because the sandbox could not keep a command from changing
+/// The word for hooks and servers that are not started because the sandbox could not keep a command from changing
 /// the programs they start.
 pub const HOOK_PROGRAMS_WRITABLE: &str = "hook_programs_writable";
 
@@ -339,9 +339,9 @@ pub struct Effective {
     pub trust: Vec<TrustRequest>,
     /// The folders whose instructions, skills and commands may be used.
     pub trusted_folders: Vec<PathBuf>,
-    /// The files that hooks and servers are started from: no rule allows a change of one ([`super::rules::Place`]).
+    /// The files that hooks and servers are started from: no rule allows a change of one ([`crate::session::rules::Place`]).
     pub programs: Vec<PathBuf>,
-    /// What does not run although it is trusted, such as [`HOOK_PROGRAMS_WRITABLE`].
+    /// What is not started although it is trusted, such as [`HOOK_PROGRAMS_WRITABLE`].
     pub limits: Vec<&'static str>,
     /// Project files that have no effect, and why.
     pub problems: Vec<String>,
@@ -352,7 +352,8 @@ fn strictness(mode: Mode) -> u8 {
     match mode {
         Mode::Auto => 0,
         Mode::Ask => 1,
-        Mode::Readonly => 2,
+        // the same tools: nothing is changed in either
+        Mode::Readonly | Mode::Plan => 2,
     }
 }
 
@@ -508,6 +509,10 @@ pub fn resolve(
         == Confinement::On {
             protects_files: false,
         };
+    let protected = confinement
+        == Confinement::On {
+            protects_files: true,
+        };
     let mut servers: Vec<Server> = client
         .mcp_servers
         .iter()
@@ -533,18 +538,24 @@ pub fn resolve(
                 }
             }
         };
-    // Where a command of the session could change what they start, the user's own do not start either.
+    // Where a command of the session could change what they start, the user's own do not start either. A hook stays, so
+    // that the calls it checks do not run unchecked.
     let mut own = user.clone();
+    let changeable =
+        |words: &[String]| writable && layers.in_workspace.iter().any(|known| known == words);
     if writable && !layers.in_workspace.is_empty() {
         limits = vec![HOOK_PROGRAMS_WRITABLE];
-        let changeable = |words: &[String]| layers.in_workspace.iter().any(|w| w == words);
-        own.hooks.retain(|hook| !changeable(&hook.command));
         own.mcp_servers.retain(|server| {
             let command = server.command.iter().chain(&server.args);
             !changeable(&command.cloned().collect::<Vec<_>>())
         });
     }
     hooks.extend(own.hooks.iter().cloned().map(|entry| Hook {
+        start: if changeable(&entry.command) {
+            HookStart::Never
+        } else {
+            HookStart::InPlace
+        },
         entry,
         files: Vec::new(),
     }));
@@ -567,15 +578,33 @@ pub fn resolve(
         if trusted {
             rules.extend(file.rules.iter().cloned());
             trusted_folders.push(project.folder.clone());
-            let starts = !file.hooks.is_empty() || !file.mcp_servers.is_empty();
-            if starts && writable {
+            for entry in &file.hooks {
+                // A file elsewhere in the workspace is not covered by the answer: no copy of it was checked.
+                let unchecked = writable
+                    && named_files(&entry.command, &project.folder)
+                        .iter()
+                        .any(|named| {
+                            strip_canonical_prefix(&named.path, &project.folder).is_none()
+                                && layers.programs.contains(&named.path)
+                        });
+                let start = if unchecked {
+                    limits = vec![HOOK_PROGRAMS_WRITABLE];
+                    HookStart::Never
+                } else if protected {
+                    HookStart::InPlace
+                } else {
+                    HookStart::Copy
+                };
+                hooks.push(Hook {
+                    entry: entry.clone(),
+                    files: state.programs.clone(),
+                    start,
+                });
+            }
+            secret_env_names.extend(file.secret_env_names());
+            if writable && !file.mcp_servers.is_empty() {
                 limits = vec![HOOK_PROGRAMS_WRITABLE];
             } else {
-                hooks.extend(file.hooks.iter().cloned().map(|entry| Hook {
-                    entry,
-                    files: state.programs.clone(),
-                }));
-                secret_env_names.extend(file.secret_env_names());
                 let origin = Origin::Project(project.folder.clone());
                 add_servers(&mut servers, file, origin, &state.programs);
             }
@@ -640,7 +669,7 @@ pub fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_settings::rules::RuleSource;
+    use crate::session::rules::RuleSource;
     use serde_json::Value;
 
     const DEFAULTS: Defaults = Defaults {
@@ -984,6 +1013,14 @@ mod tests {
         );
         assert_eq!(effective.programs, std::slice::from_ref(&path));
         setup.answer("main", true);
+        // Where it can be changed it does not start: the answer did not cover it.
+        let layers = setup.read().unwrap();
+        for (protects_files, start) in [(true, HookStart::InPlace), (false, HookStart::Never)] {
+            let confinement = Confinement::On { protects_files };
+            let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
+            assert_eq!(effective.hooks[0].start, start);
+            assert_eq!(effective.limits.is_empty(), protects_files);
+        }
         std::fs::write(&path, "two").unwrap();
         assert_eq!(setup.effective(&ClientValues::default()).trust, []);
         let alone = Setup {
@@ -1022,23 +1059,27 @@ mod tests {
         setup.answer("main", true);
         setup.user(&json!({"hooks": {"turn_end": [{"command": ["notify"]}]}}));
         let layers = setup.read().unwrap();
-        for (confinement, runs) in [
-            (Confinement::Off, true),
+        for (confinement, runs, start) in [
+            (Confinement::Off, true, HookStart::Copy),
             (
                 Confinement::On {
                     protects_files: true,
                 },
                 true,
+                HookStart::InPlace,
             ),
             (
                 Confinement::On {
                     protects_files: false,
                 },
                 false,
+                HookStart::Copy,
             ),
         ] {
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
-            assert_eq!(effective.hooks.len(), if runs { 2 } else { 1 });
+            // The hook of the project stays, from a copy where its files can be changed.
+            let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
+            assert_eq!(starts, [HookStart::InPlace, start]);
             assert_eq!(effective.mcp_servers.len(), usize::from(runs));
             assert_eq!(effective.limits.contains(&HOOK_PROGRAMS_WRITABLE), !runs);
             // The rest of its settings needs no program.
@@ -1067,10 +1108,13 @@ mod tests {
             ]
         }));
         let layers = setup.read().unwrap();
-        for (protects_files, hooks, servers) in [(true, 4, 2), (false, 2, 1)] {
+        for (protects_files, stopped, servers) in [(true, 0, 2), (false, 2, 1)] {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
-            assert_eq!(effective.hooks.len(), hooks);
+            let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
+            let mut wanted = vec![HookStart::Never; stopped];
+            wanted.resize(4, HookStart::InPlace);
+            assert_eq!(starts, wanted);
             assert_eq!(effective.mcp_servers.len(), servers);
             assert_eq!(effective.limits.is_empty(), protects_files);
             assert_eq!(effective.programs, [at("main/check.sh")]);

@@ -11,11 +11,12 @@
 //! A read-only call skips 5 to 7. Where nobody can be asked, what would be asked is refused: a call never waits for an
 //! answer that cannot come.
 
-use super::rules::{
+use crate::session::rules::{
     allowed_by, offer, restricts, Call, Effect, Offer, Place, Rule, RuleSource, Subject, Target,
 };
 use ish_caps::command_rule::Match;
-use ish_data_plane::events::Mode;
+use ish_caps::workspace::Removal;
+use ish_data_plane::events::{Mode, RefusedBy};
 
 /// The word of the app's own policy handler about a call, or of the tool (`requires_approval` is [`Policy::Ask`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +49,8 @@ pub enum Reason {
     Policy,
     /// It would change what git, ish, a hook or an MCP server runs.
     RunsLater,
+    /// It would remove a folder that is too large to look through, or that cannot be read.
+    Unseen,
     /// The command wants to run without the sandbox.
     Unconfined,
 }
@@ -82,6 +85,19 @@ pub enum Refused {
     NobodyToAsk(Reason),
 }
 
+impl Refused {
+    /// The word the events use.
+    pub fn word(&self) -> RefusedBy {
+        match self {
+            Self::Mode => RefusedBy::Mode,
+            Self::Rule(_) => RefusedBy::Rule,
+            Self::Policy => RefusedBy::Policy,
+            Self::Excluded => RefusedBy::Excluded,
+            Self::NobodyToAsk(_) => RefusedBy::NotInteractive,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
     /// `allowed_by`: the rules without which it would have been asked, or would have run confined.
@@ -105,7 +121,7 @@ fn refuse(by: Refused, message: impl Into<String>) -> Decision {
 
 /// Step 1, before any hook runs.
 pub fn refused_by_mode(mode: Mode, call: &Call) -> Option<Decision> {
-    (mode == Mode::Readonly && !call.read_only()).then(|| {
+    (mode.is_read_only() && !call.read_only()).then(|| {
         refuse(
             Refused::Mode,
             "Refused: the session is read-only, and this tool can change something.",
@@ -149,8 +165,10 @@ pub fn decide(call: &Call, now: &Situation<'_>) -> Decision {
             asks(Reason::Rule(rule.id()));
         }
     }
-    if place.runs_later(call) {
-        asks(Reason::RunsLater);
+    match place.touches(call) {
+        Removal::Harmless => {}
+        Removal::Unseen => asks(Reason::Unseen),
+        Removal::RunsLater => asks(Reason::RunsLater),
     }
     if let Some(reason) = reason {
         return ask(call, now, reason, None);
@@ -174,11 +192,13 @@ fn excluded(call: &Call, place: &Place<'_>) -> bool {
     let folders = place.folders;
     if let Target::Remove(path) = &call.target {
         // A folder that holds them takes them along.
-        return folders.removed(path).is_ok_and(|paths| {
-            paths.iter().any(|path| {
-                folders.excludes(path) || folders.excluded().any(|own| own.starts_with(path))
-            })
-        });
+        return folders
+            .removed(folders.cwd().path(), path)
+            .is_ok_and(|paths| {
+                paths.iter().any(|path| {
+                    folders.excludes(path) || folders.excluded().any(|own| own.starts_with(path))
+                })
+            });
     }
     let named = match &call.target {
         Target::Change(path) | Target::Path(path) => path,
@@ -198,6 +218,9 @@ fn ask(call: &Call, now: &Situation<'_>, reason: Reason, offer: Option<Offer>) -
             Reason::PossibleReject(_) => "a rule that rejects may apply to it",
             Reason::Policy => "it needs an approval",
             Reason::RunsLater => "it changes what git, ish, a hook or an MCP server runs",
+            Reason::Unseen => {
+                "it removes a folder that is too large to look through or cannot be read"
+            }
             Reason::Unconfined => "it wants to run outside the sandbox",
         };
         let message = format!("Refused: {why}, and nobody can be asked in this session.");
@@ -212,13 +235,15 @@ fn ask(call: &Call, now: &Situation<'_>, reason: Reason, offer: Option<Offer>) -
     let mut answers = vec![once(true, "Allow once")];
     if let Some(offer) = offer {
         answers.push(always(call, &offer, true, Scope::Session));
-        // What runs outside the sandbox is allowed for the session at most.
-        if !call.unconfined {
+        // What runs outside the sandbox is allowed for the session at most, and the answer no is about this call.
+        if call.unconfined {
+            answers.push(once(false, "Reject once"));
+        } else {
             answers.push(always(call, &offer, true, Scope::Project));
+            answers.push(once(false, "Reject once"));
+            answers.push(always(call, &offer, false, Scope::Session));
+            answers.push(always(call, &offer, false, Scope::Project));
         }
-        answers.push(once(false, "Reject once"));
-        answers.push(always(call, &offer, false, Scope::Session));
-        answers.push(always(call, &offer, false, Scope::Project));
     } else {
         answers.push(once(false, "Reject once"));
     }
@@ -283,8 +308,8 @@ fn always(call: &Call, offer: &Offer, allow: bool, scope: Scope) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_settings::rules::{McpCall, ServerOrigin, ToolOwner};
-    use ish_caps::folders::FolderSet;
+    use crate::session::rules::{McpCall, ServerOrigin, ToolOwner};
+    use ish_caps::workspace::FolderSet;
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
 
@@ -590,6 +615,8 @@ mod tests {
             let state = now(mode, std::slice::from_ref(&ordinary));
             let decision = work.decide(&out("ls"), &state);
             assert_eq!(reason(&decision), &Reason::Unconfined);
+            assert_eq!(answers(&decision).len(), 3);
+            assert_eq!(answers(&decision)[2], "Reject once");
             // Only for the session, and it says so.
             let Decision::Ask { answers, .. } = &decision else {
                 unreachable!()
@@ -748,6 +775,27 @@ mod tests {
             assert_eq!(reason(&decision), &Reason::RunsLater);
             assert_eq!(answers(&decision), ONCE);
         }
+    }
+
+    #[test]
+    fn a_folder_too_large_to_look_through_is_asked_about_as_such() {
+        let work = work();
+        for n in 0..51 {
+            let folder = work.root.join(format!("main/target/{n}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            for file in 0..1000 {
+                std::fs::write(folder.join(file.to_string()), "").unwrap();
+            }
+        }
+        let rules = [tool("delete", "allow", RuleSource::Session)];
+        let mut state = now(Mode::Auto, &rules);
+        let decision = work.decide(&delete("target"), &state);
+        assert_eq!(reason(&decision), &Reason::Unseen);
+        assert_eq!(answers(&decision), ONCE);
+        assert!(runs(&work.decide(&delete("target/1"), &state)));
+        state.interactive = false;
+        let decision = format!("{:?}", work.decide(&delete("target"), &state));
+        assert!(decision.contains("too large to look through"), "{decision}");
     }
 
     /// The two that make and use rules say so themselves, whoever asks them.

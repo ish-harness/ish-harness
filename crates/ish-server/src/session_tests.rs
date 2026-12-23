@@ -1179,6 +1179,56 @@ async fn stdio_mcp_servers_are_refused_unless_the_operator_enables_them() {
 }
 
 #[tokio::test]
+async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
+    for allowed in [false, true] {
+        let root = policy_root(if allowed { "limits-on" } else { "limits" });
+        let mut settings = hermetic(ControlPlaneSettings::default());
+        settings.allow_stdio_mcp = allowed;
+        settings.allow_unconfined = allowed;
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let id = env.create(json!({})).await;
+        let trust = env
+            .json(
+                "PUT",
+                &format!("/api/sessions/{id}/trust"),
+                Some(json!({"path": "/tmp", "decision": "trust", "content_hash": "0"})),
+            )
+            .await;
+        let off = env
+            .json(
+                "POST",
+                "/api/sessions",
+                Some(json!({"options": {"sandbox": "off"}})),
+            )
+            .await;
+        if allowed {
+            assert_ne!(trust.0, 403, "{}", trust.1);
+            assert_eq!(off.0, 200, "{}", off.1);
+        } else {
+            for (answer, option) in [
+                (&trust, "allow_stdio_mcp_servers"),
+                (&off, "allow_unconfined"),
+            ] {
+                assert_eq!(answer.0, 403, "{}", answer.1);
+                assert_eq!(answer.1["code"], "forbidden");
+                assert_eq!(answer.1["details"]["option"], option);
+            }
+        }
+        // whatever the operator allows, a folder is one of the server's workspace
+        let (status, body) = env
+            .json(
+                "POST",
+                &format!("/api/sessions/{id}/folders"),
+                Some(json!({"path": "/tmp"})),
+            )
+            .await;
+        assert_eq!(status, 400, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("workspace"));
+        env.stop();
+    }
+}
+
+#[tokio::test]
 async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operator_allows_them() {
     let private = json!([{"name": "h", "transport": "http", "url": "http://127.0.0.1:9/mcp"}]);
     let root = policy_root("mcp-private");

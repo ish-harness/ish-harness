@@ -167,7 +167,7 @@ pub fn find_nothing_for_tests() -> bool {
 /// and so is a temporary folder of its own (`TMPDIR`); the shared temporary folder is not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfinementSettings {
-    /// More folders the commands may write in.
+    /// More folders the commands may write in. Where each lies is settled when a sandbox is given these settings.
     pub folders: Vec<PathBuf>,
     pub network: SandboxNetworkPolicy,
     /// Programs that hooks and MCP servers run, which stay unchanged also where they lie in a writable folder, as
@@ -316,6 +316,7 @@ impl Confinement {
             network,
             shared_memory: paths.shared_memory.clone(),
             mounts: machine.mounts,
+            terminals: machine.terminals,
             max_abi: 0,
             seatbelt: String::new(),
         };
@@ -380,6 +381,7 @@ impl Confinement {
         let mut limited = self.clone();
         limited.policy.max_abi = landlock;
         limited.policy.mounts &= mounts;
+        limited.policy.terminals &= mounts;
         limited
     }
 
@@ -467,11 +469,24 @@ pub(crate) fn for_call(
     if let Some(reason) = status().reason {
         return Err(unavailable(&reason));
     }
+    let mut folders = vec![root.to_owned()];
+    folders.extend(settings.folders.iter().cloned());
+    for folder in &folders {
+        still_there(folder)?;
+    }
+    let named = std::path::absolute(output).unwrap_or_else(|_| output.to_owned());
+    if let Some(link) = link_in(&named, &folders) {
+        return Err(format!(
+            "the output folder {} is reached through the link {}, which a command could change; refusing to run",
+            output.display(),
+            link.display()
+        ));
+    }
+    let output = &ish_data_plane::paths::canonicalize(output)
+        .map_err(|e| format!("the output folder {}: {e}", output.display()))?;
     let folder = |name: &str| {
-        let folder = output.join(name);
-        crate::private::create_dir_all(&folder)
-            .and_then(|()| ish_data_plane::paths::canonicalize(&folder))
-            .map_err(|e| format!("could not create the commands' folder {name}: {e}"))
+        call_folder(output, name)
+            .map_err(|e| format!("could not make the commands' folder {name}: {e}"))
     };
     let temp = folder("tmp")?;
     // Beside the temporary folder, not in it: a command could put a link in its place there.
@@ -483,8 +498,6 @@ pub(crate) fn for_call(
     #[cfg(target_os = "macos")]
     mac_tools::write_mktemp(&folder("bin")?)
         .map_err(|e| format!("could not write the commands' mktemp: {e}"))?;
-    let mut folders = vec![root.to_owned()];
-    folders.extend(settings.folders.iter().cloned());
     let mut paths = Paths {
         programs: settings.protect.clone(),
         // A repository can always be made in a folder.
@@ -532,6 +545,42 @@ pub(crate) fn for_call(
 /// The folders [`for_call`] makes in a sandbox's output folder: the temporary folder, what stands for `/dev/shm`,
 /// and the programs ish puts before the system's.
 const CALL_FOLDERS: [&str; 3] = ["tmp", "shm", "bin"];
+
+/// The commands' folder `name` in `output` (a resolved path), made when it is not there; an error when something
+/// else is.
+fn call_folder(output: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let folder = output.join(name);
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(&folder) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    if !std::fs::symlink_metadata(&folder)?.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "{} is not a folder",
+            folder.display()
+        )));
+    }
+    Ok(folder)
+}
+
+/// Refuses a writable folder that is not a real folder where it was when the session opened: `folder` is a path
+/// without links then, and what now lies there could be a link a command made.
+fn still_there(folder: &Path) -> Result<(), String> {
+    let real = ish_data_plane::paths::canonicalize(folder)
+        .map_err(|e| format!("the writable folder {}: {e}", folder.display()))?;
+    if real != folder || !real.is_dir() {
+        return Err(format!(
+            "the writable folder {} is no longer the folder it was (it leads to {}); refusing to run",
+            folder.display(),
+            real.display()
+        ));
+    }
+    Ok(())
+}
 
 /// Removes the commands' own folders from `output`, never through a link. The next call makes them again.
 pub(crate) fn remove_call_folders(output: &Path) -> std::io::Result<()> {
@@ -703,13 +752,13 @@ fn own_paths(paths: &mut Paths, own: &[PathBuf], write: &[PathBuf], output: &Pat
     paths.show.extend(output);
 }
 
-/// The writable folders with links resolved and none in another. One that is missing, or that holds the whole
-/// file system, is an error.
+/// The writable folders, none in another. One that is missing, that is not a real folder at that very path, or that
+/// holds the whole file system, is an error.
 fn writable(roots: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut found = Vec::new();
     for root in roots {
-        let path = ish_data_plane::paths::canonicalize(Path::new(root))
-            .map_err(|e| format!("the writable folder {root}: {e}"))?;
+        let path = PathBuf::from(root);
+        still_there(&path)?;
         if path.parent().is_none() {
             return Err(format!(
                 "the writable folder {root} is the whole file system: nothing would be confined"
@@ -744,6 +793,13 @@ fn link_in(path: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
         found.is_none()
     });
     found
+}
+
+/// Where `folder` lies now, with every link resolved: what a session settles once, when it opens. A later look
+/// could find a link that a command put there.
+pub fn settled(folder: &Path) -> PathBuf {
+    let full = std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
+    resolved(&[full]).pop().unwrap_or_else(|| folder.to_owned())
 }
 
 /// Each path with links resolved, also where only the folder above it exists.
@@ -897,10 +953,13 @@ pub(crate) fn failure_note(
     if status.network {
         parts.push("no network: no downloads and no localhost".to_owned());
     }
-    parts.push(
-        "a server an earlier call started is listed and ended with the job tools (session.jobs, session.end_job)"
-            .to_owned(),
-    );
+    let mut words = command.split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_')));
+    if words.any(|word| matches!(word, "kill" | "pkill" | "killall")) {
+        parts.push(
+            "only what the same call started can be ended: stop a server in the call that started it, or ask the user to end the job"
+                .to_owned(),
+        );
+    }
     if command.split_whitespace().next() == Some("git") {
         parts.push(
             "git's settings and hooks stay as they are, so git config and submodule changes may fail".to_owned(),

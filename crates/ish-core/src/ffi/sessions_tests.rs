@@ -606,7 +606,7 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
         "job_object"
     };
     assert_eq!(listed[0]["tracking"], expected, "{jobs}");
-    let id = listed[0]["id"].as_str().unwrap().to_string();
+    let id = listed[0]["job_id"].as_str().unwrap().to_string();
     data("session.end_job", json!({"handle": handle, "job_id": id}));
     assert_eq!(
         data("session.jobs", json!({"handle": handle}))["jobs"],

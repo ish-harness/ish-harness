@@ -29,16 +29,18 @@
 //! relative path is refused there: it would start a program of whatever repository is opened. In a project's file it
 //! starts in the project's folder.
 //!
+//! A hook must not name a file that it or the agent creates or changes (see [`super::hooks`]).
+//!
 //! Only the file of the session's working folder sets a model, the effort, the mode, a feature or the sandbox; the
 //! files of extra folders bring rules, hooks and servers. A project cannot turn the sandbox off, nor say `on_failure`:
 //! a `before_tool` hook of the user's with `continue` lets a call through when the hook itself fails.
 
-use super::hooks::{HookEntry, HookEvent, DEFAULT_TIMEOUT, MAX_TIMEOUT};
-use super::rules::{Rule, RuleSource};
 use super::{ContentHash, PROJECT_FILE};
+use crate::session::rules::{Rule, RuleSource};
+use crate::session::user_hooks::{HookEntry, HookEvent, DEFAULT_TIMEOUT, MAX_TIMEOUT};
 use ish_caps::command_rule::hidden;
-use ish_caps::folders::Folder;
 use ish_caps::hook_command::is_plain_name;
+use ish_caps::workspace::Folder;
 use ish_data_plane::events::{McpServerSpec, Mode, NameValue, MCP_MAX_TIMEOUT_SECS};
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -270,7 +272,7 @@ static CREDENTIAL_OPTION: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a valid pattern")
 });
 
-pub(super) fn looks_like_a_credential(text: &str) -> bool {
+pub(crate) fn looks_like_a_credential(text: &str) -> bool {
     CREDENTIAL.is_match(text)
 }
 
@@ -1068,7 +1070,7 @@ pub fn load_project(folder: &Folder) -> Result<Option<Loaded>, SettingsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user_settings::rules::Effect;
+    use crate::session::rules::Effect;
     use serde_json::json;
 
     fn read_as(value: &str, origin: Origin) -> Result<SettingsFile, SettingsError> {

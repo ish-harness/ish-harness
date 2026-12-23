@@ -843,6 +843,13 @@ impl Session {
                 if other == kind::USAGE {
                     self.add_meter(&mut payload);
                 }
+                if other == kind::COMPACTION {
+                    if let Some(event) = payload.as_object_mut() {
+                        let id = uuid::Uuid::new_v4().to_string();
+                        event.entry("compaction_id").or_insert(json!(id));
+                        event.entry("status").or_insert(json!("completed"));
+                    }
+                }
                 vec![(other.to_string(), payload)]
             }
         }

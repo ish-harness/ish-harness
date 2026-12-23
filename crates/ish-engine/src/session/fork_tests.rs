@@ -376,7 +376,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
     // the source is as it was
     assert_eq!(log.store.load_state("s").unwrap().unwrap(), state);
     assert_eq!(log.store.last_sequence("s").unwrap(), 2);
-    // a whole copy leaves only the jobs
+    // a whole copy leaves only the job, which runs
     log.store.fork("s", "whole", ForkPoint::Whole).unwrap();
     assert_eq!(
         log.store.load_state("whole").unwrap().unwrap(),
@@ -948,4 +948,287 @@ fn a_copy_that_fails_leaves_neither_rows_nor_folders() {
     assert!(store.fork(&source.id, &copy.id, ForkPoint::Whole).is_err());
     assert!(!store.exists(&copy.id).unwrap());
     assert!(copy.path(&copy.id).join("mine").exists());
+}
+
+type Work = Box<dyn FnOnce(&SessionStore)>;
+
+thread_local! {
+    /// What a test does while a copy, its files brought, does not hold the store yet.
+    static MEANWHILE: std::cell::RefCell<Option<Work>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn files_brought(store: &SessionStore) {
+    if let Some(work) = MEANWHILE.take() {
+        work(store);
+    }
+}
+
+fn exited(job_id: &str, log: &str) -> JobRecord {
+    serde_json::from_value(json!({
+        "job_id": job_id, "pid": 1, "command": "serve", "started_at": 1, "state": "exited",
+        "exit_code": 0, "log_path": log, "procs": [[4, 5]], "control": {"pid": 1},
+    }))
+    .unwrap()
+}
+
+impl Log {
+    /// One for the session of `folders`.
+    fn of(folders: &Folders, store: SessionStore, state: &SessionState) -> Self {
+        store.create_session(&folders.id, state).unwrap();
+        Self { store, last: 0 }
+    }
+
+    fn put_in(&mut self, id: &str, kind: &str, payload: Value) -> u64 {
+        self.last += 1;
+        put_at(&self.store, id, self.last, kind, payload);
+        self.last
+    }
+}
+
+fn put_at(store: &SessionStore, id: &str, sequence: u64, kind: &str, payload: Value) {
+    let owner = SessionOwner {
+        host: HOST.into(),
+        pid: 1,
+        start_token: None,
+    };
+    store.claim(id, &owner, |_| false).unwrap();
+    let event = CoreEvent {
+        event_id: CoreEvent::event_id_for(id, sequence),
+        session_id: id.into(),
+        sequence,
+        kind: kind.into(),
+        payload,
+        time_ms: 1,
+        parent_tool_call_id: None,
+        child_sequence: None,
+    };
+    store.append_event(&event, HOST).unwrap();
+}
+
+/// The files of a turn that a copy does not have stay out of it: of the turn that runs, and of
+/// those from the chosen prompt on.
+#[test]
+fn a_copy_takes_only_the_files_of_the_turns_it_has() {
+    let (source, whole, before) = (Folders::new(), Folders::new(), Folders::new());
+    let outputs = ["bash-1.out", "bash-2.out", "bash-3.out"].map(|n| source.put(false, n, n));
+    let store = SessionStore::open_in_memory().unwrap();
+    let mut log = Log::of(&source, store, &SessionState::default());
+    let mut prompts = Vec::new();
+    for (turn, output) in outputs.iter().enumerate() {
+        let prompt = json!({"turn_id": "t", "prompt": text("go")});
+        prompts.push(log.put_in(&source.id, "turn_start", prompt));
+        let end = json!({"id": "c", "name": "bash", "raw_output_path": output});
+        log.put_in(&source.id, "tool_end", end);
+        // the third turn still runs
+        if turn < 2 {
+            let end =
+                json!({"turn_id": "t", "stop_reason": "end_turn", "result": {"content": "x"}});
+            log.put_in(&source.id, "turn_end", end);
+        }
+    }
+    let has = |folders: &Folders| {
+        let folder = folders.path(&folders.id);
+        ["bash-1.out", "bash-2.out", "bash-3.out"].map(|name| folder.join(name).exists())
+    };
+    log.store
+        .fork(&source.id, &whole.id, ForkPoint::Whole)
+        .unwrap();
+    assert_eq!(has(&whole), [true, true, false]);
+    let point = ForkPoint::BeforePrompt(prompts[1]);
+    log.store.fork(&source.id, &before.id, point).unwrap();
+    assert_eq!(has(&before), [true, false, false]);
+}
+
+/// Files are brought before the store is held; what is stored until then still goes along.
+#[test]
+fn what_is_new_since_the_files_were_brought_goes_along() {
+    let (source, copy) = (Folders::new(), Folders::new());
+    let first = source.put(false, "bash-1.out", "first");
+    let second = source.put(false, "bash-2.out", "second");
+    let store = SessionStore::open_in_memory().unwrap();
+    let mut log = Log::of(&source, store, &SessionState::default());
+    log.put_in(&source.id, "tool_end", json!({"raw_output_path": first}));
+    let (id, there) = (source.id.clone(), copy.path(&copy.id));
+    let looked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = looked.clone();
+    MEANWHILE.set(Some(Box::new(move |store| {
+        seen.set(there.join("bash-1.out").exists() && !there.join("bash-2.out").exists());
+        put_at(
+            store,
+            &id,
+            2,
+            "tool_end",
+            json!({"raw_output_path": second}),
+        );
+    })));
+    log.store
+        .fork(&source.id, &copy.id, ForkPoint::Whole)
+        .unwrap();
+    assert!(looked.get(), "the first file was not brought before");
+    let events = log.store.all_events(&copy.id).unwrap();
+    let texts = events.iter().map(|event| {
+        let path = event.payload["raw_output_path"].as_str().unwrap();
+        assert!(path.contains(&copy.id));
+        std::fs::read_to_string(path).unwrap()
+    });
+    assert_eq!(texts.collect::<Vec<_>>(), ["first", "second"]);
+}
+
+#[test]
+fn a_session_whose_delete_is_under_way_is_not_copied() {
+    for reason in ["deleted", "closed"] {
+        let log = Log::new(&SessionState {
+            closed_reason: Some(reason.into()),
+            ..Default::default()
+        });
+        let forked = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+        assert_eq!(forked == Forked::NoSession, reason == "deleted");
+        assert_eq!(log.store.exists("copy").unwrap(), reason != "deleted");
+    }
+}
+
+/// An ended job goes along with its log, wherever that is; one that runs, that ends only after
+/// the chosen prompt, or whose end is not in the log yet does not.
+#[tokio::test]
+async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let (source, copy, early) = (Folders::new(), Folders::new(), Folders::new());
+    let shared = dir.path().join("session-jobs");
+    std::fs::create_dir(&shared).unwrap();
+    let outside = shared.join("bash-9.log").to_string_lossy().into_owned();
+    for (end, text) in [("", "tail"), (".1", "head "), (".pos", "5\n")] {
+        std::fs::write(format!("{outside}{end}"), text).unwrap();
+    }
+    source.put(false, "x.out", "x");
+    let folder = source.path(&source.id);
+    std::fs::create_dir(folder.join("jobs")).unwrap();
+    let inside = folder.join("jobs/bash-1.log");
+    std::fs::write(&inside, "inside").unwrap();
+    let inside = inside.to_string_lossy().into_owned();
+    let running = JobRecord {
+        state: "running".into(),
+        ..exited("j3", &outside)
+    };
+    let jobs = vec![
+        exited("j1", &inside),
+        exited("j2", &outside),
+        running,
+        exited("j4", &outside),
+    ];
+    let state = SessionState {
+        jobs,
+        ..Default::default()
+    };
+    let mut log = Log::of(&source, SessionStore::open(&db).unwrap(), &state);
+    let id = source.id.clone();
+    let prompt = json!({"turn_id": "t", "prompt": text("go")});
+    let end = json!({"turn_id": "t", "stop_reason": "end_turn", "result": {"content": "x"}});
+    log.put_in(&id, "turn_start", prompt.clone());
+    for job in ["j1", "j2", "j3", "j4"] {
+        log.put_in(
+            &id,
+            "background_job_started",
+            json!({"job_id": job, "log_path": outside}),
+        );
+    }
+    log.put_in(&id, "background_job_ended", json!({"job_id": "j1"}));
+    log.put_in(&id, "turn_end", end.clone());
+    let second = log.put_in(&id, "turn_start", prompt);
+    log.put_in(&id, "background_job_ended", json!({"job_id": "j2"}));
+    log.put_in(&id, "turn_end", end);
+    log.store.fork(&id, &copy.id, ForkPoint::Whole).unwrap();
+    log.store
+        .fork(&id, &early.id, ForkPoint::BeforePrompt(second))
+        .unwrap();
+    let kept = |id: &str| -> Vec<String> {
+        let state = log.store.load_state(id).unwrap().unwrap();
+        for job in &state.jobs {
+            assert_eq!((job.state.as_str(), job.exit_code), ("exited", Some(0)));
+            assert!(job.control.is_none() && job.procs.is_empty());
+        }
+        state.jobs.into_iter().map(|job| job.job_id).collect()
+    };
+    assert_eq!(kept(&copy.id), ["j1", "j2"]);
+    assert_eq!(kept(&early.id), ["j1"]);
+    let whole = log.store.all_events(&copy.id).unwrap();
+    assert_eq!(whole.iter().filter(|e| e.kind.contains("job")).count(), 4);
+    assert!(!json!(whole.iter().map(|e| &e.payload).collect::<Vec<_>>())
+        .to_string()
+        .contains("session-jobs"));
+    // the source goes, with its files
+    log.store.delete(&id, HOST).unwrap();
+    source.remove();
+    std::fs::remove_dir_all(&shared).unwrap();
+    drop(log);
+
+    let host = host_at(&db, ScriptModel::new(vec![]));
+    let session = host.load_session(&copy.id, None).await.unwrap().session;
+    for (job, text) in [("j1", "inside"), ("j2", "head tail")] {
+        let output = session.job_output(job, 0, None).await.unwrap();
+        assert_eq!(output.text, text);
+    }
+    // and the copy's go with it, not those of the other copy
+    host.delete_session(&copy.id).await.unwrap();
+    assert!(!copy.path(&copy.id).exists());
+    assert!(early.path(&early.id).join("jobs/bash-1.log").exists());
+}
+
+/// Deleting a copy leaves the logs of its source.
+#[tokio::test]
+async fn deleting_a_copy_leaves_the_log_of_its_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, copy) = (Folders::new(), Folders::new());
+    let outside = dir.path().join("bash-9.log");
+    std::fs::write(&outside, "text").unwrap();
+    let state = SessionState {
+        jobs: vec![exited("j", &outside.to_string_lossy())],
+        ..Default::default()
+    };
+    let db = dir.path().join("sessions.db");
+    let mut log = Log::of(&source, SessionStore::open(&db).unwrap(), &state);
+    log.put_in(&source.id, "background_job_ended", json!({"job_id": "j"}));
+    log.store
+        .fork(&source.id, &copy.id, ForkPoint::Whole)
+        .unwrap();
+    drop(log);
+    let host = host_at(&db, ScriptModel::new(vec![]));
+    host.delete_session(&copy.id).await.unwrap();
+    assert!(!copy.path(&copy.id).exists());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "text");
+}
+
+/// What a process that died during a copy left is removed when a host opens that store.
+#[tokio::test]
+async fn opening_the_store_removes_what_a_dead_process_left_of_a_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let (lost, stored) = (Folders::new(), Folders::new());
+    let store = SessionStore::open(&db).unwrap();
+    store
+        .create_session(&stored.id, &SessionState::default())
+        .unwrap();
+    let file = ish_data_plane::paths::canonicalize(&db).unwrap();
+    let note = |id: &str| format!("{id}\n{}", file.display());
+    let results = dir.path().join("sessions.db.mcp").join(&lost.id);
+    std::fs::create_dir_all(&results).unwrap();
+    std::fs::write(results.join(".ish-fork"), note(&lost.id)).unwrap();
+    for folders in [&lost, &stored] {
+        folders.put(false, "bash-1.out", "x");
+        folders.put(false, ".ish-fork", &note(&folders.id));
+    }
+    drop(store);
+    let _host = host_at(&db, ScriptModel::new(vec![]));
+    let kept = stored.path(&stored.id);
+    for _ in 0..1_000 {
+        let done =
+            !lost.path(&lost.id).exists() && !results.exists() && !kept.join(".ish-fork").exists();
+        if done {
+            assert!(kept.join("bash-1.out").exists());
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("it was not removed");
 }

@@ -177,7 +177,7 @@ pub(crate) struct PlanAsk {
 pub(crate) enum Ask {
     Question(Question),
     Plan(PlanAsk),
-    Permission(PermissionAsk),
+    Permission(Box<PermissionAsk>),
 }
 
 impl Ask {
@@ -186,7 +186,8 @@ impl Ask {
             Ask::Question(question) => question.check(),
             Ask::Plan(ask) if ask.text.trim().is_empty() => Err("the plan is empty".into()),
             Ask::Plan(ask) => within("the plan", &ask.text, MAX_PLAN_BYTES),
-            Ask::Permission(PermissionAsk { options, .. }) => {
+            Ask::Permission(ask) => {
+                let options = &ask.options;
                 let ids: HashSet<&str> = options.iter().map(|o| o.option_id.as_str()).collect();
                 if options.is_empty() || ids.len() != options.len() || ids.contains("") {
                     return Err("a permission request needs options with different ids".into());
@@ -209,8 +210,8 @@ impl Ask {
                 {"decision": "rejected", "text": "optional"},
                 {"decision": "changes_requested", "text": "required"},
             ]),
-            Ask::Permission(PermissionAsk { options, .. }) => {
-                json!({"option_id": options.iter().map(|o| &o.option_id).collect::<Vec<_>>()})
+            Ask::Permission(ask) => {
+                json!({"option_id": ask.options.iter().map(|o| &o.option_id).collect::<Vec<_>>()})
             }
         }
     }
@@ -251,9 +252,13 @@ impl Ask {
                 };
                 Ok(Answer::Plan(decision))
             }
-            Ask::Permission(PermissionAsk { options, .. }) => {
+            Ask::Permission(ask) => {
                 let GivenChoice { option_id } = parse(answer)?;
-                if !options.iter().any(|option| option.option_id == option_id) {
+                if !ask
+                    .options
+                    .iter()
+                    .any(|option| option.option_id == option_id)
+                {
                     return Err(format!("there is no option '{option_id}'"));
                 }
                 Ok(Answer::Permission { option_id })

@@ -97,6 +97,11 @@ pub(super) fn profile(policy: &Policy) -> Result<String, String> {
         // A writable folder in a hidden one is readable too.
         add(0, "allow file-read* file-write* (subpath", path)?;
     }
+    // The folder itself stays where it is: a link put in its place would make another folder writable next time.
+    for path in &policy.write {
+        add(1, "deny file-write-unlink (literal", path)?;
+        add(1, "deny file-write-create (literal", path)?;
+    }
     for path in &policy.show {
         add(0, "allow file-read* (subpath", path)?;
     }
@@ -145,8 +150,11 @@ pub(super) fn any_case(path: &Path) -> String {
             );
         } else if c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | ' ') {
             out.push(c);
-        } else if c.is_ascii_punctuation() && c != '"' {
+        } else if ".()[]{}*+?^$|\\".contains(c) {
             let _ = write!(out, "\\{c}");
+        } else if c.is_ascii_punctuation() && c != '"' {
+            // Nothing special anywhere, but a backslash before some of them is.
+            let _ = write!(out, "[{c}]");
         } else {
             // One character is several bytes there, and its other case may be of another length.
             out.push_str(if c.is_ascii() { "[^/]" } else { "[^/]+" });

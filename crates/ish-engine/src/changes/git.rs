@@ -160,11 +160,17 @@ pub(crate) struct Repository {
     pub(crate) exclude: PathBuf,
     /// When the time of the scan that asks is over.
     pub(crate) until: Option<Instant>,
+    /// The time a command may take instead.
+    #[cfg(test)]
+    pub(crate) limit: Option<Duration>,
 }
 
 impl Repository {
     fn git(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-        git_within(limit(self.until), &self.top, args, input)
+        let limit = limit(self.until);
+        #[cfg(test)]
+        let limit = self.limit.unwrap_or(limit);
+        git_within(limit, &self.top, args, input)
     }
 }
 
@@ -184,6 +190,8 @@ pub(crate) fn repository(folder: &Path) -> Option<Repository> {
         // relative to the folder git ran in; an absolute path stays itself
         exclude: folder.join(exclude),
         until: None,
+        #[cfg(test)]
+        limit: None,
     })
 }
 
@@ -303,25 +311,28 @@ pub(crate) fn excludes_file(repo: &Repository, configs: Vec<PathBuf>) -> Option<
 #[cfg(test)]
 pub(crate) static ASKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// The files that decide git's configuration: `configs`, and those git says it read. `None` when
-/// others may come to count without a change of these.
+/// The files that decide git's configuration: `configs`, those git says it read, and those that
+/// these include, whether they are there and count now or not. `None` when a file cannot be named
+/// from here, or can come to count without a change of these: with `includeIf.onbranch` when the
+/// branch changes, with `extensions.worktreeConfig` when the working tree gets its own file.
 fn config_files(repo: &Repository, configs: Vec<PathBuf>) -> Option<BTreeSet<PathBuf>> {
-    let listing = ["config", "-z", "--show-origin", "--name-only", "--list"];
+    let listing = ["config", "-z", "--show-origin", "--list"];
     let listing = repo.git(&listing, None).ok()?;
     let mut files: BTreeSet<PathBuf> = configs.into_iter().collect();
-    // `<origin>\0<key>\0`
+    // `<origin>\0<key>\n<value>\0`, or `<origin>\0<key>\0`
     let listing: Vec<&[u8]> = fields(&listing).collect();
-    for pair in listing.chunks_exact(2) {
-        let key = pair[1];
-        if key.starts_with(b"include.")
-            || key.starts_with(b"includeif.")
-            || key == b"extensions.worktreeconfig"
-        {
+    for pair in listing.as_chunks::<2>().0 {
+        let origin = pair[0].strip_prefix(b"file:");
+        let origin = origin.map(|file| repo.top.join(super::paths::from_stored(file)));
+        let end = pair[1].iter().position(|byte| *byte == b'\n');
+        let (key, value) = pair[1].split_at(end.unwrap_or(pair[1].len()));
+        if key == b"extensions.worktreeconfig" || key.starts_with(b"includeif.onbranch:") {
             return None;
         }
-        if let Some(file) = pair[0].strip_prefix(b"file:") {
-            files.insert(repo.top.join(super::paths::from_stored(file)));
+        if key == b"include.path" || key.starts_with(b"includeif.") && key.ends_with(b".path") {
+            files.insert(included(origin.as_deref()?, value.get(1..)?)?);
         }
+        files.extend(origin);
     }
     // the system's file is named only when there is something in it
     let system = repo
@@ -331,12 +342,26 @@ fn config_files(repo: &Repository, configs: Vec<PathBuf>) -> Option<BTreeSet<Pat
     Some(files)
 }
 
+/// The file that `include.path = <value>` in the file `origin` names, as git reads it.
+fn included(origin: &Path, value: &[u8]) -> Option<PathBuf> {
+    // of these git's own folder and another user's home are known to git only
+    if value.is_empty() || value.starts_with(b"%(") {
+        return None;
+    }
+    let Some(rest) = value.strip_prefix(b"~") else {
+        return Some(origin.parent()?.join(super::paths::from_stored(value)));
+    };
+    let rest = rest.strip_prefix(b"/")?;
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    Some(home.join(super::paths::from_stored(rest)))
+}
+
 /// What keeps git from running the programs its configuration names for filters: an empty
 /// command is none. `None` when one cannot be named on the command line.
-fn without_filters(repo: &Repository) -> Option<Vec<String>> {
+pub(crate) fn without_filters(repo: &Repository) -> Option<Vec<String>> {
     let keys = ["config", "-z", "--name-only", "--list"];
     let keys = repo.git(&keys, None).ok()?;
-    let mut set = Vec::new();
+    let mut names = BTreeSet::new();
     for key in fields(&keys) {
         let Some(rest) = key.strip_prefix(b"filter.") else {
             continue;
@@ -348,6 +373,10 @@ fn without_filters(repo: &Repository) -> Option<Vec<String>> {
         if name.contains('=') {
             return None;
         }
+        names.insert(name);
+    }
+    let mut set = Vec::new();
+    for name in names {
         for value in ["clean=", "process=", "required=false"] {
             set.push("-c".into());
             set.push(format!("filter.{name}.{value}"));
@@ -392,7 +421,7 @@ pub(crate) fn unconverted<'a>(
     // `<name>\0<attribute>\0<value>\0`, one after another.
     let said: Vec<&[u8]> = said.split(|byte| *byte == 0).collect();
     let mut filtered = false;
-    for answer in said.chunks_exact(3) {
+    for answer in said.as_chunks::<3>().0 {
         if answer[2] != b"unspecified" && answer[2] != b"unset" {
             filtered |= answer[1] == b"filter";
             clean.remove(answer[0]);

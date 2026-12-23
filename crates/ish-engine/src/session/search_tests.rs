@@ -420,7 +420,6 @@ fn folder_and_time_narrow_a_search() {
             ("/", vec!["a", "b"]),
             ("/w/o", vec![]),
             ("/w/one/more", vec![]),
-            ("", vec![]),
         ] {
             let cwd = Some(folder.to_string());
             assert_eq!(
@@ -1291,6 +1290,7 @@ fn texts_are_read_for_the_page_only() {
 
 #[test]
 fn a_folder_holds_what_is_inside_it_by_whole_names() {
+    let long = ["folder"; 60].join(r"\");
     let inside = |inner: &str, outer: &str| parts(inner).starts_with(&parts(outer));
     for (inner, outer) in [
         ("/a/b", "/a/b"),
@@ -1301,6 +1301,10 @@ fn a_folder_holds_what_is_inside_it_by_whole_names() {
         (r"C:\Work\app", "C:/Work"),
         (r"\\?\C:\Work\app", r"C:\Work"),
         (r"\\server\share\app", r"\\SERVER\share"),
+        (r"\\?\unc\server\share\app", r"\\SERVER\share"),
+        (&format!(r"\\?\C:\{long}\app"), &format!(r"c:\{long}")),
+        (&format!(r"C:\{long}\app"), &format!(r"\\?\C:\{long}")),
+        (&format!(r"\\?\UNC\server\share\{long}"), r"\\server\share"),
     ] {
         assert!(inside(inner, outer), "{inner} in {outer}");
     }
@@ -1311,6 +1315,7 @@ fn a_folder_holds_what_is_inside_it_by_whole_names() {
         (r"C:\Workshop", r"C:\Work"),
         (r"D:\Work", r"C:\Work"),
         (r"\\server\share", r"C:\"),
+        (r"\\?\Volume{1}\a", r"C:\"),
         // a `\` is a character of a name elsewhere
         (r"/a\b", "/a"),
     ] {
@@ -1318,31 +1323,85 @@ fn a_folder_holds_what_is_inside_it_by_whole_names() {
     }
 }
 
-/// A folder is the same by any way to it, and one that is gone is still found.
+/// The sessions a search for "needle" in `folder` finds.
+fn found_in(store: &SessionStore, folder: &str) -> Vec<String> {
+    let ask = SearchQuery {
+        cwd: Some(folder.into()),
+        ..query("needle")
+    };
+    let mut ids: Vec<String> = page(store, &ask)
+        .hits
+        .into_iter()
+        .map(|hit| hit.session_id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// The folder asked for is taken as given and without its links; those of the sessions stay as
+/// they were stored.
 #[cfg(unix)]
 #[test]
-fn a_folder_is_compared_without_links() {
+fn only_the_folder_asked_for_is_taken_without_links() {
     let dir = tempfile::tempdir().unwrap();
-    let real = dir.path().join("real");
-    let link = dir.path().join("link");
+    let root = canonicalize(dir.path()).unwrap();
+    let real = root.join("real/deep");
+    let link = root.join("link");
     std::fs::create_dir_all(real.join("app")).unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_string();
     let store = memory();
-    for (id, folder) in [("a", real.join("app")), ("b", link.join("app/gone"))] {
-        Log::new(&store, id, &state(folder.to_str().unwrap())).turn("needle", "x");
+    for (id, folder) in [
+        ("by real", real.join("app/gone")),
+        ("by link", link.join("app")),
+        ("root", root.clone()),
+    ] {
+        Log::new(&store, id, &state(&text(&folder))).turn("needle", "x");
     }
-    for folder in [&real, &link] {
-        let cwd = Some(folder.to_str().unwrap().to_string());
-        for text in ["needle", "ne"] {
-            let page = page(
-                &store,
-                &SearchQuery {
-                    cwd: cwd.clone(),
-                    ..query(text)
-                },
-            );
-            assert_eq!(page.hits.len(), 2, "{text} in {}", folder.display());
-        }
+    assert_eq!(found_in(&store, &text(&real)), ["by real"]);
+    assert_eq!(found_in(&store, &text(&link)), ["by link", "by real"]);
+    assert_eq!(
+        found_in(&store, &text(&link.join("app"))),
+        ["by link", "by real"]
+    );
+    // the folder above a link's end is not the one the link is in
+    assert_eq!(found_in(&store, &text(&link.join(".."))), ["by real"]);
+}
+
+#[tokio::test]
+async fn a_relative_folder_is_refused() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    for folder in ["", "w", ".", "./w", "../w", "C:", "C:w", r"\w", "~/w"] {
+        let ask = SearchQuery {
+            cwd: Some(folder.into()),
+            ..query("needle")
+        };
+        assert_eq!(
+            memory().search(AGENT, &ask).unwrap(),
+            Err(QueryError::RelativeFolder),
+            "{folder}"
+        );
+        let error = host.search(&ask).await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{folder}");
+    }
+}
+
+#[test]
+fn a_long_windows_folder_is_found_with_and_without_its_prefix() {
+    let store = memory();
+    let long = ["folder"; 60].join(r"\");
+    for (id, folder) in [
+        ("plain", format!(r"C:\{long}\app")),
+        ("prefixed", format!(r"\\?\C:\{long}\app")),
+    ] {
+        Log::new(&store, id, &state(&folder)).turn("needle", "x");
+    }
+    for folder in [
+        r"C:\folder".to_string(),
+        format!(r"C:\{long}"),
+        format!(r"\\?\C:\{long}"),
+    ] {
+        assert_eq!(found_in(&store, &folder), ["plain", "prefixed"], "{folder}");
     }
 }
 
@@ -1383,4 +1442,333 @@ async fn a_search_does_not_hold_the_runtime_up() {
     release.send(()).unwrap();
     assert_eq!(search.await.unwrap().hits, []);
     holder.join().unwrap();
+}
+
+/// A text in the index that no log has: it is gone once the index is built again.
+fn mark_index(store: &SessionStore) {
+    store.execute_batch(
+        "INSERT INTO ui_search_docs(session_id, sequence, source, time_ms, text) VALUES ('mark', 1, 'reply', 1, 'mark')",
+    );
+}
+
+fn is_marked(store: &SessionStore) -> bool {
+    count(
+        store,
+        "SELECT COUNT(*) FROM ui_search_docs WHERE session_id='mark'",
+    ) == 1
+}
+
+/// One session whose texts, and one whose row, cannot be indexed, both before the others.
+#[test]
+fn a_session_that_cannot_be_indexed_keeps_no_other_from_being_found() {
+    let store = memory();
+    for id in ["a bad log", "a bad row", "good", "good too"] {
+        store.create_session(id, &state("/w")).unwrap();
+        write_without_index(
+            &store,
+            id,
+            &[prompt_event("needle"), ("turn_end", json!({}))],
+        );
+    }
+    mark_index(&store);
+    store.execute_batch(
+        "UPDATE ui_sessions SET updated_ms=updated_ms+1000 WHERE id='a bad log';
+         UPDATE ui_sessions SET updated_ms=updated_ms+1000, title=x'ff' WHERE id='a bad row';
+         DELETE FROM ui_search_sessions WHERE session_id='a bad row';
+         CREATE TRIGGER refuse BEFORE INSERT ON ui_search_docs WHEN NEW.session_id='a bad log' BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    let good = [at("good", "prompt", 1), at("good too", "prompt", 1)];
+    // also when there is time for one step only, again and again
+    for time in [false, true] {
+        let mut ask = query("needle");
+        let mut hits = Vec::new();
+        for _ in 0..10 {
+            let page = store.search_while(AGENT, &ask, &mut || time);
+            let page = page.unwrap().unwrap();
+            assert!(page.truncated, "what is left out is told");
+            hits.extend(page.hits);
+            ask.after = page.next;
+            if page.next.is_none() {
+                break;
+            }
+        }
+        assert_eq!(ask.after, None);
+        let mut hits: Vec<_> = hits
+            .into_iter()
+            .map(|hit| (hit.session_id, hit.source.as_str(), hit.sequence))
+            .collect();
+        hits.sort();
+        assert_eq!(hits, good);
+    }
+    assert!(is_marked(&store));
+    store.execute_batch("DROP TRIGGER refuse; UPDATE ui_sessions SET title=NULL");
+    assert_eq!(found(&store, "needle").len(), 4);
+}
+
+#[test]
+fn only_a_missing_object_or_a_damaged_database_is_the_indexs_fault() {
+    use rusqlite::ffi;
+    let error =
+        |code| StoreError::from(rusqlite::Error::SqliteFailure(ffi::Error::new(code), None));
+    let store = memory();
+    for (code, fault) in [
+        (ffi::SQLITE_BUSY, Fault::Store),
+        (ffi::SQLITE_LOCKED, Fault::Store),
+        (ffi::SQLITE_FULL, Fault::Store),
+        (ffi::SQLITE_INTERRUPT, Fault::Store),
+        (ffi::SQLITE_READONLY, Fault::Store),
+        (ffi::SQLITE_IOERR, Fault::Store),
+        (ffi::SQLITE_NOMEM, Fault::Store),
+        (ffi::SQLITE_CONSTRAINT, Fault::Session),
+        (ffi::SQLITE_ERROR, Fault::Session),
+        (ffi::SQLITE_CORRUPT, Fault::Index),
+        (ffi::SQLITE_CORRUPT_VTAB, Fault::Index),
+    ] {
+        assert_eq!(store.fault(&error(code)), fault, "{code}");
+    }
+    for object in [
+        "TABLE ui_search_docs",
+        "TABLE ui_search_sessions",
+        "TABLE ui_search_index",
+        "TABLE ui_search_index_data",
+        "INDEX ui_search_docs_session",
+        "INDEX ui_search_docs_time",
+        "TRIGGER ui_search_docs_added",
+        "TRIGGER ui_search_docs_removed",
+    ] {
+        let store = memory();
+        store.execute_batch(&format!("DROP {object}"));
+        assert_eq!(
+            store.fault(&error(ffi::SQLITE_ERROR)),
+            Fault::Index,
+            "{object}"
+        );
+        assert_eq!(store.fault(&error(ffi::SQLITE_BUSY)), Fault::Store);
+    }
+}
+
+/// A store that is busy or full now costs the index nothing: it goes on once that is over.
+#[test]
+fn a_good_index_outlives_a_busy_and_a_full_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let store = SessionStore::open(&path).unwrap();
+    Log::new(&store, "s", &state("/w")).turn("needle", "x");
+    mark_index(&store);
+    let kept = |store: &SessionStore| {
+        let page = page(store, &query("needle"));
+        assert_eq!((page.hits.len(), page.next), (1, None));
+        assert!(page.truncated && is_marked(store));
+    };
+
+    let long = format!("late {}", "text ".repeat(20_000));
+    write_without_index(&store, "s", &[prompt_event(&long)]);
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    kept(&store);
+    other.execute_batch("ROLLBACK").unwrap();
+    drop(other);
+
+    let pages = count(&store, "PRAGMA page_count");
+    let limited = count(&store, &format!("PRAGMA max_page_count={pages}"));
+    assert_eq!(limited, pages);
+    kept(&store);
+    count(&store, "PRAGMA max_page_count=1000000");
+
+    assert_eq!(found(&store, "late"), [at("s", "prompt", 5)]);
+    assert!(is_marked(&store));
+}
+
+/// A delete that the index holds up for another reason than being broken removes nothing.
+#[test]
+fn a_delete_that_fails_now_keeps_the_session_and_the_index() {
+    let store = memory();
+    Log::new(&store, "s", &state("/w")).turn("needle", "x");
+    mark_index(&store);
+    store.execute_batch(
+        "CREATE TRIGGER refuse BEFORE DELETE ON ui_search_docs BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    assert!(store.delete("s", "test").is_err());
+    assert!(store.delete_record("s", "test").is_err());
+    assert_eq!(store.last_sequence("s").unwrap(), 4);
+    assert_eq!(found(&store, "needle").len(), 1);
+    assert!(is_marked(&store));
+    store.execute_batch("DROP TRIGGER refuse");
+    store.delete("s", "test").unwrap();
+    assert_eq!(found(&store, "needle"), []);
+    assert!(is_marked(&store));
+}
+
+/// When a failure of the index takes the whole transaction back, as SQLite may do on a full disk,
+/// the write fails with it: no part of it is stored alone.
+#[test]
+fn an_index_failure_that_ends_the_transaction_fails_the_write_whole() {
+    let store = memory();
+    let mut log = Log::new(&store, "s", &state("/w"));
+    log.turn("before", "x");
+    store.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON ui_search_docs BEGIN SELECT RAISE(ROLLBACK, 'no'); END",
+    );
+    let titled = SessionState {
+        title: Some("new title".into()),
+        ..state("/w")
+    };
+    let event = CoreEvent {
+        event_id: CoreEvent::event_id_for("s", log.next),
+        session_id: "s".into(),
+        sequence: log.next,
+        kind: "turn_start".into(),
+        payload: prompt_event("needle").1,
+        time_ms: 9,
+        parent_tool_call_id: None,
+        child_sequence: None,
+    };
+    let stored = store.append_event_unless(&event, Some(&titled), "test", &|| None);
+    assert!(stored.is_err());
+    assert_eq!(store.last_sequence("s").unwrap(), log.next - 1);
+    assert_eq!(store.summary("s").unwrap().unwrap().title, None);
+    store.execute_batch("DROP TRIGGER refuse");
+    assert_eq!(found(&store, "before").len(), 1);
+}
+
+/// The index takes a session's agent, folder and title from the state that is written, not from
+/// what the store then says of it.
+#[test]
+fn a_written_state_is_indexed_without_reading_it_back() {
+    let store = memory();
+    store.execute_batch(
+        "CREATE TRIGGER spoil_new AFTER INSERT ON ui_sessions BEGIN UPDATE ui_sessions SET state_json='{', title='other' WHERE id=NEW.id; END;
+         CREATE TRIGGER spoil AFTER UPDATE OF updated_ms ON ui_sessions BEGIN UPDATE ui_sessions SET state_json='{', title='other' WHERE id=NEW.id; END",
+    );
+    let mut session = SessionState {
+        title: Some("needle".into()),
+        ..state("/old")
+    };
+    let _log = Log::new(&store, "s", &session);
+    assert_eq!(found_in(&store, "/old"), ["s"]);
+    session.cwd = Some("/new".into());
+    session.title = Some("second needle".into());
+    store.save_state("s", &session, "test").unwrap();
+    assert_eq!(found_in(&store, "/new"), ["s"]);
+    assert_eq!(found(&store, "second"), [("s".into(), "title", None)]);
+    // a fork reads its source's state once
+    let json = serde_json::to_string(&session).unwrap();
+    store.execute_batch(&format!(
+        "UPDATE ui_sessions SET state_json='{json}', title='second needle'"
+    ));
+    store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    assert_eq!(found_in(&store, "/new"), ["copy", "s"]);
+}
+
+#[test]
+fn texts_that_are_filtered_out_count_toward_the_bytes_of_a_slice() {
+    let store = memory();
+    let other = SessionState {
+        agent_name: Some("other".into()),
+        ..state("/w")
+    };
+    let _log = Log::new(&store, "s", &other);
+    fill(&store, SLICE_BYTES / DOC_BYTES + 1, &"x".repeat(DOC_BYTES));
+    let page = store.search_while(AGENT, &query("修"), &mut || false);
+    let page = page.unwrap().unwrap();
+    assert_eq!((page.scanned, page.truncated), (0, true));
+    // the last text read: all but the oldest one
+    let oldest = count(&store, "SELECT MIN(time_ms) FROM ui_search_docs");
+    assert_eq!(page.next.unwrap().time_ms, oldest + 1);
+}
+
+/// A session of one turn that is not indexed yet, as a search has just found it to be.
+fn behind_by_one_turn(store: &SessionStore) -> Behind {
+    store.create_session("s", &state("/w")).unwrap();
+    write_without_index(
+        store,
+        "s",
+        &[
+            prompt_event("needle"),
+            token("reply"),
+            ("turn_end", json!({})),
+        ],
+    );
+    let mut behind = store.behind(AGENT).unwrap();
+    assert_eq!(behind.len(), 1);
+    behind.remove(0)
+}
+
+#[test]
+fn a_session_deleted_while_it_is_indexed_gets_no_text() {
+    for leave in [
+        "DELETE FROM ui_search_sessions",
+        "UPDATE ui_search_sessions SET sequence=-1",
+    ] {
+        let store = memory();
+        let mut session = behind_by_one_turn(&store);
+        store.execute_batch(leave);
+        store
+            .hold(|conn| session.index_slice(conn, &mut true))
+            .unwrap();
+        assert!(session.is_done(), "{leave}");
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM ui_search_docs"), 0);
+        // one that is still there is indexed by the next search
+        assert_eq!(found(&store, "needle"), [at("s", "prompt", 1)], "{leave}");
+    }
+}
+
+#[test]
+fn a_session_that_another_search_indexed_meanwhile_is_not_indexed_twice() {
+    let store = memory();
+    let mut session = behind_by_one_turn(&store);
+    assert_eq!(found(&store, "needle"), [at("s", "prompt", 1)]);
+    Log::go_on(&store, "s").turn("needle again", "x");
+    let mark = |store: &SessionStore| Mark::of(&store.conn.lock(), "s").unwrap().unwrap();
+    let before = mark(&store);
+    store
+        .hold(|conn| session.index_slice(conn, &mut true))
+        .unwrap();
+    assert_eq!(session.mark, before);
+    assert_eq!(mark(&store), before, "it does not go back");
+    assert_eq!(found(&store, "needle").len(), 2);
+}
+
+/// The copy of a session whose log goes on after its mark has the rest indexed from its own log.
+#[test]
+fn a_fork_of_a_session_that_is_indexed_in_part_is_found_whole() {
+    let store = memory();
+    Log::new(&store, "s", &state("/w")).turn("needle", "x");
+    write_without_index(
+        &store,
+        "s",
+        &[prompt_event("late needle"), ("turn_end", json!({}))],
+    );
+    store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    assert_eq!(
+        count(
+            &store,
+            "SELECT sequence FROM ui_search_sessions WHERE session_id='copy'"
+        ),
+        4
+    );
+    let mut late = found(&store, "late");
+    late.sort();
+    assert_eq!(late, [at("copy", "prompt", 5), at("s", "prompt", 5)]);
+    assert_eq!(found(&store, "needle").len(), 4);
+}
+
+/// A reply that was streamed is not indexed again from the turn's result because a subagent's turn
+/// began after it.
+#[test]
+fn a_subagents_turn_start_is_not_the_turns() {
+    let store = memory();
+    let mut log = Log::new(&store, "s", &state("/w"));
+    log.prompt("go");
+    let said = log.say("partial thought");
+    log.add("tool_start", json!({"id": "c1", "name": "task"}));
+    log.write("turn_start", prompt_event("child").1, Some("c1"))
+        .unwrap();
+    log.write("turn_end", json!({}), Some("c1")).unwrap();
+    log.add("tool_end", json!({"id": "c1", "result": ""}));
+    log.add(
+        "turn_end",
+        json!({"result": {"content": "partial thought"}}),
+    );
+    assert_eq!(found(&store, "partial"), [at("s", "reply", said)]);
 }

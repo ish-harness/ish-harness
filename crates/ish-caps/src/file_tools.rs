@@ -106,6 +106,12 @@ fn refuse_device_names(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a component of `path` is a Windows device name.
+pub(crate) fn names_device(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|component| windows_device_name(component).is_some())
+}
+
 /// One replacement of an `edit` call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditSpec {
@@ -718,64 +724,31 @@ impl LocalSandbox {
             .map_err(too_big)?;
         let original = String::from_utf8(bytes)
             .map_err(|_| format!("'{path}' is not valid UTF-8; edit works on text files."))?;
-        // Inserted text takes the file's own line ending: CRLF when most of its line ends are
-        // CRLF (a file with both keeps every existing line as it is), else LF as given.
-        let crlf = uses_crlf(&original);
-        let mut text = original.clone();
-        let mut failures = Vec::new();
-        let mut shown = Vec::new();
-        for (index, edit) in edits.iter().enumerate() {
-            let label = if edits.len() == 1 {
-                "edit".to_string()
-            } else {
-                format!("edit {}", index + 1)
-            };
-            if edit.old_string.is_empty() {
-                failures.push(format!("{label}: old_string is empty."));
-                continue;
-            }
-            self.interrupt.check()?;
-            let located = if crlf {
-                match locate(&text, &to_crlf(&edit.old_string)) {
-                    Located::None => locate(&text, &edit.old_string),
-                    found => found,
-                }
-            } else {
-                locate(&text, &edit.old_string)
-            };
-            match located {
-                Located::One(start, end) => {
-                    let inserted = if crlf {
-                        to_crlf(&edit.new_string)
-                    } else {
-                        edit.new_string.clone()
-                    };
-                    let mut new_text = String::with_capacity(text.len());
-                    new_text.push_str(&text[..start]);
-                    new_text.push_str(&inserted);
-                    new_text.push_str(&text[end..]);
-                    shown.push(changed_lines(&new_text, start, inserted.len()));
-                    text = new_text;
-                }
-                Located::Many(count) => failures.push(format!(
-                    "{label}: old_string matches {count} places; add surrounding lines so it matches one."
-                )),
-                Located::None => failures.push(format!(
-                    "{label}: old_string not found. Closest lines:\n{}",
-                    closest_lines(&text, &edit.old_string)
-                )),
-            }
-        }
-        if !failures.is_empty() {
-            return Err(format!(
-                "{} of {} edits failed; {path} is unchanged.\n{}",
-                failures.len(),
-                edits.len(),
-                failures.join("\n")
-            ));
-        }
+        let (text, shown) = apply_edits(path, &original, edits, &self.interrupt)?;
         self.replace_contents(&resolved, path, text.as_bytes(), Some(&file))?;
         Ok(edit_summary(path, edits.len(), &shown))
+    }
+
+    /// Where a `write` or `edit` of `path` would land, and what the file holds now (at most `max` bytes are read).
+    /// Nothing is created or changed. An error is one the tool itself would give.
+    pub(crate) fn before_change(&self, path: &str, max: u64) -> Result<(PathBuf, Current), String> {
+        let resolved = self.tool_path(path)?;
+        let current = match self.open_regular(&resolved, Access::Read) {
+            Ok(file) => match file.metadata().map(|metadata| metadata.len()) {
+                Ok(size) if size > max => Current::Large(size),
+                _ => match read_bounded(&file, max, &self.interrupt) {
+                    Ok(Ok(bytes)) => Current::Bytes(bytes),
+                    Ok(Err(size)) => Current::Large(size),
+                    Err(error) => Current::Unreadable(error.to_string()),
+                },
+            },
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Current::Missing,
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Current::Unreadable(e.to_string())
+            }
+            Err(failure) => return Err(failure.message(path, "write")),
+        };
+        Ok((resolved, current))
     }
 
     /// The paths a tool call touches, for per-path ordering (A.6): the engine runs calls on one
@@ -1011,6 +984,88 @@ impl LocalSandbox {
         scoped.root_dir = ish_data_plane::paths::canonicalize(&dir).unwrap_or(dir.clone());
         Ok((scoped, name, Some(dir)))
     }
+}
+
+/// The text of a file after `edits`, and for each edit the changed lines with their first number; or the message that
+/// says which edits do not apply. `edit` writes what this returns and a preview shows it, so both are the same.
+#[allow(clippy::type_complexity)]
+pub(crate) fn apply_edits(
+    path: &str,
+    original: &str,
+    edits: &[EditSpec],
+    interrupt: &Interrupt,
+) -> Result<(String, Vec<(usize, String)>), String> {
+    if edits.is_empty() {
+        return Err("edits must hold at least one {old_string, new_string}".into());
+    }
+    // Inserted text takes the file's own line ending: CRLF when most of its line ends are
+    // CRLF (a file with both keeps every existing line as it is), else LF as given.
+    let crlf = uses_crlf(original);
+    let mut text = original.to_string();
+    let mut failures = Vec::new();
+    let mut shown = Vec::new();
+    for (index, edit) in edits.iter().enumerate() {
+        let label = if edits.len() == 1 {
+            "edit".to_string()
+        } else {
+            format!("edit {}", index + 1)
+        };
+        if edit.old_string.is_empty() {
+            failures.push(format!("{label}: old_string is empty."));
+            continue;
+        }
+        interrupt.check()?;
+        let located = if crlf {
+            match locate(&text, &to_crlf(&edit.old_string)) {
+                Located::None => locate(&text, &edit.old_string),
+                found => found,
+            }
+        } else {
+            locate(&text, &edit.old_string)
+        };
+        match located {
+            Located::One(start, end) => {
+                let inserted = if crlf {
+                    to_crlf(&edit.new_string)
+                } else {
+                    edit.new_string.clone()
+                };
+                let mut new_text = String::with_capacity(text.len());
+                new_text.push_str(&text[..start]);
+                new_text.push_str(&inserted);
+                new_text.push_str(&text[end..]);
+                shown.push(changed_lines(&new_text, start, inserted.len()));
+                text = new_text;
+            }
+            Located::Many(count) => failures.push(format!(
+                "{label}: old_string matches {count} places; add surrounding lines so it matches one."
+            )),
+            Located::None => failures.push(format!(
+                "{label}: old_string not found. Closest lines:\n{}",
+                closest_lines(&text, &edit.old_string)
+            )),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "{} of {} edits failed; {path} is unchanged.\n{}",
+            failures.len(),
+            edits.len(),
+            failures.join("\n")
+        ));
+    }
+    Ok((text, shown))
+}
+
+/// What a file holds before a change, for a preview of it.
+#[derive(Debug)]
+pub(crate) enum Current {
+    Missing,
+    Bytes(Vec<u8>),
+    /// Larger than what was asked for: its size.
+    Large(u64),
+    /// It is there and cannot be read.
+    Unreadable(String),
 }
 
 fn short_id() -> String {
@@ -1495,6 +1550,69 @@ fn refused(e: &std::io::Error) -> bool {
     let refusals: &[i32] = &[];
     e.raw_os_error()
         .is_some_and(|code| refusals.contains(&code))
+}
+
+/// What a file carries besides its bytes (owner, permissions, access lists, attributes), so that a
+/// new file can take its place without anyone gaining or losing access to it. As for a replace by
+/// `write` and `edit`, a file whose place a new one cannot take is told instead.
+pub struct Carried {
+    #[cfg(unix)]
+    metadata: std::fs::Metadata,
+    #[cfg(unix)]
+    attributes: Vec<unix_replace::Attribute>,
+    #[cfg(windows)]
+    security: windows_replace::Security,
+}
+
+impl Carried {
+    /// What `file` carries, or why a new file cannot take its place.
+    pub fn of(file: &std::fs::File) -> Result<Self, String> {
+        if link_count(file).map_err(|e| format!("it cannot be looked at: {e}"))? > 1 {
+            return Err("it has other names (hard links)".into());
+        }
+        const OWN: &str =
+            "it has an owner, access list or attribute that a new file cannot be given";
+        #[cfg(unix)]
+        {
+            let metadata = file
+                .metadata()
+                .map_err(|e| format!("it cannot be looked at: {e}"))?;
+            let attributes = unix_replace::target_attributes(file, &metadata).ok_or(OWN)?;
+            Ok(Self {
+                metadata,
+                attributes,
+            })
+        }
+        #[cfg(windows)]
+        {
+            let security = windows_replace::target_security(file).ok_or(OWN)?;
+            Ok(Self { security })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = OWN;
+            Ok(Self {})
+        }
+    }
+
+    /// Gives the written new file at `path` all of it; false when it could not be given. On
+    /// Windows `new` must be open for `WRITE_DAC` too.
+    pub fn give(&self, new: &std::fs::File, path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            unix_replace::reproduce(new, path, &self.metadata, &self.attributes)
+        }
+        #[cfg(windows)]
+        {
+            let _ = path;
+            windows_replace::same_security(new, &self.security)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (new, path);
+            true
+        }
+    }
 }
 
 /// How many names (hard links) the file has.

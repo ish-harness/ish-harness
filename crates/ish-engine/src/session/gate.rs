@@ -5,6 +5,7 @@
 //! resumes on `answer_permission` (the item 4 spike outcome: an async approval hook in the tool
 //! layer, not the snapshot pause/resume across requests).
 
+pub mod decide;
 mod hooks;
 
 pub(crate) use hooks::{CallHooks, CallRecord, GatedCall, Refusal};

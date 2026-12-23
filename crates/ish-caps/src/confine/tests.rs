@@ -16,6 +16,7 @@ fn a_policy_reads_back_from_its_arguments() {
         protect: vec!["/c/y".into()],
         network: true,
         mounts: true,
+        terminals: true,
         shared_memory: Some("/d".into()),
         max_abi: 3,
         seatbelt: "(version 1)\n".into(),
@@ -165,12 +166,16 @@ fn a_failed_commands_note_names_the_setting_and_says_what_held_it() {
         "no network",
         "localhost",
         "package caches",
-        "session.end_job",
         "set by `sandbox`",
     ] {
         assert!(note.contains(part), "{part}: {note}");
     }
-    assert!(!note.contains("git"));
+    assert!(!note.contains("git") && !note.contains("job"));
+    for command in ["kill $(cat pid)", "pkill -f vite", "npm stop; killall node"] {
+        let note = failure_note(&settings, &status, command);
+        assert!(note.contains("ask the user to end the job"), "{note}");
+    }
+    assert!(!failure_note(&settings, &status, "cat skills").contains("job"));
     assert_eq!(note.contains("/usr/bin/mktemp"), cfg!(target_os = "macos"));
     assert!(failure_note(&settings, &status, " git config a.b c").contains("git's settings"));
     status.network = false;
@@ -228,12 +233,16 @@ fn a_seatbelt_profile_ends_with_the_rules_that_decide() {
     assert!(text.starts_with("(version 1)\n(deny default)\n"));
     assert!(!text.contains("(allow network") && !text.contains("mDNSResponder"));
     let expected = r##"(allow file-read* file-write* (subpath "/work \"q\""))
+(deny file-write-create (literal "/work \"q\""))
+(deny file-write-unlink (literal "/work \"q\""))
 (deny file-read* file-write* (subpath "/state"))
 (allow file-read* (subpath "/state/a"))
 (deny file-write-unlink (literal "/work \"q\"/.git"))
 (allow file-read* file-write* (subpath "/state/a/tmp"))
 (deny file-write* (regex #"^/[wW][oO][rR][kK] [^/][qQ][^/]/\.[gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)"))
 (deny file-write* (subpath "/work \"q\"/.git/hooks"))
+(deny file-write-create (literal "/state/a/tmp"))
+(deny file-write-unlink (literal "/state/a/tmp"))
 "##;
     assert!(text.ends_with(expected), "{text}");
     let on = apply::Policy {
@@ -267,6 +276,86 @@ fn a_seatbelt_profile_lets_no_apple_event_out() {
 
 /// The expression for a protected path takes that path in any case, what lies in it, and nothing else.
 #[cfg(unix)]
+/// The marks that are nothing special in an expression stand in a class, with no backslash before them.
+#[test]
+fn an_expression_escapes_only_what_needs_it() {
+    let text = seatbelt::any_case(Path::new("/a~b,c@d'e=f (1)"));
+    let expected = r"^/[aA][~][bB][,][cC][@][dD]['][eE][=][fF] \(1\)(/|$)";
+    assert_eq!(text, expected);
+}
+
+/// What a call would write in is what the session was opened with, or the call is refused.
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_place_of_a_writable_folder_is_refused() {
+    use std::os::unix::fs::symlink;
+    if status().reason.is_some() {
+        println!("not run here: no confinement");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().canonicalize().unwrap();
+    for name in ["work", "more", "output", "outside"] {
+        std::fs::create_dir(top.join(name)).unwrap();
+    }
+    let (work, more, output) = (top.join("work"), top.join("more"), top.join("output"));
+    let settings = ConfinementSettings {
+        folders: vec![more.clone()],
+        ..Default::default()
+    };
+    let plan = || for_call(&settings, &[], &work, &output, &Default::default()).map(drop);
+    plan().unwrap();
+    for name in CALL_FOLDERS {
+        let folder = output.join(name);
+        if !folder.exists() {
+            continue; // not one of this system's
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+        symlink(top.join("outside"), &folder).unwrap();
+        let error = plan().unwrap_err();
+        assert!(error.contains("is not a folder"), "{name}: {error}");
+        std::fs::remove_file(&folder).unwrap();
+        plan().unwrap();
+    }
+    for folder in [&work, &more] {
+        std::fs::remove_dir(folder).unwrap();
+        symlink(top.join("outside"), folder).unwrap();
+        let error = plan().unwrap_err();
+        assert!(error.contains("no longer the folder it was"), "{error}");
+        std::fs::remove_file(folder).unwrap();
+        std::fs::create_dir(folder).unwrap();
+        plan().unwrap();
+    }
+    assert_eq!(top.join("outside").read_dir().unwrap().count(), 0);
+}
+
+/// A folder named through a link is the one the link led to when the sandbox was made.
+#[cfg(unix)]
+#[test]
+fn where_a_folder_lies_is_settled_with_the_sandbox() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().canonicalize().unwrap();
+    for name in ["work", "one", "two"] {
+        std::fs::create_dir(top.join(name)).unwrap();
+    }
+    let named = top.join("named");
+    std::os::unix::fs::symlink(top.join("one"), &named).unwrap();
+    let settings = ConfinementSettings {
+        folders: vec![named.clone()],
+        ..Default::default()
+    };
+    let sandbox = crate::LocalSandbox::new(top.join("work").to_str().unwrap());
+    let sandbox = sandbox.with_confinement(settings);
+    let settled = sandbox.confinement.as_deref().unwrap().clone();
+    assert_eq!(settled.folders, [top.join("one")]);
+    // Given its own settings again, it does not look a second time.
+    std::fs::rename(top.join("one"), top.join("moved")).unwrap();
+    std::os::unix::fs::symlink(top.join("two"), top.join("one")).unwrap();
+    let again = sandbox.with_confinement(settled);
+    let folders = &again.confinement.as_deref().unwrap().folders;
+    assert_eq!(folders, &[top.join("one")]);
+}
+
 #[test]
 fn a_protected_path_in_any_case_is_that_path_alone() {
     let matches = |path: &str, tried: &str| {

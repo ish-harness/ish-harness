@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) const MARKS: &str = ".ish-masked";
 const WINDOW: usize = 8 << 20;
-const OVERLAP: usize = 1 << 20;
+pub const OVERLAP: usize = 1 << 20;
 /// Secrets known by their form that are remembered from one part of a long text to the others.
 const MAX_FOUND: usize = 4096;
 
@@ -53,6 +53,23 @@ impl Reach {
         match self {
             Reach::Forms => "f",
             Reach::Session => "s",
+        }
+    }
+}
+
+/// A masker, with what it knows.
+#[derive(Debug, Clone)]
+pub(crate) struct OutputMasker {
+    pub masker: Arc<SecretMasker>,
+    pub reach: Reach,
+}
+
+impl Default for OutputMasker {
+    /// One that knows secrets by their form alone.
+    fn default() -> Self {
+        Self {
+            masker: Default::default(),
+            reach: Reach::Forms,
         }
     }
 }
@@ -138,24 +155,9 @@ impl CallOutput {
                 _ => {}
             }
         }
-        let path = self.folder.join(MARKS);
-        // Another process adds a line at this moment: a line too many does no harm.
-        let Taken::File(mut marks, _) = take(&path)? else {
-            return Ok(());
-        };
-        let mut text = String::new();
-        marks.read_to_string(&mut text)?;
-        let ours = |line: &&str| {
-            let name = line.splitn(3, ' ').nth(2);
-            self.files.iter().flatten().any(|file| name == Some(file))
-        };
-        let rest: Vec<_> = text.lines().filter(|line| !ours(line)).collect();
-        if rest.is_empty() {
-            return fs::remove_file(&path);
-        }
-        marks.set_len(0)?;
-        marks.seek(SeekFrom::Start(0))?;
-        marks.write_all((rest.join("\n") + "\n").as_bytes())
+        rewrite_marks(&self.folder, |name| {
+            !self.files.iter().flatten().any(|file| name == file)
+        })
     }
 
     fn draft(&self) -> PathBuf {
@@ -164,7 +166,27 @@ impl CallOutput {
 
     /// Mask the files with `masker`, whose secrets are `reach`, unless one of them is written.
     pub fn mask(&self, masker: &SecretMasker, reach: Reach) -> io::Result<Masked> {
-        self.mask_marked(masker, reach, &Marks::read(&self.folder))
+        self.mask_by(masker, reach, Instant::now() + OTHER_MASKING)
+    }
+
+    /// [`Self::mask`], which waits for other maskings of the files until `deadline`.
+    fn mask_by(
+        &self,
+        masker: &SecretMasker,
+        reach: Reach,
+        deadline: Instant,
+    ) -> io::Result<Masked> {
+        self.mask_marked(masker, reach, &Marks::read(&self.folder), deadline)
+    }
+
+    /// Whether the folder of the logs is one, not a link that leads elsewhere.
+    fn has_real_jobs(&self) -> bool {
+        let nested = |file: &String| file.starts_with("jobs/");
+        !self.files.iter().flatten().any(nested)
+            || match fs::symlink_metadata(self.folder.join("jobs")) {
+                Ok(meta) => meta.is_dir(),
+                Err(error) => error.kind() == io::ErrorKind::NotFound,
+            }
     }
 
     fn mask_marked(
@@ -172,7 +194,11 @@ impl CallOutput {
         masker: &SecretMasker,
         reach: Reach,
         marks: &Marks,
+        deadline: Instant,
     ) -> io::Result<Masked> {
+        if !self.has_real_jobs() {
+            return self.out_alone().mask_marked(masker, reach, marks, deadline);
+        }
         if self.is_marked(reach, marks)? {
             return Ok(Masked::Done);
         }
@@ -181,7 +207,7 @@ impl CallOutput {
             let Some(path) = self.path(part) else {
                 continue;
             };
-            match take(&path)? {
+            match take(&path, deadline)? {
                 Taken::Missing => {}
                 Taken::Written => return Ok(Masked::Written),
                 Taken::File(file, length) => parts.push(Part {
@@ -223,6 +249,9 @@ impl CallOutput {
         }
         if !lines.is_empty() {
             crate::private::append_file(&self.folder.join(MARKS))?.write_all(lines.as_bytes())?;
+            if marks.repeat() {
+                rewrite_marks(&self.folder, |_| true)?;
+            }
         }
         Ok(Masked::Done)
     }
@@ -297,11 +326,11 @@ impl CallOutput {
 
     /// [`Self::mask`] on a thread of its own, as soon as the last writer has let go, which its
     /// process does moments after the job was seen to end.
-    pub(crate) fn mask_when_ended(self, masker: Arc<SecretMasker>) {
+    pub(crate) fn mask_when_ended(self, by: OutputMasker) {
         let work = move || {
             let deadline = Instant::now() + Duration::from_secs(60);
             let mut wait = Duration::from_millis(5);
-            while matches!(self.mask(&masker, Reach::Session), Ok(Masked::Written)) {
+            while matches!(self.mask(&by.masker, by.reach), Ok(Masked::Written)) {
                 if Instant::now() >= deadline {
                     return; // the next host that opens its store does it
                 }
@@ -316,26 +345,31 @@ impl CallOutput {
 }
 
 /// Masks the output file of a call that never gave its result: dropped before [`Self::done`].
-pub(crate) struct MaskUnlessDone(Option<(CallOutput, Arc<SecretMasker>)>);
+pub(crate) struct MaskUnlessDone(Option<(CallOutput, OutputMasker)>);
+
+/// How long the result of a call waits at most for its file to be masked; it is done in the background
+/// afterwards.
+const RESULT_WAITS: Duration = Duration::from_millis(500);
 
 impl MaskUnlessDone {
-    pub(crate) fn new(out: &Path, masker: Option<&Arc<SecretMasker>>) -> Self {
+    pub(crate) fn new(out: &Path, masker: Option<&OutputMasker>) -> Self {
         Self(CallOutput::of_out(out).zip(masker.cloned()))
     }
 
     /// The call's result was made of the file: mask it now, on the calling thread.
     pub(crate) fn done(mut self) {
-        if let Some((output, masker)) = self.0.take() {
+        if let Some((output, by)) = self.0.take() {
             // Its writer has closed it. A process that is being started may hold a copy of the
             // lock for a moment.
             let alone = output.out_alone();
-            for _ in 0..50 {
-                match alone.mask(&masker, Reach::Session) {
-                    Ok(Masked::Written) => std::thread::sleep(Duration::from_millis(5)),
-                    _ => return,
+            let deadline = Instant::now() + RESULT_WAITS;
+            while let Ok(Masked::Written) = alone.mask_by(&by.masker, by.reach, deadline) {
+                if Instant::now() >= deadline {
+                    self.0 = Some((output, by));
+                    return;
                 }
+                std::thread::sleep(Duration::from_millis(5));
             }
-            self.0 = Some((output, masker));
         }
     }
 }
@@ -348,14 +382,43 @@ impl Drop for MaskUnlessDone {
     }
 }
 
-/// The lines of a folder's [`MARKS`].
+/// The lines of a folder's [`MARKS`]: of each file the last holds.
 #[derive(Default)]
-struct Marks(HashMap<String, (Reach, u64)>);
+struct Marks {
+    files: HashMap<String, (Reach, u64)>,
+    lines: usize,
+}
+
+/// Leave one line for each file `keep` names in the marks of `folder`. A process that dies in it loses
+/// marks: the files are read again.
+fn rewrite_marks(folder: &Path, keep: impl Fn(&str) -> bool) -> io::Result<()> {
+    let path = folder.join(MARKS);
+    // Another process adds a line at this moment: a line too many does no harm.
+    let Taken::File(mut file, _) = take(&path, Instant::now())? else {
+        return Ok(());
+    };
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    let mut last = BTreeMap::new();
+    for line in text.lines() {
+        if let Some(name) = line.splitn(3, ' ').nth(2).filter(|name| keep(name)) {
+            last.insert(name, line);
+        }
+    }
+    if last.is_empty() {
+        return fs::remove_file(&path);
+    }
+    let rest: String = last.values().map(|line| format!("{line}\n")).collect();
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(rest.as_bytes())
+}
 
 impl Marks {
     fn read(folder: &Path) -> Self {
         let text = fs::read_to_string(folder.join(MARKS)).unwrap_or_default();
         let mut marks = HashMap::new();
+        let lines = text.lines().count();
         for line in text.lines() {
             let mut words = line.splitn(3, ' ');
             let (Some(reach), Some(length), Some(name)) =
@@ -372,11 +435,19 @@ impl Marks {
                 marks.insert(name.to_string(), (reach, length));
             }
         }
-        Self(marks)
+        Self {
+            files: marks,
+            lines,
+        }
+    }
+
+    /// Whether most lines are no longer needed.
+    fn repeat(&self) -> bool {
+        self.lines > 32 && self.lines > 2 * self.files.len()
     }
 
     fn has(&self, name: &str, reach: Reach, length: u64) -> bool {
-        self.0
+        self.files
             .get(name)
             .is_some_and(|(masked, was)| *masked >= reach && *was == length)
     }
@@ -403,18 +474,19 @@ enum Taken {
     Written,
 }
 
-/// Whether someone writes the file at `path`. One that cannot be looked at counts as written.
-pub fn is_written(path: &Path) -> bool {
-    !matches!(take(path), Ok(Taken::Missing | Taken::File(..)))
-}
-
 /// How long a masking waits for another one, of this process or of another, to be done with a file.
 const OTHER_MASKING: Duration = Duration::from_secs(30);
 
+/// Whether someone writes the file at `path`. One that cannot be looked at counts as written.
+pub fn is_written(path: &Path) -> bool {
+    let taken = take(path, Instant::now() + OTHER_MASKING);
+    !matches!(taken, Ok(Taken::Missing | Taken::File(..)))
+}
+
 /// Open `path` so that nobody writes it for as long as it is open, if nobody does now. A file that is
 /// being masked is waited for: that masking may know fewer secrets than this one.
-fn take(path: &Path) -> io::Result<Taken> {
-    let deadline = Instant::now() + OTHER_MASKING;
+/// Not past `deadline`.
+fn take(path: &Path, deadline: Instant) -> io::Result<Taken> {
     let mut written = false;
     loop {
         match try_take(path)? {
@@ -694,8 +766,9 @@ pub(crate) fn mask_folder(folder: &Path, masker: &SecretMasker, reach: Reach) {
 
 /// Mask what of a call's files nobody writes: all, or the output file while a job still logs.
 fn mask_unwritten(call: &CallOutput, masker: &SecretMasker, reach: Reach, marks: &Marks) {
-    if let Ok(Masked::Written) = call.mask_marked(masker, reach, marks) {
-        let _ = call.out_alone().mask_marked(masker, reach, marks);
+    let deadline = Instant::now() + OTHER_MASKING;
+    if let Ok(Masked::Written) = call.mask_marked(masker, reach, marks, deadline) {
+        let _ = call.out_alone().mask_marked(masker, reach, marks, deadline);
     }
 }
 
@@ -714,8 +787,9 @@ fn owner_only_folder(folder: &Path) {
 }
 
 /// One look at everything that is left: the folders in `base`, this user's output folders;
-/// `job_folders`, which hold logs only; and the calls with the background logs `logs`.
-fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], logs: &[PathBuf]) {
+/// `job_folders`, which hold logs only; each folder in the folders `results`; and the calls with the
+/// background logs `logs`.
+fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], results: &[PathBuf], logs: &[PathBuf]) {
     let masker = SecretMasker::default();
     for entry in base
         .and_then(|base| fs::read_dir(base).ok())
@@ -738,8 +812,10 @@ fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], logs: &[PathBuf]) {
         };
         mask_folder(&entry.path(), &masker, Reach::Forms);
     }
-    for folder in job_folders {
-        mask_folder(folder, &masker, Reach::Forms);
+    let kept = results.iter().filter_map(|root| fs::read_dir(root).ok());
+    let kept = kept.flatten().flatten().map(|entry| entry.path());
+    for folder in job_folders.iter().cloned().chain(kept) {
+        mask_folder(&folder, &masker, Reach::Forms);
     }
     for call in logs.iter().filter_map(|log| CallOutput::of_log(log)) {
         mask_unwritten(&call, &masker, Reach::Forms, &Marks::read(&call.folder));
@@ -750,18 +826,27 @@ fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], logs: &[PathBuf]) {
 type Logs = Box<dyn FnOnce() -> Vec<PathBuf> + Send>;
 
 #[derive(Default)]
+struct Asked {
+    job_folders: BTreeSet<PathBuf>,
+    results: BTreeSet<PathBuf>,
+    logs: Vec<Logs>,
+}
+
+#[derive(Default)]
 struct Waiting {
     running: bool,
     /// Asked for since the running look began.
-    asked: Option<(BTreeSet<PathBuf>, Vec<Logs>)>,
+    asked: Option<Asked>,
 }
 
 /// A host opened a session store: mask, on a thread of its own, every output file of this user that
 /// no living process writes and that is not masked, whichever session it belongs to. `logs` finds the
-/// background logs the store knows, wherever they are; `job_folders` hold logs only. One look runs
+/// background logs the store knows, wherever they are; `job_folders` hold logs only, and in `results` each
+/// session has a folder. One look runs
 /// at a time in a process; hosts that open meanwhile share the next.
 pub fn mask_left_behind(
     job_folders: Vec<PathBuf>,
+    results: Option<PathBuf>,
     logs: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
 ) {
     static WAITING: parking_lot::Mutex<Waiting> = parking_lot::const_mutex(Waiting {
@@ -771,15 +856,16 @@ pub fn mask_left_behind(
     {
         let mut waiting = WAITING.lock();
         let asked = waiting.asked.get_or_insert_with(Default::default);
-        asked.0.extend(job_folders);
-        asked.1.push(Box::new(logs));
+        asked.job_folders.extend(job_folders);
+        asked.results.extend(results);
+        asked.logs.push(Box::new(logs));
         if waiting.running {
             return;
         }
         waiting.running = true;
     }
     let work = || loop {
-        let Some((folders, logs)) = ({
+        let Some(asked) = ({
             let mut waiting = WAITING.lock();
             let asked = waiting.asked.take();
             waiting.running = asked.is_some();
@@ -788,9 +874,10 @@ pub fn mask_left_behind(
             return;
         };
         let base = crate::os_sandbox::output_base().ok().flatten();
-        let folders: Vec<_> = folders.into_iter().collect();
-        let logs: Vec<_> = logs.into_iter().flat_map(|find| find()).collect();
-        mask_left(base.as_deref(), &folders, &logs);
+        let folders: Vec<_> = asked.job_folders.into_iter().collect();
+        let results: Vec<_> = asked.results.into_iter().collect();
+        let logs: Vec<_> = asked.logs.into_iter().flat_map(|find| find()).collect();
+        mask_left(base.as_deref(), &folders, &results, &logs);
     };
     let started = std::thread::Builder::new()
         .name("ish-output-mask".into())

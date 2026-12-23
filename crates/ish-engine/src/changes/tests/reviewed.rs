@@ -207,7 +207,7 @@ fn a_large_file_is_copied_in_pieces() {
     let piece = super::super::objects::PIECE;
     let space = plain();
     let tracker = space.tracker("s");
-    tracker.mask_with(ish_data_plane::masking::SecretMasker::new(vec![KEY.into()]));
+    tracker.mask_with(ish_data_plane::redact::Redactor::new(vec![KEY.into()]));
     let bytes: Vec<u8> = (0..3 * piece + 17).map(|at| (at % 251) as u8).collect();
     let mut secret = vec![b'x'; 2 * piece];
     secret[piece - 5..piece - 5 + KEY.len()].copy_from_slice(KEY.as_bytes());
@@ -235,7 +235,7 @@ fn a_large_file_is_copied_in_pieces() {
 fn a_secret_in_a_diff_is_masked() {
     let space = repo();
     let tracker = space.tracker("s");
-    tracker.mask_with(ish_data_plane::masking::SecretMasker::new(Vec::new()));
+    tracker.mask_with(ish_data_plane::redact::Redactor::new(Vec::new()));
     let checkpoint = tracker.turn();
     let secret = format!("ghp_{}", "a1".repeat(18));
     tracker.tool(&space, "a.txt", &format!("a\n{secret}\n"));
@@ -250,7 +250,7 @@ fn a_secret_in_a_diff_is_masked() {
         assert_eq!(file.masked, file.path != "sub/b.txt", "{file:?}");
         assert_eq!(file.omitted.is_some(), file.masked);
         if file.masked {
-            assert!(file.diff.as_ref().unwrap().contains("[SECRET:"));
+            assert!(file.diff.as_ref().unwrap().contains("[redacted]"));
             assert!(file.omitted.as_ref().unwrap().contains("cannot be applied"));
         }
     }
@@ -593,9 +593,7 @@ fn renamed_files_are_looked_for_in_a_bounded_number_of_texts() {
 fn a_short_key_makes_no_file_secret() {
     let space = repo();
     let tracker = space.tracker("s");
-    tracker.mask_with(ish_data_plane::masking::SecretMasker::new(vec![
-        "ollama".into()
-    ]));
+    tracker.mask_with(ish_data_plane::redact::Redactor::new(vec!["ollama".into()]));
     let checkpoint = tracker.turn();
     tracker.tool(&space, "a.txt", "uses ollama\n");
     assert_eq!(
@@ -993,15 +991,107 @@ fn the_name_of_the_ignore_file_is_asked_for_once() {
     run(&space.root, &["config", "core.excludesFile", "mine"]);
     assert_eq!(ask(), Some(space.root.join("mine")));
     assert_eq!((ask().is_some(), asked()), (true, 4));
-    // other files may decide from now on
+    // an included file counts, also one that is not there yet or whose condition does not hold
     run(&space.root, &["config", "include.path", "more"]);
+    let elsewhere = "includeIf.gitdir:/elsewhere/.path";
+    // Windows may have no HOME, and git finds one by itself then
+    let there = if cfg!(windows) {
+        "not-there"
+    } else {
+        "~/not-there"
+    };
+    run(&space.root, &["config", elsewhere, there]);
     ask();
+    assert_eq!((ask().is_some(), asked()), (true, 5));
     std::fs::write(
         space.root.join(".git/more"),
         "[core]\nexcludesFile = other\n",
     )
     .unwrap();
     assert_eq!(ask(), Some(space.root.join("other")));
+    assert_eq!((ask().is_some(), asked()), (true, 6));
+    // one that counts on some branches comes to count without a change of any file named here
+    let branch = "includeIf.onbranch:topic.path";
+    run(&space.root, &["config", branch, "topic"]);
+    std::fs::write(
+        space.root.join(".git/topic"),
+        "[core]\nexcludesFile = topic\n",
+    )
+    .unwrap();
+    assert_eq!(ask(), Some(space.root.join("other")));
+    run(&space.root, &["checkout", "-q", "-b", "topic"]);
+    assert_eq!(ask(), Some(space.root.join("topic")));
+}
+
+/// Each filter is switched off once, however many keys it has.
+#[test]
+fn a_filter_is_named_once_on_the_command_line() {
+    let space = repo();
+    for key in ["clean", "smudge", "process", "required"] {
+        run(
+            &space.root,
+            &["config", &format!("filter.own.{key}"), "true"],
+        );
+    }
+    let repository = super::super::git::repository(&space.root).unwrap();
+    let set = super::super::git::without_filters(&repository).unwrap();
+    let own = set.iter().filter(|set| set.starts_with("filter.own."));
+    assert_eq!(own.count(), 3, "{set:?}");
+}
+
+/// A repository whose files git does not list in time is not watched, which is said: what the
+/// command changed there is no change of the session, and stays.
+#[cfg(unix)]
+#[test]
+fn a_repository_git_does_not_list_in_time_is_said() {
+    use std::os::unix::ffi::OsStrExt;
+    let space = repo();
+    // git waits for someone to write into it
+    let pipe = space.root.join("sub/.gitignore");
+    let name = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a NUL-terminated name that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    hooks::GIT_LIMIT.set(Some(Duration::from_secs(1)));
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    tracker.command(|| space.write("a.txt", "command\n"));
+    // the file tools need no listing
+    tracker.tool(&space, "sub/b.txt", "agent\n");
+    hooks::GIT_LIMIT.set(None);
+    let folder = space.root.display().to_string();
+    let why = "git ls-files did not answer within 1 s".to_string();
+    assert_eq!(
+        tracker.unwatched().unwrap(),
+        [(folder.clone(), why.clone())]
+    );
+    let report = tracker.restore(checkpoint, &with_commands()).unwrap();
+    assert_eq!(outcomes(&report), pairs(&[("sub/b.txt", "restored")]));
+    let said = format!("what commands changed in {folder} is not recorded: {why}");
+    assert!(report.notes.contains(&said), "{:?}", report.notes);
+    assert_eq!(space.read("a.txt").unwrap(), "command\n");
+}
+
+/// Every file was back when the process ended, and only that was not written down: the next turn
+/// closes that restore.
+#[test]
+fn a_turn_closes_a_restore_whose_end_was_not_written_down() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    tracker.tool(&space, "a.txt", "agent\n");
+    dies_at(tracker, checkpoint, "decided", "");
+    let tracker = space.tracker("s");
+    let restoring = || {
+        let live = tracker.inner.lock().unwrap();
+        let rows = live.journal.checkpoints().unwrap();
+        rows.iter().filter(|row| !row.restoring.is_empty()).count()
+    };
+    assert_eq!(restoring(), 1);
+    tracker.turn();
+    assert_eq!(restoring(), 0);
+    let interrupted = |row: &Checkpoint| row.interrupted.len();
+    let rows = tracker.checkpoints().unwrap();
+    assert_eq!(rows.iter().map(interrupted).sum::<usize>(), 0);
 }
 
 /// While the look at what a cancelled call left is waited for, another call can be cancelled.
@@ -1336,4 +1426,25 @@ fn what_windows_keeps_on_a_file_goes_back() {
     assert!(found.permissions().readonly());
     readonly("readonly.txt", false);
     assert_eq!(access("shared.txt"), shared);
+}
+
+/// Two files with the same bytes are copied at the same moment, and Windows does not let the
+/// second copy replace the first: that one serves both.
+#[test]
+fn a_copy_another_thread_just_made_is_good_enough() {
+    let space = plain();
+    space.write("a.txt", "same\n");
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    let watch = |text: &str| {
+        hooks::COPY_IN_USE.set(true);
+        let watch = tracker.watch_file(&space.root.join("a.txt"), None);
+        hooks::COPY_IN_USE.set(false);
+        space.write("a.txt", text);
+        watch.unwrap().finish().unwrap();
+    };
+    watch("agent\n");
+    let back = tracker.back(checkpoint, false);
+    assert_eq!(back, pairs(&[("a.txt", "restored")]));
+    assert_eq!(space.read("a.txt").unwrap(), "same\n");
 }

@@ -4,7 +4,7 @@ use super::tests::{host_with, ScriptModel, TestFactory};
 use super::*;
 use ish_caps::mcp::McpOutputStore;
 use ish_caps::LocalSandbox;
-use ish_data_plane::events::SessionOptions;
+use ish_data_plane::events::{SessionOptions, UiErrorCode};
 use std::path::PathBuf;
 use tokio::sync::broadcast;
 
@@ -125,6 +125,140 @@ async fn deleting_an_isolated_session_ends_its_jobs_and_names_what_is_left() {
     assert_eq!(left, expected);
     assert_eq!(*jobs.calls.lock(), ["cancel", "end"]);
     assert!(!folder.exists());
+    // that process may go on writing: it is remembered, without anything else
+    assert_eq!(
+        stub(host.store(), &id),
+        json!({"jobs": [{"job_id": "j1", "pid": pid, "command": "", "started_at": 0,
+            "start_token": null, "state": "orphaned", "exit_code": null, "tracking": null,
+            "procs": [[pid, start]], "log_path": folder.join("none.log")}]})
+    );
+}
+
+/// The state in the row of a session that is neither found nor listed.
+fn stub(store: &SessionStore, id: &str) -> serde_json::Value {
+    assert!(!store.exists(id).unwrap());
+    assert!(store.load_state(id).unwrap().is_none());
+    assert!(store.list().unwrap().iter().all(|one| one.session_id != id));
+    assert!(store.all_events(id).unwrap().is_empty());
+    assert!(store.holder(id).unwrap().is_none());
+    let row = "SELECT state_json FROM ui_sessions WHERE title IS NULL AND closed_reason='deleted' AND id=?1";
+    let state: String = (store.conn.lock().query_row(row, [id], |r| r.get(0))).unwrap();
+    serde_json::from_str(&state).unwrap()
+}
+
+/// A file that cannot be removed is remembered, and removed when a store is opened after that.
+#[tokio::test]
+async fn a_file_a_delete_could_not_remove_is_removed_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    // a folder in its place cannot be removed as a file
+    let log = dir.path().join("job.log");
+    std::fs::create_dir(&log).unwrap();
+    let host = host_at(&db);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.set_title("a name").unwrap();
+    session.state.lock().jobs = vec![row(&log)];
+    host.delete_session(&id).await.unwrap();
+    let kept = stub(host.store(), &id);
+    assert_eq!(kept["jobs"][0]["log_path"], json!(log));
+    assert!(!kept.to_string().contains("serve"), "{kept}");
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+    let error = host.delete_session(&id).await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+
+    // it still cannot be
+    host.inner.finish_delete(&id).unwrap();
+    assert_eq!(stub(host.store(), &id), kept);
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::write(&log, "written since").unwrap();
+    let _other = host_at(&db);
+    settle(|| host.store().unfinished_deletes().unwrap().is_empty()).await;
+    assert!(!log.exists());
+}
+
+/// A process that ends with the test, also when that fails.
+#[cfg(unix)]
+struct Child(std::process::Child);
+
+#[cfg(unix)]
+impl Child {
+    fn end(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Child {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// The log of a process that outlives the delete is removed for good once the process is gone.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_log_of_a_process_that_was_left_is_removed_once_it_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    let sleep = std::process::Command::new("sleep").arg("600").spawn();
+    let mut child = Child(sleep.unwrap());
+    let pid = child.0.id();
+    let start = ish_caps::jobs::procid::start_time(pid).unwrap();
+    let host = host_at(&dir.path().join("sessions.db"));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.state.lock().jobs = vec![store::JobRecord {
+        state: "orphaned".into(),
+        procs: vec![(pid, start)],
+        ..row(&log)
+    }];
+    assert_eq!(host.delete_session(&id).await.unwrap(), [pid]);
+    let kept = stub(host.store(), &id);
+    std::fs::write(&log, "written since").unwrap();
+    host.inner.finish_delete(&id).unwrap();
+    assert_eq!(stub(host.store(), &id), kept);
+    child.end();
+    std::fs::write(&log, "written since").unwrap();
+    host.inner.finish_delete(&id).unwrap();
+    assert!(!log.exists());
+    assert!(host.store().unfinished_deletes().unwrap().is_empty());
+}
+
+/// A client that closes a session cannot make it look like one to delete.
+#[tokio::test]
+async fn a_close_cannot_say_that_the_session_is_deleted() {
+    let (host, _) = host_with(agent());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let error = (host.close_session_with(session.id(), "deleted").await).unwrap_err();
+    assert_eq!(error.code, UiErrorCode::InvalidRequest);
+    assert!(host.session(session.id()).is_ok(), "it stays open");
+}
+
+/// The logs of all sessions are found although the state of one cannot be read.
+#[tokio::test]
+async fn the_logs_of_every_session_are_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _) = host_with(agent());
+    let mut logs = Vec::new();
+    for n in 0..3 {
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        logs.push(dir.path().join(format!("{n}.log")));
+        session.state.lock().jobs = vec![row(&logs[n]), row(&logs[n])];
+        session.close().await;
+        if n == 1 {
+            host.store().execute_batch(&format!(
+                "UPDATE ui_sessions SET state_json='{{\"log_path\"' WHERE id='{}'",
+                session.id()
+            ));
+        }
+    }
+    logs.remove(1);
+    let mut found = host.store().job_logs().unwrap();
+    found.sort();
+    assert_eq!(found, logs);
 }
 
 /// The files go while the rows still tell of them.

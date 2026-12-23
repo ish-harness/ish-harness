@@ -7,7 +7,12 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const STEPS: &[&str] = &["noted", "written", "exchanged", "moved", "aside", "placed"];
+/// Windows has no exchange of two files.
+const STEPS: &[&str] = if cfg!(windows) {
+    &["noted", "written", "moved", "aside", "placed"]
+} else {
+    &["noted", "written", "exchanged", "moved", "aside", "placed"]
+};
 
 /// Until it is dropped, `act` runs once at the first `step` of a restore.
 struct At;
@@ -169,6 +174,7 @@ fn what_someone_writes_during_a_restore_is_never_lost() {
 }
 
 /// Two writes in one moment: before the exchange and right after it.
+#[cfg(unix)]
 #[test]
 fn two_writes_during_one_exchange_are_both_kept() {
     let (space, tracker, checkpoint) = turned(Way::Rewrite);
@@ -311,6 +317,9 @@ fn survives(step: &str, way: Way, exchange: bool) -> bool {
 #[test]
 fn a_file_written_after_the_process_died_is_left_alone() {
     for (exchange, step) in [(true, "exchanged"), (false, "aside"), (true, "written")] {
+        if !STEPS.contains(&step) {
+            continue;
+        }
         let (space, tracker, _) = turned(Way::Rewrite);
         drop(tracker);
         let what = format!(
@@ -443,12 +452,20 @@ fn a_restore_that_cannot_write_says_so_and_can_be_run_again() {
     });
     let sub = space.root.join("sub");
     let (at, ran) = At::new("noted", move |_| {
-        std::fs::remove_dir(&sub).unwrap();
-        std::fs::write(&sub, "user\n").unwrap();
+        // Windows does not let a folder go that a restore works in
+        let removed = std::fs::remove_dir(&sub);
+        assert_eq!(removed.is_ok(), cfg!(unix), "{removed:?}");
+        if removed.is_ok() {
+            std::fs::write(&sub, "user\n").unwrap();
+        }
     });
     let report = tracker.restore(second, &all()).unwrap();
     drop(at);
     assert!(*ran.borrow());
+    if cfg!(windows) {
+        assert_eq!(outcomes(&report), pairs(&[("sub/g.txt", "restored")]));
+        return;
+    }
     assert_eq!(outcomes(&report), pairs(&[("sub/g.txt", "conflict")]));
     assert_eq!(space.read("sub").unwrap(), "user\n");
     std::fs::remove_file(space.root.join("sub")).unwrap();
@@ -1085,7 +1102,12 @@ fn many_files_go_back() {
     for file in 0..2000 {
         space.write(&format!("many/{}/{file}.txt", file % 40), "before\n");
     }
-    let tracker = space.tracker("s");
+    // however slow the machine is
+    let limits = Limits {
+        scan_time: Duration::from_secs(600),
+        ..Limits::default()
+    };
+    let tracker = space.tracker_with("s", limits);
     let checkpoint = tracker.turn();
     tracker.command(|| {
         for file in 0..2000 {

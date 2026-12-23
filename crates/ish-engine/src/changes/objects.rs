@@ -1,7 +1,7 @@
 //! The copies of one session: each file's bytes once, named by their SHA-256.
 
 use super::flush;
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -69,7 +69,7 @@ pub(crate) struct Objects {
     /// Nothing is copied while less than this is free.
     keep_free: u64,
     free: Mutex<FreeSpace>,
-    masker: Mutex<Option<SecretMasker>>,
+    masker: Mutex<Option<Redactor>>,
     /// That the disk is full was said in this turn.
     full_said: AtomicBool,
     /// That files are copied later was said in this session.
@@ -149,13 +149,13 @@ impl Objects {
         }
     }
 
-    pub(crate) fn mask_with(&self, masker: SecretMasker) {
+    pub(crate) fn mask_with(&self, masker: Redactor) {
         *self.masker.lock() = Some(masker);
     }
 
     /// Masks text that is kept or shown. What it finds by its shape does not become a known key.
-    pub(crate) fn text_masker(&self) -> Option<SecretMasker> {
-        self.masker.lock().as_ref().map(SecretMasker::detached)
+    pub(crate) fn text_masker(&self) -> Option<Redactor> {
+        self.masker.lock().as_ref().map(Redactor::detached)
     }
 
     /// Why bytes like these are never copied, if so.
@@ -431,13 +431,25 @@ impl Part<'_> {
             if !shelf.is_dir() {
                 ish_storage::private_fs::create_private_dir_all(shelf)?;
             }
+            #[cfg(test)]
+            if super::hooks::COPY_IN_USE.get() {
+                std::fs::copy(&self.path, &to)?;
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
             std::fs::rename(&self.path, &to)?;
             if flushed {
                 objects.names_flushed(&to)?;
             }
             Ok(())
         };
-        place(self.file.take()).map_err(|error| objects.copy_failed(error))?;
+        if let Err(error) = place(self.file.take()) {
+            // Windows does not replace a file that is open: a copy of another file with the same
+            // bytes, made at the same moment, is as good. It is read to be sure.
+            return match objects.there(hash, size, true) {
+                Ok(true) => Ok(()),
+                _ => Err(objects.copy_failed(error)),
+            };
+        }
         objects.add(size.saturating_sub(there));
         Ok(())
     }
@@ -461,7 +473,7 @@ enum Copy<'a> {
 /// See [`Objects::intake`].
 pub(crate) struct Intake<'a> {
     objects: &'a Objects,
-    masker: Option<SecretMasker>,
+    masker: Option<Redactor>,
     overlap: usize,
     sum: Sha256,
     length: u64,

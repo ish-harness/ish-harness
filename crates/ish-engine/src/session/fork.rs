@@ -10,13 +10,18 @@
 //!   names;
 //! - the title, unless ish derived it from a prompt the copy does not hold.
 //!
-//! Background jobs never go along: they are the source's processes. The start of one that has not
-//! ended in the copied log is left out of it (its sequence is then missing), so that no client
-//! shows a job the copy does not have.
+//! A background job that ended in the copied log goes along as ended, with its log, so that its
+//! output can still be read. Any other job is the source's process and stays out: its start is left
+//! out of the copied log (its sequence is then missing), so that no client shows a job the copy does
+//! not have.
 //!
-//! The files the history names, outputs of commands and MCP results, go along in folders of the
-//! copy's own ([`ForkedOutputs`]), and every path in the copy names those. Nothing else on the
-//! disk is touched. A process that dies during the copy can leave such a folder behind.
+//! The files of the session, outputs of commands and MCP results, go along in folders of the copy's
+//! own ([`ForkedOutputs`]), and every path in the copy names those. Which files is decided by the
+//! names in what is copied, the history, its archives, the log and the ended jobs: a file that only a
+//! turn left out of the copy wrote is named by none of them and is not taken along. They are brought
+//! before the transaction that writes the copy; inside it only what changed meanwhile is brought,
+//! so rows and folders agree when it is committed. Folders whose copy a dying process did not
+//! store are removed when a host next opens the store.
 //!
 //! A turn that runs is not part of any copy: a whole copy ends before its prompt too.
 //!
@@ -28,12 +33,14 @@ use super::title::{title_of, TitleSource};
 use super::turn::message_parts;
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::{ChatMessage, MessagePart, ToolCall};
-use ish_caps::output_fork::ForkedOutputs;
+use ish_caps::output_fork::{ForkedOutputs, Named};
 use ish_data_plane::events::{kind, ContentPart, CoreEvent, HistoryView, StopReason};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Arc;
 
 /// Events copied at a time by [`SessionStore::fork`].
 pub(super) const FORK_PAGE: usize = 512;
@@ -401,76 +408,171 @@ fn open_prompt(conn: &Connection, id: &str) -> Result<Option<u64>, StoreError> {
         .and_then(|(sequence, _)| u64::try_from(sequence).ok()))
 }
 
-/// The `background_job_started` events before event `before` whose job has not ended by then.
-fn starts_of_open_jobs(
-    conn: &Connection,
-    id: &str,
-    before: u64,
-) -> Result<BTreeSet<i64>, StoreError> {
-    let mut statement = conn.prepare(
-        "SELECT sequence, kind, payload_json FROM ui_events WHERE session_id=?1 AND sequence<?2 AND kind IN ('background_job_started','background_job_ended') ORDER BY sequence",
-    )?;
-    let mut rows = statement.query(params![id, sql_integer(before)])?;
-    let mut open: Vec<(i64, Value)> = Vec::new();
-    while let Some(row) = rows.next()? {
-        let mut payload: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        let job = payload["job_id"].take();
-        if row.get::<_, String>(1)? == kind::BACKGROUND_JOB_STARTED {
-            open.push((row.get(0)?, job));
-        } else {
-            open.retain(|(_, started)| *started != job);
+/// The jobs in the log before one event.
+#[derive(Default)]
+struct LoggedJobs {
+    /// The `background_job_started` events whose job has not ended by then.
+    open: Vec<(u64, Value)>,
+    /// The ids of the jobs that have.
+    ended: BTreeSet<String>,
+}
+
+impl LoggedJobs {
+    fn before(conn: &Connection, id: &str, before: u64) -> Result<Self, StoreError> {
+        let mut statement = conn.prepare(
+            "SELECT sequence, kind, payload_json FROM ui_events WHERE session_id=?1 AND sequence<?2 AND kind IN ('background_job_started','background_job_ended') ORDER BY sequence",
+        )?;
+        let mut rows = statement.query(params![id, sql_integer(before)])?;
+        let mut jobs = Self::default();
+        while let Some(row) = rows.next()? {
+            let mut payload: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            let job = payload["job_id"].take();
+            if row.get::<_, String>(1)? == kind::BACKGROUND_JOB_STARTED {
+                if let Some(id) = job.as_str() {
+                    jobs.ended.remove(id);
+                }
+                let sequence = u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0);
+                jobs.open.push((sequence, job));
+            } else {
+                jobs.open.retain(|(_, started)| *started != job);
+                jobs.ended.extend(job.as_str().map(str::to_string));
+            }
         }
+        Ok(jobs)
     }
-    Ok(open.into_iter().map(|(sequence, _)| sequence).collect())
+
+    fn leaves_out(&self, sequence: u64) -> bool {
+        self.open.iter().any(|(started, _)| *started == sequence)
+    }
+}
+
+/// What a copy takes, as the store is now.
+struct Plan {
+    /// The source's state cut back to the copy's.
+    state: SessionState,
+    /// The copy has the events before this one.
+    before: u64,
+    prompt: Option<Vec<ContentPart>>,
+    jobs: LoggedJobs,
+}
+
+impl Plan {
+    /// Take the logs of the ended jobs along; where each job's is in the copy.
+    fn take_logs(&self, outputs: &mut ForkedOutputs) -> Vec<Option<String>> {
+        let logs = self.state.jobs.iter().map(|job| job.log_path.as_deref());
+        logs.map(|log| log.map(|log| outputs.take_log(log)))
+            .collect()
+    }
+}
+
+/// Which files the events of a log name, read as far as `after`.
+#[derive(Default)]
+struct Looked {
+    named: Named,
+    after: u64,
+}
+
+impl Looked {
+    /// Read on until event `before`, one page; whether there may be more.
+    fn page(
+        &mut self,
+        conn: &Connection,
+        id: &str,
+        before: u64,
+        outputs: &ForkedOutputs,
+    ) -> Result<bool, StoreError> {
+        let events = SessionStore::events_after_on(conn, id, self.after, FORK_PAGE)?;
+        let full = events.len() == FORK_PAGE;
+        for event in events {
+            if event.sequence >= before {
+                return Ok(false);
+            }
+            outputs.look(&serde_json::to_string(&event.payload)?, &mut self.named);
+            self.after = event.sequence;
+        }
+        Ok(full)
+    }
+
+    /// With the files that `state` names.
+    fn and(&self, state: &SessionState, outputs: &ForkedOutputs) -> Result<Named, StoreError> {
+        let mut named = self.named.clone();
+        outputs.look(&serde_json::to_string(state)?, &mut named);
+        for text in state.context_archives.values() {
+            outputs.look(text, &mut named);
+        }
+        Ok(named)
+    }
+}
+
+/// `store` was opened: remove, in the background, the folders of copies that a dead process did not
+/// store in it. A store in memory has none: its copies end with its process.
+pub(super) fn sweep_unfinished(store: &Arc<SessionStore>) {
+    let Some(path) = store.path().map(Path::to_path_buf) else {
+        return;
+    };
+    let results = super::open_mark::mcp_outputs_dir(store);
+    let store = Arc::downgrade(store);
+    let work = move || {
+        // The store is let go between two folders: it may be closed meanwhile.
+        ish_caps::output_fork::sweep_unfinished(&path, results.as_deref(), |id| {
+            store.upgrade()?.exists(id).ok()
+        });
+    };
+    let _ = std::thread::Builder::new()
+        .name("ish-sweep-forks".into())
+        .spawn(work);
 }
 
 impl SessionStore {
     /// Copy a session under a new id, whole or up to a prompt (see the module's description), in
     /// one transaction: the copy is there complete, or not at all. No host owns it yet.
     pub fn fork(&self, id: &str, new_id: &str, point: ForkPoint) -> Result<Forked, StoreError> {
+        // A failure from here on removes the folders again.
+        let mut outputs = ForkedOutputs::of_session(
+            id,
+            new_id,
+            self.path(),
+            super::open_mark::mcp_outputs_dir(self).as_deref(),
+        )?;
+        let mut looked = Looked::default();
+        // Bringing files can take long, so it is done before the store is held for the copy.
+        let plan = Self::plan(&self.conn.lock(), id, point)?;
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(refused),
+        };
+        plan.take_logs(&mut outputs);
+        while looked.page(&self.conn.lock(), id, plan.before, &outputs)? {}
+        outputs.take(&looked.and(&plan.state, &outputs)?)?;
+        #[cfg(test)]
+        tests::files_brought(self);
+
         let now = Self::now_ms();
         let conn = self.conn.lock();
         // State and log are read in the transaction that writes the copy. It takes the write lock first
         // (waiting up to the busy timeout): a deferred transaction that reads and then writes fails at once
         // with "database is locked" when another connection commits between the read and the write.
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
-        let Some(mut state) = Self::load_state_on(&tx, id)? else {
-            return Ok(Forked::NoSession);
+        let plan = match Self::plan(&tx, id, point)? {
+            Ok(plan) => plan,
+            Err(refused) => return Ok(refused),
         };
-        state.closed_reason = None;
-        state.jobs.clear();
-        let (before, prompt) = match point {
-            ForkPoint::Whole => match open_prompt(&tx, id)? {
-                Some(sequence) => {
-                    // a turn's end and its history are stored together: this is what stood
-                    // before its prompt
-                    Self::cut_marks(&tx, id, &mut state, sequence)?;
-                    (sequence, None)
-                }
-                None => (u64::MAX, None),
-            },
-            ForkPoint::BeforePrompt(sequence) => {
-                let at = Self::events_after_on(&tx, id, sequence.saturating_sub(1), 1)?;
-                let Some(prompt) = at
-                    .first()
-                    .filter(|event| event.sequence == sequence && event.kind == kind::TURN_START)
-                    .filter(|event| event.parent_tool_call_id.is_none())
-                    .and_then(prompt_of)
-                else {
-                    return Ok(Forked::NoPrompt);
-                };
-                Self::cut_state(&tx, id, &mut state, sequence)?;
-                (sequence, Some(prompt))
-            }
-        };
-        // While this transaction is open nothing the source stores can name a file made since. A
-        // failure from here on removes the folders again.
-        let outputs = ForkedOutputs::of_session(id, new_id)?;
+        let logs = plan.take_logs(&mut outputs);
+        while looked.page(&tx, id, plan.before, &outputs)? {}
+        outputs.take(&looked.and(&plan.state, &outputs)?)?;
+        let Plan {
+            mut state,
+            before,
+            prompt,
+            jobs,
+        } = plan;
         let renames = match outputs.is_empty() {
             true => Renames::default(),
             false => state.rename(&outputs)?,
         };
-        let left_out = starts_of_open_jobs(&tx, id, before)?;
+        for (job, log) in state.jobs.iter_mut().zip(logs) {
+            job.log_path = log;
+        }
         self.insert_row(&tx, new_id, &state, now)?;
         // the log is copied a page at a time: it is never held whole
         let mut after = 0;
@@ -484,7 +586,7 @@ impl SessionStore {
                 if event.sequence >= before {
                     break 'pages;
                 }
-                if left_out.contains(&(event.sequence as i64)) {
+                if jobs.leaves_out(event.sequence) {
                     continue;
                 }
                 let mut payload = serde_json::to_string(&event.payload)?;
@@ -507,10 +609,65 @@ impl SessionStore {
                 )?;
             }
         }
-        self.index_fork(&tx, id, new_id, before);
+        self.index_fork(&tx, id, (new_id, &state, now), before)?;
         tx.commit()?;
         outputs.keep();
         Ok(Forked::Made { prompt })
+    }
+
+    /// What a copy of session `id` takes, or why there is none.
+    fn plan(
+        conn: &Connection,
+        id: &str,
+        point: ForkPoint,
+    ) -> Result<Result<Plan, Forked>, StoreError> {
+        let Some(mut state) = Self::load_state_on(conn, id)? else {
+            return Ok(Err(Forked::NoSession));
+        };
+        // its delete is under way: the files go first
+        if state.closed_reason.as_deref() == Some("deleted") {
+            return Ok(Err(Forked::NoSession));
+        }
+        state.closed_reason = None;
+        let (before, prompt) = match point {
+            ForkPoint::Whole => match open_prompt(conn, id)? {
+                Some(sequence) => {
+                    // a turn's end and its history are stored together: this is what stood
+                    // before its prompt
+                    Self::cut_marks(conn, id, &mut state, sequence)?;
+                    (sequence, None)
+                }
+                None => (u64::MAX, None),
+            },
+            ForkPoint::BeforePrompt(sequence) => {
+                let at = Self::events_after_on(conn, id, sequence.saturating_sub(1), 1)?;
+                let Some(prompt) = at
+                    .first()
+                    .filter(|event| event.sequence == sequence && event.kind == kind::TURN_START)
+                    .filter(|event| event.parent_tool_call_id.is_none())
+                    .and_then(prompt_of)
+                else {
+                    return Ok(Err(Forked::NoPrompt));
+                };
+                Self::cut_state(conn, id, &mut state, sequence)?;
+                (sequence, Some(prompt))
+            }
+        };
+        let jobs = LoggedJobs::before(conn, id, before)?;
+        state
+            .jobs
+            .retain(|job| job.state == "exited" && jobs.ended.contains(&job.job_id));
+        for job in &mut state.jobs {
+            // whatever is left of its processes is the source's
+            job.control = None;
+            job.procs.clear();
+        }
+        Ok(Ok(Plan {
+            state,
+            before,
+            prompt,
+            jobs,
+        }))
     }
 
     /// Set `state`, the source's, back to before the prompt at `sequence`.

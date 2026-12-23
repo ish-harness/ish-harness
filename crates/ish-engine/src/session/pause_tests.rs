@@ -236,7 +236,7 @@ async fn a_plan_is_approved_in_a_mode_rejected_or_sent_back_with_changes() {
 async fn a_permission_request_takes_one_of_its_options_and_counts_in_no_limit() {
     let options = PermissionOption::once_options();
     let permission = |options| {
-        Ask::Permission(PermissionAsk {
+        Ask::Permission(Box::new(PermissionAsk {
             tool: "write".into(),
             kind: "edit".into(),
             title: "write a.txt".into(),
@@ -247,7 +247,7 @@ async fn a_permission_request_takes_one_of_its_options_and_counts_in_no_limit() 
             diff_omitted: None,
             masked: false,
             unconfined: None,
-        })
+        }))
     };
     let ask = permission(options);
     let how = answered(ask.clone(), json!({"option_id": "allow_once"})).await;

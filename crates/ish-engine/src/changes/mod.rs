@@ -216,6 +216,10 @@ pub(crate) mod hooks {
         pub(crate) static DISK_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// How far the journal's clock is ahead of the system's, on this thread.
         pub(crate) static AHEAD_MS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+        /// Another thread makes the same copy first and has it open, as Windows sees it.
+        pub(crate) static COPY_IN_USE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// How long each git command of a scan may take.
+        pub(crate) static GIT_LIMIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
         /// The copies count as being on another drive than the workspace.
         pub(crate) static STORE_ELSEWHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// What this thread wrote, flushed and renamed, in order.

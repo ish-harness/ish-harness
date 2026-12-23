@@ -31,9 +31,12 @@ mod sign_in;
 // Not wired into the session yet: only its tests use it.
 #[cfg_attr(not(test), allow(dead_code))]
 mod queue;
+pub mod rules;
 pub mod store;
 pub mod supervised_jobs;
+pub mod trust;
 mod turn;
+pub mod user_hooks;
 
 pub use call::{call, call_host};
 pub use ish_caps::mcp::AddressGuard;
@@ -2765,7 +2768,7 @@ impl Session {
             ));
         }
         let limit = self.answer_limit();
-        let ask = Ask::Permission(PermissionAsk {
+        let ask = Ask::Permission(Box::new(PermissionAsk {
             tool: tool.to_string(),
             kind: kind_text,
             title: turn::tool_title(tool, arguments),
@@ -2776,7 +2779,7 @@ impl Session {
             diff_omitted: None,
             masked: false,
             unconfined: None,
-        });
+        }));
         let refused = |message: String| gate::Refusal::new(RefusedBy::User, message);
         let waiter = self.pauses.open(
             PauseRequest {

@@ -2,13 +2,13 @@
 //! repeated or interrupted restore does, what is never kept, and that nothing kept goes.
 
 use super::*;
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 
 const KEY: &str = "sk-0123456789abcdefghijklmn";
 
 fn masked(space: &Space) -> ChangeTracker {
     let tracker = space.tracker("s");
-    tracker.mask_with(SecretMasker::new(vec![KEY.into()]));
+    tracker.mask_with(Redactor::new(vec![KEY.into()]));
     tracker
 }
 
@@ -213,7 +213,7 @@ fn a_file_with_a_known_key_is_never_kept() {
         .all(|(_, end)| end == "unavailable"));
     assert_eq!(space.read("tool.toml").unwrap(), text);
     let title = tracker.checkpoints().unwrap()[0].title.clone().unwrap();
-    assert!(title.starts_with("use [SECRET:"), "{title}");
+    assert!(title.starts_with("use [redacted]"), "{title}");
     drop(tracker);
     for (path, bytes) in everything(&space.store) {
         let found = bytes.windows(KEY.len()).any(|part| part == KEY.as_bytes());

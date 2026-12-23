@@ -199,12 +199,16 @@ fn a_log_that_rotates_is_never_masked_while_it_is_written() {
     let log = call.path(LOG);
     let mut writer = BgLog::new(log.clone(), 32);
     writer.write(b"begun ");
+    const LOOKS: usize = 300;
     let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let writing = {
-        let ended = ended.clone();
+        let (ended, looked) = (ended.clone(), looked.clone());
         std::thread::spawn(move || {
-            for _ in 0..3000 {
+            let mut written = 0;
+            while written < 100 || looked.load(std::sync::atomic::Ordering::SeqCst) < LOOKS {
                 writer.write(b"correct-horse-battery ");
+                written += 1;
             }
             ended.store(true, std::sync::atomic::Ordering::SeqCst);
         })
@@ -222,9 +226,10 @@ fn a_log_that_rotates_is_never_masked_while_it_is_written() {
             break;
         }
         looks += 1;
+        looked.store(looks, std::sync::atomic::Ordering::SeqCst);
     }
     writing.join().unwrap();
-    assert!(looks > 10, "{looks}");
+    assert!(looks >= LOOKS);
     call.mask();
     let [_, old, new] = call.texts();
     assert!(!format!("{old}{new}").contains("horse"), "{old}|{new}");
@@ -287,10 +292,14 @@ fn everything_left_behind_is_masked_but_what_is_in_use() {
         fs::write(folder.join("notes.txt"), &secret).unwrap();
     }
     fs::write(flat.join("call.log"), &secret).unwrap();
+    let results = dir.path().join("sessions.db.mcp");
+    fs::create_dir_all(results.join("a")).unwrap();
+    fs::write(results.join("a/mcp-1.out"), &secret).unwrap();
     let lock = crate::output_lock::FolderLock::hold(&used).unwrap();
     mask_left(
         Some(&base),
         std::slice::from_ref(&flat),
+        std::slice::from_ref(&results),
         &[own.join("jobs/bash-1.log")],
     );
     let raw = |path: PathBuf| fs::read_to_string(path).unwrap() == secret;
@@ -300,6 +309,7 @@ fn everything_left_behind_is_masked_but_what_is_in_use() {
         assert!(!raw(folder.join("jobs/bash-1.log.1")));
     }
     assert!(!raw(flat.join("call.log")));
+    assert!(!raw(results.join("a/mcp-1.out")));
     assert!(raw(used.join("grep-1.out")), "a living process has it");
     assert!(raw(mine.join("notes.txt")), "not an output file");
     // Of a folder that is not ish's own, only the files of the job.
@@ -352,7 +362,7 @@ fn a_removed_log_leaves_no_mark_behind() {
 #[test]
 fn a_file_that_is_being_masked_is_masked_again_afterwards() {
     let call = Call::new("out", "old", "log");
-    let Taken::File(other, _) = take(&call.path(LOG)).unwrap() else {
+    let Taken::File(other, _) = take(&call.path(LOG), Instant::now()).unwrap() else {
         panic!("nobody has it");
     };
     let done = std::thread::spawn(move || {
@@ -365,4 +375,65 @@ fn a_file_that_is_being_masked_is_masked_again_afterwards() {
         Masked::Done
     );
     done.join().unwrap();
+}
+
+/// Another process masks the file and takes long: a call's result does not wait for it, and the file is
+/// masked afterwards.
+#[test]
+fn a_result_waits_for_its_file_only_so_long() {
+    let call = Call::new(KNOWN, "", "");
+    let Taken::File(other, _) = take(&call.path(OUT), Instant::now()).unwrap() else {
+        panic!("nobody has it");
+    };
+    let by = OutputMasker {
+        masker: Arc::new(masker()),
+        reach: Reach::Session,
+    };
+    let began = Instant::now();
+    MaskUnlessDone::new(&call.path(OUT), Some(&by)).done();
+    let waited = began.elapsed();
+    assert!(
+        waited >= RESULT_WAITS && waited < OTHER_MASKING / 2,
+        "{waited:?}"
+    );
+    drop(other);
+    let deadline = Instant::now() + OTHER_MASKING;
+    while call.text(OUT) != stars(KNOWN.len()) {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// `jobs` is a link to a folder of someone else's: what is there is not a log of ours.
+#[cfg(unix)]
+#[test]
+fn logs_behind_a_link_are_left_alone() {
+    let call = Call::new(KNOWN, "", "");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let theirs = elsewhere.path().join("bash-1.log");
+    fs::write(&theirs, KNOWN).unwrap();
+    fs::remove_dir(call.dir.path().join("jobs")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), call.dir.path().join("jobs")).unwrap();
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(call.text(OUT), stars(KNOWN.len()));
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), KNOWN);
+}
+
+/// The marks of a folder grow with its files, not with the maskings.
+#[test]
+fn the_marks_do_not_grow_with_the_maskings() {
+    let call = Call::new("out", "", "log");
+    for n in 0..100 {
+        let mut out = OpenOptions::new()
+            .append(true)
+            .open(call.path(OUT))
+            .unwrap();
+        out.write_all(format!("line {n}\n").as_bytes()).unwrap();
+        drop(out);
+        assert_eq!(call.mask(), Masked::Done);
+        let marks = fs::read_to_string(call.dir.path().join(MARKS)).unwrap();
+        assert!(marks.lines().count() <= 36, "{marks}");
+        let read = Marks::read(call.dir.path());
+        assert!(call.output().is_marked(Reach::Session, &read).unwrap());
+    }
 }

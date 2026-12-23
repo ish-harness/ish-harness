@@ -29,6 +29,8 @@ pub struct Policy {
     /// Linux: also give the process a view of the file system that is read-only outside `write`, in a mount
     /// namespace of its own.
     pub mounts: bool,
+    /// Linux, with `mounts`: give the process pseudo-terminals of its own, in a `/dev/pts` no one else has.
+    pub terminals: bool,
     /// Linux: use no more than this version of Landlock's interface (0: whatever the kernel has).
     pub max_abi: u32,
     /// macOS: the Seatbelt profile that says all of the above.
@@ -45,6 +47,8 @@ impl Policy {
             u8::from(self.network).to_string().into(),
             "--confine-mounts".into(),
             u8::from(self.mounts).to_string().into(),
+            "--confine-terminals".into(),
+            u8::from(self.terminals).to_string().into(),
         ];
         for (flag, paths) in [
             ("--confine-write", &self.write),
@@ -81,6 +85,7 @@ impl Policy {
             "--confine-abi" => self.max_abi = text(&value)?.parse().map_err(|_| bad())?,
             "--confine-network" => self.network = switch(&value)?,
             "--confine-mounts" => self.mounts = switch(&value)?,
+            "--confine-terminals" => self.terminals = switch(&value)?,
             "--confine-write" => self.write.push(value.into()),
             "--confine-hide" => self.hide.push(value.into()),
             "--confine-show" => self.show.push(value.into()),
@@ -311,15 +316,15 @@ mod linux {
     const FILE_RIGHTS: u64 = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV;
 
     /// The device files every program expects to use. A terminal is not among them: another terminal of the
-    /// user's would be one too, and no rule tells it from one the command made (so `openpty` fails).
-    const DEVICES: [&str; 7] = [
+    /// user's would be one too, and no rule tells it from one the command made. With a `/dev/pts` of its own the
+    /// command has those in it (`Prepared::allow_terminals`), else none (`openpty` fails).
+    const DEVICES: [&str; 6] = [
         "/dev/null",
         "/dev/zero",
         "/dev/full",
         "/dev/random",
         "/dev/urandom",
         "/dev/tty",
-        "/dev/ptmx",
     ];
 
     /// The capabilities a confined root keeps, by number: over the files and users of its own system
@@ -383,6 +388,8 @@ mod linux {
         shared_memory: Option<[Mounted; 2]>,
         /// The folders between a writable one and a path in it that must stay as it is.
         pinned: Vec<Mounted>,
+        /// Mount a `/dev/pts` of the process's own.
+        terminals: bool,
         hide: Vec<Mounted>,
         protect: Vec<Mounted>,
         cwd: Option<CString>,
@@ -394,6 +401,8 @@ mod linux {
         filter: Vec<[u8; 8]>,
         view: Option<View>,
         kept_capabilities: u64,
+        /// The rights a terminal gets.
+        terminal_rights: u64,
     }
 
     impl Prepared {
@@ -458,6 +467,7 @@ mod linux {
                         None => None,
                     },
                     pinned: list(&pinned)?,
+                    terminals: policy.terminals,
                     hide: list(&hidden)?,
                     protect: list(&protected)?,
                     cwd: match cwd {
@@ -471,6 +481,7 @@ mod linux {
             let own_namespace = view.as_ref().is_some_and(|v| v.user_namespace);
             Ok(Prepared {
                 rules: rules(policy, abi)?,
+                terminal_rights: device_rights(abi),
                 filter: filter(policy.network, abi),
                 view,
                 // In a user namespace the process was given every capability over what is in it: none is needed.
@@ -501,6 +512,9 @@ mod linux {
             check(3, sys(nr::PRCTL, [38, 1, 0, 0, 0]))?;
             self.drop_capabilities()?;
             let rules = self.rules.as_raw_fd() as usize;
+            if self.view.as_ref().is_some_and(|view| view.terminals) {
+                self.allow_terminals()?;
+            }
             check(5, sys(LANDLOCK_RESTRICT_SELF, [rules, 0, 0, 0, 0]))?;
             let program = Program {
                 length: self.filter.len() as u16,
@@ -528,6 +542,28 @@ mod linux {
                 5 => "could not confine the command: applying the file rules",
                 _ => "could not confine the command: applying the system call filter",
             }
+        }
+
+        /// Adds the terminals of the view just entered to the file rules: before it there were others in that place.
+        unsafe fn allow_terminals(&self) -> Result<(), (u8, i32)> {
+            // O_PATH | O_CLOEXEC
+            const FLAGS: usize = 0x20_0000 | 0x8_0000;
+            for path in [c"/dev/pts", c"/dev/ptmx"] {
+                let fd = sys(nr::OPENAT, [HERE, path.as_ptr() as usize, FLAGS, 0, 0]);
+                if fd < 0 {
+                    return Err((5, errno()));
+                }
+                let rule = Rule {
+                    rights: self.terminal_rights,
+                    parent: fd as i32,
+                };
+                let set = self.rules.as_raw_fd() as usize;
+                if sys(LANDLOCK_ADD_RULE, [set, 1, &raw const rule as usize, 0, 0]) < 0 {
+                    return Err((5, errno()));
+                }
+                sys(nr::CLOSE, [fd as usize, 0, 0, 0, 0]);
+            }
+            Ok(())
         }
 
         unsafe fn drop_capabilities(&self) -> Result<(), (u8, i32)> {
@@ -569,10 +605,18 @@ mod linux {
         }
     }
 
+    const HERE: usize = -100i64 as usize; // AT_FDCWD
+
+    /// `struct landlock_path_beneath_attr`.
+    #[repr(C, packed)]
+    struct Rule {
+        rights: u64,
+        parent: i32,
+    }
+
     impl View {
         /// A mount namespace whose every mount is read-only but the writable folders.
         unsafe fn enter(&self) -> Result<(), (u8, i32)> {
-            const HERE: usize = -100i64 as usize; // AT_FDCWD
             const RECURSIVE: usize = 0x8000;
             const EMPTY_PATH: usize = 0x1000;
             const CLONE_TREE: usize = 1 | 0x8_0000; // OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC
@@ -643,6 +687,16 @@ mod linux {
             for (tree, folder) in writable.iter().zip(&self.write) {
                 check(place(*tree, &folder.path))?;
             }
+            if self.terminals {
+                let kind = c"devpts".as_ptr() as usize;
+                let at = c"/dev/pts".as_ptr() as usize;
+                let options = c"newinstance,ptmxmode=0666,mode=0620".as_ptr() as usize;
+                // MS_NOSUID | MS_NOEXEC
+                check(sys(nr::MOUNT, [kind, at, kind, 0xA, options]))?;
+                let (own, usual) = (c"/dev/pts/ptmx".as_ptr(), c"/dev/ptmx".as_ptr());
+                // MS_BIND
+                check(sys(nr::MOUNT, [own as usize, usual as usize, 0, 0x1000, 0]))?;
+            }
             // Mounts of their own, so that they cannot be renamed and others put in their place.
             for folder in &self.pinned {
                 let tree = check(copy(&folder.path, RECURSIVE))?;
@@ -698,16 +752,26 @@ mod linux {
 
     // ── the file rules ───────────────────────────────────────────────────
 
-    fn rules(policy: &Policy, abi: u32) -> Result<OwnedFd, String> {
-        if policy.write.len() > MAX_WRITABLE {
-            return Err(format!("more than {MAX_WRITABLE} writable folders"));
-        }
+    /// The file rights version `abi` of the interface knows.
+    fn known_rights(abi: u32) -> u64 {
         let mut all = VERSION_1;
         for (since, right) in [(2, REFER), (3, TRUNCATE), (5, IOCTL_DEV)] {
             if abi >= since {
                 all |= right;
             }
         }
+        all
+    }
+
+    fn device_rights(abi: u32) -> u64 {
+        (READ_FILE | WRITE_FILE | TRUNCATE | IOCTL_DEV) & known_rights(abi)
+    }
+
+    fn rules(policy: &Policy, abi: u32) -> Result<OwnedFd, String> {
+        if policy.write.len() > MAX_WRITABLE {
+            return Err(format!("more than {MAX_WRITABLE} writable folders"));
+        }
+        let all = known_rights(abi);
         // Rights over files; TCP bind and connect (all of them refused: no rule allows a port); signals and
         // abstract sockets to processes outside.
         let handled = [all, if policy.network { 0 } else { 0b11 }, 0b11];
@@ -741,9 +805,8 @@ mod linux {
             allow(&set, path, READ_FILE, false)?;
         }
         for device in DEVICES {
-            let rights = (READ_FILE | WRITE_FILE | TRUNCATE | IOCTL_DEV) & all;
             let device = fs::canonicalize(device).unwrap_or_else(|_| device.into());
-            allow(&set, &device, rights, false)?;
+            allow(&set, &device, device_rights(abi), false)?;
         }
         // Everything but making device files. (The folder at `/dev/shm` is not reached through the one it lies in.)
         for path in policy.write.iter().chain(&policy.shared_memory) {
@@ -794,11 +857,6 @@ mod linux {
             let e = Error::new(ErrorKind::InvalidInput, "it is a link");
             return if required { Err(failed(e)) } else { Ok(()) };
         }
-        #[repr(C, packed)]
-        struct Rule {
-            rights: u64,
-            parent: i32,
-        }
         let rule = Rule {
             rights: if kind.is_dir() {
                 rights
@@ -823,6 +881,7 @@ mod linux {
 
     const LOAD: u16 = 0x20;
     const EQUAL: u16 = 0x15;
+    #[cfg(target_arch = "x86_64")]
     const AT_LEAST: u16 = 0x35;
     const ANY_BIT: u16 = 0x45;
     const AND: u16 = 0x54;

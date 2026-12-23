@@ -12,12 +12,13 @@
 
 mod parse;
 mod programs;
+mod replaces;
 #[cfg(test)]
 mod tests;
 
 pub use parse::{hidden, parse, quote, Refusal, SimpleCommand, MAX_COMMANDS, MAX_COMMAND_BYTES};
 
-use crate::folders::FolderSet;
+use crate::workspace::FolderSet;
 use std::path::{Path, PathBuf};
 
 /// The longest prefix offered to a person.
@@ -36,7 +37,7 @@ pub struct CommandScope<'a> {
     pub cwd: &'a Path,
     /// The shell the call runs with ([`crate::shell::resolve_shell`]).
     pub shell: &'a Path,
-    /// The files hooks and MCP servers are started from ([`crate::folders::Located::runs_later`]).
+    /// The files hooks and MCP servers are started from ([`crate::workspace::Located::runs_later`]).
     pub programs: &'a [PathBuf],
     /// The value of `PATH` the call runs with ([`crate::shell::shell_environment`]).
     pub path: &'a str,
@@ -162,8 +163,15 @@ impl CommandRule {
         self.folder.as_deref().is_none_or(|folder| folder == cwd)
     }
 
-    /// Whether this prefix covers `command` run from `cwd`.
-    fn covers(&self, command: &SimpleCommand, scope: &CommandScope<'_>, cwd: &Path) -> bool {
+    /// Whether this prefix covers `command` run from `cwd`. `alone`: no other command of the line runs before it or
+    /// beside it.
+    fn covers(
+        &self,
+        command: &SimpleCommand,
+        alone: bool,
+        scope: &CommandScope<'_>,
+        cwd: &Path,
+    ) -> bool {
         let words = &command.words;
         let Form::Prefix(start) = &self.form else {
             return false;
@@ -177,9 +185,12 @@ impl CommandRule {
         }
         if programs::may_run_others(words)
             || programs::needs_a_look(words)
-            || from_the_workspace(&words[0], scope)
+            || from_the_workspace(&words[0], alone, scope)
             || programs::base_name(&words[0]) == "git" && meets_a_repository(cwd, scope)
         {
+            return false;
+        }
+        if replaces::replaces_what_runs(words, scope, cwd) {
             return false;
         }
         words[start.len()..]
@@ -202,16 +213,27 @@ pub fn shown(text: &str) -> String {
 }
 
 /// Whether `PATH` finds the program in a folder of the session (`.venv/bin`, `node_modules/.bin`), where its name says
-/// nothing about what it does, or might: an entry that is not absolute depends on the folder.
-fn from_the_workspace(program: &str, scope: &CommandScope<'_>) -> bool {
+/// nothing about what it does, or could: an entry is not absolute and depends on the folder
+/// ([`crate::shell::shell_environment`] passes on none), or the command is not `alone` in its line and a folder of the
+/// session stands before the one the program is in, where another command of the line can put a file.
+fn from_the_workspace(program: &str, alone: bool, scope: &CommandScope<'_>) -> bool {
     if program.contains('/') || programs::is_builtin(program) {
         return false;
     }
-    if std::env::split_paths(scope.path).any(|entry| !entry.is_absolute()) {
+    let entries: Vec<PathBuf> = std::env::split_paths(scope.path).collect();
+    if entries.iter().any(|entry| !entry.is_absolute()) {
         return true;
     }
-    crate::hook_command::resolve_program(program, scope.path)
-        .is_ok_and(|found| scope.folders.holds(&found))
+    for entry in entries {
+        if !alone && scope.folders.holds(&entry) {
+            return true;
+        }
+        let found = crate::hook_command::resolve_program(program, &entry.to_string_lossy());
+        if let Ok(found) = found {
+            return scope.folders.holds(&found);
+        }
+    }
+    false
 }
 
 /// Whether git, run in `cwd`, could take a folder other than a session folder's own `.git` for its repository. Such a
@@ -225,8 +247,38 @@ fn meets_a_repository(cwd: &Path, scope: &CommandScope<'_>) -> bool {
             // A bare repository, or a linked one, whose objects are elsewhere.
             let bare = here(folder, "HEAD")
                 && (here(folder, "commondir") || here(folder, "objects") && here(folder, "refs"));
-            bare || here(folder, ".git") && !roots.contains(&folder)
+            bare || here(folder, ".git")
+                && !roots.contains(&folder)
+                && !is_part_of_a_repository(folder, &roots)
         })
+}
+
+/// Whether the folder is a submodule or a worktree of a session folder's own repository: its `.git` is a file that
+/// leads into `.git/modules` or `.git/worktrees` there, whose settings are protected as the repository's own.
+fn is_part_of_a_repository(folder: &Path, roots: &[&Path]) -> bool {
+    use std::io::Read;
+    let file = folder.join(".git");
+    if !std::fs::symlink_metadata(&file).is_ok_and(|entry| entry.is_file()) {
+        return false;
+    }
+    let mut text = String::new();
+    let read = std::fs::File::open(&file).and_then(|open| {
+        open.take(MAX_COMMAND_BYTES as u64)
+            .read_to_string(&mut text)
+    });
+    let Some(leads_to) = text.strip_prefix("gitdir: ").filter(|_| read.is_ok()) else {
+        return false;
+    };
+    let leads_to = folder.join(leads_to.trim_end_matches(['\r', '\n']));
+    let Ok(leads_to) = ish_data_plane::paths::canonicalize(&leads_to) else {
+        return false;
+    };
+    roots.iter().any(|root| {
+        ["modules", "worktrees"].iter().any(|kind| {
+            let own = root.join(".git").join(kind);
+            leads_to != own && leads_to.starts_with(own)
+        })
+    })
 }
 
 /// Whether an argument, should it name a file, names one in the session's folders, and none that is run later. What
@@ -333,7 +385,7 @@ fn covered_on(
     for command in &commands {
         let at = rules
             .iter()
-            .position(|rule| rule.covers(command, scope, &cwd))
+            .position(|rule| rule.covers(command, commands.len() == 1, scope, &cwd))
             .ok_or(Refusal("no rule covers every command in it"))?;
         if !used.contains(&at) {
             used.push(at);
@@ -384,7 +436,7 @@ fn prefixes(
             .iter()
             .copied()
             .chain(&offered)
-            .any(|rule| rule.covers(command, scope, &cwd))
+            .any(|rule| rule.covers(command, commands.len() == 1, scope, &cwd))
         {
             continue;
         }
@@ -397,7 +449,7 @@ fn prefixes(
             .any(|word| relative_path(word))
             .then(|| cwd.clone());
         let rule = CommandRule::prefix(start, folder).ok()?;
-        if !rule.covers(command, scope, &cwd)
+        if !rule.covers(command, commands.len() == 1, scope, &cwd)
             || quote(rule.words()?).chars().count() > MAX_OFFERED_CHARS
         {
             return None;

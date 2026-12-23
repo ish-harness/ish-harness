@@ -16,7 +16,7 @@
 use super::store::JobRecord;
 use super::{jobs::job_not_found, shutting_down, Session};
 use ish_caps::jobs::output::LogRead;
-use ish_caps::output_mask::{CallOutput, Reach};
+use ish_caps::output_mask::{CallOutput, Masked, Reach};
 use ish_data_plane::events::UiError;
 use ish_data_plane::masking::SecretMasker;
 use std::path::{Path, PathBuf};
@@ -27,9 +27,12 @@ pub const DEFAULT_READ: usize = 64 * 1024;
 pub const MIN_READ: usize = 1024;
 pub const MAX_READ: usize = 1024 * 1024;
 
-/// How much is read before and after what a read gives: as much as a secret known by its form, with
-/// its name, may be long. A longer secret the agent was given widens it.
-const WITHIN: usize = 4096;
+/// How much is read before and after what a read gives: as much as a secret known by its form may be
+/// long where output files are masked. A longer secret the agent was given widens it.
+const WITHIN: usize = ish_caps::output_mask::OVERLAP;
+/// How much of a line a running job has not finished is held back. A key that is longer shows its form
+/// by then; a value in quotes is held back as a whole.
+const UNFINISHED: usize = 4096;
 
 /// Part of a job's output.
 #[derive(Debug, Clone, PartialEq)]
@@ -115,7 +118,13 @@ fn part_of(
     if open {
         let line = bytes.iter().rposition(breaks).map_or(0, |at| at + 1);
         to = to
-            .min(line.max(bytes.len().saturating_sub(within)))
+            .min(
+                line.max(
+                    bytes
+                        .len()
+                        .saturating_sub(UNFINISHED.max(masker.longest_secret())),
+                ),
+            )
             .max(from);
     }
     if to < bytes.len() || more {
@@ -134,8 +143,9 @@ fn part_of(
     (masker.mask_in_place(&text), from..to)
 }
 
-/// Whether nothing of an orphaned job runs any more. Nobody tells ish of its end.
-fn orphan_ended(job: &JobRecord, log: &Path) -> bool {
+/// Whether nothing of an orphaned job runs any more. Nobody tells ish of its end: its files are masked
+/// when that is seen first.
+fn orphan_ended(job: &JobRecord, log: &Path, masker: &SecretMasker) -> bool {
     use ish_caps::jobs::procid::may_be_alive;
     let token = job.start_token.as_ref().and_then(|t| t.parse().ok());
     let first = token.zip(u32::try_from(job.pid).ok());
@@ -147,6 +157,8 @@ fn orphan_ended(job: &JobRecord, log: &Path) -> bool {
     !known.is_empty()
         && !known.iter().any(|&(pid, start)| may_be_alive(pid, start))
         && !ish_caps::output_mask::is_written(log)
+        && CallOutput::of_log(log)
+            .is_none_or(|call| !matches!(call.mask(masker, Reach::Session), Ok(Masked::Written)))
 }
 
 impl Session {
@@ -195,7 +207,7 @@ impl Session {
         let exited = state == "exited";
         let orphan = recorded.filter(|job| job.state == "orphaned");
         let (read, ended, (text, part)) = tokio::task::spawn_blocking(move || {
-            let ended = exited || orphan.is_some_and(|job| orphan_ended(&job, &log));
+            let ended = exited || orphan.is_some_and(|job| orphan_ended(&job, &log, &masker));
             let within = WITHIN.max(masker.longest_secret());
             // what is passed over where the kept output begins is read besides
             let read = ish_caps::jobs::output::read_log(

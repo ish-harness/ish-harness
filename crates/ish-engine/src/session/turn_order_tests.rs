@@ -1117,7 +1117,7 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
         .start_session_for_client(SessionOptions::default(), origin())
         .await
         .unwrap();
-    let ask = Ask::Permission(PermissionAsk {
+    let ask = Ask::Permission(Box::new(PermissionAsk {
         tool: "bash".into(),
         kind: "execute".into(),
         title: "bash".into(),
@@ -1130,7 +1130,7 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
         unconfined: Some(UnconfinedAsk {
             reason: "why".into(),
         }),
-    });
+    }));
     let request = PauseRequest::here(ask);
     let id = request.id.clone();
     let _waiter = session.pauses.open(request).unwrap();

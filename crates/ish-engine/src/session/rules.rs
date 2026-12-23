@@ -16,9 +16,9 @@
 //! An allowing rule is read narrowly, an asking or rejecting one widely: when it cannot be told whether it applies, a
 //! person is asked. No rule holds a secret. What the rules together mean for a call is in [`super::decide`].
 
-use super::file::looks_like_a_credential;
+use crate::settings::file::looks_like_a_credential;
 use ish_caps::command_rule::{self, shown, CommandRule, CommandScope, Match};
-use ish_caps::folders::{FolderSet, Located};
+use ish_caps::workspace::{FolderSet, Located, Removal};
 use ish_data_plane::events::ToolKind;
 use serde_json::{json, Map, Value};
 use std::path::{Component, Path, PathBuf};
@@ -335,7 +335,7 @@ fn words(map: &Map<String, Value>) -> Result<Vec<String>, String> {
 }
 
 impl Subject {
-    pub(super) fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         match self {
             Subject::Command(rule) => rule.describe(),
             Subject::Edit { folder, path } => {
@@ -404,7 +404,7 @@ pub enum ToolOwner {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Command {
         command: String,
         cwd: Option<String>,
@@ -423,13 +423,13 @@ pub(super) enum Target {
 /// One tool call as the rules see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
-    pub(super) tool: String,
-    pub(super) target: Target,
-    pub(super) owner: ToolOwner,
+    pub(crate) tool: String,
+    pub(crate) target: Target,
+    pub(crate) owner: ToolOwner,
     /// It asks to run without the operating system's sandbox.
-    pub(super) unconfined: bool,
+    pub(crate) unconfined: bool,
     /// A secret was found in it.
-    pub(super) secret: bool,
+    pub(crate) secret: bool,
 }
 
 impl Call {
@@ -514,7 +514,7 @@ pub struct Place<'a> {
     pub folders: &'a FolderSet,
     /// The shell `bash` runs with.
     pub shell: &'a Path,
-    /// The files hooks and MCP servers are started from ([`super::resolve::Effective::programs`]).
+    /// The files hooks and MCP servers are started from ([`crate::settings::resolve::Effective::programs`]).
     pub programs: &'a [PathBuf],
     /// The value of `PATH` that `bash` runs with ([`ish_caps::shell::shell_environment`]).
     pub path: &'a str,
@@ -534,18 +534,25 @@ impl<'a> Place<'a> {
 
 impl Place<'_> {
     /// Whether the call writes or removes what git, ish, a hook or an MCP server runs, or decides what they run: no
-    /// rule stands for such a call.
-    pub(super) fn runs_later(&self, call: &Call) -> bool {
+    /// rule stands for such a call, nor for a removal that could not be looked through.
+    pub(crate) fn touches(&self, call: &Call) -> Removal {
         match &call.target {
-            Target::Change(_) => self
-                .change(call)
-                .is_some_and(|located| located.runs_later(self.programs)),
-            Target::Remove(path) => self.folders.removal_runs_later(path, self.programs),
-            _ => false,
+            Target::Change(_)
+                if self
+                    .change(call)
+                    .is_some_and(|located| located.runs_later(self.programs)) =>
+            {
+                Removal::RunsLater
+            }
+            Target::Remove(path) => {
+                let base = self.folders.cwd().path();
+                self.folders.removal(base, path, self.programs)
+            }
+            _ => Removal::Harmless,
         }
     }
 
-    pub(super) fn change(&self, call: &Call) -> Option<Located<'_>> {
+    pub(crate) fn change(&self, call: &Call) -> Option<Located<'_>> {
         match &call.target {
             Target::Change(path) => self.folders.locate(path).ok(),
             _ => None,
@@ -593,7 +600,7 @@ fn command_place(command: &str, cwd: Option<&str>, place: &Place<'_>) -> Option<
 }
 
 /// Whether an asking or rejecting rule is about the call, in whatever folder it is made.
-pub(super) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
+pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
     let when = |yes: bool| if yes { Match::Yes } else { Match::No };
     match (&rule.subject, &call.owner) {
         (
@@ -624,7 +631,7 @@ pub(super) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
                     let target = folders.resolve(folders.cwd().path(), target);
                     (target.map(|target| vec![target]), false)
                 }
-                Target::Remove(target) => (folders.removed(target), true),
+                Target::Remove(target) => (folders.removed(folders.cwd().path(), target), true),
                 Target::Unclear if call.tool != "bash" => return Match::Unknown,
                 _ => return Match::No,
             };
@@ -685,7 +692,7 @@ fn tool_rule_holds(source: &RuleSource, call: &Call, place: &Place<'_>) -> bool 
 
 /// The ids of the rules that allow the call; `None`: they do not. `unconfined`: only rules that also allow a command
 /// to run without the sandbox count.
-pub(super) fn allowed_by(
+pub(crate) fn allowed_by(
     rules: &[Rule],
     call: &Call,
     place: &Place<'_>,
@@ -726,7 +733,7 @@ pub(super) fn allowed_by(
             })
             .map(|rule| vec![rule.id()]);
     }
-    if place.runs_later(call) {
+    if place.touches(call) != Removal::Harmless {
         return None;
     }
     match &call.target {
@@ -775,7 +782,7 @@ pub(super) fn allowed_by(
 
 /// What an "always" answer to a call stands for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Offer {
+pub(crate) struct Offer {
     pub subjects: Vec<Subject>,
     /// The session's folder a rule for the project is kept for.
     pub folder: PathBuf,
@@ -784,8 +791,8 @@ pub(super) struct Offer {
 }
 
 /// The rules an "always" answer to this call would add; `None` when no rule can stand for it.
-pub(super) fn offer(rules: &[Rule], call: &Call, place: &Place<'_>) -> Option<Offer> {
-    if call.secret || place.runs_later(call) {
+pub(crate) fn offer(rules: &[Rule], call: &Call, place: &Place<'_>) -> Option<Offer> {
+    if call.secret || place.touches(call) != Removal::Harmless {
         return None;
     }
     let working = place.folders.cwd().path().to_path_buf();

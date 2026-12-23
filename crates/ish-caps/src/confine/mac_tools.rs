@@ -40,7 +40,7 @@ pub(super) fn write_mktemp(bin: &Path) -> std::io::Result<()> {
 }
 
 fn write_script(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let there = std::fs::symlink_metadata(path);
     if there.is_ok_and(|meta| meta.is_file() && meta.mode() & 0o777 == 0o500)
         && std::fs::read(path).is_ok_and(|now| now == text.as_bytes())
@@ -54,7 +54,11 @@ fn write_script(path: &Path, text: &str) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o500)
         .open(&new)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .and_then(|mut file| {
+            // The user's umask may have taken from the mode above.
+            file.set_permissions(std::fs::Permissions::from_mode(0o500))?;
+            file.write_all(text.as_bytes())
+        })
         .and_then(|()| std::fs::rename(&new, path));
     if made.is_err() {
         let _ = std::fs::remove_file(&new);
@@ -166,6 +170,36 @@ mod tests {
         );
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o500);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// Also for a user whose umask takes every right away.
+    #[test]
+    fn the_script_can_be_run_under_a_strict_umask() {
+        const FOLDER: &str = "ISH_TEST_STRICT_UMASK";
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            write_mktemp(Path::new(&folder)).unwrap();
+            return;
+        }
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut helper = std::process::Command::new(std::env::current_exe().unwrap());
+        helper
+            .args([
+                "--exact",
+                "confine::mac_tools::tests::the_script_can_be_run_under_a_strict_umask",
+            ])
+            .env(FOLDER, dir.path());
+        // SAFETY: one system call, between fork and exec.
+        unsafe {
+            helper.pre_exec(|| {
+                libc::umask(0o777);
+                Ok(())
+            });
+        }
+        let output = helper.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let mode = dir.path().join("mktemp").metadata().unwrap().permissions();
+        assert_eq!(mode.mode() & 0o777, 0o500);
     }
 
     #[test]

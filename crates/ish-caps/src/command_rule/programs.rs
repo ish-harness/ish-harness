@@ -11,7 +11,7 @@ pub(super) struct Known {
     pub short: &'static str,
     /// One-dash words (`-exec`), refused as the start of an argument.
     pub dash: &'static [&'static str],
-    /// Options that skip a check of the user's: not covered, though they run nothing.
+    /// Options that skip a check of the user's: not covered, though they run nothing. A letter counts in a group too.
     pub skips: &'static [&'static str],
     /// Options are accepted only after `--` (a runner reads those before it as its own).
     pub after_dashes: bool,
@@ -56,7 +56,13 @@ const fn git(start: &'static [&'static str]) -> Known {
     }
 }
 
-/// What holds for every git command, listed above or not.
+/// `git push` is not in [`KNOWN`]: its start says too little to be offered. Its `-n` is a dry run.
+const GIT_PUSH: Known = Known {
+    skips: &["--no-verify"],
+    ..git(&["git", "push"])
+};
+
+/// What holds for every git command, listed below or not.
 pub(super) const GIT_OPTIONS: Known = git(&["git"]);
 
 const fn cargo(start: &'static [&'static str]) -> Known {
@@ -186,7 +192,7 @@ pub(super) const KNOWN: &[Known] = &[
     git(&["git", "merge-base"]),
     git(&["git", "add"]),
     Known {
-        skips: &["--no-verify"],
+        skips: &["--no-verify", "-n"],
         ..git(&["git", "commit"])
     },
     cargo(&["cargo", "build"]),
@@ -263,18 +269,47 @@ pub(super) fn may_run_others(words: &[String]) -> bool {
         return true;
     }
     if program == "git" {
-        // `ext::sh -c …`: a remote's address names the program that talks to it.
-        return GIT_OPTIONS.refuses(&words[1..])
-            || words[1..].iter().any(|word| word.contains("::"));
+        return GIT_OPTIONS.refuses(&words[1..]) || names_a_remote_program(&words[1..]);
     }
     let mut plain = words.to_vec();
     plain[0] = program;
     entry(&plain).is_some_and(|known| known.refuses(&plain[known.start.len()..]))
 }
 
+/// `git fetch 'ext::sh -c …'`: a remote's address names the program that talks to it. Only the commands that take an
+/// address are looked at: `fix Foo::bar` is a message to `git commit`.
+fn names_a_remote_program(arguments: &[String]) -> bool {
+    let takes_an_address =
+        |word: &String| matches!(word.as_str(), "fetch" | "pull" | "push" | "ls-remote");
+    // After options of git's own, any word may be the command.
+    let command = match arguments.first() {
+        Some(first) if first.starts_with('-') => arguments.iter().any(takes_an_address),
+        Some(first) => takes_an_address(first),
+        None => false,
+    };
+    let is_address = |text: &str| {
+        text.split_once("::").is_some_and(|(program, _)| {
+            program.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && program
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        })
+    };
+    command
+        && arguments.iter().any(|word| {
+            // `--repo=ext::…`
+            let value = word.split_once('=').filter(|_| word.starts_with('-'));
+            is_address(word) || value.is_some_and(|(_, value)| is_address(value))
+        })
+}
+
 /// Whether the command skips a check the user set up, or gives a runner options of its own (`npm test --script-shell`).
 pub(super) fn needs_a_look(words: &[String]) -> bool {
-    let Some(known) = entry(words) else {
+    // `/usr/bin/git commit` is `git commit`.
+    let mut words = words.to_vec();
+    words[0] = base_name(&words[0]);
+    let push = words.starts_with(&["git".to_string(), "push".to_string()]);
+    let Some(known) = entry(&words).or(push.then_some(&GIT_PUSH)) else {
         return false;
     };
     let arguments = &words[known.start.len()..];
@@ -283,8 +318,10 @@ pub(super) fn needs_a_look(words: &[String]) -> bool {
         || !known.skips.is_empty()
             && options(arguments).any(|argument| match argument.strip_prefix("--") {
                 Some(_) => abbreviates(argument, known.skips),
-                // `git commit -n`, also in a group.
-                None => argument.contains('n'),
+                None => known.skips.iter().any(|skip| {
+                    let letter = skip.strip_prefix('-').unwrap_or(skip);
+                    letter.len() == 1 && argument.contains(letter)
+                }),
             })
 }
 

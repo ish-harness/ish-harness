@@ -342,7 +342,12 @@ async fn a_secret_cut_by_a_rotation_is_passed_over() {
             "line one\nline two\nline three",
             "\nnext\n",
         ),
-        (rest.repeat(200) + " \nnext\n", "unrelated", " \nnext\n"),
+        (rest.repeat(200) + " \nnext\n", "unrelated", "next\n"),
+        (
+            rest.repeat(WITHIN / rest.len() + 1) + " \nnext\n",
+            "unrelated",
+            " \nnext\n",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("job.log");
@@ -403,9 +408,14 @@ async fn an_orphaned_job_that_ended_is_read_to_its_end() {
         !read(&session, 0, None).await.finished,
         "it is still written"
     );
+    // written without a word of its end, when what was there before had been masked
+    let form = format!("ghp_{}", "k".repeat(36));
+    append(&log, form.as_bytes());
     drop(writer);
     let part = read(&session, 0, None).await;
-    assert_eq!((part.text.as_str(), part.finished), ("one\nlast", true));
+    let masked = format!("one\nlast{}", "*".repeat(40));
+    assert_eq!((part.text.as_str(), part.finished), (masked.as_str(), true));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), masked);
     assert_eq!(part.state, "orphaned");
 }
 
@@ -524,4 +534,25 @@ async fn outputs_left_by_a_process_that_died_are_masked_when_the_store_is_opened
     );
     assert_eq!(read(&logs[1]), text);
     drop(written);
+}
+
+/// A secret known by its form may be longer than what a read gives.
+#[tokio::test]
+async fn a_long_secret_known_by_its_form_is_masked_in_every_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    let value = "words of a long value ".repeat(5_000);
+    append(&log, format!("password = '{value}' and\nmore\n").as_bytes());
+    let (_host, jobs, session) = with_job(Some(&log)).await;
+    let check = async || {
+        for at in [0, 5_000, 50_000, 109_000] {
+            let part = read(&session, at, Some(1_024)).await;
+            assert!(!part.text.contains("words"), "at {at}: {}", part.text);
+            assert!(part.next_position > at);
+        }
+    };
+    check().await;
+    jobs.ended("j1", Some(0), None);
+    ended(&session).await;
+    check().await;
 }

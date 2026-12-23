@@ -10,7 +10,7 @@ use super::scan::is_still;
 use super::scan::{look, Keep};
 use super::tracker::ChangeTracker;
 use super::{paths, Certainty, ContentId, Limits, State};
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
@@ -67,7 +67,7 @@ pub struct ChangedFile {
     pub removed: Option<usize>,
     /// A diff as git prints it.
     pub diff: Option<String>,
-    /// The diff holds `[SECRET:...]` in place of a secret: it cannot be applied.
+    /// The diff holds `[redacted]` in place of a secret: it cannot be applied.
     pub masked: bool,
     /// Why there is no diff text, or not all of it.
     pub omitted: Option<String>,
@@ -210,7 +210,7 @@ struct Maker<'a> {
     objects: &'a Objects,
     limits: &'a Limits,
     folders: &'a [Vec<u8>],
-    masker: Option<SecretMasker>,
+    masker: Option<Redactor>,
     began: Instant,
     /// The diff text made so far.
     bytes: usize,
