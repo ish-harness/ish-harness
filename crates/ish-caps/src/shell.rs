@@ -242,7 +242,9 @@ pub(crate) fn same_variable(a: &str, b: &str) -> bool {
 static HELD_KEYS: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
 
 /// From now on [`child_environment`] treats `key` as the value of a provider key variable: no
-/// child process inherits a variable that holds it.
+/// child process inherits a variable that holds it. A key stays here until this process ends,
+/// after a logout too: its owner removed it from ish, not from the provider, where it still works,
+/// and a turn that began before may still use it.
 pub fn withhold_provider_key(key: &str) {
     let key = key.trim();
     if key.chars().count() >= MIN_SECRET_VALUE_CHARS {

@@ -224,6 +224,7 @@ impl RunSettings {
             Some(name) => env(name).filter(|v| !v.is_empty()).unwrap_or_default(),
             None => ish_models::config::default_api_key_with(provider_api.provider(), env),
         };
+        // ish-setting: key_source
         let mut key_source = (!api_key.is_empty()).then(|| {
             KeySource::Variable(match api_key_env.as_deref() {
                 Some(name) => name.to_string(),

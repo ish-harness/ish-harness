@@ -36,7 +36,8 @@ server runs is found by the next turn.
 
 Each session has a `model` option (category `model`): the model of `--model` and those of `--models` / `ISH_MODELS`.
 `session/set_config_option` changes it from the next turn, the history stays, and `session/load` restores it while the
-model is still configured.
+model is still configured; when it is not, the session has the model of `--model` again and the answer
+of `session/load` and a `config_changed` event say so.
 
 ### Stored sessions
 

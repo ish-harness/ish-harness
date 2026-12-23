@@ -1954,6 +1954,61 @@ async fn a_change_that_was_not_logged_is_not_stored() {
     }
 }
 
+/// A factory whose one option, `model`, takes the listed values and has the first by default.
+struct Models(Vec<&'static str>, Arc<TestFactory>);
+
+impl SessionFactory for Models {
+    fn config_options(&self) -> Vec<ConfigOption> {
+        let names = self.0.iter().map(|name| json!(name)).collect();
+        vec![ConfigOption::model("The model", self.0[0], names)]
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.1.build_turn(build)
+    }
+}
+
+/// The client's choice of a value that is gone is replaced on load, and that is in the log once.
+#[tokio::test]
+async fn a_choice_that_no_longer_holds_is_replaced_with_an_event() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = |models: &[&'static str]| {
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: Arc::new(Models(models.to_vec(), quiet_factory())),
+            jobs: Arc::new(NoJobs),
+        })
+    };
+    let changes = |id: &str| -> Vec<Value> {
+        let events = store.all_events(id).unwrap();
+        let changed = events.iter().filter(|e| e.kind == kind::CONFIG_CHANGED);
+        changed.map(|e| e.payload["value"].clone()).collect()
+    };
+    let first = host(&["one", "two"]);
+    let session = first.start_session(Default::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.set_config("model", json!("two")).unwrap();
+    first.close_session(&id).await.unwrap();
+    // a definition that has the value keeps it and says nothing
+    let kept = host(&["one", "two"]);
+    let loaded = kept.load_session(&id, None).await.unwrap().session;
+    assert_eq!(loaded.config()[0].value, json!("two"));
+    assert_eq!(changes(&id), [json!("two")]);
+    kept.close_session(&id).await.unwrap();
+
+    let gone = host(&["one", "three"]);
+    let loaded = gone.load_session(&id, None).await.unwrap();
+    assert_eq!(loaded.session.config()[0].value, json!("one"));
+    assert_eq!(changes(&id), [json!("two"), json!("one")]);
+    let events = store.all_events(&id).unwrap();
+    assert_eq!(loaded.last_sequence, events.last().unwrap().sequence);
+    gone.close_session(&id).await.unwrap();
+    // the value is the definition's now: no choice is left that another load would replace
+    let again = host(&["three", "one"]);
+    let loaded = again.load_session(&id, None).await.unwrap().session;
+    assert_eq!(loaded.config()[0].value, json!("three"));
+    assert_eq!(changes(&id).len(), 2);
+}
+
 /// A delete whose close panics gives the session up all the same.
 #[tokio::test]
 async fn a_delete_whose_close_panicked_keeps_no_owner() {

@@ -190,16 +190,14 @@ exit statuses.
 ### Sign in
 
 `ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and
-stores it. Nothing is called unless you pass `--check`, which tries the key with one call to the configured model and
-stores nothing when the call fails. `ish code logout` removes the stored key of the configured provider.
+stores it; nothing is called. `ish code logout` removes the stored key of the configured provider, and `ish code status`
+says which key a run uses and which keys the file holds.
 
-The key is kept in the macOS Keychain, the Windows Credential Manager or, on Linux, the Secret Service (GNOME Keyring,
-KWallet). Where there is none, as on a server, it is in `credentials.json` in ish code's folder (`--config-dir`, else
-the `ish` folder of your data folder), and `login` says so.
-
-Only you can read that file (mode 0600); one that others can read or that belongs to another user is refused.
-`ISH_CREDENTIAL_STORE=file` uses the file on every system. A store that is locked or refuses is an error, not a reason
-to use the file. A command that runs as your user without a sandbox can read the file.
+The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
+folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every
+system. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
+that names you alone on Windows. A command that runs as your user without a sandbox can read it too. A Keychain or
+Credential Manager that is locked or refuses is an error, not a reason to use the file.
 
 A stored key belongs to its provider and the address it was entered for (`--base-url`): with another address it is not
 used, and `login` asks for that one's key. The key comes from the flag's variable (`--api-key-env`), else from the
@@ -209,8 +207,9 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
-The full MCP tool results stored for it stay as long, in the temporary folder, unless the system cleans that. An ACP client deletes one with `session/delete`. With no `ish` running you
-can also delete `sessions.db` and the files beside it (`sessions.db-*`), which removes all of them.
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+`session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
+folders `sessions.db.open/` and `sessions.db.mcp/`.
 
 ### Benchmarking
 
