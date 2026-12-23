@@ -34,6 +34,10 @@ pub struct JobRecord {
     /// current while the job runs. `None` for a job no later process can take over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Value>,
+    /// For a job no later process can take over (process-group control): each of its processes by pid and
+    /// start time, kept current while it runs, so a restarted ish can tell whether any of them still runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub procs: Vec<(u32, u64)>,
 }
 
 /// The state saved with a session.

@@ -736,6 +736,62 @@ fn a_prompt_stream_read_after_its_session_is_released_delivers_the_whole_turn() 
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// A released session whose turn already ended stays open until the turn's stream is read to the
+/// end (or released): the order of the reader's calls, not the speed of the model, decides it.
+fn released_session_with_an_ended_unread_turn() -> (tempfile::TempDir, String, String, String) {
+    let (url, open) = gated_model("the whole reply");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "release-ended-turn",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": url, "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stream = data("session.prompt", json!({"handle": handle, "text": "hi"}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    open.send(()).unwrap();
+    // The turn ends while nobody reads its stream: the session stays open all the while.
+    for _ in 0..50 {
+        assert!(
+            session_is_open(&handle),
+            "the released session closed before its stream was read to the end"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    (dir, handle, stream, persistence)
+}
+
+#[test]
+fn a_released_session_stays_open_until_its_ended_turn_is_read_to_the_end() {
+    let (_dir, handle, stream, persistence) = released_session_with_an_ended_unread_turn();
+    let events = drain(&stream);
+    assert_eq!(events.last().unwrap()["event_type"], "turn_end");
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["data"]["stop_reason"], "end_turn", "{result}");
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": stream}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+#[test]
+fn a_released_session_closes_when_its_unread_ended_turn_is_released() {
+    let (_dir, handle, stream, persistence) = released_session_with_an_ended_unread_turn();
+    data("handle.release", json!({"handle": stream}));
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}
+
 #[test]
 fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
     let model = Model::new("logged");

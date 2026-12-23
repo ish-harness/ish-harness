@@ -426,7 +426,7 @@ impl LocalSandbox {
     pub fn output_folder(&self) -> Result<PathBuf, String> {
         #[cfg(unix)]
         if let Some(root) = &self.private_root {
-            crate::private::ensure_user_dir(root, unsafe { libc::getuid() }).map_err(|e| {
+            crate::private::ensure_user_dir(root, crate::private::own_uid()).map_err(|e| {
                 format!("could not use the output folder '{}': {e}", root.display())
             })?;
         }

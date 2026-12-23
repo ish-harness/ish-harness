@@ -367,6 +367,7 @@ async fn a_recorded_pid_reused_by_an_unrelated_process_is_never_signalled() {
             exit_code: None,
             tracking: None,
             control: Some(serde_json::to_value(&control).unwrap()),
+            procs: Vec::new(),
         });
         s.create_session(id, &state).unwrap();
     }
@@ -452,56 +453,154 @@ async fn ending_a_job_whose_processes_survive_is_job_not_ended_and_keeps_it_list
 
 // ───────────────────────────── after a restart ─────────────────────────────
 
-/// After a restart, a job under process-group control (no supervisor record) is checked by the identity its
-/// record keeps: still running → `orphaned`; gone, or its pid now another process → `exited`.
+/// After a restart, a job under process-group control (no supervisor record) is checked by the identities its
+/// record keeps: while any of its processes still runs (its first may have exited) → `orphaned`; all gone, or
+/// their pids now other processes → `exited`.
 #[test]
 fn a_restarted_session_checks_process_group_jobs_by_their_recorded_identity() {
+    if !have_bash() {
+        return;
+    }
     let mut alive = std::process::Command::new(ish_caps::shell::resolve_shell())
         .args(["-c", "sleep 30"])
         .spawn()
         .unwrap();
     let pid = alive.id();
     let start = procid::start_time(pid).expect("the test's own process");
-    let record = |id: &str, pid: u32, token: Option<String>| JobRecord {
+    // A process that has exited, with the identity it had.
+    let mut gone = std::process::Command::new(ish_caps::shell::resolve_shell())
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
+    let gone_pid = gone.id();
+    let gone_start = procid::start_time(gone_pid).unwrap_or(1);
+    gone.wait().unwrap();
+    let record = |id: &str, root: u32, procs: Vec<(u32, u64)>| JobRecord {
         job_id: id.into(),
-        pid: pid as i64,
+        pid: root as i64,
         command: "sleep 30".into(),
         started_at: 1,
-        start_token: token,
+        start_token: None,
         state: "running".into(),
         exit_code: None,
         tracking: Some("process_group".into()),
         control: None,
+        procs,
     };
     let jobs = SupervisedJobs::new();
     let checked = jobs.adopt(
         "s",
         &[
-            record("a-1", pid, Some(start.to_string())),
-            record("a-2", pid, Some((start + 1).to_string())),
-            record("a-3", u32::MAX - 7, Some("1".into())),
+            record("a-1", pid, vec![(pid, start)]),
+            record("a-2", pid, vec![(pid, start + 1)]),
+            record("a-3", u32::MAX - 7, vec![(u32::MAX - 7, 1)]),
+            // Its first process has exited; its child still runs.
+            record("a-4", gone_pid, vec![(gone_pid, gone_start), (pid, start)]),
         ],
     );
     let _ = alive.kill();
     let _ = alive.wait();
     let states: Vec<&str> = checked.iter().map(|r| r.state.as_str()).collect();
-    assert_eq!(states, ["orphaned", "exited", "exited"], "{checked:?}");
+    assert_eq!(
+        states,
+        ["orphaned", "exited", "exited", "orphaned"],
+        "{checked:?}"
+    );
 }
 
-/// The host's own jobs folder is this user's: `<temp>/ish-<uid>/…` on Unix (Windows' temp folder is per-user).
+/// A job under process-group control is recorded with each of its processes by pid and start time, as the
+/// controller knows them, so a restarted ish can check it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_group_jobs_record_keeps_its_processes_identities() {
+    if !have_bash() {
+        return;
+    }
+    let dir = TestDir::new();
+    let store = dir.path().join("sessions.db");
+    std::fs::create_dir_all(dir.path().join("ws")).unwrap();
+    let mut cfg = JobsConfig::new(dir.path().join("jobs"), false);
+    cfg.cache_dir = Some(dir.path().join("cache"));
+    cfg.runtime_dir = Some(socket_folder(dir.path()));
+    cfg.test_hooks.supervisor_unavailable = true;
+    let c = JobController::new(cfg);
+    let (h, _jobs) = host(
+        &store,
+        &dir.path().join("ws"),
+        &c,
+        "sleep 30 > /dev/null 2>&1 &",
+    );
+    let session = h.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while turn.next().await.is_some() {}
+    wait_for("the job is listed", Duration::from_secs(10), || {
+        session.jobs().len() == 1
+    })
+    .await;
+    let job = c.jobs_now().into_iter().next().unwrap();
+    let stored = || {
+        SessionStore::open(&store)
+            .ok()
+            .and_then(|s| s.load_state(&id).ok().flatten())
+            .map(|state| state.jobs)
+            .unwrap_or_default()
+    };
+    wait_for("the job is recorded", Duration::from_secs(10), || {
+        !stored().is_empty()
+    })
+    .await;
+    let saved = stored();
+    for (pid, _) in &job.procs {
+        kill(*pid);
+    }
+    assert_eq!(job.tracking, Tracking::ProcessGroup, "{job:?}");
+    assert!(saved[0].control.is_none(), "{saved:?}");
+    assert!(!job.procs.is_empty(), "{job:?}");
+    assert_eq!(saved[0].procs, job.procs, "{saved:?}");
+    session.close().await;
+}
+
+/// The host's own jobs folder is this user's: `<temp>/ish-<uid>/session-jobs` on Unix (the effective uid),
+/// `<temp>/ish-session-jobs` on Windows, whose temp folder is per-user.
 #[test]
 fn the_hosts_own_jobs_folder_is_in_the_per_user_temp_folder() {
     let dir = own_jobs_dir();
     #[cfg(unix)]
-    {
-        let uid = unsafe { libc::getuid() };
-        assert!(
-            dir.starts_with(std::env::temp_dir().join(format!("ish-{uid}"))),
-            "{}",
-            dir.display()
-        );
-    }
+    let expected = std::env::temp_dir()
+        .join(format!("ish-{}", unsafe { libc::geteuid() }))
+        .join("session-jobs");
     #[cfg(windows)]
-    assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
-    assert_eq!(dir, ish_caps::user_temp_dir("session-jobs"));
+    let expected = std::env::temp_dir().join("ish-session-jobs");
+    assert_eq!(dir, expected);
+}
+
+/// An `Ended` event becomes its session's notice from the owner the event carries, even when the job's call is
+/// no longer known to the controller (a concurrent look forgot it before the event was delivered).
+#[test]
+fn an_ended_job_whose_call_is_already_forgotten_still_reaches_its_session() {
+    let jobs = SupervisedJobs::new();
+    let dir = tempfile::tempdir().unwrap();
+    let c = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+    jobs.attach(&c);
+    let mut notices = jobs.subscribe();
+    assert!(c.jobs_now().is_empty());
+    jobs.shared.forward(
+        &c,
+        JobEvent::Ended {
+            job_id: "forgotten0000001-1".into(),
+            owner: Some("session-1".into()),
+            exit_code: None,
+            signal: Some(9),
+        },
+    );
+    match notices.try_recv() {
+        Ok(JobNotice::Ended {
+            session_id, job_id, ..
+        }) => {
+            assert_eq!(session_id, "session-1");
+            assert_eq!(job_id, "forgotten0000001-1");
+        }
+        other => panic!("no Ended notice: {other:?}"),
+    }
 }

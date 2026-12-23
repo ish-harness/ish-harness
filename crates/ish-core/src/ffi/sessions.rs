@@ -682,8 +682,10 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         }]
     };
     let session = entry.session.clone();
-    // The turn keeps its session open until it ends, or until its stream is closed or released: a
+    // The turn keeps its session open until its stream was read to the end, or closed or released: a
     // session whose SDK object was collected (`handle.release`) while its stream is read closes then.
+    // Held until the reader saw the end, not until the turn ended, so how fast an SDK reads cannot
+    // close the session under a reader that has not reached the end yet.
     let pins = super::handles::Pins::of(&json!({ "handle": args.get("handle") }));
     // The thread that reads the turn starts first: with none, the prompt fails before the session
     // records anything. It is given its work once there is a turn.
@@ -745,7 +747,8 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
             ))
         });
         agent_stream.record_outcome(&outcome);
-        agent_stream.finish();
+        agent_stream.finish_and_wait_drained();
+        drop(pins);
     }));
     Ok(json!({"stream": handle}))
 }

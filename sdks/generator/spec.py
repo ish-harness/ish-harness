@@ -93,6 +93,8 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_callback_cancel",
     "ish_ffi_callback_chunk",
     "ish_ffi_callback_reject_async",
+    # A host runtime that is shutting down stops Rust's notices (Python's interpreter exit); no operation, so no raw binding.
+    "ish_ffi_host_quiesce",
     "ish_ffi_call_with_completion_handlers",
     "ish_ffi_agent_run_completion_v2",
     "ish_ffi_agent_stream_completion_v2",
@@ -116,6 +118,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_pump_create",
     "ish_ffi_pump_spawn",
     "ish_ffi_pump_route",
+    "ish_ffi_pump_watch",
     "ish_ffi_pump_next",
     "ish_ffi_pump_release",
     # Rust-decided ABI check, union variant selection, and client liveness: bound by the kernel only.
@@ -146,7 +149,9 @@ def parse_header(raw: str | None = None):
     for m in re.finditer(r"^\s*([A-Za-z_][\w\s\*]*?)\b(ish_ffi_\w+)\s*\((.*?)\)\s*;", text2, flags=re.S | re.M):
         ret, name, params = " ".join(m.group(1).split()), m.group(2), m.group(3).strip()
         plist = [] if params in ("", "void") else [split_param(p, i) for i, p in enumerate(params.split(","))]
-        if name not in COMPLETION_MODE_ENTRY_POINTS:
+        # An export that takes a completion callback is bound by the targets themselves, like the listed ones.
+        takes_completion = any(p.ctype.split()[-1] in COMPLETION_MODE_TYPEDEFS for p in plist)
+        if name not in COMPLETION_MODE_ENTRY_POINTS and not takes_completion:
             protos.append((ret, name, plist))
     return typedefs, protos
 

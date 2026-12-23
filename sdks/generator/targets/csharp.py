@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 import build  # noqa: E402
 import csharp_tests  # noqa: E402
 import typing_tests  # noqa: E402
+import close_tests  # noqa: E402
+import codec_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
 import csharp as emitter  # noqa: E402
@@ -33,5 +35,7 @@ def render(spec):
     files["tests/GeneratedUnionTests.g.cs"] = csharp_tests.unions(e, description)
     files["tests/GeneratedLibraryLookupTests.g.cs"] = csharp_tests.with_usings(native_tests.csharp(description))
     files["tests/GeneratedEnvelopeTests.g.cs"] = csharp_tests.with_usings(envelope_tests.csharp(description))
+    files["tests/GeneratedCodecTests.g.cs"] = csharp_tests.with_usings(codec_tests.csharp())
+    files.update({"tests/GeneratedWarningsTests.g.cs": text for text in [close_tests.csharp(description)] if text})
     files["tests/GeneratedTypingTests.g.cs"] = csharp_tests.with_usings(typing_tests.csharp(description))
     return files

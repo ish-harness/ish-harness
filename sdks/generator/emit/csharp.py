@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from csharp_classes import AgentMixin, ClassesMixin
-from csharp_native import native_cs
+from csharp_native import native_cs, nl as native_library
 from csharp_util import BANNER, EXCEPTION_MEMBERS, camel, const_name, doc, lit, member, pascal, tpl
 
 HERE = Path(__file__).resolve().parent
@@ -49,8 +49,9 @@ TOOL_TABLES = """
 USINGS = "#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\n\n"
 
 
-# The host failures that happen before the library is loaded: the loader words them (every other host failure is built by Rust: ish_ffi_host_error).
-LOADER_CODES = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")
+# The host failures the SDK words itself from the catalogue (targets/native_library.py PRELOAD_CODES): the lookup's, raised before the library is
+# loaded, and the two a library cannot word about itself; every other host failure is built by Rust (ish_ffi_host_error).
+LOADER_CODES = native_library.PRELOAD_CODES
 
 
 class Emitter(ClassesMixin, AgentMixin):
@@ -228,6 +229,12 @@ class Emitter(ClassesMixin, AgentMixin):
                 lines.append(f"    [JsonConverter(typeof(HandleConverter<{self.qn(ft['name'])}>))]\n")
             elif f.get("render") != "filled" and ft["k"] == "list" and ft["of"]["k"] == "class":
                 lines.append(f"    [JsonConverter(typeof(HandleListConverter<{self.qn(ft['of']['name'])}>))]\n")
+            if f.get("null_sent"):
+                # a required any-JSON member: always sent, null as JSON null (runtime.json json_codec)
+                lines.append("    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]\n")
+            if f.get("empty_unset"):
+                # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
+                lines.append("    [EmptyUnset]\n")
             lines.append(f"    [JsonPropertyName({lit(f['key'])})]\n")
             if f.get("render") == "filled":
                 # filled by the SDK from the object's handle or the registered functions: part of the wire form, not of the caller-facing type

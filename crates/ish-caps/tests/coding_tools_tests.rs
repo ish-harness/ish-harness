@@ -577,9 +577,6 @@ mod shell {
         let before = std::fs::read_to_string(&out_path).unwrap();
         assert!(before.contains("one-before") && before.contains("two-before"));
         assert!(!before.contains("one-after") && !before.contains("two-after"));
-        tokio::time::sleep(Duration::from_millis(1800)).await;
-        // Never changed after the call returned.
-        assert_eq!(std::fs::read_to_string(&out_path).unwrap(), before);
         let log = out_path.parent().unwrap().join("jobs").join(
             out_path
                 .file_name()
@@ -588,11 +585,23 @@ mod shell {
                 .unwrap()
                 .replace(".out", ".log"),
         );
-        let later = std::fs::read_to_string(&log).unwrap();
+        // The jobs' later lines go to their log once they are written.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let later = loop {
+            let later = std::fs::read_to_string(&log).unwrap_or_default();
+            if (later.contains("one-after") && later.contains("two-after"))
+                || Instant::now() > deadline
+            {
+                break later;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
         assert!(
             later.contains("one-after") && later.contains("two-after"),
             "{later}"
         );
+        // Never changed after the call returned.
+        assert_eq!(std::fs::read_to_string(&out_path).unwrap(), before);
     }
 
     async fn a_background_log_is_rotated_within_twenty_megabytes(sup: bool) {
@@ -925,7 +934,10 @@ mod shell {
                 .unwrap_or_else(|| panic!("no running job: {all:?}"))
                 .clone();
             controller.end_job(&job.id).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(800)).await;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while alive("777") && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             assert!(!alive("777"), "end_job left the server running");
         } else {
             // macOS: a process that left the call's session is untracked (documented), so it

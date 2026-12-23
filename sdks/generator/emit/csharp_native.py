@@ -6,6 +6,7 @@ persistence connector. Their signatures are parsed from the header, not written 
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -125,6 +126,7 @@ def native_cs(description: dict, header_text: str) -> str:
     notify = pointer_type("ish_completion_callback", callbacks)
     arms = "".join(f"        [\"{e}\"] = {pascal(e.removeprefix('ish_ffi_'))},\n" for e in entries)
     abi = description["abi"]
+    trimmed = json.dumps(nl.TRIM)
     return BANNER + f'''#nullable enable
 {nl.comment("//")}
 using System.Runtime.InteropServices;
@@ -166,15 +168,21 @@ internal static unsafe class Library
     internal static string? BundledRelative(string system, string machine) =>
         Architectures.TryGetValue(machine.ToLowerInvariant(), out var architecture) && Bundled.TryGetValue($"{{system}}-{{architecture}}", out var relative) ? relative : null;
 
-    /// <summary>The trimmed text, or null when it is empty or blank; a NUL byte fails with `nul_byte`.</summary>
+    /// <summary>The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters
+    /// (`Trim()` alone would also remove a no-break space and others, which the other SDKs keep).</summary>
+    private static readonly char[] Trimmed = {trimmed}.ToCharArray();
+
+    /// <summary>The trimmed text, or null when nothing is left; a NUL byte fails with `nul_byte`.</summary>
     private static string? Present(string? text)
     {{
         if (text is not null && text.Contains('\\0')) HostErrors.Fail("nul_byte", null);
-        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        var trimmed = text?.Trim(Trimmed);
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }}
 
+    // An absolute path only (a relative one would be read from the current folder): combining "." with a rooted path answers that path alone.
     private static string MustBeFile(string path) =>
-        new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+        Path.Combine(".", path) == path && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
 
     /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
     /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>
@@ -185,18 +193,20 @@ internal static unsafe class Library
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
 
-    /// <summary>The library to load: the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else the platform file name for the system loader.</summary>
+    /// <summary>The library to load, always by its absolute path (never a bare name the system loader would search for): the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else library_not_found.</summary>
     internal static string Locate(string? configured)
     {{
         var given = Present(configured);
-        return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
+        if (given is not null) return MustBeFile(given);
+        return BundledCopy() ?? HostErrors.Raise<string>("library_not_found", null, ("path", FileName));
     }}
 
-    private static nint Open(string path)
+    internal static nint Open(string path)
     {{
         try
         {{
-            return NativeLibrary.Load(path, typeof(Library).Assembly, null);
+            // Windows: the library's own dependencies are searched for in its folder and the system folders only, never the current folder or PATH.
+            return NativeLibrary.Load(path, typeof(Library).Assembly, DllImportSearchPath.SafeDirectories | DllImportSearchPath.UseDllDirectoryForDependencies);
         }}
         catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
         {{
@@ -245,7 +255,7 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
+        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
         if (Volatile.Read(ref _ready) == 0) Load();
     }}
 

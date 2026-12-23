@@ -83,7 +83,7 @@ pub fn cache_root_with(
 fn per_user_fallback(temp: &Path) -> PathBuf {
     #[cfg(unix)]
     {
-        crate::os_sandbox::per_user_root_in(temp, unsafe { libc::getuid() })
+        crate::os_sandbox::per_user_root_in(temp, crate::private::own_uid())
     }
     #[cfg(not(unix))]
     {
@@ -105,7 +105,7 @@ pub fn cache_file(configured: Option<&Path>) -> std::io::Result<PathBuf> {
 pub fn cache_file_in(root: &Path, per_user: bool) -> std::io::Result<PathBuf> {
     #[cfg(unix)]
     if per_user {
-        crate::private::ensure_user_dir(root, unsafe { libc::getuid() })?;
+        crate::private::ensure_user_dir(root, crate::private::own_uid())?;
     }
     #[cfg(not(unix))]
     let _ = per_user;

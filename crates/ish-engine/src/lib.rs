@@ -18,6 +18,8 @@ pub mod sse;
 #[cfg(test)]
 mod stream_attempt_tests;
 pub mod subagents;
+#[cfg(test)]
+mod test_python;
 pub mod usage_scopes;
 
 use std::collections::HashMap;

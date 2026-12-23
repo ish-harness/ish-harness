@@ -498,9 +498,10 @@ pub struct ProcessExecution {
 pub(crate) fn per_user_root() -> Option<PathBuf> {
     #[cfg(unix)]
     {
-        Some(per_user_root_in(&std::env::temp_dir(), unsafe {
-            libc::getuid()
-        }))
+        Some(per_user_root_in(
+            &std::env::temp_dir(),
+            crate::private::own_uid(),
+        ))
     }
     #[cfg(not(unix))]
     {
@@ -525,17 +526,134 @@ pub fn user_temp_dir(name: &str) -> PathBuf {
 }
 
 /// Before creating `path`: when it lies in the per-user folder (Unix), that folder is made owner-only when
-/// missing and refused when it is not a real folder this user owns (a link, or one another user made first).
+/// missing and refused when it is not a real folder this user owns (a link, or one another user made first)
+/// or others could write in it. Windows: nothing is checked; the temp folder is the user's own unless `TEMP`
+/// names a shared one, and what ish creates there inherits that folder's access.
 pub(crate) fn ensure_user_temp_root(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Some(root) = per_user_root() {
-        if path.starts_with(&root) {
-            crate::private::ensure_user_dir(&root, unsafe { libc::getuid() })?;
-        }
+        ensure_user_temp_root_in(path, &root, crate::private::own_uid())?;
     }
     #[cfg(not(unix))]
     let _ = path;
     Ok(())
+}
+
+#[cfg(unix)]
+fn ensure_user_temp_root_in(path: &Path, root: &Path, uid: u32) -> std::io::Result<()> {
+    if lies_in(path, root) {
+        crate::private::ensure_user_dir(root, uid)?;
+    }
+    Ok(())
+}
+
+/// Whether `path` lies in the per-user folder `root`, however either is spelled: the folders above `root` are
+/// compared canonically (the temp folder may be reached through a link, `/tmp` is `/private/tmp` on macOS, and
+/// `path` may hold `..`), while `root` itself is never followed, since it may be a link someone planted.
+#[cfg(unix)]
+fn lies_in(path: &Path, root: &Path) -> bool {
+    let absolute = match std::env::current_dir() {
+        Ok(cwd) if path.is_relative() => cwd.join(path),
+        _ => path.to_path_buf(),
+    };
+    if absolute.starts_with(root) {
+        return true;
+    }
+    let (Some(above), Some(name)) = (root.parent(), root.file_name()) else {
+        return false;
+    };
+    let Ok(above) = above.canonicalize() else {
+        return false;
+    };
+    let mut lexical = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => lexical.push(other),
+        }
+    }
+    [absolute.as_path(), lexical.as_path()]
+        .iter()
+        .any(|spelling| {
+            spelling.ancestors().any(|a| {
+                a.file_name() == Some(name)
+                    && a.parent()
+                        .and_then(|p| p.canonicalize().ok())
+                        .is_some_and(|p| p == above)
+            })
+        })
+}
+
+#[cfg(all(test, unix))]
+mod user_temp_root_tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    /// A per-user folder that is not this user's is refused however the path into it is spelled: through a
+    /// link to the temp folder, or with `..` in it.
+    #[test]
+    fn a_path_into_the_per_user_folder_is_checked_however_it_is_spelled() {
+        let temp = tempfile::tempdir().unwrap();
+        let temp_path = temp.path().canonicalize().unwrap();
+        let uid = std::fs::metadata(&temp_path).unwrap().uid();
+        // Ours, so asking as another user finds it is "someone else's".
+        let root = temp_path.join(format!("ish-{}", uid + 1));
+        std::fs::create_dir(&root).unwrap();
+        let alias = temp_path.join("alias");
+        std::os::unix::fs::symlink(&temp_path, &alias).unwrap();
+        std::fs::create_dir(temp_path.join("x")).unwrap();
+        let spellings = [
+            root.join("jobs"),
+            alias.join(format!("ish-{}", uid + 1)).join("jobs"),
+            temp_path
+                .join("x")
+                .join("..")
+                .join(format!("ish-{}", uid + 1))
+                .join("jobs"),
+            temp_path
+                .join("missing")
+                .join("..")
+                .join(format!("ish-{}", uid + 1))
+                .join("jobs"),
+        ];
+        for path in spellings {
+            let error = ensure_user_temp_root_in(&path, &root, uid + 1).unwrap_err();
+            assert!(
+                error.to_string().contains("another user"),
+                "{}: {error}",
+                path.display()
+            );
+            // The same folder named through the link is checked too.
+            let error =
+                ensure_user_temp_root_in(&path, &alias.join(format!("ish-{}", uid + 1)), uid + 1)
+                    .unwrap_err();
+            assert!(
+                error.to_string().contains("another user"),
+                "{}: {error}",
+                path.display()
+            );
+        }
+        // Elsewhere: nothing to check.
+        ensure_user_temp_root_in(&temp_path.join("x").join("jobs"), &root, uid + 1).unwrap();
+    }
+
+    /// The per-user folder itself is never followed: a link planted in its place still names the per-user
+    /// folder, and is refused.
+    #[test]
+    fn a_link_planted_as_the_per_user_folder_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let temp_path = temp.path().canonicalize().unwrap();
+        let uid = std::fs::metadata(&temp_path).unwrap().uid();
+        let elsewhere = temp_path.join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let root = temp_path.join(format!("ish-{uid}"));
+        std::os::unix::fs::symlink(&elsewhere, &root).unwrap();
+        let error = ensure_user_temp_root_in(&root.join("jobs"), &root, uid).unwrap_err();
+        assert!(error.to_string().contains("not a folder"), "{error}");
+    }
 }
 
 /// `<root>/tool-output/<name>` under the per-user root, else `<temp>/ish-tool-output/<name>`.
@@ -680,7 +798,7 @@ fn remove_output_folder(name: &str) -> std::io::Result<bool> {
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::MetadataExt;
-                    if _meta.uid() != unsafe { libc::getuid() } {
+                    if _meta.uid() != crate::private::own_uid() {
                         return Err(refuse(format!(
                             "{} belongs to another user",
                             root.display()

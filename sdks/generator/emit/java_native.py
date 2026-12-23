@@ -91,6 +91,8 @@ public final class Native {
   // The library is pinned for the process lifetime (the arena is never closed once the library is adopted): the Rust runtime owns threads that
   // outlive any client. A library that fails to bind or to pass the ABI check is unloaded by closing its arena (open, unload).
   private final Arena arena;
+  /** The file this library was opened from. */
+  private final String path;
   private final SymbolLookup symbols;
   private final Map<Long, Sink> sessions = new ConcurrentHashMap<>();
   private final AtomicLong keys = new AtomicLong();
@@ -138,6 +140,7 @@ public final class Native {
   }}
 
   private Native(String path, Arena arena) {{
+    this.path = path;
     this.arena = arena;
     symbols = SymbolLookup.libraryLookup(path, arena);
     free = {bind('ish_ffi_free')};
@@ -160,7 +163,7 @@ public final class Native {
     hostError = {bind('ish_ffi_host_error')};
     opens = Map.ofEntries(
         {open_rows});
-    notifier = upcall();
+    notifier = upcall(path);
   }}
 """ + """
   private MethodHandle bind(String name, FunctionDescriptor descriptor) {
@@ -168,13 +171,13 @@ public final class Native {
     return symbols.find(name).map(address -> LINKER.downcallHandle(address, descriptor)).orElseThrow(() -> HostErrors.raise("library_symbol_missing", symbol, null));
   }
 
-  private MemorySegment upcall() {
+  private MemorySegment upcall(String path) {
     try {
       MethodHandle target = MethodHandles.lookup()
           .findVirtual(Native.class, "notify", MethodType.methodType(void.class, long.class, MemorySegment.class, MemorySegment.class, MemorySegment.class)).bindTo(this);
       return LINKER.upcallStub(target, FunctionDescriptor.ofVoid(ValueLayout.JAVA_LONG, A, A, A), arena);
     } catch (ReflectiveOperationException error) {
-      throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str("")), error);
+      throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(path)), error);
     }
   }
 
@@ -192,11 +195,16 @@ public final class Native {
     return scope.allocateFrom(value);
   }
 
+  /** Calls an entry point. A native function raises nothing; what the JVM itself raises around the call (the library was unloaded, the
+   * JVM is out of memory) is raised as it is: it is not a failure to load the library, and no catalogue error is made of it. */
   private Object invoke(MethodHandle handle, Object... arguments) {
     try {
       return handle.invokeWithArguments(arguments);
+    } catch (RuntimeException | Error error) {
+      throw error;
     } catch (Throwable error) {
-      throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str("")), error);
+      // a method handle declares Throwable, but a downcall raises no checked exception; were one to arrive, it names its library
+      throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(path)), error);
     }
   }
 

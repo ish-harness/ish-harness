@@ -1,8 +1,15 @@
 package io.github.ishharness.internal;
 
 import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -23,7 +30,29 @@ import java.util.stream.StreamSupport;
 
 /** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity and non-ASCII text (a lone surrogate included) written as \\u escapes, so that Rust refuses them. */
 public final class Wire {
-  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true);
+  /** Jackson's default read limits (one string of 20,000,000 characters, 1,000 levels of nesting) are lifted: an answer the core sends is read whole, as every SDK reads it. */
+  private static final JsonFactory FACTORY = JsonFactory.builder()
+      .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).maxNumberLength(Integer.MAX_VALUE).maxNameLength(Integer.MAX_VALUE).maxNestingDepth(Integer.MAX_VALUE).maxDocumentLength(-1L).maxTokenCount(-1L).build())
+      .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(Integer.MAX_VALUE).build())
+      .build();
+  private static final ObjectMapper MAPPER = new JsonMapper(FACTORY).configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
+      .registerModule(refusedDates());
+
+  /** A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every SDK;
+   * a date goes as the text the caller chose. */
+  private static SimpleModule refusedDates() {
+    JsonSerializer<Object> refuse = new JsonSerializer<>() {
+      @Override
+      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) {
+        throw HostErrors.raise("encode_failed", Map.of(), null);
+      }
+    };
+    SimpleModule module = new SimpleModule();
+    for (Class<?> date : List.of(java.util.Date.class, java.util.Calendar.class, java.time.temporal.TemporalAccessor.class)) {
+      module.addSerializer(date.asSubclass(Object.class), refuse);
+    }
+    return module;
+  }
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private Wire() {}
@@ -94,6 +123,11 @@ public final class Wire {
     return NODES.textNode(value);
   }
 
+  /** A plain text member (`empty_unset` in api.json): the empty string is not set, so it has no encoding and the member is not sent. */
+  public static JsonNode plain(String value) {
+    return value.isEmpty() ? null : NODES.textNode(value);
+  }
+
   public static JsonNode integer(Long value) {
     return NODES.numberNode(value);
   }
@@ -136,11 +170,14 @@ public final class Wire {
     };
   }
 
-  /** Sets a member that was given; a member that was not given is not sent. */
+  /** Sets a member that was given; a member that was not given (null, or a plain text member left empty: no encoding) is not sent. */
   public static <T> void put(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
-    if (value != null) {
-      object.set(key, encoder.apply(value));
-    }
+    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.set(key, node));
+  }
+
+  /** Sets a required any-JSON member: always sent, null as JSON null (runtime.json json_codec). */
+  public static <T> void putSent(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
+    object.set(key, value == null ? NullNode.getInstance() : encoder.apply(value));
   }
 
   // What lives beside a decoded value, in a private field of its class that is no member of the type: the members that arrived as explicit
@@ -256,9 +293,7 @@ public final class Wire {
 
   /** Sets a member under the object `parent` (made on first use) when the value is set. */
   public static <T> void putIn(ObjectNode object, String parent, String key, T value, Function<T, JsonNode> encoder) {
-    if (value != null) {
-      object.withObjectProperty(parent).set(key, encoder.apply(value));
-    }
+    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.withObjectProperty(parent).set(key, node));
   }
 
   /** Sends the members the type does not declare as its `extra` member (Rust folds them into the request); none when there are none. */
@@ -343,7 +378,11 @@ public final class Wire {
 
   /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON. */
   public static JsonNode fromPlain(Object value) {
-    return value == null ? NullNode.getInstance() : MAPPER.valueToTree(value);
+    try {
+      return value == null ? NullNode.getInstance() : MAPPER.valueToTree(value);
+    } catch (IllegalArgumentException error) {
+      throw HostErrors.raise("encode_failed", Map.of(), error);
+    }
   }
 
   /** JSON as the plain value it holds: null, String, Long or Double, Boolean, List or Map. */
@@ -365,10 +404,16 @@ public final class Wire {
     return NODES.textNode(java.util.Base64.getEncoder().encodeToString(value));
   }
 
-  /** Binary data from its base64 text. */
+  /** Binary data from its base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text
+   * is refused with decode_failed, as every SDK refuses it. */
   public static byte[] asBytes(JsonNode node) {
+    String text = asString(node);
     try {
-      return java.util.Base64.getDecoder().decode(asString(node));
+      byte[] bytes = java.util.Base64.getDecoder().decode(text);
+      if (!java.util.Base64.getEncoder().encodeToString(bytes).equals(text)) {
+        throw HostErrors.raise("decode_failed", Map.of(), null);
+      }
+      return bytes;
     } catch (IllegalArgumentException error) {
       throw HostErrors.raise("decode_failed", Map.of(), error);
     }

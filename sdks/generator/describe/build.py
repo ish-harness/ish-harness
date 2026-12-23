@@ -272,6 +272,11 @@ def build() -> dict:
          "host": {"kind": "cancellation"}}]
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
 
+    # Event codes the schema's payload documentation does not name (runtime.json event_codes): appended to it.
+    codes = " ".join(f"{kind} code `{code}`: {meaning}." for kind, entries in runtime["event_codes"].items() if kind != "description" for code, meaning in entries.items())
+    payload = next(f for f in M.types["CoreEvent"]["fields"] if f["name"] == "payload")
+    payload["doc"] = f"{payload['doc']} {codes}"
+
     # How every generated SDK renders each data-type member (rules 20, 21; contract-description.md section 13):
     #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one; a member (required
     #    or not) is `plain` when its zero value can stand for "absent" (text, lists, maps, objects, any-JSON, enums, and numbers/bools whose
@@ -312,6 +317,23 @@ def build() -> dict:
                     o["render"] = member_render(o)
                 for o in me["options"]["host"]:
                     o["render"] = "optional"
+    # `null_sent` (runtime.json json_codec): a required member of any-JSON type is always sent, and the language's null given for it is sent
+    # as JSON null (Rust stores or refuses it, as its schema says); every other member given as the language's null is left out, at any depth.
+    def mark_null_sent(f: dict) -> None:
+        if f.get("type", {}).get("k") == "json" and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
+            f["null_sent"] = True
+
+    for t in M.types.values():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            mark_null_sent(f)
+    for c in classes.values():
+        for m in c["members"]:
+            mark_null_sent(m)
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                for p in [*me["params"], *me["options"]["members"]]:
+                    mark_null_sent(p)
+
     # Handle options on request types (contract-description.md section 26): a request member that carries a handle is named after the option the
     # caller writes (`persistence`, not `handle` / `persistence_handle`) and typed as the class; its wire key stays `key` and the id it holds is the
     # class's handle (`wire_type`). Read from the methods whose request is the type, so the type, the class member and the option agree.
@@ -421,6 +443,23 @@ def build() -> dict:
                 f["shown"] = False
                 f["filled_by"] = "the functions the call registered" if k == "registered_handlers" else "the class that holds the handle"
 
+    # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
+    # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
+    # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
+    def mark_empty_unset(f: dict) -> None:
+        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+            f["empty_unset"] = True
+
+    for t in M.types.values():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            mark_empty_unset(f)
+    for c in classes.values():
+        for m in c["members"]:
+            mark_empty_unset(m)
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                for p in [*me["params"], *me["options"]["members"]]:
+                    mark_empty_unset(p)
     hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal

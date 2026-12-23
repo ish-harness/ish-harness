@@ -17,11 +17,36 @@ pub struct Server {
     pub start: u64,
 }
 
+/// The connection could not be made (marks an error from [`connect`]): the supervisor cannot be reached.
+#[derive(Debug)]
+struct Unreachable(io::Error);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the job supervisor cannot be reached: {}", self.0)
+    }
+}
+
+impl std::error::Error for Unreachable {}
+
+fn unreachable(e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), Unreachable(e))
+}
+
+/// Whether `e` is a request that timed out on an established connection (the supervisor is there but did not
+/// answer in time), as opposed to one that could not connect or whose connection broke.
+pub fn timed_out(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+    ) && !e.get_ref().is_some_and(|inner| inner.is::<Unreachable>())
+}
+
 /// Unix: the socket lives in a folder only this user can enter (owner-only, owned by this user), so whoever
 /// serves it is this user's.
 #[cfg(unix)]
 fn connect(server: &Server, timeout: Option<Duration>) -> io::Result<Conn> {
-    let c = std::os::unix::net::UnixStream::connect(&server.endpoint)?;
+    let c = std::os::unix::net::UnixStream::connect(&server.endpoint).map_err(unreachable)?;
     c.set_read_timeout(timeout)?;
     c.set_write_timeout(Some(Duration::from_secs(5)))?;
     Ok(c)
@@ -29,8 +54,8 @@ fn connect(server: &Server, timeout: Option<Duration>) -> io::Result<Conn> {
 
 /// Windows: pipe names are one namespace for every user, and once a supervisor has exited anyone may serve its
 /// name. The client therefore only talks to the process ish recorded: the pipe's server must be the recorded pid
-/// with the recorded creation time. It connects at the identification level, so a server cannot act as the
-/// client.
+/// with the recorded creation time (a supervisor whose creation time is unknown is never talked to). It
+/// connects at the identification level, so a server cannot act as the client.
 #[cfg(windows)]
 fn connect(server: &Server, _timeout: Option<Duration>) -> io::Result<Conn> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -56,12 +81,13 @@ fn connect(server: &Server, _timeout: Option<Duration>) -> io::Result<Conn> {
                         != 0;
                 let same = ok
                     && pid == server.pid
-                    && (server.start == 0 || super::procid::start_time(pid) == Some(server.start));
+                    && server.start != 0
+                    && super::procid::start_time(pid) == Some(server.start);
                 if !same {
-                    return Err(io::Error::new(
+                    return Err(unreachable(io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         "the pipe is not served by the recorded job supervisor",
-                    ));
+                    )));
                 }
                 return Ok(f);
             }
@@ -69,32 +95,52 @@ fn connect(server: &Server, _timeout: Option<Duration>) -> io::Result<Conn> {
                 last = e;
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(unreachable(e)),
         }
     }
     Err(last)
 }
 
 /// Sends one request line and returns the reply lines up to (not including) `END`. With a `timeout`, no
-/// complete reply within it is an error (`TimedOut` on Windows, `WouldBlock`/`TimedOut` on Unix).
+/// complete reply within it is an error (`TimedOut` on Windows, `WouldBlock`/`TimedOut` on Unix; see
+/// [`timed_out`]). A reply cut off before `END` is an error.
 pub fn request(server: &Server, line: &str, timeout: Option<Duration>) -> io::Result<Vec<String>> {
     #[cfg(windows)]
     if let Some(limit) = timeout {
-        // A pipe read has no timeout of its own: the exchange runs on a thread of its own, which ends when the
-        // supervisor answers or goes away.
+        // A pipe read has no timeout of its own: the exchange runs on a thread of its own. When the time is up,
+        // its blocked pipe call is cancelled (`CancelSynchronousIo`; the pipe is opened for synchronous I/O),
+        // so the thread ends and closes its connection rather than waiting for the supervisor.
+        use std::os::windows::io::AsRawHandle;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CancelSynchronousIo(thread: *mut std::ffi::c_void) -> i32;
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let (server, line) = (server.clone(), line.to_string());
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("ish-job-request".into())
             .spawn(move || {
                 let _ = tx.send(exchange(&server, &line, None));
             })?;
-        return rx.recv_timeout(limit).unwrap_or_else(|_| {
-            Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the job supervisor did not answer in time",
-            ))
-        });
+        let result = match rx.recv_timeout(limit) {
+            Ok(result) => result,
+            Err(_) => {
+                // The thread may be between calls when a cancel arrives: cancel until it has ended.
+                let give_up = std::time::Instant::now() + Duration::from_secs(5);
+                while !thread.is_finished() && std::time::Instant::now() < give_up {
+                    unsafe { CancelSynchronousIo(thread.as_raw_handle()) };
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the job supervisor did not answer in time",
+                ))
+            }
+        };
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
+        return result;
     }
     exchange(server, line, timeout)
 }
@@ -110,13 +156,10 @@ fn exchange(server: &Server, line: &str, timeout: Option<Duration>) -> io::Resul
         }
         let n = c.read(&mut chunk)?;
         if n == 0 {
-            if buf.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "supervisor closed the connection",
-                ));
-            }
-            break;
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the job supervisor closed the connection before the end of its reply",
+            ));
         }
         buf.extend_from_slice(&chunk[..n]);
     }
@@ -154,4 +197,207 @@ pub fn unhex(s: &str) -> String {
 
 pub fn opt_i32(s: Option<&&str>) -> Option<i32> {
     s.and_then(|v| v.parse().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server for one connection: it reads the request line, then `serve` does the rest with the
+    /// connection.
+    #[cfg(unix)]
+    fn one_shot(
+        serve: impl FnOnce(std::os::unix::net::UnixStream) + Send + 'static,
+    ) -> (Server, tempfile::TempDir, std::thread::JoinHandle<()>) {
+        use std::io::BufRead;
+        let dir = tempfile::Builder::new()
+            .prefix("ish-c")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let handle = std::thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            let _ = std::io::BufReader::new(conn.try_clone().unwrap()).read_line(&mut line);
+            serve(conn);
+        });
+        let server = Server {
+            endpoint: path.to_string_lossy().into_owned(),
+            pid: std::process::id(),
+            start: 0,
+        };
+        (server, dir, handle)
+    }
+
+    /// A reply cut off before `END` (the supervisor went away mid-reply) is an error, not a short reply.
+    #[cfg(unix)]
+    #[test]
+    fn a_reply_cut_before_its_end_is_an_error() {
+        let (server, _dir, handle) = one_shot(|mut c| {
+            let _ = c.write_all(b"CALL state=running\nJOB id=1 state=running\n");
+        });
+        let error = request(&server, "LIST", Some(Duration::from_secs(5))).unwrap_err();
+        handle.join().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "{error}");
+        assert!(!timed_out(&error));
+        let (server, _dir, handle) = one_shot(|mut c| {
+            let _ = c.write_all(b"OK\nEND\n");
+        });
+        let reply = request(&server, "PING", Some(Duration::from_secs(5))).unwrap();
+        handle.join().unwrap();
+        assert_eq!(reply, vec!["OK".to_string()]);
+    }
+
+    /// No answer in time on an established connection is a timeout; a supervisor whose socket cannot be
+    /// connected to is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_is_told_from_a_failed_connection() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (server, dir, handle) = one_shot(move |_c| {
+            let _ = rx.recv_timeout(Duration::from_secs(10));
+        });
+        let error = request(&server, "LIST", Some(Duration::from_millis(200))).unwrap_err();
+        assert!(timed_out(&error), "{error:?}");
+        let _ = tx.send(());
+        handle.join().unwrap();
+        let gone = Server {
+            endpoint: dir.path().join("missing").to_string_lossy().into_owned(),
+            pid: std::process::id(),
+            start: 0,
+        };
+        let error = request(&gone, "LIST", Some(Duration::from_millis(200))).unwrap_err();
+        assert!(!timed_out(&error), "{error:?}");
+    }
+
+    #[cfg(windows)]
+    mod pipe {
+        use super::*;
+        use std::os::windows::io::FromRawHandle;
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateNamedPipeW(
+                name: *const u16,
+                open_mode: u32,
+                pipe_mode: u32,
+                instances: u32,
+                out_size: u32,
+                in_size: u32,
+                timeout: u32,
+                security: *mut std::ffi::c_void,
+            ) -> *mut std::ffi::c_void;
+            fn ConnectNamedPipe(
+                pipe: *mut std::ffi::c_void,
+                overlapped: *mut std::ffi::c_void,
+            ) -> i32;
+        }
+
+        /// A pipe this test process serves (one instance), its name, and the server end once a client has
+        /// connected, read up to the request line.
+        fn serve_once(
+            serve: impl FnOnce(std::fs::File) + Send + 'static,
+        ) -> (String, std::thread::JoinHandle<()>) {
+            let name = format!(
+                r"\\.\pipe\ish-client-test-{}",
+                uuid::Uuid::new_v4().simple()
+            );
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let pipe = unsafe {
+                CreateNamedPipeW(wide.as_ptr(), 3, 0, 1, 4096, 4096, 0, std::ptr::null_mut())
+            };
+            assert!(!pipe.is_null() && pipe as isize != -1, "pipe created");
+            let pipe = pipe as usize;
+            let handle = std::thread::spawn(move || {
+                let pipe = pipe as *mut std::ffi::c_void;
+                unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) };
+                let mut file = unsafe { std::fs::File::from_raw_handle(pipe) };
+                let mut byte = [0u8; 1];
+                while file.read(&mut byte).map(|n| n == 1).unwrap_or(false) && byte[0] != b'\n' {}
+                serve(file);
+            });
+            (name, handle)
+        }
+
+        fn me(endpoint: &str, start: u64) -> Server {
+            Server {
+                endpoint: endpoint.to_string(),
+                pid: std::process::id(),
+                start,
+            }
+        }
+
+        fn own_start() -> u64 {
+            crate::jobs::procid::start_time(std::process::id()).unwrap()
+        }
+
+        /// The pipe's server is the recorded pid, but not the recorded process (another creation time), or
+        /// the creation time is unknown: nothing is sent and the supervisor counts as unreachable.
+        #[test]
+        fn a_pipe_server_with_the_recorded_pid_but_another_creation_time_is_refused() {
+            for start in [own_start() + 1, 0] {
+                let (name, handle) = serve_once(|mut f| {
+                    let _ = f.write_all(b"OK\nEND\n");
+                });
+                let error = request(&me(&name, start), "PING", Some(Duration::from_secs(5)));
+                let error = error.unwrap_err();
+                handle.join().unwrap();
+                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+                assert!(!timed_out(&error));
+            }
+            let (name, handle) = serve_once(|mut f| {
+                let _ = f.write_all(b"OK\nEND\n");
+            });
+            let reply = request(
+                &me(&name, own_start()),
+                "PING",
+                Some(Duration::from_secs(5)),
+            );
+            handle.join().unwrap();
+            assert_eq!(reply.unwrap(), vec!["OK".to_string()]);
+        }
+
+        /// A reply cut off before `END` is an error.
+        #[test]
+        fn a_reply_cut_before_its_end_is_an_error() {
+            let (name, handle) = serve_once(|mut f| {
+                let _ = f.write_all(b"CALL state=running\nJOB id=1\n");
+            });
+            let error = request(
+                &me(&name, own_start()),
+                "LIST",
+                Some(Duration::from_secs(5)),
+            )
+            .unwrap_err();
+            handle.join().unwrap();
+            assert!(!timed_out(&error), "{error:?}");
+        }
+
+        /// When a request times out, its blocked exchange is cancelled: its connection closes at once (the
+        /// server sees the client go), not when the supervisor finally answers.
+        #[test]
+        fn a_timed_out_request_closes_its_connection() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (name, handle) = serve_once(move |mut f| {
+                // Never answers; reports when the client end goes away.
+                let mut byte = [0u8; 1];
+                let _ = f.read(&mut byte);
+                let _ = tx.send(());
+            });
+            let error = request(
+                &me(&name, own_start()),
+                "LIST",
+                Some(Duration::from_millis(300)),
+            )
+            .unwrap_err();
+            assert!(timed_out(&error), "{error:?}");
+            let closed = rx.recv_timeout(Duration::from_secs(3)).is_ok();
+            // Otherwise both ends stay blocked until the test process exits: nothing to join.
+            if closed {
+                handle.join().unwrap();
+            }
+            assert!(closed, "the timed-out request's connection was closed");
+        }
+    }
 }

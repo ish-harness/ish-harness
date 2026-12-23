@@ -495,6 +495,8 @@ pub struct Session {
     pub(crate) host: Arc<HostInner>,
     id: String,
     pub(crate) state: Mutex<SessionState>,
+    /// Held by one save at a time, from taking the state to writing it: saves land in the order they took it.
+    save: Mutex<()>,
     log: Mutex<u64>,
     seq_tx: watch::Sender<u64>,
     active: Mutex<Option<ActiveTurn>>,
@@ -517,6 +519,7 @@ impl Session {
             host,
             id,
             state: Mutex::new(state),
+            save: Mutex::new(()),
             log: Mutex::new(last_sequence),
             seq_tx,
             active: Mutex::new(None),
@@ -581,15 +584,25 @@ impl Session {
     }
 
     pub(crate) fn save_state(&self) {
-        // Written while the state is held: two saves of different states (a job notice's and a job end's) land
-        // in the order they were taken, so the store never ends with the older one.
-        let state = self.state.lock();
+        let save = self.save.lock();
+        self.write_state(&save);
+    }
+
+    /// Writes the state, inside the save lock `_save`. One save at a time, from taking the state to writing it:
+    /// of two saves (a job notice's and a job end's) the one that took the newer state writes last, so the store
+    /// never ends with the older one. The state itself is not held during the write.
+    fn write_state(&self, _save: &parking_lot::MutexGuard<'_, ()>) {
+        let state = self.state.lock().clone();
+        #[cfg(test)]
+        let held = save_gate::before_write(&self.id);
         if let Err(error) = self.host.store.save_state(&self.id, &state) {
             eprintln!(
                 "ish session store: cannot save state of {}: {error}",
                 self.id
             );
         }
+        #[cfg(test)]
+        save_gate::after_write(&self.id, held);
     }
 
     /// Record one event: next sequence, stored, then announced to readers.
@@ -815,6 +828,9 @@ impl Session {
     }
 
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
+        // The end is recorded and written inside the save lock: an end already recorded (by the job listener
+        // and by `end_job` alike) is in the store, not only in memory, before either returns.
+        let save = self.save.lock();
         {
             let mut state = self.state.lock();
             match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
@@ -826,7 +842,8 @@ impl Session {
                 None => {}
             }
         }
-        self.save_state();
+        self.write_state(&save);
+        drop(save);
         self.emit(
             kind::BACKGROUND_JOB_ENDED,
             json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
@@ -1021,6 +1038,7 @@ impl Session {
                         job,
                         start_token,
                         control,
+                        procs,
                     }) if session_id == session.id => {
                         {
                             let mut state = session.state.lock();
@@ -1035,6 +1053,7 @@ impl Session {
                                 exit_code: None,
                                 tracking: job.tracking.clone(),
                                 control,
+                                procs,
                             });
                         }
                         session.save_state();
@@ -1056,6 +1075,7 @@ impl Session {
                         session_id,
                         job,
                         control,
+                        procs,
                     }) if session_id == session.id => {
                         // Kept current so a later process finds every process of the job, not only the
                         // ones it had when it started.
@@ -1069,6 +1089,7 @@ impl Session {
                                 Some(record) => {
                                     record.command = job.command.clone();
                                     record.control = control;
+                                    record.procs = procs;
                                     true
                                 }
                                 None => false,
@@ -1383,3 +1404,67 @@ impl SessionFactory for FnSessionFactory {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Tests only: holds a session's first save between taking its state and writing it, until another save of that
+/// session has been written (or a second has passed), so a test can tell which of two saves lands last.
+#[cfg(test)]
+pub(crate) mod save_gate {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Gate {
+        session: Option<String>,
+        holding: bool,
+        later_written: bool,
+    }
+
+    static GATE: Mutex<Gate> = Mutex::new(Gate {
+        session: None,
+        holding: false,
+        later_written: false,
+    });
+    static WAKE: Condvar = Condvar::new();
+
+    /// One test at a time uses the gate: the returned guard is held until the test ends.
+    static USER: Mutex<()> = Mutex::new(());
+
+    /// Holds the next save of `session`, for as long as the returned guard lives (other tests wait for it).
+    pub(crate) fn hold_next_save(session: &str) -> std::sync::MutexGuard<'static, ()> {
+        let user = USER.lock().unwrap_or_else(|e| e.into_inner());
+        *GATE.lock().unwrap() = Gate {
+            session: Some(session.to_string()),
+            ..Gate::default()
+        };
+        user
+    }
+
+    /// Whether the held save is waiting now.
+    pub(crate) fn holding(session: &str) -> bool {
+        let gate = GATE.lock().unwrap();
+        gate.holding && gate.session.as_deref() == Some(session)
+    }
+
+    /// Returns whether this save is the held one (after holding it).
+    pub(super) fn before_write(session: &str) -> bool {
+        let mut gate = GATE.lock().unwrap();
+        if gate.session.as_deref() != Some(session) || gate.holding || gate.later_written {
+            return false;
+        }
+        gate.holding = true;
+        let (mut gate, _) = WAKE
+            .wait_timeout_while(gate, Duration::from_secs(1), |g| !g.later_written)
+            .unwrap();
+        gate.session = None;
+        gate.holding = false;
+        true
+    }
+
+    pub(super) fn after_write(session: &str, held: bool) {
+        let mut gate = GATE.lock().unwrap();
+        if !held && gate.holding && gate.session.as_deref() == Some(session) {
+            gate.later_written = true;
+            WAKE.notify_all();
+        }
+    }
+}

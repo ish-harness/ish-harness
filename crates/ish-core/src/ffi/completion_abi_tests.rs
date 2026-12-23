@@ -143,6 +143,7 @@ fn the_agent_tool_trampoline_maps_completions_to_tool_status() {
         timeout: None,
         closed: tokio_util::sync::CancellationToken::new(),
         inflight: Default::default(),
+        answers_failures: false,
     };
     for (tool, status, text) in [
         ("echo", 0, "{\"echoed\":true}"),
@@ -359,6 +360,7 @@ fn pending_request() -> PendingRequest {
             timeout: Some(Duration::from_secs(20)),
             closed: tokio_util::sync::CancellationToken::new(),
             inflight: Default::default(),
+            answers_failures: false,
         };
         host.request_text("work", &json!({}))
     });
@@ -467,6 +469,7 @@ fn a_completion_made_synchronously_inside_notify_resolves_the_request() {
         timeout: Some(Duration::from_secs(10)),
         closed: tokio_util::sync::CancellationToken::new(),
         inflight: Default::default(),
+        answers_failures: false,
     };
     assert_eq!(
         host.request_text("work", &json!({})),

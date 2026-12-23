@@ -1919,3 +1919,214 @@ fn a_plain_call_that_drops_the_last_pin_of_a_released_connector_store_does_not_w
     });
     assert_eq!(gone["ok"], false, "{gone}");
 }
+
+/// Notices and requests of one host in arrival order, and what Rust answered each failure report.
+#[derive(Default)]
+struct FailingLog {
+    seen: Vec<(u64, String)>,
+    answers: Vec<i32>,
+    /// A request the host holds back until the test releases it (a handler still running).
+    held: Option<u64>,
+}
+
+/// Fails every request from a fresh thread (as a handler that raised) and records Rust's answer; a
+/// request named `held` is kept pending for the test to answer.
+unsafe extern "C" fn failing_notify(
+    id: u64,
+    name: *const c_char,
+    _args: *const c_char,
+    user: *mut c_void,
+) {
+    let log = &*(user as *const Mutex<FailingLog>);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    log.lock().seen.push((id, name.clone()));
+    if id == 0 {
+        return;
+    }
+    if name == "held" {
+        log.lock().held = Some(id);
+        return;
+    }
+    let user = user as usize;
+    std::thread::spawn(move || {
+        let log = &*(user as *const Mutex<FailingLog>);
+        let status = unsafe { ish_ffi_callback_fail(id, c"the handler raised".as_ptr()) };
+        log.lock().answers.push(status);
+    });
+}
+
+fn failing_log() -> (&'static Mutex<FailingLog>, *mut c_void) {
+    let log: &'static Mutex<FailingLog> = Box::leak(Box::default());
+    (log, log as *const Mutex<FailingLog> as *mut c_void)
+}
+
+fn eventually(check: impl Fn() -> bool) -> bool {
+    (0..1000).any(|_| {
+        let held = check();
+        if !held {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        held
+    })
+}
+
+#[test]
+fn a_failure_its_requester_answers_is_reported_as_answered_and_one_a_call_may_name_as_kept() {
+    // A fleet records a job handler's failure as the job's error and no error envelope ever names
+    // it: the failure report is answered COMPLETION_FAILURE_ANSWERED, so the host drops the error
+    // object it kept for the request.
+    let (log, user) = failing_log();
+    let options = CString::new(json!({"subagents": ["broken"]}).to_string()).unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_async_jobs_open_fleet_completion(options.as_ptr(), Some(failing_notify), user, 0)
+    });
+    assert_eq!(out["ok"], true, "{out}");
+    let handle = out["data"]["handle"].as_str().unwrap().to_string();
+    let launched = invoke(
+        "async_fleet.launch",
+        json!({"handle": handle, "subagent_name": "broken", "prompt": "p"}),
+    );
+    let job = launched["data"]["job"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let drained = invoke(
+        "async_fleet.drain",
+        json!({"handle": handle, "timeout_seconds": 10}),
+    );
+    assert_eq!(drained["data"]["idle"], true, "{drained}");
+    let failed = invoke("async_fleet.get", json!({"handle": handle, "job_id": job}));
+    assert_eq!(failed["data"]["job"]["status"], "failed", "{failed}");
+    assert_eq!(failed["data"]["job"]["error"], "the handler raised");
+    assert!(eventually(|| !log.lock().answers.is_empty()));
+    assert_eq!(log.lock().answers, [COMPLETION_FAILURE_ANSWERED]);
+    assert_eq!(
+        invoke("async_fleet.close", json!({"handle": handle}))["ok"],
+        true
+    );
+
+    // A model handler of a run: the run's error names the failed request, so the report is kept.
+    let (log, user) = failing_log();
+    let payload = payload();
+    let out = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(failing_notify),
+            user,
+            std::ptr::null(),
+            0,
+            HANDLER_MODEL,
+        )
+    });
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(out["details"]["callback_id"].is_u64(), "{out}");
+    assert_eq!(log.lock().answers, [COMPLETION_OK]);
+}
+
+#[test]
+fn no_notice_follows_the_terminal_one() {
+    // A spawned call: `__ish_done` is the last call of its `notify`. The call's host is closed
+    // before the call returns (every request still pending got its `__ish_cancel` by then, and a
+    // request made later is not sent), and only then is the done notice sent.
+    let (log, user) = failing_log();
+    let token = ish_ffi_cancellation_token_create();
+    let payload = payload();
+    let spawned = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_agent_run_completion_v2".as_ptr(),
+            payload.as_ptr(),
+            None,
+            Some(held_model_notify),
+            user,
+            token,
+            0,
+            HANDLER_MODEL,
+        )
+    };
+    assert_eq!(spawned, 0);
+    assert!(
+        eventually(|| log.lock().held.is_some()),
+        "the model request never came"
+    );
+    let held = log.lock().held.unwrap();
+    assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+    assert!(eventually(|| log
+        .lock()
+        .seen
+        .iter()
+        .any(|(_, name)| name == "__ish_done")));
+    // The abandoned handler answers late, and the token is released: neither makes Rust call again.
+    assert_eq!(
+        unsafe { ish_ffi_callback_complete(held, c"{}".as_ptr()) },
+        COMPLETION_ALREADY_COMPLETED
+    );
+    assert_eq!(ish_ffi_cancellation_token_release(token), 0);
+    std::thread::sleep(Duration::from_millis(200));
+    let seen = log.lock().seen.clone();
+    let names: Vec<&str> = seen.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names.last(), Some(&"__ish_done"), "{names:?}");
+    assert_eq!(
+        names.iter().filter(|name| **name == "__ish_done").count(),
+        1
+    );
+    assert!(
+        names.contains(&"__ish_cancel"),
+        "the abandoned request was not told: {names:?}"
+    );
+
+    // A retained session (a fleet): its closed notice is the last call of its `notify`, also when
+    // a job's handler is still running when the fleet closes and answers afterwards.
+    let (log, user) = failing_log();
+    let options = CString::new(json!({"subagents": ["held"]}).to_string()).unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_async_jobs_open_fleet_completion(options.as_ptr(), Some(failing_notify), user, 0)
+    });
+    let handle = out["data"]["handle"].as_str().unwrap().to_string();
+    let launched = invoke(
+        "async_fleet.launch",
+        json!({"handle": handle, "subagent_name": "held", "prompt": "p"}),
+    );
+    assert_eq!(launched["ok"], true, "{launched}");
+    assert!(
+        eventually(|| log.lock().held.is_some()),
+        "the job was never requested"
+    );
+    let held = log.lock().held.unwrap();
+    assert_eq!(
+        invoke("async_fleet.close", json!({"handle": handle}))["ok"],
+        true
+    );
+    assert!(eventually(|| log
+        .lock()
+        .seen
+        .iter()
+        .any(|(_, name)| name == "__ish_fleet_closed")));
+    let _ = unsafe { ish_ffi_callback_complete(held, c"\"late\"".as_ptr()) };
+    std::thread::sleep(Duration::from_millis(200));
+    let seen = log.lock().seen.clone();
+    let names: Vec<&str> = seen.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names.last(), Some(&"__ish_fleet_closed"), "{names:?}");
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| **name == "__ish_fleet_closed")
+            .count(),
+        1
+    );
+}
+
+/// The model request of a run is held back (its handler never answers); every call is recorded.
+unsafe extern "C" fn held_model_notify(
+    id: u64,
+    name: *const c_char,
+    _args: *const c_char,
+    user: *mut c_void,
+) {
+    let log = &*(user as *const Mutex<FailingLog>);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let mut log = log.lock();
+    log.seen.push((id, name));
+    if id != 0 {
+        log.held = Some(id);
+    }
+}

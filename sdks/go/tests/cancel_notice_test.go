@@ -94,3 +94,44 @@ func TestASlowCloseFunctionDoesNotHoldTheNotifyingThread(t *testing.T) {
 	}
 	<-closing
 }
+
+// The Cancellation a handler receives reads its call's token too: once the call is cancelled, Wait returns at once and OnCancel runs at
+// once, before (or without) the request's own cancel notice.
+func TestAHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled(t *testing.T) {
+	load(t)
+	call := core.NewCancellation()
+	call.Cancel()
+	type seen struct {
+		woke    bool
+		elapsed time.Duration
+		ran     bool
+	}
+	result := make(chan seen, 1)
+	route := func(_ string, _ []byte, _ uint64, cancellation *core.Cancellation) core.Work {
+		timeout := 10.0
+		began := time.Now()
+		woke, _ := cancellation.Wait(&timeout)
+		elapsed := time.Since(began)
+		ran := false
+		cancellation.OnCancel(func() { ran = true })
+		result <- seen{woke, elapsed, ran}
+		// Rust is not answered here (no library call serves the request): end the goroutine without a reply.
+		runtime.Goexit()
+		return core.Work{}
+	}
+	session := core.NewSession(call, map[string]core.Route{"work": route}, nil, true, nil)
+	handle := cgo.NewHandle(session)
+	defer handle.Delete()
+	core.Dispatch(uintptr(handle), 7, "work", "{}")
+	select {
+	case got := <-result:
+		if !got.woke || got.elapsed >= 5*time.Second {
+			t.Fatalf("Wait slept although the call was cancelled (woke %v after %v)", got.woke, got.elapsed)
+		}
+		if !got.ran {
+			t.Fatal("OnCancel did not run although the call was cancelled")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the handler never finished")
+	}
+}

@@ -274,7 +274,8 @@ pub async fn stop_all(connections: Vec<McpConnection>) {
 mod tests {
     //! Session MCP tools against a scripted stdio server, and the refusal of the legacy `sse`
     //! transport at every place a server spec is accepted. The server cases need Python 3
-    //! (`python3`, `python` or `py -3`) and print a line starting `SKIP session mcp:` without it.
+    //! (`python3`, `python` or `py -3`): without it they print a line starting `SKIP session mcp:`,
+    //! and fail when the `CI` environment variable is set.
 
     use super::*;
     use crate::session::{
@@ -313,28 +314,9 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
-    fn python() -> Option<Vec<String>> {
-        [&["python3"][..], &["python"], &["py", "-3"]]
-            .into_iter()
-            .find(|words| {
-                std::process::Command::new(words[0])
-                    .args(&words[1..])
-                    .args(["-c", "import sys; print(sys.version_info[0])"])
-                    .output()
-                    .map(|out| {
-                        out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "3"
-                    })
-                    .unwrap_or(false)
-            })
-            .map(|words| words.iter().map(|w| w.to_string()).collect())
-    }
-
     /// The one tool of a scripted server in `mode`, with the server's connection.
     async fn probe(mode: &str) -> Option<(tempfile::TempDir, McpConnection)> {
-        let Some(python) = python() else {
-            println!("SKIP session mcp: no Python 3 interpreter (tried python3, python, py -3)");
-            return None;
-        };
+        let python = crate::test_python::python_for("session mcp")?;
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("server.py");
         std::fs::write(&script, SERVER).unwrap();

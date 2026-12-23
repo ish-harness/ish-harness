@@ -3139,18 +3139,18 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 16257,
-    "mapped_item_count": 16257,
+    "public_item_count": 16260,
+    "mapped_item_count": 16260,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "18348ce19ffcf8c745e0c4e578050b40e3fc0a35ce3dcb166b69470fc04ef42f",
+    "surface_fingerprint": "43e039bb4268a2163f8b843ed84a822d1fc1130f9ef6dd114ba40a0321387c24",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 15117,
+    "portable_item_count": 15120,
     "rust_specific_item_count": 1140,
     "classification_by_crate": {
       "ish_caps": {
-        "portable": 402,
+        "portable": 403,
         "rust-specific": 53
       },
       "ish_code": {
@@ -3162,14 +3162,14 @@
       },
       "ish_core": {
         "rust-specific": 205,
-        "portable": 195
+        "portable": 196
       },
       "ish_data_plane": {
         "rust-specific": 159,
         "portable": 752
       },
       "ish_engine": {
-        "portable": 802,
+        "portable": 803,
         "rust-specific": 147
       },
       "ish_eval": {
@@ -3204,9 +3204,9 @@
       "class": 132,
       "error": 682,
       "member": 7023,
-      "namespace": 531,
+      "namespace": 532,
       "operation": 902,
-      "operation_group": 3146,
+      "operation_group": 3148,
       "runtime": 8,
       "type": 2693
     },

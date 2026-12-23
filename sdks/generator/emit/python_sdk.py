@@ -166,6 +166,19 @@ class IshError(Exception):
         used["CALL_WITH_HANDLERS"] = "ish_ffi_call_with_completion_handlers"
         rows = "".join(f"{k} = {json.dumps(v)}\n" for k, v in used.items())
         rows += f"BLOCKING_CALL_MASK = {self.d['runtime']['session']['blocking_call_mask']}\n"
+        # the operations this SDK calls: the ones of `Operations` and the ones a class calls itself (the calls that serve handlers)
+        called = {m["op"] for m in self.d["operation_methods"]} | {me["call"]["op"] for c in self.d["classes"].values() for kind in ("methods", "internal_methods")
+                                                                    for me in c[kind] if me.get("call", {}).get("op")}
+        requests = {op: o["request"] for op, o in self.d["operations"].items() if op in called and o.get("request")}
+        rows += "# The request type of each operation (types.py): the kernel walks a request by it before it is sent (runtime.json json_codec).\n"
+        rows += "REQUESTS = {\n" + "".join(f"    {json.dumps(op)}: {json.dumps(name)},\n" for op, name in sorted(requests.items())) + "}\n"
+        structs = {name: t for name, t in self.d["types"].items() if t["kind"] == "struct"}
+        renamed = [(name, f["name"], f["key"]) for name, t in sorted(structs.items()) for f in t["fields"] if f.get("key") and f["name"] != f["key"]]
+        rows += "# The wire key of each member a type names otherwise (types.py spells the public name): a request is walked under its wire keys.\n"
+        rows += "WIRE_KEYS = {\n" + "".join(f"    ({json.dumps(name)}, {json.dumps(member)}): {json.dumps(key)},\n" for name, member, key in renamed) + "}\n"
+        unset = {name: [f["key"] for f in t["fields"] if f.get("empty_unset")] for name, t in structs.items()}
+        rows += "# The plain text members of each type (`empty_unset` in api.json): the empty string is not set, so the kernel never sends it.\n"
+        rows += "EMPTY_UNSET = {\n" + "".join(f"    {json.dumps(name)}: {tuple(keys)!r},\n" for name, keys in sorted(unset.items()) if keys) + "}\n"
         return BANNER + '"""The operation names the runtime asks Rust for; the runtime itself is operation-agnostic."""\n\n' + rows
 
     # ---- the operation layer ----
@@ -183,11 +196,11 @@ class IshError(Exception):
                             f"        return decode({resp}, await offload(cancellation, run_operation, {json.dumps(op)}, request))\n")
             else:
                 rows.append(f"    def {name}(self, request: dict[str, Any]) -> {resp}:\n{docstring(m['doc'] or f'Calls `{op}`.', '        ')}"
-                            f"        return decode({resp}, native_call({json.dumps(op)}, encode(request)))\n\n"
+                            f"        return decode({resp}, native_call({json.dumps(op)}, encode(request_of({json.dumps(op)}, request))))\n\n"
                             f"    async def {name}_async(self, request: dict[str, Any]) -> {resp}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n"
                             f"        return await in_thread(self.{name}, request)\n")
         return (BANNER + "# ruff: noqa\n\"\"\"The typed operation layer: not public. One method per operation, the request a JSON object, the answer typed.\"\"\"\n\n"
-                "from __future__ import annotations\n\nfrom typing import Any\n\nfrom . import types\nfrom ._kernel import Cancellation, decode, encode, in_thread, native_call, offload, run_operation\n\n\n"
+                "from __future__ import annotations\n\nfrom typing import Any\n\nfrom . import types\nfrom ._kernel import Cancellation, decode, encode, in_thread, native_call, offload, request_of, run_operation\n\n\n"
                 "class Operations:\n    \"\"\"The operations of the Rust core, by name.\"\"\"\n\n" + "\n".join(rows))
 
     # ---- the package entry ----
@@ -267,6 +280,7 @@ def kernel_py(description: dict) -> str:
     froms = [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(imports.items())]
     header = "\n".join(plain + froms + ["", "from . import _ops", "from . import _internal as wire_internal",
                           "from ._loader import ABI_MAJOR, ABI_MINOR, ENV, EVENT, FILES, NOTIFY, _system, bundled_relative, loaded, locate",
+            "from ._loader import _host_error as _loader_host_error  # the failures the SDK words itself, never by asking the library (MESSAGES)",
                           "from ._loader import load_native as _load", "from . import types as wire_types", "from .errors import IshError"])
     return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
 

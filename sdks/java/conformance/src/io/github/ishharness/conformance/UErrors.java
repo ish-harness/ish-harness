@@ -507,7 +507,7 @@ public final class UErrors {
   }
 
   /**
-   * `cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
+   * `cancellation_wait`: `Cancellation.await(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
    * timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that many seconds in, so a
    * wait that would last days ends at once.
    */
@@ -528,7 +528,7 @@ public final class UErrors {
       }
       ObjectNode outcome = obj();
       try {
-        boolean cancelled = cancellation.wait(timeout);
+        boolean cancelled = cancellation.await(timeout);
         outcome.put("cancelled", cancelled);
         outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
         outcome.putNull("code");

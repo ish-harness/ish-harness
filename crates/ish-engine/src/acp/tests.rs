@@ -282,16 +282,25 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-fn stdio_stub(name: &str, prefix: &str, pid_file: &std::path::Path) -> McpServerSpec {
+fn stdio_stub(
+    python: &[String],
+    name: &str,
+    prefix: &str,
+    pid_file: &std::path::Path,
+) -> McpServerSpec {
     McpServerSpec {
         name: name.into(),
         transport: "stdio".into(),
-        command: Some("python3".into()),
-        args: vec![
-            STUB.into(),
-            prefix.into(),
-            pid_file.to_str().unwrap().into(),
-        ],
+        command: Some(python[0].clone()),
+        args: python[1..]
+            .iter()
+            .cloned()
+            .chain([
+                STUB.into(),
+                prefix.into(),
+                pid_file.to_str().unwrap().into(),
+            ])
+            .collect(),
         env: vec![],
         url: None,
         headers: vec![],
@@ -402,6 +411,11 @@ fn process_alive(pid: i32) -> bool {
 
 #[tokio::test]
 async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session",
+    ) else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let s = setup(
@@ -417,7 +431,7 @@ async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_t
     );
     s.client.initialize(no_caps()).await;
     let servers = mapping::mcp_servers_to_acp(&[
-        stdio_stub("stubfs", "stub", &pid_file),
+        stdio_stub(&python, "stubfs", "stub", &pid_file),
         McpServerSpec {
             name: "broken".into(),
             transport: "stdio".into(),

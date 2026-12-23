@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Glue gate for the generated Go, C# and Java SDKs.
 
-Scanned: Go ish/ and native/, C# ish/ and native/, every Java package (recursively, ffi/ and generated/
-included); only the hand-written
+Scanned: Go ish/ and every package under internal/ (the runtime in core/, wire/ and inner/ as well as native/), C# ish/ and
+native/, every Java package (recursively, ffi/ and generated/ included); only the hand-written
 kernels (kernel directories) are skipped. TypeScript has no hand-written glue: check_generated.py counts its hand-written lines (0). Every scanned SDK source file is either
   * schema-derived: a 1:1 rendering of Rust artefacts (operation schemas, host callbacks, facades, ish.h). These may
     only marshal and call the kernel: no sockets, threads, clocks, regular expressions, file or process I/O; or
@@ -17,7 +17,7 @@ belong in Rust; HTTP status-code decisions are allowed only in a glue file decla
 writes the status Rust chose. Python glue may also never classify a failure by its message text (`'x' in str(error)`,
 `str(error) == ...`): Rust gives stable error codes for that.
 
-Python (sdks/python/src/ish, every module but the hand-written `_kernel.py` and the operation table `_ops_gen.py`) is
+Python (sdks/python/src/ish, every module but the runtime `_kernel.py` and the native loader) is
 generated per module by the emitters in sdks/generator/emit; a module mixes schema-derived code and glue
 blocks, so the generator wraps each glue block in `# glue:begin <name>` / `# glue:end` markers. glue.json's "python"
 section budgets the glue lines of each emitted module; the lines outside the markers are schema-derived and are scanned
@@ -40,7 +40,8 @@ from targets import native_library, python_rules  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path(__file__).resolve().parent / "glue.json"
 SOURCES = {
-    "go": (ROOT / "sdks/go", ("ish/*.go", "internal/native/*.go")),
+    # every package under internal/ is SDK code: the runtime (core, wire, inner) as much as the native layer
+    "go": (ROOT / "sdks/go", ("ish/*.go", "internal/*/*.go")),
     "go-c": (ROOT / "sdks/go/internal/native", ("bridge.c", "bridge.h")),
     "csharp": (ROOT / "sdks/csharp", ("ish/*.cs", "native/*.cs")),
     # Recursive: ffi/ (the FFM layer and the library locator) and generated/ are scanned like the top-level files.
@@ -85,20 +86,59 @@ FILESYSTEM = {
     "go-c": [r"\b(?:getenv|secure_getenv|stat|lstat|access|realpath|fopen|opendir)\s*\("],
 }
 LOADER_ALLOWED = {
-    "go": {"lookup": [r'"os"', r"\bos\.(Stat|Getenv)\b"],
+    "go": {"lookup": [r'"os"', r"\bos\.Stat\b"],
            "extract": [r'"path/filepath"', r"\bfilepath\.(Join|IsAbs)\b", r"\bos\.(TempDir|MkdirAll|CreateTemp|ReadFile|Rename|Remove|Lstat|FileInfo)\b"]},
-    "csharp": {"lookup": [r"\bnew FileInfo\(", r"\bPath\.Combine\b", r"\bAppContext\.BaseDirectory\b", r"\bEnvironment\.GetEnvironmentVariable\b"]},
-    "java": {"lookup": [r"\bjava\.io\.File\b", r"\bnew File\(", r"\bSystem\.getenv\b", r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
+    "csharp": {"lookup": [r"\bnew FileInfo\(", r"\bPath\.Combine\b", r"\bAppContext\.BaseDirectory\b"]},
+    "java": {"lookup": [r"\bjava\.io\.File\b", r"\bnew File\(", r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
              # the imports of the java.nio.file names the extraction uses, never the package as a whole (a fully qualified
              # java.nio.file use in code stays a finding)
              "extract": [r"(?<=^import )java\.nio\.file\.(FileSystems|Files|LinkOption|Path|StandardCopyOption|"
                          r"attribute\.(AclEntry|AclEntryFlag|AclEntryPermission|AclEntryType|AclFileAttributeView|FileAttribute|"
                          r"PosixFilePermissions?|UserPrincipal))(?=;)", r"\bFiles\.(createDirectories|isDirectory|isRegularFile|getAttribute|getPosixFilePermissions|getFileAttributeView|"
                          r"readAllBytes|createTempFile|write|move|deleteIfExists)\b", r"\bjava\.io\.tmpdir\b"]},
-    "typescript": {"lookup": [r'from "node:fs"', r"\bstatSync\b", r"\bprocess\.env\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b",
+    "typescript": {"lookup": [r'from "node:fs"', r"\bstatSync\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b",
                               r'"node:path"|"node:url"']},
-    "python": {"lookup": [r"\bos\.path\.(isfile|join|dirname)\b", r"\bos\.environ\.get\b", r"\b__file__\b"]},
+    "python": {"lookup": [r"\bos\.path\.(isfile|join|dirname)\b", r"\b__file__\b"]},
 }
+# THE ENVIRONMENT. A lookup reads the variables its documentation names and no other: ISH_NATIVE_LIBRARY (native_library.ENV) in every
+# SDK, and in an SDK that extracts its bundled copy the cache locations the package-root and cache-root texts of targets/native_library.py list (those
+# texts are the README's "Library lookup" section, so a variable the loader reads is a variable the user is told about). ENVIRONMENT_READ
+# is the one read of each language with the variable it names; a read is allowed inside a lookup function when that argument is a name of
+# loader_environment(), written as a string literal or as a constant the file binds to ISH_NATIVE_LIBRARY. ENVIRONMENT_HANDED is the
+# whole environment handed to the cache-folder rule (an extracting loader only); the names read from it are string literals of the same
+# file, and environment_literals() holds every upper-case name literal of a loader file to the same list.
+ENVIRONMENT_READ = {
+    "go": r"\bos\.Getenv\(\s*([^()]*?)\s*\)",
+    "csharp": r"\bEnvironment\.GetEnvironmentVariable\(\s*([^()]*?)\s*\)",
+    "java": r"\bSystem\.getenv\(\s*([^()]+?)\s*\)",
+    "typescript": r"\bprocess\.env\[\s*([^\[\]]*?)\s*\]",
+    "python": r"\bos\.environ\.get\(\s*([^()]*?)\s*\)",
+}
+ENVIRONMENT_HANDED = {"go": r"\bos\.Getenv\b(?=\s*[,)])", "java": r"\bSystem\.getenv\(\s*\)"}
+ENVIRONMENT_NAME = re.compile(r"""(["'])([A-Z][A-Z0-9_]+)\1""")
+
+
+def loader_environment(lang: str) -> frozenset[str]:
+    """The environment variables the documented lookup of `lang` reads, from the spec's own text (`~` is HOME)."""
+    names = {native_library.ENV}
+    if "extract" in LOADER_CAPABILITIES.get(lang, ()):
+        documented = native_library.PACKAGE_ROOT[lang] + native_library.CACHE_ROOTS
+        names.update(re.findall(r"`([A-Z][A-Z0-9_]+)`", documented))
+        if "`~/" in documented:
+            names.add("HOME")
+    return frozenset(names)
+
+
+def environment_constants(text: str) -> frozenset[str]:
+    """The names `text` binds to the literal ISH_NATIVE_LIBRARY (`const Env = "ISH_NATIVE_LIBRARY"` and the like)."""
+    return frozenset(m.group(1) for m in re.finditer(r"\b([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=\s*[\"']" + re.escape(native_library.ENV) + r"[\"']", text))
+
+
+def environment_literals(lang: str, text: str) -> list[str]:
+    """The upper-case name literals of a loader file that the documented lookup does not read: a variable read through the handed
+    environment, or by any spelling ENVIRONMENT_READ does not know, is named by such a literal."""
+    allowed = loader_environment(lang)
+    return sorted({m.group(0) for m in ENVIRONMENT_NAME.finditer(text) if m.group(2) not in allowed})
 FILESYSTEM["python"] = [r"\bos\.(path|environ|getenv|stat|lstat|walk|scandir|listdir|remove|unlink|rename|replace|mkdir|makedirs|rmdir|chdir|getcwd|fspath|"
                         r"fsync)\b", r"\bpathlib\b", r"\b(shutil|tempfile)\b", r"(?<![\w.])(?<!def )open\(", r"\b__file__\b"]
 LOADER_FILES = native_library.LOADER_FILES
@@ -114,6 +154,10 @@ LOADER_LOOKUP_FUNCTIONS = {
     "java": frozenset({"mustBeFile", "extract", "extractBytes", "extractBytesIn", "privateFolder", "uid", "owner", "probe", "ownedAndClosed",
                        "ownedAndLocked", "verified", "publish", "replaceAfterDelete", "bundled", "sameFile", "load"}),
 }
+
+
+_MODIFIERS = "public|private|protected|internal|static|final|synchronized|unsafe|extern|async|override|sealed|virtual|abstract|native|partial"
+_RESULT_TYPE = r"[A-Za-z_][\w.]*(?:<[^()=;]*>)?(?:\[\])*\??"
 
 
 def _loader_lookup_line_indices(lang: str, text: str) -> set[int]:
@@ -154,8 +198,10 @@ def _loader_lookup_line_indices(lang: str, text: str) -> set[int]:
     decl_pat = {
         "typescript": re.compile(rf"\bfunction\s+(?:{alt})\s*\("),
         "go": re.compile(rf"\bfunc\s+(?:\([^)]*\)\s*)?(?:{alt})\s*\("),
-        "csharp": re.compile(rf"\b(?:{alt})\s*\("),
-        "java": re.compile(rf"\b(?:{alt})\s*\("),
+        # a DECLARATION of one of the functions: its modifiers, its result type and its name. A call of one (`x = probe(..)`,
+        # `return load(..)`) opens nothing.
+        "csharp": re.compile(rf"^\s*(?:(?:{_MODIFIERS})\s+)+{_RESULT_TYPE}\s+(?:{alt})\s*\("),
+        "java": re.compile(rf"^\s*(?:(?:{_MODIFIERS})\s+)+{_RESULT_TYPE}\s+(?:{alt})\s*\("),
     }.get(lang)
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -199,11 +245,22 @@ def _strip_loader_allowed(lang: str, text: str) -> str:
         return text
     lines = text.splitlines()
     patterns = [p for cap in LOADER_CAPABILITIES[lang] for p in LOADER_ALLOWED[lang].get(cap, [])]
+    names = loader_environment(lang)
+    constants = environment_constants(text)
+
+    def documented_read(match: re.Match) -> str:
+        argument = match.group(1).strip()
+        literal = argument[1:-1] if len(argument) > 1 and argument[0] == argument[-1] and argument[0] in "\"'" else None
+        return " " if argument in constants or literal in names else match.group(0)
+
     for idx in allowed:
         if 0 <= idx < len(lines):
             ln = lines[idx]
             for pattern in patterns:
                 ln = re.sub(pattern, " ", ln)
+            ln = re.sub(ENVIRONMENT_READ[lang], documented_read, ln)
+            if "extract" in LOADER_CAPABILITIES[lang] and lang in ENVIRONMENT_HANDED:
+                ln = re.sub(ENVIRONMENT_HANDED[lang], " ", ln)
             lines[idx] = ln
     return "\n".join(lines)
 
@@ -211,9 +268,10 @@ def _strip_loader_allowed(lang: str, text: str) -> str:
 def filesystem_hits(lang: str, rel: str, text: str, already_stripped: bool = False) -> list[str]:
     """The file-system or environment primitives `text` (the code of file `rel`) uses that its file may not: all of them, except in the
     language's loader file, inside its generated lookup function(s), for the LOADER_ALLOWED primitives of its LOADER_CAPABILITIES."""
+    undocumented = environment_literals(lang, text) if rel == LOADER_FILES.get(lang) else []
     if not already_stripped and rel == LOADER_FILES.get(lang):
         text = _strip_loader_allowed(lang, text)
-    return [m.group(0) for pattern in FILESYSTEM[lang] if (m := re.search(pattern, text))]
+    return [m.group(0) for pattern in FILESYSTEM[lang] if (m := re.search(pattern, text))] + undocumented
 
 
 def filesystem_problems(lang: str, rel: str, text: str, already_stripped: bool = False) -> list[str]:
@@ -383,9 +441,9 @@ def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> 
 
 
 PYTHON = "sdks/python/src/ish"  # under ROOT, resolved per run so tests can point ROOT at a fixture tree
-# The Python kernel modules (the runtime and the native loader, as in every other SDK where the loader is a kernel file) and the operation table are
+# The Python kernel modules (the runtime and the native loader, as in every other SDK where the loader is a kernel file) are
 # plumbing, not schema-derived code: the file names come from the loader table of targets/native_library.py, not a second list.
-PYTHON_HAND_WRITTEN = {"_kernel.py", "_ops_gen.py", Path(LOADER_FILES["python"]).name}
+PYTHON_HAND_WRITTEN = {"_kernel.py", Path(LOADER_FILES["python"]).name}
 
 
 def python_split(text: str) -> tuple[dict[str, list[str]], list[str]]:

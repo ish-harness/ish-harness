@@ -5,6 +5,7 @@ through ish_ffi_envelope_normalize like every native answer."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ TEMPLATE = r'''%(banner)s
 package native
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -34,6 +36,10 @@ import (
 
 // Env is the environment variable that names the native library.
 const Env = "%(env)s"
+
+// trimmed is the characters trimmed from both ends of the value of Env, and the only ones: the six ASCII white-space characters
+// (strings.TrimSpace would also remove a no-break space and U+0085, which the other SDKs keep).
+const trimmed = %(trim)s
 
 // AbiMajor and AbiMinor are the ABI this SDK was generated against; Rust's ish_ffi_abi_check decides whether the library serves it.
 const (
@@ -84,12 +90,14 @@ func readPath(text string) (string, bool, *Failure) {
 	if strings.ContainsRune(text, 0) {
 		return "", false, hostError("nul_byte", nil, nil)
 	}
-	path := strings.TrimSpace(text)
+	path := strings.Trim(text, trimmed)
 	return path, path != "", nil
 }
 
+// mustBeFile answers the configured library: an existing file named by an absolute path (a relative one would be read from the current
+// folder).
 func mustBeFile(path string) (string, *Failure) {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(path) {
 		return "", hostError("library_not_found", nil, map[string]any{"path": path})
 	}
 	return path, nil
@@ -157,43 +165,56 @@ func TemporaryBase(temporary, user string) string {
 	return filepath.Join(temporary, "ish-"+user)
 }
 
-// ExtractBytes writes the library bytes under the user's own cache folder (CacheBase) and answers the path of the file to load. A cache
-// folder that cannot be used (a read-only home) falls back to the user's own folder in the temporary directory (TemporaryBase).
+// ExtractBytes writes the library bytes under the user's cache base (CacheBase) and answers the path of the file to load. The loader
+// shares that base with the core, so it is checked and never changed. A cache base that cannot be used (a read-only home, a folder others
+// can write, another user's folder, a link) is left as it is and the bytes go under the user's own folder in the temporary directory
+// (TemporaryBase); when that fails too, the failure is the cache base's.
 func ExtractBytes(name string, data []byte) (string, error) {
 	user := UserTag()
-	path, err := ExtractBytesIn(CacheBase(os.Getenv, runtime.GOOS, os.TempDir(), user), name, data)
+	path, err := ExtractBytesIn(CacheBase(os.Getenv, runtime.GOOS, os.TempDir(), user), true, name, data)
 	if err != nil {
-		if fallback, again := ExtractBytesIn(TemporaryBase(os.TempDir(), user), name, data); again == nil {
+		if fallback, again := ExtractBytesIn(TemporaryBase(os.TempDir(), user), false, name, data); again == nil {
 			return fallback, nil
 		}
 	}
 	return path, err
 }
 
-// ExtractBytesIn writes the library bytes to <base>/native/<abi>-<sha256>/<name>: the path depends only on the content, so every process
-// and every call gets the same file and nothing is created per process. The base, native and <abi>-<sha256> folders are created owner-only
-// (0700); each, and the file, must be a real folder or file (not a link) owned by the current user that no one else can write, or the
-// extraction is refused (library_load_failed), because another local user who controls a folder on the path could swap the file before it
-// is loaded. A file whose sha256 is the bundled copy's is reused as it is (a loaded Windows DLL can be neither replaced nor deleted); a
-// missing, damaged or foreign one is written to a temporary file (0600) and renamed into place (concurrent processes are safe: a lost race
-// finds the same bytes already there). The answer is the file whose sha256 was checked last, in a folder only this user can change.
-func ExtractBytesIn(base, name string, data []byte) (string, error) {
+// ExtractBytesIn writes the library bytes to <base>/native/<abi>-<sha256>/<name> (targets/native_library.py EXTRACTION): the path
+// depends only on the content, so every process and every call gets the same file and nothing is created per process. Every folder on
+// the path from the base down, and the file, must be a real folder or file (a symbolic link, a Windows junction or any other reparse
+// point is refused before its owner is read) owned by the current user that no other user can write, or the extraction is refused
+// (library_load_failed), because another local user who controls a folder on the path could swap the file before it is loaded.
+//
+// shared says the base is one the loader shares with the core (the cache base): it is created when missing and checked, and its mode or
+// access list is never changed (owned). A base that is the loader's alone (the temporary base) and the native and <abi>-<sha256> folders
+// are created owner-only (0700) and, on Windows, locked to the owner when their access list allows anyone else (mine).
+//
+// The sha256 of the bytes is computed once, for the folder name. A file already there is reused when its bytes equal the bundled bytes (a
+// loaded Windows DLL can be neither replaced nor deleted); a missing, damaged or foreign one is written to a temporary file (0600) and
+// renamed into place (concurrent processes are safe: a lost race finds the same bytes already there). The answer is the file whose
+// bytes were compared last, in a folder only this user can change.
+func ExtractBytesIn(base string, shared bool, name string, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
-	native := filepath.Join(base, "native")
+	native := filepath.Join(base, "%(folder)s")
 	directory := filepath.Join(native, strconv.Itoa(AbiMajor)+"."+strconv.Itoa(AbiMinor)+"-"+hex.EncodeToString(sum[:]))
-	if err := privateFolders(base, native, directory); err != nil {
+	if err := privateFolder(base, shared); err != nil {
+		return "", err
+	}
+	if err := privateFolders(native, directory); err != nil {
 		return "", err
 	}
 	library := filepath.Join(directory, name)
-	if err := placed(directory, library, data, sum); err != nil {
+	if err := placed(directory, library, data); err != nil {
 		return "", err
 	}
 	return library, nil
 }
 
+// privateFolders creates and checks folders that are the loader's alone.
 func privateFolders(folders ...string) error {
 	for _, folder := range folders {
-		if err := privateFolder(folder); err != nil {
+		if err := privateFolder(folder, false); err != nil {
 			return err
 		}
 	}
@@ -201,46 +222,63 @@ func privateFolders(folders ...string) error {
 }
 
 // privateFolder creates the folder (and any missing parent) owner-only and checks it.
-func privateFolder(folder string) error {
-	if err := errors.Join(os.MkdirAll(folder, 0o700), ownFolder(folder)); err != nil {
+func privateFolder(folder string, shared bool) error {
+	if err := errors.Join(os.MkdirAll(folder, 0o700), ownFolder(folder, shared)); err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": folder})
 	}
 	return nil
 }
 
-// ownFolder is nil when the folder is a real folder (not a link) of the current user that no one else can write.
-func ownFolder(folder string) error {
+// ownFolder is nil when the folder is a real folder of the current user that no one else can write. Lstat does not follow, and reports
+// a symbolic link, a Windows junction and every other reparse point as something that is not a folder: each is refused here, before its
+// owner or access list is read through it and before anything is written to it.
+func ownFolder(folder string, shared bool) error {
 	info, err := os.Lstat(folder)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || !mine(folder, info.Sys(), uint32(info.Mode().Perm())) {
+	if !info.IsDir() || !passes(shared, folder, info.Sys(), uint32(info.Mode().Perm())) {
 		return hostError("library_load_failed", nil, map[string]any{"path": folder})
 	}
 	return nil
 }
 
+// passes is the check of a folder: owned for one the loader shares (nothing is changed), mine for one that is the loader's alone.
+func passes(shared bool, folder string, sys any, perm uint32) bool {
+	if shared {
+		return owned(folder, sys, perm)
+	}
+	return mine(folder, sys, perm)
+}
+
 // placed makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced first.
-func placed(directory, library string, data []byte, sum [sha256.Size]byte) error {
-	if verified(library, sum) {
+func placed(directory, library string, data []byte) error {
+	if verified(library, data) {
 		return nil
 	}
 	if err := publish(directory, library, data); err != nil {
 		return err
 	}
-	if !verified(library, sum) {
+	if !verified(library, data) {
 		return hostError("library_load_failed", nil, map[string]any{"path": library})
 	}
 	return nil
 }
 
-// verified reports whether the library is a regular file of the current user that no one else can write and whose sha256 is sum.
-func verified(library string, sum [sha256.Size]byte) bool {
+// verified reports whether the library is a regular file of the current user that no one else can write and whose bytes are the bundled
+// bytes (compared, not hashed again: the one sha256 of a start is the folder name's).
+func verified(library string, data []byte) bool {
 	info, err := os.Lstat(library)
 	if err != nil || !info.Mode().IsRegular() || !mine(library, info.Sys(), uint32(info.Mode().Perm())) {
 		return false
 	}
-	return contentSum(library) == sum
+	content, err := os.ReadFile(library)
+	return same(content, err, data)
+}
+
+// same reports whether the file was read and holds exactly the bundled bytes.
+func same(content []byte, err error, data []byte) bool {
+	return err == nil && bytes.Equal(content, data)
 }
 
 // Private reports whether a file or folder (not a link) passes the extraction's check: it belongs to the current user and no one else
@@ -248,15 +286,6 @@ func verified(library string, sum [sha256.Size]byte) bool {
 func Private(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && mine(path, info.Sys(), uint32(info.Mode().Perm()))
-}
-
-// contentSum is the sha256 of the file's bytes (all zero when it cannot be read, which no content hashes to).
-func contentSum(path string) [sha256.Size]byte {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return [sha256.Size]byte{}
-	}
-	return sha256.Sum256(data)
 }
 
 // publish writes the bytes beside the library and renames them into place. A file in the way that cannot be replaced directly is removed
@@ -317,8 +346,8 @@ func extractFailure(err error, relative string) *Failure {
 	return hostError("library_load_failed", err, map[string]any{"path": "/" + relative})
 }
 
-// Locate is the library to load: configured (the value of ISH_NATIVE_LIBRARY) when given, an existing regular file; else the bundled
-// copy; else the platform file name for the system loader.
+// Locate is the library to load, always by its absolute path (never a bare name the system loader would search for): configured (the value
+// of ISH_NATIVE_LIBRARY) when given, an existing regular file; else the bundled copy; else library_not_found.
 func Locate(configured string) (string, *Failure) {
 	given, ok, failure := readPath(configured)
 	if failure != nil {
@@ -327,16 +356,16 @@ func Locate(configured string) (string, *Failure) {
 	if ok {
 		return mustBeFile(given)
 	}
-	return bundledOrSystem()
+	return secondStep()
 }
 
-// bundledOrSystem is the bundled copy, else the platform file name for the system loader.
-func bundledOrSystem() (string, *Failure) {
+// secondStep is the lookup's second step: the bundled library, or library_not_found naming the platform file.
+func secondStep() (string, *Failure) {
 	path, found, failure := bundled()
 	if failure != nil || found {
 		return path, failure
 	}
-	return files[systemKey()], nil
+	return "", hostError("library_not_found", nil, map[string]any{"path": files[systemKey()]})
 }
 
 func adopt(lib *Lib, check func(*Lib) error) error {
@@ -403,6 +432,16 @@ func open(path string) (*Lib, *Failure) {
 	}
 	return nil, hostError("library_load_failed", nil, map[string]any{"path": path})
 }
+
+// OpenAndRelease opens the library at path, binds every entry point and releases it again: the system loader's part of Load, without the
+// ABI check (the lookup tests load a copy from a folder whose name is not ASCII).
+func OpenAndRelease(path string) *Failure {
+	lib, failure := open(path)
+	if failure == nil {
+		lib.release()
+	}
+	return failure
+}
 '''
 
 
@@ -415,7 +454,7 @@ def go_loader(abi: dict, host_codes: dict, banner: str) -> tuple[str, str]:
     files = ", ".join(f'"{system}": "{name}"' for system, name in lib.FILES.items())
     architectures = ", ".join(f'"{machine}": "{arch}"' for machine, arch in lib.ARCHITECTURES.items())
     bundled = "".join(f'\t"{system}-{arch}": "{lib.bundled_relative(system, arch)}",\n' for system, arch in lib.PLATFORMS)
-    text = TEMPLATE % {"banner": banner, "comment": lib.comment("//"), "env": lib.ENV, "major": abi["major"], "minor": abi["minor"], "files": files,
+    text = TEMPLATE % {"banner": banner, "comment": lib.comment("//"), "env": lib.ENV, "folder": lib.EXTRACTION_FOLDER, "trim": json.dumps(lib.TRIM), "major": abi["major"], "minor": abi["minor"], "files": files,
                        "architectures": architectures, "bundled": bundled}
     return text, OPEN
 
@@ -485,6 +524,9 @@ func mine(_ string, sys any, perm uint32) bool {
 	stat, ok := sys.(*syscall.Stat_t)
 	return ok && int(stat.Uid) == syscall.Getuid() && perm&0o022 == 0
 }
+
+// owned is the check of a folder the loader shares with the core. With Unix modes it is mine: neither ever changes a mode.
+func owned(path string, sys any, perm uint32) bool { return mine(path, sys, perm) }
 """
 
 OWNER_WINDOWS_GO = """%(banner)s
@@ -493,6 +535,7 @@ OWNER_WINDOWS_GO = """%(banner)s
 package native
 
 import (
+	"slices"
 	"syscall"
 	"unsafe"
 )
@@ -517,7 +560,12 @@ const (
 	accessAllowedAceType   = 0          // ACCESS_ALLOWED_ACE_TYPE
 	accessDeniedAceType    = 1          // ACCESS_DENIED_ACE_TYPE
 	ownerOnlyAclBufferSize = 256
+	unknownEntry           = "?" // stands for an access-list entry that is neither a plain allow nor a deny entry: no SID is spelled so
 )
+
+// systemAccounts are the accounts a folder the loader shares may allow besides its owner and its user: the operating system's own (SYSTEM and the
+// Administrators group), which can take any folder anyway.
+var systemAccounts = []string{%(system)s}
 
 // UserTag names the user's own folder in the temporary directory: the security identifier that owns this process's new files (the
 // token's default owner), "" when it cannot be read (then no folder passes mine: an unreadable owner never matches, and a lock for ""
@@ -527,8 +575,9 @@ func UserTag() string { return processOwner() }
 // OwnerOnly reports, without changing anything, whether a file or folder belongs to this process's owner and its access list allows only
 // that owner.
 func OwnerOnly(path string) bool {
-	found, onlyOwner := security(path)
-	return found == processOwner() && onlyOwner
+	owner := processOwner()
+	found, allowed, listed := security(path)
+	return listed && found == owner && within(allowed, []string{owner})
 }
 
 // processOwner is the SID string of the token's default owner: the owner of every file and folder this process creates.
@@ -547,22 +596,47 @@ func processOwner() string {
 	return sid
 }
 
-// mine reports whether a file or folder belongs to this process's owner and its access list allows only that owner. Windows folders
-// carry access lists, not modes: one created in a shared temporary directory (C:\\Windows\\Temp) inherits entries that let any user add
-// files, so a file or folder the owner has is first locked to the owner alone (a protected list with one entry, inherited by what is
-// created inside); one another user owns is refused and left alone.
+// mine reports whether a file or folder that is the loader's alone belongs to this process's owner and its access list allows only that
+// owner. Windows folders carry access lists, not modes: one created in a shared temporary directory (C:\\Windows\\Temp) inherits entries
+// that let any user add files, so a file or folder the owner has is first locked to the owner alone (a protected list with one entry,
+// inherited by what is created inside); one another user owns is refused and left alone.
 func mine(path string, _ any, _ uint32) bool {
 	owner := processOwner()
-	found, onlyOwner := security(path)
-	return found == owner && (onlyOwner || lock(path, owner))
+	found, allowed, listed := security(path)
+	return found == owner && ((listed && within(allowed, []string{owner})) || lock(path, owner))
 }
 
-// security is the owner SID of the path and whether its access list allows no one but that owner (deny entries are fine; a missing list
-// allows everyone).
-func security(path string) (string, bool) {
+// owned reports, without changing anything, whether a folder the loader shares with the core belongs to this process's owner and its
+// access list allows only that owner, the account the process runs as and the operating system's own accounts (systemAccounts). The
+// list is never rewritten: the core's supervisor cache lives in the same folder.
+func owned(path string, _ any, _ uint32) bool {
+	owner := processOwner()
+	found, allowed, listed := security(path)
+	return listed && found == owner && within(allowed, append([]string{owner, processUser(owner)}, systemAccounts...))
+}
+
+// processUser is the SID string of the account this process runs as (owner when it cannot be read: no further account is allowed then).
+func processUser(owner string) string {
+	token, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return owner
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return owner
+	}
+	sid, _ := user.User.Sid.String()
+	return sid
+}
+
+// security is the owner SID of the path, the SID of every entry of its access list that is not a deny entry, and whether it has a list
+// at all (a missing list allows everyone). GetNamedSecurityInfoW opens the path by name and would follow a junction: the callers have
+// already refused every reparse point (ownFolder, verified).
+func security(path string) (string, []string, bool) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	var owner *syscall.SID
 	var acl unsafe.Pointer
@@ -570,31 +644,49 @@ func security(path string) (string, bool) {
 	status, _, _ := procGetNamedSecurityInfo.Call(uintptr(unsafe.Pointer(name)), seFileObject, ownerSecurityInfo|daclSecurityInfo,
 		uintptr(unsafe.Pointer(&owner)), 0, uintptr(unsafe.Pointer(&acl)), 0, uintptr(unsafe.Pointer(&descriptor)))
 	if status != 0 {
-		return "", false
+		return "", nil, false
 	}
 	defer syscall.LocalFree(syscall.Handle(descriptor))
 	text, _ := owner.String()
-	return text, acl != nil && onlyAllows(acl, text)
+	if acl == nil {
+		return text, nil, false
+	}
+	return text, allowedBy(acl), true
 }
 
-// onlyAllows reports whether every entry of the access list at acl is a deny entry or allows the SID text and no one else.
-func onlyAllows(acl unsafe.Pointer, sid string) bool {
+// allowedBy lists who the access list at acl allows: the SID of every entry that is not a deny entry.
+func allowedBy(acl unsafe.Pointer) []string {
 	count := int(*(*uint16)(unsafe.Add(acl, 4)))
 	entry := unsafe.Add(acl, 8)
+	var allowed []string
 	for index := 0; index < count; index++ {
-		if !allowsOnly(entry, sid) {
-			return false
-		}
+		allowed = append(allowed, allowedSid(entry)...)
 		entry = unsafe.Add(entry, *(*uint16)(unsafe.Add(entry, 2)))
 	}
-	return true
+	return allowed
 }
 
-// allowsOnly reports whether one access-list entry is a deny entry or an allow entry for the SID text (ACE header, mask, then the SID).
-func allowsOnly(entry unsafe.Pointer, sid string) bool {
-	kind := *(*byte)(entry)
-	text, _ := (*syscall.SID)(unsafe.Add(entry, 8)).String()
-	return kind == accessDeniedAceType || (kind == accessAllowedAceType && text == sid)
+// allowedSid is who one access-list entry allows (ACE header, mask, then the SID): no one for a deny entry, the SID of an allow entry,
+// and unknownEntry for any other kind of entry, which is no account's SID, so a list that holds one never passes.
+func allowedSid(entry unsafe.Pointer) []string {
+	switch *(*byte)(entry) {
+	case accessDeniedAceType:
+		return nil
+	case accessAllowedAceType:
+		text, _ := (*syscall.SID)(unsafe.Add(entry, 8)).String()
+		return []string{text}
+	}
+	return []string{unknownEntry}
+}
+
+// within reports whether every SID the list allows is one of accounts.
+func within(allowed, accounts []string) bool {
+	for _, sid := range allowed {
+		if !slices.Contains(accounts, sid) {
+			return false
+		}
+	}
+	return true
 }
 
 // lock replaces the access list of a path the owner has with one entry, full access for the owner, inherited by files and folders inside
@@ -609,8 +701,7 @@ func lock(path, owner string) bool {
 	procInitializeAcl.Call(uintptr(unsafe.Pointer(&acl[0])), uintptr(len(acl)), aclRevision)
 	procAddAccessAllowedAce.Call(uintptr(unsafe.Pointer(&acl[0])), aclRevision, inheritToFilesFolders, fileAllAccess, uintptr(unsafe.Pointer(sid)))
 	procSetNamedSecurityInfo.Call(uintptr(unsafe.Pointer(name)), seFileObject, daclSecurityInfo|protectedDaclInfo, 0, 0, uintptr(unsafe.Pointer(&acl[0])), 0)
-	found, onlyOwner := security(path)
-	return found == owner && onlyOwner
+	return OwnerOnly(path)
 }
 """
 
@@ -628,5 +719,5 @@ def bundle_files(banner: str) -> dict[str, str]:
     none = " && ".join(f"!({m['constraint']})" for m in modules)
     out["internal/native/bundled_none.go"] = NONE_GO % {"banner": banner, "constraint": none}
     out["internal/native/owner_unix.go"] = OWNER_UNIX_GO % {"banner": banner}
-    out["internal/native/owner_windows.go"] = OWNER_WINDOWS_GO % {"banner": banner}
+    out["internal/native/owner_windows.go"] = OWNER_WINDOWS_GO % {"banner": banner, "system": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_SYSTEM_ACCOUNTS)}
     return out

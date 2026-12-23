@@ -64,19 +64,70 @@ class GlueTest {
     assertFalse(shared.isCancelled(), "cancelling a completed future cancelled the Cancellation other calls share");
   }
 
+  /** The Cancellation a handler receives reads its call's token too: once the call is cancelled, `await` returns at once and `onCancel` runs at once, before (or without) the request's own cancel notice. */
   @Test
-  void cancellingARunningFutureCancelsItsCall() throws Exception {
-    CountDownLatch entered = new CountDownLatch(1);
-    Cancellation shared = new Cancellation();
-    Agent waiting = new Agent().withModelHandler((request, sink) -> {
-      entered.countDown();
-      shared.wait(10.0);
+  void aHandlersAwaitAndOnCancelSeeACallThatIsAlreadyCancelled() {
+    Cancellation call = new Cancellation();
+    call.cancel();
+    Cancellation request = new Cancellation(call.tokenId(), false);
+    long began = System.nanoTime();
+    assertTrue(request.await(10.0), "await answered not cancelled although the call was cancelled");
+    assertTrue(System.nanoTime() - began < TimeUnit.SECONDS.toNanos(5), "await slept although the call was cancelled");
+    AtomicBoolean ran = new AtomicBoolean();
+    request.onCancel(() -> ran.set(true));
+    assertTrue(ran.get(), "onCancel did not run although the call was cancelled");
+  }
+
+  /** `await()` with no timeout is the Cancellation's own wait (never `Object.wait`): it returns once the cancellation fires. */
+  @Test
+  void awaitWithNoTimeoutReturnsOnceCancelled() throws Exception {
+    Cancellation cancel = new Cancellation();
+    CompletableFuture<Boolean> woke = CompletableFuture.supplyAsync(cancel::await);
+    cancel.cancel();
+    assertTrue(woke.get(20, TimeUnit.SECONDS));
+  }
+
+  /** An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation. */
+  private static Agent waitingInATool(CountDownLatch started) {
+    Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
+      started.countDown();
+      cancel.await(30.0);
+      return "stopped";
+    });
+    AtomicInteger turns = new AtomicInteger();
+    return new Agent().withTools(List.of(echo)).withModelHandler((request, sink) -> {
+      if (turns.incrementAndGet() == 1) {
+        ObjectNode arguments = new ObjectMapper().createObjectNode().put("text", "hi");
+        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("echo").withArguments(arguments)));
+      }
       return new ModelResponse().withContent("done");
     });
-    CompletableFuture<AgentRunResponse> future = waiting.runAsync("x", new AgentRunRequest().withCancellation(shared));
-    assertTrue(entered.await(20, TimeUnit.SECONDS));
+  }
+
+  /** Cancelling one call's future cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end. */
+  @Test
+  void cancellingACallsFutureLeavesTheCallersSharedCancellationAlone() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    Cancellation shared = new Cancellation();
+    CompletableFuture<AgentRunResponse> future = waitingInATool(started).runAsync("x", new AgentRunRequest().withCancellation(shared));
+    assertTrue(started.await(20, TimeUnit.SECONDS), "the tool never started");
     assertTrue(future.cancel(true));
-    assertTrue(shared.isCancelled());
+    assertFalse(shared.isCancelled(), "cancelling one call's future cancelled the Cancellation other calls share");
+    assertEquals("done", agentAnswering().run("x", new AgentRunRequest().withCancellation(shared)).getContent(), "a later call under the shared Cancellation");
+  }
+
+  /** Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end. */
+  @Test
+  void closingACallsStreamLeavesTheCallersSharedCancellationAlone() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    Cancellation shared = new Cancellation();
+    AgentStream stream = waitingInATool(started).stream("x", new AgentRunRequest().withCancellation(shared));
+    CompletableFuture<?> pulling = CompletableFuture.runAsync(stream::next);
+    assertTrue(started.await(20, TimeUnit.SECONDS), "the tool never started");
+    stream.close();
+    assertFalse(shared.isCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+    assertEquals("done", agentAnswering().run("x", new AgentRunRequest().withCancellation(shared)).getContent(), "a later call under the shared Cancellation");
+    pulling.handle((value, error) -> null).get(20, TimeUnit.SECONDS);
   }
 
   @Test
@@ -142,32 +193,91 @@ class GlueTest {
     }
   }
 
+  /**
+   * Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled): the
+   * handler blocked in Cancellation.await wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other job
+   * running beside it is not cancelled.
+   */
   @Test
-  void aHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers() throws Exception {
-    Cancellation call = new Cancellation();
-    CompletableFuture<Boolean> woke = new CompletableFuture<>();
-    Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
-      call.cancel();
-      woke.complete(cancel.wait(10.0));
-      return "stopped";
-    });
-    int[] turns = {0};
-    Agent agent = new Agent().withTools(List.of(echo)).withModelHandler((request, sink) -> {
-      if (turns[0]++ == 0) {
-        ObjectNode arguments = new ObjectMapper().createObjectNode().put("text", "hi");
-        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("1").withName("echo").withArguments(arguments)));
-      }
-      return new ModelResponse().withContent("done");
-    });
-    CompletableFuture<Void> ended = CompletableFuture.runAsync(() -> {
+  void cancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers() throws Exception {
+    Map<String, CountDownLatch> started = Map.of("a", new CountDownLatch(1), "b", new CountDownLatch(1));
+    Map<String, Boolean> woke = new java.util.concurrent.ConcurrentHashMap<>();
+    Map<String, Boolean> finished = new java.util.concurrent.ConcurrentHashMap<>();
+    Subagent worker = new Subagent("worker", "Waits on its cancellation.", (args, cancel) -> {
+      String prompt = args.get("prompt").asText();
+      started.get(prompt).countDown();
+      woke.put(prompt, cancel.await(prompt.equals("a") ? 10.0 : 3.0));
       try {
-        agent.run("x", new AgentRunRequest().withCancellation(call));
-      } catch (IshError expected) {
-        // a cancelled run may fail as cancelled
+        Thread.sleep(50); // still running after the notice
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
       }
+      finished.put(prompt, true);
+      return "stopped " + prompt;
     });
-    assertTrue(woke.get(20, TimeUnit.SECONDS), "the handler's wait returned without its request being cancelled");
-    ended.get(20, TimeUnit.SECONDS);
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      String a = fleet.launch("worker", "a").getJob().getJobId();
+      String b = fleet.launch("worker", "b").getJob().getJobId();
+      assertTrue(started.get("a").await(20, TimeUnit.SECONDS) && started.get("b").await(20, TimeUnit.SECONDS), "the jobs never started");
+      fleet.cancel(a);
+      fleet.drain();
+      assertEquals(Map.of("a", true, "b", false), Map.copyOf(woke), "cancelling job a woke the handlers");
+      assertEquals(Map.of("a", true, "b", true), Map.copyOf(finished), "Rust did not wait for the cancelled handler's answer");
+      assertEquals("cancelled", fleet.get(a).getStatus());
+      AsyncJob job = fleet.get(b);
+      assertEquals("completed", job.getStatus());
+      assertEquals("stopped b", job.getResult());
+    }
+  }
+
+  /**
+   * A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the failure
+   * report, and the error object is dropped then, not kept for the life of the fleet.
+   */
+  @Test
+  void aFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt() throws Exception {
+    List<WeakReference<Object>> raised = java.util.Collections.synchronizedList(new ArrayList<>());
+    Subagent worker = new Subagent("worker", "Fails.", (args, cancel) -> {
+      RuntimeException error = new IllegalStateException("boom " + args.get("prompt").asText());
+      raised.add(new WeakReference<>(error));
+      throw error;
+    });
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      List<String> jobs = new ArrayList<>();
+      for (int number = 0; number < 3; number++) {
+        jobs.add(fleet.launch("worker", Integer.toString(number)).getJob().getJobId());
+      }
+      fleet.drain();
+      for (String job : jobs) {
+        assertEquals("failed", fleet.get(job).getStatus());
+      }
+      assertTrue(fleet.get(jobs.get(0)).getError().contains("boom 0"), "the job's error is the handler's message");
+      assertEquals(3, raised.size());
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (raised.stream().anyMatch(error -> error.get() != null) && System.nanoTime() < deadline) {
+        collectEverything();
+      }
+      assertEquals(0, raised.stream().filter(error -> error.get() != null).count(), "errors the fleet keeps of its handlers");
+    }
+  }
+
+  /** An error whose message cannot be read. */
+  private static final class Unreadable extends RuntimeException {
+    @Override
+    public String getMessage() {
+      throw new IllegalStateException("no text");
+    }
+  }
+
+  /** A handler's error whose getMessage throws is reported by its class name: the request is answered and the run ends with that failure. */
+  @Test
+  void aFailureWhoseTextCannotBeReadStillAnswersItsRequest() {
+    Agent agent = new Agent().withModelHandler((request, sink) -> {
+      throw new Unreadable();
+    });
+    IshError error = assertThrows(IshError.class, () -> agent.run("x"));
+    assertEquals("model_failure", error.getCode());
+    assertTrue(error.getMessage().contains("Unreadable"), error.getMessage());
   }
 
   /** Whether Rust still serves the fleet handle (asked by id). */
@@ -239,6 +349,9 @@ class GlueTest {
   void anErrorFromAPullInTheLoopClosesTheStream() throws Exception {
     ProcessBuilder builder = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp",
         System.getProperty("java.class.path"), GlueTest.class.getName());
+    String hooked = System.getenv("ISH_TEST_HOOK_LIBRARY");
+    org.junit.jupiter.api.Assertions.assertTrue(hooked != null && !hooked.isEmpty(), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
+    builder.environment().put("ISH_NATIVE_LIBRARY", hooked);
     builder.environment().put("ISH_ABI_FAULT_INJECT", "agent.stream.advance");
     builder.redirectErrorStream(true);
     Process process = builder.start();

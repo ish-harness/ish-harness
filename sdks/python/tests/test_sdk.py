@@ -1,11 +1,12 @@
 """Behaviour of the generated Python SDK against the in-process core (mirrors crates/ish-harness/tests/sdk.rs)."""
 
+import _thread
 import asyncio
 import gc
 import json
 import math
-import signal
 import threading
+import time
 import weakref
 
 import pytest
@@ -49,6 +50,35 @@ def test_a_closed_handle_is_never_made_again():
         with pytest.raises(IshError) as caught:
             context.get("plan")
         assert caught.value.code == "handle_closed"
+
+
+def test_an_integer_above_2_to_the_53_round_trips_exactly():
+    """2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer."""
+    context = Context()
+    context.set("n", 9007199254740993)
+    assert context.get("n").value == 9007199254740993
+    context.close()
+
+
+def test_releasing_a_handle_after_its_close_is_harmless():
+    """A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other
+    handle; the closed object stays closed."""
+    first = Context()
+    handle = first._cell.handle
+    first.close()
+    second = Context()
+    second.set("k", 1)
+    for _ in range(2):
+        assert Operations().handle_release({"handle": handle}).closed is False
+    with pytest.raises(IshError) as caught:
+        first.get("k")
+    assert caught.value.code == "handle_closed"
+    refs = collected(first, first._cell)
+    del first, caught  # the error's traceback holds this frame
+    assert dead(refs), "the closed context was never collected: the test would prove nothing"
+    assert second.get("k").value == 1
+    assert Operations().handle_release({"handle": handle}).closed is False
+    second.close()
 
 
 def test_a_handle_runs_its_creator_at_construction_and_not_at_first_call(monkeypatch):
@@ -212,14 +242,14 @@ def core_context_is_open(handle):
     return True
 
 
-@pytest.fixture
-def model_config():
-    """A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model)."""
+def _model_server(before_reply=lambda: None):
+    """A loopback model server that streams a `done` reply to every request, after `before_reply()` returns; the server and its model config."""
     import http.server
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            before_reply()
             text = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "done"}}]}
             end = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
             body = f"data: {json.dumps(text)}\n\ndata: {json.dumps(end)}\n\ndata: [DONE]\n\n".encode()
@@ -235,9 +265,37 @@ def model_config():
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield {"provider": "openai_chat", "name": "fixture", "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1", "api_key": "fixture", "retry_attempts": 0}
+    return server, {"provider": "openai_chat", "name": "fixture", "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1", "api_key": "fixture", "retry_attempts": 0}
+
+
+@pytest.fixture
+def model_config():
+    """A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model)."""
+    server, config = _model_server()
+    yield config
     server.shutdown()
     server.server_close()
+
+
+class HeldModel:
+    """A loopback model server that holds its reply: `asked` is set when a request arrived, and the reply is sent once `release` is set."""
+
+    def __init__(self):
+        self.asked, self.release = threading.Event(), threading.Event()
+        self.server, self.config = _model_server(self._hold)
+
+    def _hold(self):
+        self.asked.set()
+        self.release.wait(60)
+
+
+@pytest.fixture
+def held_model():
+    model = HeldModel()
+    yield model
+    model.release.set()
+    model.server.shutdown()
+    model.server.server_close()
 
 
 def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
@@ -547,13 +605,7 @@ def eventually(check, seconds=15.0):
 
 def run_ended(stream):
     """Whether the run of an agent stream ended: its `__ish_done` notice arrived."""
-    import queue
-
-    try:
-        stream._session.done.get(timeout=15)
-    except queue.Empty:
-        return False
-    return True
+    return stream._session.done._arrived.wait(15)
 
 
 def test_leaving_a_stream_loop_early_closes_the_stream_and_ends_its_run():
@@ -588,38 +640,192 @@ def test_a_stream_read_to_its_end_is_not_closed_by_the_loop():
     stream.close()
 
 
+PULL_FAULT_CHILD = """
+import asyncio
+from ish import Agent, types
+from ish.errors import IshError
+
+
+def model(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+def check(failures, stream):
+    assert failures == 1, failures
+    try:
+        stream.result()
+    except IshError as error:
+        assert error.code == "stream_closed", error
+    else:
+        raise AssertionError("the result after a failed pull succeeded")
+
+
+stream = Agent(model_handler=model).stream("x")
+failures = 0
+try:
+    for _event in stream:
+        pass
+except IshError:
+    failures += 1
+check(failures, stream)
+
+
+async def main():
+    stream = await Agent(model_handler=model).stream_async("x")
+    failures = 0
+    try:
+        async for _event in stream:
+            pass
+    except IshError:
+        failures += 1
+    return failures, stream
+
+
+check(*asyncio.run(main()))
+print("pull fault child ok")
+"""
+
+
+def test_an_error_from_a_pull_in_the_loop_closes_the_stream():
+    """An error from a pull (the pull operation itself fails in Rust, not the run) is raised by the loop once and closes the
+    stream at once, so its result is Rust's stream_closed; a stream left open would answer stream_not_finished. Rust fails
+    every pull in a child process (ISH_ABI_FAULT_INJECT is read once per process)."""
+    import os
+    import subprocess
+    import sys
+
+    hooked = os.environ.get("ISH_TEST_HOOK_LIBRARY")
+    assert hooked, "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote."
+    env = {**os.environ, "ISH_NATIVE_LIBRARY": hooked, "ISH_ABI_FAULT_INJECT": "agent.stream.advance"}
+    child = subprocess.run([sys.executable, "-c", PULL_FAULT_CHILD], env=env, capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and "pull fault child ok" in child.stdout, child.stdout + child.stderr
+
+
+EXIT_CHILD = """
+from ish import Agent, types
+
+
+def model(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+stream = Agent(model_handler=model).stream("x")
+stream.close()
+print("exit child ok")
+"""
+
+
+def test_a_script_that_ends_while_rust_still_has_a_notice_to_send_exits_cleanly():
+    """A script that closes a stream and ends: the run's last notice is on its way on a Rust thread while the interpreter finalizes. At
+    exit Rust is told to stop calling into Python (`ish_ffi_host_quiesce`); without that the thread is killed inside Rust as it asks for
+    the interpreter, which aborts the process (Python 3.11 and 3.12)."""
+    import subprocess
+    import sys
+
+    for _ in range(5):
+        child = subprocess.run([sys.executable, "-c", EXIT_CHILD], capture_output=True, text=True, timeout=120)
+        assert child.returncode == 0 and "exit child ok" in child.stdout, f"{child.returncode} {child.stdout}{child.stderr}"
+
+
 def failing_model(request, chunks):
     raise RuntimeError("the model is down")
 
 
-def test_a_failed_streamed_run_raises_at_the_end_of_the_stream():
-    stream = Agent(model_handler=failing_model).stream("x")
+def assert_run_failure(stream, message):
+    """`result()` of a stream whose run failed: the run's own failure, with its code and message."""
     with pytest.raises(IshError) as caught:
-        list(stream)
-    assert "the model is down" in caught.value.message
+        stream.result()
+    assert caught.value.code == "model_failure"
+    assert message in caught.value.message
+
+
+def test_a_failed_streamed_run_ends_the_loop_and_its_result_raises_the_failure():
+    # A failed run ends the loop with no error (an agent stream of a failed run delivers no event); result() reports it.
+    stream = Agent(model_handler=failing_model).stream("x")
+    assert list(stream) == []
+    assert_run_failure(stream, "the model is down")
     stream.close()
 
 
-def test_a_failed_streamed_run_raises_at_the_end_of_async_iteration():
+def test_a_failed_streamed_run_ends_the_async_loop_and_its_result_raises_the_failure():
     async def main():
         stream = await Agent(model_handler=failing_model).stream_async("x")
-        try:
-            async for _event in stream:
-                pass
-        finally:
-            await stream.close_async()
+        events = [event async for event in stream]
+        return events, stream
 
-    with pytest.raises(IshError) as caught:
-        asyncio.run(main())
-    assert "the model is down" in caught.value.message
+    events, stream = asyncio.run(main())
+    assert events == []
+    assert_run_failure(stream, "the model is down")
+    stream.close()
 
 
-@pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a signal sent to the main thread")
+def test_a_cancelled_streamed_run_ends_the_loop_and_its_result_is_cancelled():
+    cancellation = Cancellation()
+
+    def model(request, chunks):
+        cancellation.cancel()
+        return types.ModelResponse(content="done")
+
+    stream = Agent(model_handler=model).stream("x", cancellation=cancellation)
+    list(stream)
+    assert stream.result().stop_reason == "cancelled"
+    stream.close()
+
+
+@pytest.fixture
+def failing_model_config():
+    """A loopback model server that refuses every request (HTTP 400): a session turn fails."""
+    import http.server
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = b'{"error":{"message":"the provider is down","type":"invalid_request_error"}}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield {"provider": "openai_chat", "name": "fixture", "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1", "api_key": "fixture", "retry_attempts": 0}
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_failed_session_turn_ends_its_streams_with_turn_end_and_its_result_raises_the_failure(failing_model_config):
+    # The prompt stream and the event stream of a failed turn end it with turn_end (stop reason error, the failure's message).
+    session = Agent(model_config=failing_model_config).start_session()
+    turn = session.prompt("x")
+    events = list(turn)
+    assert events[-1].event_type == "turn_end"
+    assert events[-1].data["stop_reason"] == "error"
+    assert "the provider is down" in events[-1].data["message"]
+    assert_run_failure(turn, "the provider is down")
+    log = session.events()
+    kinds = []
+    for event in log:
+        kinds.append(event.kind)
+        if event.kind == "turn_end":
+            assert event.payload["stop_reason"] == "error"
+            assert "the provider is down" in event.payload["message"]
+            break
+    assert kinds[-1] == "turn_end"
+    log.close()
+    turn.close()
+    session.close()
+
+
 def test_ctrl_c_in_a_blocking_run_cancels_the_rust_run_and_waits_for_its_end():
     seen = []
 
     def interrupt(arguments, cancellation):
-        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+        _thread.interrupt_main()
         seen.append(cancellation.wait(30))
         return "stopped"
 
@@ -629,16 +835,61 @@ def test_ctrl_c_in_a_blocking_run_cancels_the_rust_run_and_waits_for_its_end():
     assert eventually(lambda: seen == [True], 5)
 
 
-def test_cancelling_an_asyncio_task_does_not_cancel_the_callers_shared_cancellation():
-    shared = Cancellation()
-    started = threading.Event()
+def test_a_second_ctrl_c_does_not_leave_the_cancelled_run_running():
+    """A tool that mutates is awaited through the cancel (Rust keeps waiting for its answer), so the blocking call is still waiting for
+    its run's end when the second interrupt arrives: it goes on waiting and returns only once the run ended."""
+    ended = []
+
+    def interrupt(arguments, cancellation):
+        _thread.interrupt_main()
+        cancellation.wait(30)
+        _thread.interrupt_main()
+        time.sleep(0.5)
+        ended.append(True)
+        return "stopped"
+
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", interrupt, mutates=True)], model_handler=host_model([]))
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("x")
+    assert ended == [True], "the blocking call returned before its cancelled run ended"
+
+
+def test_a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled():
+    """The Cancellation a handler receives reads its call's token too: once the call is cancelled, `wait` returns at once and `on_cancel` runs
+    at once, before (or without) the request's own cancel notice."""
+    call = Cancellation()
+    call.cancel()
+    request = Cancellation()
+    request._parents = (call._token,)
+    began = time.monotonic()
+    assert request.wait(10), "wait answered not cancelled although the call was cancelled"
+    assert time.monotonic() - began < 5, "wait slept although the call was cancelled"
+    ran = []
+    request.on_cancel(lambda: ran.append(True))
+    assert ran == [True], "on_cancel did not run although the call was cancelled"
+
+
+def waiting_in_a_tool(started):
+    """An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation."""
 
     def tool(arguments, cancellation):
         started.set()
         cancellation.wait(30)
         return "stopped"
 
-    agent = Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+    return Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+
+
+def answering_done(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+def test_cancelling_a_calls_task_leaves_the_callers_shared_cancellation_alone():
+    """Cancelling one call's task cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later
+    call under it runs to its end."""
+    shared = Cancellation()
+    started = threading.Event()
+    agent = waiting_in_a_tool(started)
 
     async def main():
         task = asyncio.ensure_future(agent.run_async("x", cancellation=shared))
@@ -649,36 +900,119 @@ def test_cancelling_an_asyncio_task_does_not_cancel_the_callers_shared_cancellat
             await task
 
     asyncio.run(main())
-    assert not shared.is_cancelled()
+    assert not shared.is_cancelled(), "cancelling one call's task cancelled the Cancellation other calls share"
+    assert Agent(model_handler=answering_done).run("x", cancellation=shared).content == "done"
 
 
-def test_an_async_handler_keeps_running_after_its_cancel_notice_and_answers_its_request():
-    cancel = Cancellation()
-    started, finished = threading.Event(), threading.Event()
+def test_closing_a_calls_stream_leaves_the_callers_shared_cancellation_alone():
+    """Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later
+    call under it runs to its end."""
+    shared = Cancellation()
+    started = threading.Event()
+    stream = waiting_in_a_tool(started).stream("x", cancellation=shared)
+    pulling = threading.Thread(target=_pull_quietly, args=(stream,), daemon=True)
+    pulling.start()
+    assert started.wait(20), "the tool never started"
+    stream.close()
+    assert not shared.is_cancelled(), "closing one call's stream cancelled the Cancellation other calls share"
+    assert Agent(model_handler=answering_done).run("x", cancellation=shared).content == "done"
+    pulling.join(20)
 
-    async def tool(arguments, cancellation):
-        started.set()
-        while not cancellation.is_cancelled():
+
+def _pull_quietly(stream):
+    try:
+        stream.next()
+    except Exception:
+        pass
+
+
+class Boom(RuntimeError):
+    """A handler's error a test can refer to weakly."""
+
+
+class Unreadable(Exception):
+    """An error whose own text cannot be read."""
+
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+def test_a_failed_handlers_error_is_dropped_once_rust_says_no_error_will_name_it():
+    """A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+    failure report, and the error object is dropped then, not kept for the life of the fleet."""
+    raised = []
+
+    def boom(arguments, cancellation):
+        error = Boom("boom " + arguments["prompt"])
+        raised.append(weakref.ref(error))
+        raise error
+
+    fleet = ish.Fleet([ish.Subagent("worker", "Fails.", boom)])
+    try:
+        jobs = [fleet.launch("worker", str(number)).job.job_id for number in range(3)]
+        fleet.drain()
+        assert [fleet.get(job).status for job in jobs] == ["failed"] * 3
+        assert "boom 0" in fleet.get(jobs[0]).error
+        assert len(raised) == 3
+        assert eventually(lambda: gc.collect() is not None and all(error() is None for error in raised), 5), "the fleet keeps its handlers' errors"
+    finally:
+        fleet.close()
+
+
+def test_a_failure_whose_text_cannot_be_read_still_answers_its_request():
+    """A handler's error whose `__str__` raises is reported by its class name: the request is answered and the run ends with that failure."""
+
+    def model(request, chunks):
+        raise Unreadable()
+
+    with pytest.raises(IshError) as caught:
+        Agent(model_handler=model).run("x")
+    assert caught.value.code == "model_failure"
+    assert "Unreadable" in caught.value.message
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_cancelling_one_fleet_job_wakes_only_its_own_handler_which_keeps_running_and_answers(asynchronous):
+    """Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled):
+    the handler waiting on its Cancellation wakes, keeps running and still answers, and Rust waits for that answer; the handler of the
+    other job running beside it is not cancelled."""
+    started = {"a": threading.Event(), "b": threading.Event()}
+    woke, finished = {}, set()
+
+    def worker(arguments, cancellation):
+        prompt = arguments["prompt"]
+        started[prompt].set()
+        woke[prompt] = cancellation.wait(10 if prompt == "a" else 3)
+        time.sleep(0.05)  # still running after the notice
+        finished.add(prompt)
+        return f"stopped {prompt}"
+
+    async def async_worker(arguments, cancellation):
+        prompt = arguments["prompt"]
+        started[prompt].set()
+        deadline = time.monotonic() + (10 if prompt == "a" else 3)
+        while not cancellation.is_cancelled() and time.monotonic() < deadline:
             await asyncio.sleep(0.01)
+        woke[prompt] = cancellation.is_cancelled()
         await asyncio.sleep(0.05)  # still running after the notice
-        finished.set()
-        return "stopped"
+        finished.add(prompt)
+        return f"stopped {prompt}"
 
-    agent = Agent(tools=[AsyncTool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
-
-    async def main():
-        run = asyncio.ensure_future(agent.run_async("x", cancellation=cancel))
-        while not started.is_set():
-            await asyncio.sleep(0.01)
-        cancel.cancel()
-        await asyncio.gather(run, return_exceptions=True)
-        for _ in range(500):
-            if finished.is_set():
-                break
-            await asyncio.sleep(0.01)
-
-    asyncio.run(main())
-    assert finished.is_set()
+    subagent = ish.AsyncSubagent("worker", "Waits on its cancellation.", async_worker) if asynchronous else ish.Subagent("worker", "Waits on its cancellation.", worker)
+    fleet = ish.Fleet([subagent])
+    try:
+        a = fleet.launch("worker", "a").job.job_id
+        b = fleet.launch("worker", "b").job.job_id
+        assert started["a"].wait(20) and started["b"].wait(20), "the jobs never started"
+        fleet.cancel(a)
+        fleet.drain()
+        assert woke == {"a": True, "b": False}, f"cancelling job a woke the handlers {woke}"
+        assert finished == {"a", "b"}, "Rust did not wait for the cancelled handler's answer"
+        assert fleet.get(a).status == "cancelled"
+        job = fleet.get(b)
+        assert (job.status, job.result) == ("completed", "stopped b")
+    finally:
+        fleet.close()
 
 
 def test_a_handlers_wait_returns_at_once_when_its_call_is_already_cancelled():
@@ -764,6 +1098,53 @@ def test_a_sessions_prompt_stream_and_event_stream_are_read_to_the_end_after_the
     assert kinds[-1:] == ["turn_end"] and "session_closed" not in kinds, kinds
 
 
+def core_session_is_open(handle):
+    """Whether Rust still has the session behind `handle` (asked by the handle id, past the SDK object)."""
+    try:
+        Operations().session_config({"handle": handle})
+    except IshError as error:
+        assert "closed or never opened" in error.message
+        return False
+    return True
+
+
+def test_a_session_released_while_its_turn_runs_stays_open_until_its_prompt_stream_is_read_to_the_end(held_model):
+    # A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the
+    # end, closed or released. The model holds its reply, so the turn is still running when the session is collected.
+    session = Agent(model_config=held_model.config).start_session()
+    handle = session._cell.handle
+    stream = session.prompt("x")
+    assert held_model.asked.wait(20), "the turn never reached the model"
+    refs = collected(session, session._cell)
+    del session  # only the running turn keeps the session open now
+    assert dead(refs), "the session was never collected: the test would prove nothing"
+    assert core_session_is_open(handle), "the session closed under its running turn"
+    held_model.release.set()
+    assert list(stream)
+    assert stream.result().content == "done"
+    stream.close()
+    assert eventually(lambda: not core_session_is_open(handle)), "the session stayed open after its turn's stream was read and closed"
+
+
+def test_an_unread_prompt_stream_keeps_its_unreachable_session_open_until_the_stream_is_collected(model_config):
+    # The turn keeps the released session open until its stream is read to the end, closed or released: the stream's finalizer
+    # (handle.release) lets it go, so an abandoned stream cannot keep the session open for ever.
+    import time
+
+    session = Agent(model_config=model_config).start_session()
+    handle = session._cell.handle
+    stream = session.prompt("x")
+    refs = collected(session, session._cell)
+    del session
+    assert dead(refs), "the session was never collected: the test would prove nothing"
+    time.sleep(1)  # the turn ends while nobody reads its stream
+    assert core_session_is_open(handle), "the session closed under its unread turn"
+    refs = collected(stream, stream._stream)
+    del stream
+    assert dead(refs), "the stream was never collected: the test would prove nothing"
+    assert eventually(lambda: not core_session_is_open(handle)), "the session stayed open after its unread stream was collected"
+
+
 def test_a_cancel_notice_runs_the_handlers_on_cancel_callbacks_off_the_notifying_thread():
     session = _kernel.Session({}, None, None)
     cancel = Cancellation()
@@ -779,6 +1160,56 @@ def test_a_cancel_notice_runs_the_handlers_on_cancel_callbacks_off_the_notifying
     session.abandon("__ish_cancel", json.dumps({"id": 7}))
     assert ran.wait(10)
     assert where != [threading.get_ident()], "the on-cancel callback ran on the thread that delivered the notice"
+
+
+def test_a_cancel_notice_right_after_its_request_reaches_the_handler():
+    """The request's Cancellation is registered on the thread that delivers the request, before its handler thread starts: a cancel
+    notice that follows at once finds it."""
+    woke = []
+    done = threading.Event()
+
+    def route(name, args, cancel, rid):
+        woke.append(cancel.wait(10))
+        done.set()
+        raise _kernel._Settled()
+
+    session = _kernel.Session({"work": route}, None, None)
+    session.receive(7, "work", "{}")
+    session.receive(0, "__ish_cancel", json.dumps({"id": 7}))
+    assert done.wait(20), "the handler never finished"
+    assert woke == [True], "the cancel notice that followed the request did not reach its handler"
+
+
+def test_a_cancel_notice_for_a_request_that_ended_leaves_nothing_behind():
+    """A cancel notice can arrive after its request was answered: it names no running handler and is dropped, so a long-lived session
+    does not grow by one entry per late notice."""
+    session = _kernel.Session({}, None, None)
+    for rid in range(100, 110):
+        session.abandon("__ish_cancel", json.dumps({"id": rid}))
+    kept = {name: value for name, value in vars(session).items() if isinstance(value, (set, dict, list)) and value}
+    assert kept == {}, f"the session keeps {kept} for requests that already ended"
+
+
+def test_a_cancellation_whose_constructor_failed_is_collected_quietly():
+    """The finalizer of a Cancellation that never got its Rust token (its constructor raised) has nothing to release and raises nothing."""
+    _kernel.Cancellation.__new__(_kernel.Cancellation).__del__()
+
+
+def test_an_open_answer_that_is_not_an_object_raises_its_decode_error_and_releases_the_session():
+    """`adopt` closes the handle an undecodable answer carries; an answer that is no object carries none, so the session is released
+    and the decode error (not an AttributeError of the cleanup) is what the caller sees."""
+
+    class Released:
+        released = False
+
+        def release(self):
+            self.released = True
+
+    session = Released()
+    with pytest.raises(Exception) as caught:
+        _kernel.adopt(types.AsyncJob, "not an object", session)
+    assert not isinstance(caught.value, AttributeError), caught.value
+    assert session.released
 
 
 def test_a_closed_notice_runs_the_closed_hook_off_the_notifying_thread():

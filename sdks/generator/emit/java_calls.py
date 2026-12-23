@@ -4,7 +4,7 @@ the persistence connector). Generated from `classes` and `runtime` of the descri
 
 from __future__ import annotations
 
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
 
 AITER = """\
   /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests; cancelling the subscription closes the stream. */
@@ -306,7 +306,7 @@ class CallsMixin:
                 "  /** Runs the agent on a prompt and returns its response (`agent.run`). */\n  public AgentRunResponse run(String prompt) {\n    return runWith(prompt, null, null, false);\n  }\n\n"
                 "  /** Runs the agent on a prompt with per-run options (any member of this agent can be overridden for the run; `cancellation` stops it). */\n  public AgentRunResponse run(String prompt, AgentRunRequest options) {\n"
                 "    return runWith(prompt, options, options == null ? null : options.getCancellation(), false);\n  }\n\n"
-                "  /** The async counterpart of `run`. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt) {\n    return Ish.async(new Cancellation(), c -> runWith(prompt, null, c, true));\n  }\n\n"
+                "  /** The async counterpart of `run`. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt) {\n    return Ish.async(null, c -> runWith(prompt, null, c, true));\n  }\n\n"
                 "  /** The async counterpart of `run`: cancelling the future cancels the run. */\n  public CompletableFuture<AgentRunResponse> runAsync(String prompt, AgentRunRequest options) {\n"
                 "    return Ish.async(options == null ? null : options.getCancellation(), c -> runWith(prompt, options, c, true));\n  }\n\n")
         elif name == "stream":
@@ -323,9 +323,9 @@ class CallsMixin:
                 "  /** Starts an agent stream on a prompt (`agent.stream.open`, then the stream entry point with the stream's handle); the run starts with the first pull. */\n  public AgentStream stream(String prompt) {\n    return streamWith(prompt, null, null, false);\n  }\n\n"
                 "  /** Starts an agent stream with per-run options. */\n  public AgentStream stream(String prompt, AgentRunRequest options) {\n"
                 "    return streamWith(prompt, options, options == null ? null : options.getCancellation(), false);\n  }\n\n"
-                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt) {\n    return Ish.async(new Cancellation(), c -> streamWith(prompt, null, c, true));\n  }\n\n"
-                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt, AgentRunRequest options) {\n"
-                "    return Ish.async(options == null ? null : options.getCancellation(), c -> streamWith(prompt, options, c, true));\n  }\n\n")
+                "  /** The async counterpart of `stream`. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt) {\n    return Ish.async(() -> streamWith(prompt, null, null, true));\n  }\n\n"
+                "  /** The async counterpart of `stream`: the run is under the options' Cancellation (when given) for as long as the stream is open; closing the stream cancels the run. */\n  public CompletableFuture<AgentStream> streamAsync(String prompt, AgentRunRequest options) {\n"
+                "    return Ish.async(() -> streamWith(prompt, options, options == null ? null : options.getCancellation(), true));\n  }\n\n")
         else:
             out.append(self.agent_validate(c, m))
         return "".join(out)
@@ -367,7 +367,7 @@ class CallsMixin:
     def connector_method(self, c: dict, m: dict) -> str:
         con = self.d["runtime"]["connector"]
         req = m["request"]
-        name = ident(m["name"])
+        name = method_ident(m["name"])
         fn = next(p for p in m["params"] if p["kind"] == "function")
         fvar = ident(fn["name"])
         ty = self.param_ty(fn)

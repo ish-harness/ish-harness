@@ -86,10 +86,17 @@ fn size(p: &Path) -> u64 {
     std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
 }
 
+/// Whether the file grows within 10 s: its server is running.
 async fn growing(p: &Path) -> bool {
     let a = size(p);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    size(p) > a
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if size(p) > a {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether the file stops growing within 10 s (its size then holds for 0.5 s): its server was
@@ -172,6 +179,25 @@ fn kill_all(pids: &[u32]) {
             }
         }
     }
+}
+
+/// Kills these processes (this test's own, each by pid and start time) when dropped: a test that fails before
+/// its own cleanup leaves nothing running.
+struct KillOnDrop(Vec<(u32, u64)>);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        for &(pid, start) in &self.0 {
+            if ish_caps::jobs::procid::start_time(pid) == Some(start) {
+                kill_all(&[pid]);
+            }
+        }
+    }
+}
+
+/// Every process of the jobs a call reported.
+fn call_procs(out: &ish_caps::jobs::CallOutcome) -> Vec<(u32, u64)> {
+    out.jobs.iter().flat_map(|j| j.procs.clone()).collect()
 }
 
 #[cfg(unix)]
@@ -319,9 +345,7 @@ async fn job_events_started_and_ended_with_signal() {
     assert!(evs.iter().any(
         |e| matches!(e, JobEvent::Ended { job_id, signal: Some(9), .. } if *job_id == job.id)
     ));
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n, "the server is gone");
+    assert!(stops_growing(&hb).await, "the server is gone");
     // Unknown id: an error, no state change.
     assert!(matches!(
         c.end_job("nope-1").await,
@@ -492,11 +516,8 @@ async fn timeout_stops_same_call_background_commands() {
         .unwrap();
     assert!(out.timed_out);
     assert!(!out.stopped.is_empty(), "the result says what was stopped");
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(700)).await;
-    assert_eq!(
-        size(&hb),
-        n,
+    assert!(
+        stops_growing(&hb).await,
         "`server &` in the timed-out call was stopped with it"
     );
     assert!(out.jobs.is_empty() || out.jobs.iter().all(|j| j.state == JobState::Exited));
@@ -534,10 +555,8 @@ async fn timeout_keeps_a_setsid_server() {
     }
     // Ending everything: on Linux it ends too; on macOS it left session S and stays untracked (documented).
     c.end_all().await;
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
     if cfg!(target_os = "linux") {
-        assert_eq!(size(&hb), n, "tracked on Linux, so ended");
+        assert!(stops_growing(&hb).await, "tracked on Linux, so ended");
     } else {
         // Clean up the untracked server ourselves.
         let _ = std::process::Command::new("pkill")
@@ -587,13 +606,11 @@ async fn concurrent_calls_do_not_mix_their_double_forked_servers() {
     for j in &ra.jobs {
         c.end_job(&j.id).await.unwrap();
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let n = size(&hb_a);
+    assert!(stops_growing(&hb_a).await, "this call's server is gone");
     assert!(
         growing(&hb_b).await,
         "the other call's server keeps answering"
     );
-    assert_eq!(size(&hb_a), n, "this call's server is gone");
     c.end_all().await;
 }
 
@@ -620,9 +637,7 @@ async fn a_starts_b_and_exits_lists_b_and_ends_it() {
     {
         c.end_job(&j.id).await.unwrap();
     }
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n);
+    assert!(stops_growing(&hb).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -670,12 +685,9 @@ async fn end_all_with_a_process_forking_in_a_loop_leaves_nothing() {
     );
     let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
     assert!(!out.jobs.is_empty());
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    wait_until("the forking loop runs", || size(&marker) > 0).await;
     c.end_all().await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let n = size(&marker);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&marker), n, "the forking loop is gone");
+    assert!(stops_growing(&marker).await, "the forking loop is gone");
     let jobs = c.jobs().await;
     assert!(jobs.iter().all(|j| j.state == JobState::Exited), "{jobs:?}");
     for j in &jobs {
@@ -702,11 +714,9 @@ async fn isolated_keeps_jobs_at_run_end_and_not_isolated_ends_them() {
         // No session: the run's end decides.
         let listed = c.finish_run("run1", false).await;
         assert_eq!(listed.len(), 1);
-        let n = size(&hb);
-        tokio::time::sleep(Duration::from_millis(500)).await;
         if isolated {
             assert_eq!(listed[0].state, JobState::Running, "kept when isolated");
-            assert!(size(&hb) > n);
+            assert!(growing(&hb).await);
             c.end_all().await;
         } else {
             assert_eq!(
@@ -714,7 +724,7 @@ async fn isolated_keeps_jobs_at_run_end_and_not_isolated_ends_them() {
                 JobState::Exited,
                 "ended at run end when not isolated"
             );
-            assert_eq!(size(&hb), n);
+            assert!(stops_growing(&hb).await);
         }
     }
 }
@@ -738,9 +748,7 @@ async fn a_session_keeps_jobs_across_runs_and_ends_them_at_close_when_not_isolat
         "a session keeps jobs across its turns"
     );
     c.close_session().await;
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n);
+    assert!(stops_growing(&hb).await);
     let evs = log.lock().unwrap();
     assert!(
         evs.iter().any(|e| matches!(e, JobEvent::Ended { .. })),
@@ -884,9 +892,7 @@ async fn after_restart_with_the_supervisor_gone_the_identity_check_ends_the_righ
     stop_sleeper(bystander);
     let ended = c2.end_job(&listed[0].id).await.unwrap();
     assert_eq!(ended.state, JobState::Exited);
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n);
+    assert!(stops_growing(&hb).await);
 }
 
 // ───────────────────────────── packaging and fallback ─────────────────────────────
@@ -1069,9 +1075,7 @@ async fn supervisor_unavailable_falls_back_to_process_group_control() {
     assert!(growing(&hb).await);
     // end_job ends the listed job.
     c.end_job(&jobs[0].id).await.unwrap();
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n, "listed job ended");
+    assert!(stops_growing(&hb).await, "listed job ended");
     // Session close leaves the untracked setsid child alone.
     c.close_session().await;
     assert!(
@@ -1151,9 +1155,7 @@ async fn fallback_timeout_stops_the_calls_group_only() {
         .await
         .unwrap();
     assert!(out.timed_out);
-    let n = size(&hb);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&hb), n);
+    assert!(stops_growing(&hb).await);
 }
 
 // ───────────────────────────── Linux: namespaces of control ─────────────────────────────
@@ -1287,12 +1289,9 @@ async fn cgroup_end_all_with_forking_loop_via_cgroup_kill() {
     );
     let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
     assert!(out.cgroup);
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    wait_until("the forking loop runs", || size(&marker) > 0).await;
     c.end_all().await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let n = size(&marker);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(size(&marker), n, "nothing survives");
+    assert!(stops_growing(&marker).await, "nothing survives");
 }
 
 #[cfg(target_os = "linux")]
@@ -1314,16 +1313,12 @@ async fn cgroup_freeze_path_without_cgroup_kill_leaves_nothing() {
     );
     let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
     assert!(out.cgroup);
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    wait_until("the forking loop runs", || size(&marker) > 0).await;
     let t = Instant::now();
     c.end_all().await;
     assert!(t.elapsed() < Duration::from_secs(8));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let n = size(&marker);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(
-        size(&marker),
-        n,
+    assert!(
+        stops_growing(&marker).await,
         "nothing survives the freeze-and-kill path"
     );
 }
@@ -1446,11 +1441,8 @@ async fn windows_timeout_ends_background_commands_of_the_same_call() {
         .await
         .unwrap();
     assert!(out.timed_out);
-    let n = size(Path::new(&hb));
-    tokio::time::sleep(Duration::from_millis(700)).await;
-    assert_eq!(
-        size(Path::new(&hb)),
-        n,
+    assert!(
+        stops_growing(Path::new(&hb)).await,
         "on Windows the Job Object ends both"
     );
 }
@@ -1485,9 +1477,7 @@ async fn windows_background_child_outlives_bash_and_is_ended_by_host_control() {
     {
         c.end_job(&j.id).await.unwrap();
     }
-    let n = size(Path::new(&hb));
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(size(Path::new(&hb)), n);
+    assert!(stops_growing(Path::new(&hb)).await);
 }
 
 #[cfg(windows)]
@@ -1763,6 +1753,7 @@ async fn an_end_that_leaves_processes_running_is_not_ended_and_the_job_stays_lis
         .run_call(req(&e, "c1", &hb_server(&hb), 20.0))
         .await
         .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
     let job = out.jobs[0].clone();
     assert!(growing(&hb).await);
     let error = c.end_job(&job.id).await.unwrap_err();
@@ -1865,6 +1856,7 @@ async fn processes_the_supervisor_cannot_end_are_not_ended_and_their_job_keeps_r
         .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
         .await
         .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
     assert_eq!(out.jobs.len(), 1, "{:?}", out.jobs);
     let job = out.jobs[0].clone();
     let error = c.end_job(&job.id).await.unwrap_err();
@@ -2023,6 +2015,439 @@ async fn a_job_object_larger_than_the_first_process_list_is_listed_whole() {
         after.iter().all(|j| j.state == JobState::Exited),
         "{after:?}"
     );
+}
+
+/// Three jobs started back to back in a Job Object with more processes than the first process list holds:
+/// each is listed, as its own job.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn three_jobs_in_a_job_object_larger_than_the_first_process_list_are_each_listed() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_PID_LIST_CAPACITY".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let s = "sleep 300 > /dev/null 2>&1 &";
+    let out = c
+        .run_call(req(&e, "c1", &format!("{s} {s} {s}"), 20.0))
+        .await
+        .unwrap();
+    let listed = c.jobs().await;
+    c.end_all().await;
+    let after = c.jobs().await;
+    assert_eq!(out.jobs.len(), 3, "{:?}", out.jobs);
+    assert!(
+        listed
+            .iter()
+            .all(|j| j.state == JobState::Running && !j.procs.is_empty()),
+        "{listed:?}"
+    );
+    assert!(warned_pids(&log).is_empty(), "nothing survived");
+    assert!(
+        after.iter().all(|j| j.state == JobState::Exited),
+        "{after:?}"
+    );
+}
+
+/// Jobs started back to back are each their own job even when the processes the shell forks them through
+/// come and go between two looks of the supervisor (here a second apart): the grouping does not depend on
+/// when the supervisor looks.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn jobs_whose_fork_helpers_exit_between_two_looks_are_each_their_own_job() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_LOOK_INTERVAL_MS".into(), "1000".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let s = "sleep 300 > /dev/null 2>&1 &";
+    let out = c
+        .run_call(req(&e, "c1", &format!("{s} {s} {s} sleep 2"), 20.0))
+        .await
+        .unwrap();
+    let listed = c.jobs().await;
+    c.end_all().await;
+    let after = c.jobs().await;
+    assert_eq!(out.jobs.len(), 3, "{:?}", out.jobs);
+    assert!(
+        listed
+            .iter()
+            .all(|j| j.state == JobState::Running && !j.procs.is_empty()),
+        "{listed:?}"
+    );
+    let mut pids: Vec<u32> = listed
+        .iter()
+        .flat_map(|j| j.procs.iter().map(|(p, _)| *p))
+        .collect();
+    let all = pids.len();
+    pids.sort();
+    pids.dedup();
+    assert_eq!(pids.len(), all, "no process is in two jobs: {listed:?}");
+    assert!(warned_pids(&log).is_empty(), "nothing survived");
+    assert!(
+        after.iter().all(|j| j.state == JobState::Exited),
+        "{after:?}"
+    );
+}
+
+// ───────────────────────────── what an end reports ─────────────────────────────
+
+/// A job whose processes survive an end was not ended by ish: it is listed running, with no signal recorded
+/// (Linux, macOS and Windows alike).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_survives_an_end_is_not_recorded_as_signalled() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    refusing_supervisor(&mut e);
+    let c = JobController::new(e.cfg.clone());
+    let out = c
+        .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let job = out.jobs[0].clone();
+    assert!(c.end_job(&job.id).await.is_err());
+    let listed = c.jobs().await;
+    let still = listed.iter().find(|j| j.id == job.id).unwrap();
+    assert_eq!(still.state, JobState::Running, "{listed:?}");
+    assert_eq!(still.signal, None, "{listed:?}");
+}
+
+/// After a kill, a look that could not read the whole process table (the supervisor out of descriptors) proves
+/// nothing gone: the end is not reported as done.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_after_a_kill_that_cannot_read_every_process_ends_nothing() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_env.push((
+        "ISH_SUPERVISOR_TEST_INCOMPLETE_AFTER_KILL".into(),
+        "1".into(),
+    ));
+    let c = JobController::new(e.cfg.clone());
+    let out = c
+        .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let job = out.jobs[0].clone();
+    let error = c.end_job(&job.id).await.unwrap_err();
+    let named = named_pids(&error);
+    for (pid, _) in &job.procs {
+        assert!(named.contains(pid), "{error:?} names {pid}");
+    }
+}
+
+/// Ending one job waits for that job's processes only, not for the call's other jobs that keep running.
+#[tokio::test(flavor = "multi_thread")]
+async fn ending_one_job_does_not_wait_for_the_calls_other_jobs() {
+    if !have_shell() {
+        return;
+    }
+    let e = env(false);
+    let c = JobController::new(e.cfg.clone());
+    let s = "sleep 300 > /dev/null 2>&1 &";
+    let out = c
+        .run_call(req(&e, "c1", &format!("{s} {s}"), 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    assert_eq!(out.jobs.len(), 2, "{:?}", out.jobs);
+    let began = Instant::now();
+    let ended = c.end_job(&out.jobs[0].id).await.unwrap();
+    let took = began.elapsed();
+    assert_eq!(ended.state, JobState::Exited, "{ended:?}");
+    assert!(took < Duration::from_millis(900), "the end took {took:?}");
+    c.end_all().await;
+}
+
+/// A job's change is seen once its listing reached ish: a listing whose client was gone before the reply was
+/// written leaves the change to be reported, and the supervisor waits for ish's own look.
+#[test]
+fn a_listing_whose_reply_was_never_written_is_given_again() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_REPLY_DELAY_MS".into(), "300".into()));
+    let c = JobController::new(e.cfg.clone());
+    // The call runs in a runtime of its own, dropped afterwards: nothing of ish looks at the call meanwhile.
+    let (job, call) = {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let out = rt
+            .block_on(c.run_call(req(
+                &e,
+                "c1",
+                "sh -c 'sleep 1; exit 3' > /dev/null 2>&1 &",
+                20.0,
+            )))
+            .unwrap();
+        let job = out.jobs[0].clone();
+        let call = c.persisted_job(&job.id).expect("a supervised call");
+        (job, call)
+    };
+    // The job exits; a client asks for the listing and is gone before the reply is written.
+    std::thread::sleep(Duration::from_secs(2));
+    {
+        use std::io::Write;
+        #[cfg(unix)]
+        let mut conn = std::os::unix::net::UnixStream::connect(&call.endpoint).unwrap();
+        #[cfg(windows)]
+        let mut conn = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&call.endpoint)
+            .unwrap();
+        conn.write_all(b"LIST\n").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let supervisor_runs =
+        ish_caps::jobs::procid::start_time(call.supervisor_pid) == Some(call.supervisor_start);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let listed = rt.block_on(c.jobs());
+    let seen = listed.iter().find(|j| j.id == job.id).unwrap().clone();
+    assert!(
+        supervisor_runs,
+        "the supervisor waits for ish to see the change"
+    );
+    assert_eq!(seen.state, JobState::Exited, "{seen:?}");
+    // Linux's supervisor is the job's reaper once the shell has gone: the job's exit code reaches ish.
+    #[cfg(target_os = "linux")]
+    assert_eq!(seen.exit_code, Some(3), "{seen:?}");
+}
+
+/// A process whose main thread has exited while another thread runs (Linux shows it as a zombie) runs: it is
+/// a job, and ending it ends it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_whose_main_thread_exited_while_others_run_is_a_job_and_is_ended() {
+    if !have_shell()
+        || !std::process::Command::new("python3")
+            .arg("-c")
+            .arg("pass")
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        eprintln!("skipped: needs bash and python3");
+        return;
+    }
+    let e = env(false);
+    let c = JobController::new(e.cfg.clone());
+    let script = "import threading, time, ctypes; threading.Thread(target=time.sleep, args=(300,)).start(); \
+                  time.sleep(0.2); ctypes.CDLL(None).pthread_exit(None)";
+    let out = c
+        .run_call(req(
+            &e,
+            "c1",
+            &format!("python3 -c '{script}' > /dev/null 2>&1 & sleep 1"),
+            20.0,
+        ))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    assert_eq!(out.jobs.len(), 1, "{:?}", out.jobs);
+    let job = out.jobs[0].clone();
+    let (pid, start) = job.procs[0];
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    assert!(
+        state.contains(") Z "),
+        "its main thread has exited: {state}"
+    );
+    let ended = c.end_job(&job.id).await.unwrap();
+    assert_eq!(ended.state, JobState::Exited, "{ended:?}");
+    assert_ne!(
+        ish_caps::jobs::procid::start_time(pid)
+            .filter(|s| *s == start)
+            .and_then(|_| {
+                std::fs::read_dir(format!("/proc/{pid}/task"))
+                    .ok()
+                    .map(|d| d.count())
+            })
+            .unwrap_or(0)
+            > 1,
+        true,
+        "its other thread has ended"
+    );
+}
+
+/// A process in the job that this supervisor may not open (access denied, as when it runs as another user)
+/// still runs: ending its job does not report it ended. Ending the whole call does end it: the Job Object
+/// terminates its processes without opening them.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_the_supervisor_may_not_open_survives_an_end() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_DENY_OPEN".into(), "sleep.exe".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let out = c
+        .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let job = out.jobs[0].clone();
+    let sleeps: Vec<u32> = job.procs.iter().map(|(p, _)| *p).collect();
+    let error = c.end_job(&job.id).await.unwrap_err();
+    let named = named_pids(&error);
+    assert!(
+        sleeps.iter().any(|p| named.contains(p)),
+        "{error:?}: {sleeps:?}"
+    );
+    c.end_all().await;
+    let left: Vec<&(u32, u64)> = job
+        .procs
+        .iter()
+        .filter(|(pid, start)| ish_caps::jobs::procid::start_time(*pid) == Some(*start))
+        .collect();
+    assert!(left.is_empty(), "the Job Object ended them: {left:?}");
+    assert!(warned_pids(&log).is_empty(), "nothing was left");
+}
+
+/// An end whose processes cannot be opened to be terminated waits between its looks instead of spinning: the
+/// supervisor uses little processor time over the two seconds it tries.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_that_cannot_open_a_process_to_terminate_does_not_spin() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_env.push((
+        "ISH_SUPERVISOR_TEST_DENY_TERMINATE".into(),
+        "sleep.exe".into(),
+    ));
+    let c = JobController::new(e.cfg.clone());
+    let out = c
+        .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let job = out.jobs[0].clone();
+    let call = c.persisted_job(&job.id).expect("a supervised call");
+    let before = cpu_time(call.supervisor_pid);
+    assert!(c.end_job(&job.id).await.is_err());
+    let used = cpu_time(call.supervisor_pid) - before;
+    assert!(
+        used < Duration::from_millis(1000),
+        "the supervisor used {used:?}"
+    );
+}
+
+/// User and kernel time a process has used.
+#[cfg(windows)]
+fn cpu_time(pid: u32) -> Duration {
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct FileTime {
+        lo: u32,
+        hi: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+        fn GetProcessTimes(
+            h: *mut std::ffi::c_void,
+            c: *mut FileTime,
+            e: *mut FileTime,
+            k: *mut FileTime,
+            u: *mut FileTime,
+        ) -> i32;
+        fn CloseHandle(h: *mut std::ffi::c_void) -> i32;
+    }
+    let mut t = [FileTime::default(); 4];
+    unsafe {
+        let h = OpenProcess(0x1000, 0, pid);
+        assert!(!h.is_null(), "the supervisor runs");
+        let [a, b, k, u] = &mut t;
+        GetProcessTimes(h, a, b, k, u);
+        CloseHandle(h);
+    }
+    let ticks = |f: FileTime| ((f.hi as u64) << 32) | f.lo as u64;
+    Duration::from_nanos((ticks(t[2]) + ticks(t[3])) * 100)
+}
+
+/// A Job Object whose process list cannot be read is not taken for an empty one: what it announced and still
+/// runs is reported left.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_object_list_that_cannot_be_read_is_not_taken_for_an_empty_job() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    refusing_supervisor(&mut e);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_JOB_QUERY_FAILS".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let out = c
+        .run_call(req(&e, "c1", "sleep 300 > /dev/null 2>&1 &", 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let sleeps: Vec<u32> = out.jobs[0].procs.iter().map(|(p, _)| *p).collect();
+    c.end_all().await;
+    let warned = warned_pids(&log);
+    assert!(
+        sleeps.iter().any(|p| warned.contains(p)),
+        "{warned:?}: {sleeps:?}"
+    );
+}
+
+/// A shell that cannot be put in a Job Object never runs (nothing it started could be found or ended): the
+/// call fails to start.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_that_cannot_be_put_in_a_job_object_never_runs() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_NO_JOB_OBJECT".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let mark = e.dir.path().join("ran");
+    let result = c
+        .run_call(req(
+            &e,
+            "c1",
+            &format!("echo ran > {}", bash_path(&mark)),
+            20.0,
+        ))
+        .await;
+    assert!(
+        matches!(&result, Err(ish_caps::jobs::JobError::Launch(text)) if text.contains("Job Object")),
+        "{result:?}"
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!mark.exists(), "the shell never ran");
 }
 
 // ───────────────────────────── talking to a supervisor ─────────────────────────────

@@ -1,5 +1,6 @@
 package io.github.ishharness;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.lang.ref.Cleaner;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,11 +53,18 @@ final class HandleCell {
     return id.get();
   }
 
+  private volatile JsonNode answer;
+
+  /** What Rust answered to the close; null before it. */
+  JsonNode closeAnswer() {
+    return answer;
+  }
+
   /** Releases the handle if Rust made it. Idempotent. */
   void close() {
     String made = id.get();
     if (!borrowed && !closed.getAndSet(true) && made != null) {
-      Ish.closeHandle(made);
+      answer = Ish.closeHandle(made);
     }
   }
 

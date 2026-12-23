@@ -7,13 +7,13 @@ operation-agnostic: the operation names it needs are spelled in `_ops.py`.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
 import ctypes
 import dataclasses
 import functools
 import inspect
 import json
-import queue
 import threading
 import types
 import typing
@@ -158,9 +158,12 @@ def _decode_bytes(_hint: Any, data: Any) -> bytes:
     if not isinstance(data, str):
         raise _host_error("decode_failed")
     try:
-        return base64.b64decode(data, validate=True)
+        out = base64.b64decode(data, validate=True)
     except ValueError as error:
         raise _host_error("decode_failed", cause=error) from error
+    if base64.b64encode(out).decode("ascii") != data:  # only the base64 text of the bytes is read (runtime.json json_codec)
+        raise _host_error("decode_failed")
+    return out
 
 
 def _non_none(hint: Any) -> list[Any]:
@@ -204,10 +207,11 @@ def _decode_typeddict(cls: type, data: Any) -> Any:
 
 
 @functools.cache
-def _hints(cls: type) -> dict[str, Any]:
+def _hints(cls: type, extras: bool = False) -> dict[str, Any]:
     from . import facades, values  # the classes a request type names (a Tool, a Context) are imported for type checking only
 
-    return typing.get_type_hints(cls, localns={"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)})
+    namespace = {"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)}
+    return typing.get_type_hints(cls, localns=namespace, include_extras=extras)
 
 
 def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
@@ -282,6 +286,107 @@ def decode(hint: Any, data: Any) -> Any:
     """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
     origin = typing.get_origin(hint) or hint
     return _DECODERS.get(origin, _decode_named)(hint, data)
+
+
+# ---- the request walk (runtime.json json_codec): a typed member given as None is left out at any depth ----------------
+
+
+def _typeddicts(hint: Any) -> list[Any]:
+    """The request types of a hint: a TypedDict itself, or every TypedDict of a union."""
+    return [hint] if typing.is_typeddict(hint) else [arg for arg in typing.get_args(hint) if typing.is_typeddict(arg)]
+
+
+def _member_row(option: Any, name: str, member: Any) -> tuple[str, tuple[Any, bool, bool]]:
+    """One member of a request type: its wire key (types.py spells the public name of a member, `_ops.WIRE_KEYS` the key of each one named
+    otherwise) and (hint, null_sent, empty_unset). A required member of any-JSON type (`Any`) is `null_sent`: it is always sent, None as JSON
+    null. A plain text member (`_ops.EMPTY_UNSET`) is `empty_unset`: the empty string given for it is not sent."""
+    required = typing.get_origin(member) is typing.Required
+    member = typing.get_args(member)[0] if required else member
+    key = _ops.WIRE_KEYS.get((option.__name__, name), name)
+    return key, (member, required and member is typing.Any, key in _ops.EMPTY_UNSET.get(option.__name__, ()))
+
+
+@functools.cache
+def _shape_members(hint: Any) -> dict[str, tuple[Any, bool, bool]]:
+    """The members of a request type (`_typeddicts`): wire key -> (hint, null_sent, empty_unset), see `_member_row`."""
+    return dict(_member_row(option, name, member) for option in _typeddicts(hint) for name, member in _hints(option, True).items())
+
+
+_UNDECLARED = (typing.Any, True, False)  # a member the type does not declare goes as given
+
+
+def _set_text(item: Any, empty_unset: bool) -> Any:
+    """A plain text member is not set while it holds the empty string: None then, like a member never given."""
+    return None if empty_unset and item == "" else item
+
+
+def _shaped_members(hint: Any, value: dict[str, Any]) -> dict[str, Any]:
+    members = _shape_members(hint)
+    out: dict[str, Any] = {}
+    for key, given in value.items():
+        member, null_sent, empty_unset = members.get(key, _UNDECLARED)
+        item = _set_text(given, empty_unset)
+        if item is not None or null_sent:
+            out[key] = shaped(member, item)
+    return out
+
+
+def _shaped_items(hint: Any, value: Any) -> Any:
+    if isinstance(value, list):
+        (item,) = typing.get_args(hint)
+        return [shaped(item, element) for element in value]
+    return value
+
+
+def _shaped_map(hint: Any, value: Any) -> Any:
+    if isinstance(value, dict):
+        _key, item = typing.get_args(hint)
+        return {key: shaped(item, element) for key, element in value.items()}
+    return value
+
+
+def _shaped_alternatives(hint: Any, value: Any) -> Any:
+    """A union: a dict is walked by the members of its TypedDict alternatives; a value of a single non-None alternative by that one."""
+    if isinstance(value, dict) and _shape_members(hint):
+        return _shaped_members(hint, value)
+    options = _non_none(hint)
+    return shaped(options[0], value) if len(options) == 1 else value
+
+
+def shaped(hint: Any, value: Any) -> Any:
+    """`value` as a request of type `hint` is sent: every typed member given as None left out, at any depth, except a required any-JSON member
+    (sent as JSON null), and every plain text member given as the empty string; members the type does not declare, objects (sent as their
+    handle) and the content of any-JSON values as given."""
+    if value is None or isinstance(value, Object) or dataclasses.is_dataclass(value):
+        return value
+    return _shaped_walk(hint)(hint, value)
+
+
+def _shaped_typed(hint: Any, value: Any) -> Any:
+    return _shaped_members(hint, value) if isinstance(value, dict) else value
+
+
+def _shaped_as_given(_hint: Any, value: Any) -> Any:
+    return value
+
+
+_SHAPED_WALKS = {list: _shaped_items, dict: _shaped_map, typing.Union: _shaped_alternatives, types.UnionType: _shaped_alternatives}
+
+
+def _shaped_walk(hint: Any) -> Any:
+    """The walk of a type: its members' for a request type, its origin's for a list, a map and a union; any other value goes as given."""
+    return _shaped_typed if typing.is_typeddict(hint) else _SHAPED_WALKS.get(typing.get_origin(hint), _shaped_as_given)
+
+
+def shaped_as(name: str | None, value: Any) -> Any:
+    """`value` as a request of the generated type called `name` is sent (`shaped`); as given when no type is named."""
+    hint = None if name is None else getattr(wire_types, name, None) or getattr(wire_internal, name, None)
+    return value if hint is None else shaped(hint, value)
+
+
+def request_of(operation: str, request: Any) -> Any:
+    """The request of `operation` as it is sent (`shaped` by the operation's request type, `_ops.REQUESTS`)."""
+    return shaped_as(_ops.REQUESTS.get(operation), request)
 
 
 # ---- the native call ---------------------------------------------------------------------------------------------
@@ -359,11 +464,37 @@ async def _await(awaitable: Any) -> Any:
 
 
 def failure_report(error: BaseException) -> str:
-    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything else."""
-    body: dict[str, Any] = {"type": "HostError", "message": str(error)}
-    if isinstance(error, IshError):
-        body.update(code=error.code, details=error._raw_details)
-    return json.dumps(body, separators=(",", ":"), default=str)
+    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything
+    else. An error whose own text cannot be read (its `__str__` raises) is reported by its class name: the request is always answered."""
+    try:
+        body: dict[str, Any] = {"type": "HostError", "message": str(error)}
+        if isinstance(error, IshError):
+            body.update(code=error.code, details=error._raw_details)
+        return json.dumps(body, separators=(",", ":"), default=str)
+    except BaseException:
+        return json.dumps({"type": "HostError", "message": type(error).__name__}, separators=(",", ":"))
+
+
+class Envelope:
+    """The response envelope of a session's spawned call (a session spawns one), kept once it arrives, as a completed future keeps its value."""
+
+    def __init__(self) -> None:
+        self._arrived = threading.Event()
+        self._text = ""
+
+    def put(self, text: str) -> None:
+        self._text = text
+        self._arrived.set()
+
+    def wait(self) -> str:
+        """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits: CPython raises
+        KeyboardInterrupt only between waits, and on Windows a lock wait does not end for it. Rust says how often the wait wakes
+        (`ish_ffi_union_variant("InterruptCheck", ..)`); it is not a timeout, the wait goes on until the call ends. An interrupt that ends
+        the wait loses nothing: the envelope stays here for the next wait."""
+        check = native_union_answer("InterruptCheck", None)["milliseconds"] / 1000
+        while not self._arrived.wait(check):
+            continue
+        return self._text
 
 
 class Session:
@@ -373,10 +504,9 @@ class Session:
         self.routes, self.fallback, self.loop, self.closed, self.allow_async = routes, fallback, loop, closed, allow_async
         self.parent = 0
         self.pending: dict[int, Cancellation] = {}
-        self.cancelled_ids: set[int] = set()
         self.lock = threading.Lock()
         self.failures: dict[int, BaseException] = {}
-        self.done: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.done = Envelope()
         self.on_closed: Callable[[], None] | None = None
 
     def pointer(self) -> ctypes.c_void_p:
@@ -395,9 +525,18 @@ class Session:
         return _NOTICES.get(name, Session.other_notice)(self, name, args)
 
     def start_worker(self, rid: int, name: str, args: str) -> None:
+        """Starts the request's handler on a thread of its own. Its Cancellation is registered here, on the notifying thread, before the
+        thread starts: a cancel notice for the request finds it however soon it follows, and a notice for an id that is not registered
+        belongs to a request that already ended and is dropped."""
+        cancel = self.handler_cancellation()
+        with self.lock:
+            self.pending[rid] = cancel
         try:
-            threading.Thread(target=self.serve, args=(rid, name, args), daemon=True).start()
+            threading.Thread(target=self.serve, args=(rid, name, args, cancel), daemon=True).start()
         except RuntimeError as error:
+            with self.lock:
+                self.pending.pop(rid, None)
+            cancel._release()
             self.fail(rid, error)
 
     def abandon(self, _name: str, args: str) -> None:
@@ -406,8 +545,6 @@ class Session:
             return
         with self.lock:
             pending = self.pending.get(rid)
-            if pending is None:
-                self.cancelled_ids.add(rid)
         if pending is not None:
             off_notify(pending.cancel)
 
@@ -432,14 +569,7 @@ class Session:
         cancel._blocking = self.loop is None and not self.allow_async
         return cancel
 
-    def serve(self, rid: int, name: str, args: str) -> None:
-        cancel = self.handler_cancellation()
-        with self.lock:
-            self.pending[rid] = cancel
-            already_cancelled = rid in self.cancelled_ids
-            self.cancelled_ids.discard(rid)
-        if already_cancelled:
-            cancel.cancel()
+    def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
         try:
             self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
@@ -449,7 +579,6 @@ class Session:
         finally:
             with self.lock:
                 self.pending.pop(rid, None)
-                self.cancelled_ids.discard(rid)
             cancel._release()
 
     def outcome(self, rid: int, name: str, args: str, cancel: Cancellation) -> Any:
@@ -481,8 +610,12 @@ class Session:
         native_library().ish_ffi_callback_complete(rid, _c_text(encode(value)))
 
     def fail(self, rid: int, error: BaseException) -> None:
+        """Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only
+        while Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that
+        already ended) drops it."""
         self.failures[rid] = error
-        native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))
+        if native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error))) != 0:
+            self.failures.pop(rid, None)
 
     def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
         """Starts a completion entry point under the Cancellation's Rust token (none: no token); its answer arrives with the `__ish_done` notice.
@@ -517,6 +650,18 @@ ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
 
+def _quiesce() -> None:
+    """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`): a run, a stream or a retained session that is still alive
+    then ends without its notice. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
+    aborts the process."""
+    library = native_library()
+    if library is not None:
+        library.ish_ffi_host_quiesce()
+
+
+atexit.register(_quiesce)
+
+
 def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[], None]]:
     """The Cancellation of one call: its own token, cancelled with the caller's (when given), and the function that unlinks the two."""
     stop = Cancellation()
@@ -525,15 +670,21 @@ def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[]
 
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
     """Runs a completion entry point to its end under a token of its own; its data or its typed error. An interrupt of the wait (Ctrl-C)
-    cancels the call, waits for its end and is raised again."""
+    cancels the call, waits for its end (a further interrupt does not stop that wait, so the call is never left running) and is raised
+    again."""
     stop, unlink = linked(cancel)
     try:
         session.spawn(entry, payload, stop, timeout_ms, mask)
         try:
-            envelope = session.done.get()
+            envelope = session.done.wait()
         except BaseException:
             stop.cancel()
-            session.done.get()
+            while True:
+                try:
+                    session.done.wait()
+                    break
+                except BaseException:
+                    continue
             raise
     finally:
         unlink()
@@ -557,7 +708,10 @@ def adopt(hint: Any, data: Any, session: Session) -> Any:
     try:
         return decode(hint, data)
     except BaseException:
-        handle = data.get("handle")
+        try:
+            handle = data["handle"]
+        except (KeyError, TypeError):
+            handle = None
         if handle:
             close_handle(handle)
         else:
@@ -612,12 +766,12 @@ def route_or_none(handler: Any) -> Route | None:
 
 def run_operation(operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation that names no host handler through the plain call entry point, under the cancellation token."""
-    return run_call(_ops.CALL, {"operation": operation, "payload": request}, None, {}, cancel, loop)
+    return run_call(_ops.CALL, {"operation": operation, "payload": request_of(operation, request)}, None, {}, cancel, loop)
 
 
 def run_handlers(operation: str, request: Any, reserved: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation through the handler-taking entry point: Rust plans it and calls the named host handlers."""
-    payload = with_member(request, "registered_handlers", registered(None, reserved))
+    payload = with_member(request_of(operation, request), "registered_handlers", registered(None, reserved))
     return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": payload}, None, routes_of(reserved), cancel, loop)
 
 
@@ -676,9 +830,9 @@ def _lookup(table: dict[str, Any], subject: str, key: str) -> Any:
 # ---- handles -----------------------------------------------------------------------------------------------------
 
 
-def close_handle(handle: str | None) -> None:
+def close_handle(handle: str | None) -> Any:
     if handle:
-        native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
+        return native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
 
 
 def release_handle(handle: str | None) -> None:
@@ -690,8 +844,9 @@ def release_handle(handle: str | None) -> None:
 class HandleCell:
     """The handle of a class: closed by `close` (when owned) or, as the finalizer, released to Rust when the class is collected."""
 
-    def __init__(self, handle: str, owned: bool, label: str, subject: str = "handle") -> None:
+    def __init__(self, handle: str, owned: bool, label: str, subject: str) -> None:
         self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
+        self.answer: Any = None  # what Rust answered to `close`
 
     def id(self) -> str:
         if self.closed:
@@ -702,7 +857,7 @@ class HandleCell:
     def close(self) -> None:
         released, self.closed = self.closed, True
         if not released and self.owned:
-            close_handle(self.handle)
+            self.answer = close_handle(self.handle)
 
     def __del__(self) -> None:
         try:

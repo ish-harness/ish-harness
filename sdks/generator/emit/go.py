@@ -367,6 +367,14 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
                 lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
         unions = self.union_fields(t)
+        # a bytes member is read from the base64 text of its bytes only (runtime.json json_codec): the type's decoder checks the text it was given
+        # (a request type is only written)
+        binary = [f for f in t["fields"] if t.get("direction") != "request" and f.get("key") and f["type"].get("k") == "bytes"]
+        if binary and unions:
+            raise SystemExit(f"{n} holds a bytes member and a union: its decoder does not check the base64 text")
+
+        def canonical(f: dict) -> str:
+            return f"core.CanonicalBytes(raw, {json.dumps(f['key'])}, {'' if self.field_ty(t, f)[0].startswith('*') else '&'}v.{self.member_name(n, f)})"
         if omittable:
             lines.append(f"var {self.lower_first(n)}Omittable = []string{{{', '.join(json.dumps(k) for k in omittable)}}}\n\n")
         keys = ", ".join(json.dumps(f["key"]) for f in t["fields"] if f.get("key"))
@@ -378,12 +386,15 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             lines.append(f"var {self.lower_first(n)}Known = []string{{{keys}}}\n\n")
             lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.{marshal}(plain(v), v.{extra_field})\n}}\n\n"
                          f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tvar decoded plain\n\textra, err := core.UnmarshalOpen(raw, &decoded, {self.lower_first(n)}Known)\n"
-                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn err\n}\n\n")
+                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "")
+                         + ("\tif err != nil {\n\t\treturn err\n\t}\n" if binary else "")
+                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary) + "\treturn err\n}\n\n")
         elif unions:
             lines.append(self.union_member_decode(t, unions, omittable))
-        elif omittable and not t["open"]:
+        elif (omittable or binary) and not t["open"]:
             lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tif err := core.DecodeInto(raw, (*plain)(v)); err != nil {{\n\t\treturn err\n\t}}\n"
-                         f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n\treturn nil\n}}\n\n")
+                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary)
+                         + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn nil\n}\n\n")
         if t.get("string_shorthand"):
             member = self.go_field(t["string_shorthand"])
             ty = next(self.field_ty(t, f)[0] for f in t["fields"] if f["name"] == t["string_shorthand"])

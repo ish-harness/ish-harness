@@ -1,0 +1,91 @@
+//! `ish_ffi_host_quiesce` is for a host runtime that is shutting down while a run is still alive (a
+//! Python interpreter that finalizes): once it returned, Rust never calls a host's `notify` again.
+//! It holds for the whole process and for good, so this test has a test binary of its own.
+
+use ish_core::ffi::{
+    ish_ffi_callback_complete, ish_ffi_cancellation_token_cancel_id,
+    ish_ffi_cancellation_token_create, ish_ffi_host_quiesce, ish_ffi_spawn_completion,
+};
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+static QUIESCED: AtomicBool = AtomicBool::new(false);
+static LATE_CALLS: AtomicUsize = AtomicUsize::new(0);
+static HELD: AtomicU64 = AtomicU64::new(0);
+static DONE: AtomicUsize = AtomicUsize::new(0);
+
+/// Holds the model request back (a handler that never answers) and counts every call made after the
+/// quiesce returned.
+unsafe extern "C" fn notify(id: u64, name: *const c_char, _args: *const c_char, _: *mut c_void) {
+    if QUIESCED.load(Ordering::SeqCst) {
+        LATE_CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+    if id != 0 {
+        HELD.store(id, Ordering::SeqCst);
+    } else if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+        DONE.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn eventually(check: impl Fn() -> bool) -> bool {
+    (0..2000).any(|_| {
+        let held = check();
+        if !held {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        held
+    })
+}
+
+/// The model handler mask of an agent run (`handlers` of the completion entry points).
+const HANDLER_MODEL: u32 = 1 << 2;
+
+#[test]
+fn a_quiesced_process_never_calls_a_host_again() {
+    let payload = CString::new(
+        serde_json::json!({
+            "name": "quiesce",
+            "instructions": "s",
+            "user_prompt": "p",
+            "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": "http://127.0.0.1:1/v1", "api_key": "fixture"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let token = ish_ffi_cancellation_token_create();
+    let spawn = || unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_agent_run_completion_v2".as_ptr(),
+            payload.as_ptr(),
+            None,
+            Some(notify),
+            std::ptr::null_mut(),
+            token,
+            0,
+            HANDLER_MODEL,
+        )
+    };
+    assert_eq!(spawn(), 0);
+    assert!(
+        eventually(|| HELD.load(Ordering::SeqCst) != 0),
+        "the model request never reached the host"
+    );
+    let held = HELD.load(Ordering::SeqCst);
+
+    ish_ffi_host_quiesce();
+    QUIESCED.store(true, Ordering::SeqCst);
+
+    // Everything that makes Rust notify a live call: its cancellation (the pending request's
+    // `__ish_cancel`, then the call's `__ish_done`), a late answer, and a new call's first request.
+    assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+    let _ = unsafe { ish_ffi_callback_complete(held, c"{}".as_ptr()) };
+    assert_eq!(spawn(), 0);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+        LATE_CALLS.load(Ordering::SeqCst),
+        0,
+        "Rust called the host after the quiesce returned"
+    );
+    assert_eq!(DONE.load(Ordering::SeqCst), 0);
+}

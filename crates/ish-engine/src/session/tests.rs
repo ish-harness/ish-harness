@@ -1729,3 +1729,85 @@ async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
         .unwrap();
     loading_a.abort();
 }
+
+/// Two saves of different states: the one taken last is what the store keeps, even when the earlier one is
+/// slower to write.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let job = |state: &str| JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: state.into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    };
+    let _gate = save_gate::hold_next_save(session.id());
+    // The earlier save: the job still runs; its write is held.
+    let earlier = {
+        let session = session.clone();
+        let job = job("orphaned");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    while !save_gate::holding(session.id()) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The later save: the job has ended.
+    let later = {
+        let session = session.clone();
+        let job = job("exited");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    earlier.join().unwrap();
+    later.join().unwrap();
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
+    assert_eq!(session.state.lock().jobs[0].state, "exited");
+}
+
+/// A job end recorded twice (the job listener's and `end_job`'s): whichever returns, the end is already in the
+/// store, even while the other's write is still under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.state.lock().jobs = vec![JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: "orphaned".into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    }];
+    session.save_state();
+    let _gate = save_gate::hold_next_save(session.id());
+    // The first record of the end: its write is held.
+    let first = {
+        let session = session.clone();
+        std::thread::spawn(move || session.record_job_end("j1", None, Some("SIGKILL".into())))
+    };
+    while !save_gate::holding(session.id()) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The second finds the end recorded.
+    session.record_job_end("j1", None, Some("SIGKILL".into()));
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    first.join().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
+}

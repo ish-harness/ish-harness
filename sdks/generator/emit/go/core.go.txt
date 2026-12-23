@@ -23,7 +23,10 @@ import (
 // raises every failure through it.
 var Raise func(message string, code *string, details map[string]any, cause error) error
 
-func init() { native.CompletionDispatch = Dispatch }
+func init() {
+	native.CompletionDispatch = Dispatch
+	wire.Library = LoadedLibrary
+}
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
@@ -181,13 +184,21 @@ func (c *Cancellation) waitFor(limit time.Duration) bool {
 	if c == nil {
 		return false
 	}
+	if c.IsCancelled() {
+		return true
+	}
 	deadline, release := context.WithTimeout(context.Background(), limit)
 	defer release()
-	select {
-	case <-c.signal():
-	case <-deadline.Done():
-	}
+	either(c.signal(), deadline.Done())
 	return c.IsCancelled()
+}
+
+// either blocks until one of the two channels is closed.
+func either(first, second <-chan struct{}) {
+	select {
+	case <-first:
+	case <-second:
+	}
 }
 
 // waitLimit is how long Wait lasts: the milliseconds Rust answers for the caller's timeout.
@@ -301,8 +312,8 @@ func openEnvelopeCause(library *native.Lib, text string, answered bool, s *Sessi
 // readEnvelope reads a normalised envelope: its data, the typed error of its failure, or envelope_malformed when it does not parse.
 func readEnvelope(library *native.Lib, text string, s *Session) ([]byte, error) {
 	var answer Envelope
-	// The envelope is read without loading the library: it is read while a library is being adopted (its ABI check), when none is published yet.
-	if err := wire.DecodeInto([]byte(text), &answer); err != nil {
+	// The envelope is read by the library that answered it: while a library is being adopted (its ABI check) it is not the process's yet.
+	if err := wire.DecodeOn(library, []byte(text), &answer); err != nil {
 		return nil, HostErrorOn(library, "envelope_malformed", nil, err)
 	}
 	if answer.Ok {
@@ -398,6 +409,7 @@ type HandleState struct {
 	id     string
 	owned  bool
 	closed atomic.Bool
+	answer atomic.Pointer[json.RawMessage]
 }
 
 type HandleCell struct {
@@ -434,8 +446,20 @@ func (s *HandleState) close() error {
 	if s.closed.Swap(true) || !s.owned {
 		return nil
 	}
-	_, err := CallNative[any](OpHandleClose, map[string]any{"handle": s.id})
+	answer, err := CallNative[json.RawMessage](OpHandleClose, map[string]any{"handle": s.id})
+	s.answer.Store(&answer)
 	return err
+}
+
+// CloseAnswer is what Rust answered to Close; nil before it.
+func (c *HandleCell) CloseAnswer() json.RawMessage {
+	if !c.bound() {
+		return nil
+	}
+	if answer := c.state.answer.Load(); answer != nil {
+		return *answer
+	}
+	return nil
 }
 
 // bound is whether the cell holds a handle: the zero value of a class (or of a stream) holds none, and reads as closed.
@@ -609,10 +633,13 @@ func (s *Session) remember(id uint64, err error) {
 	s.mu.Unlock()
 }
 
+// failure takes the error object of a failed request: the cause of the one error that names it.
 func (s *Session) failure(id uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.failures[id]
+	err := s.failures[id]
+	delete(s.failures, id)
+	return err
 }
 
 type PanicError struct{ text string }
@@ -631,8 +658,7 @@ func (s *Session) serve(id uint64, name, args string, reqCancel *Cancellation) {
 			} else {
 				err = PanicError{text: fmt.Sprint(r)}
 			}
-			s.remember(id, err)
-			native.Loaded().CallbackFail(id, FailureReport(err))
+			s.fail(id, err)
 		}
 	}()
 	s.finish(id, s.routeOf(name)(name, []byte(args), id, reqCancel))
@@ -683,9 +709,14 @@ func (s *Session) answer(id uint64, value any, err error) {
 	native.Loaded().CallbackComplete(id, text)
 }
 
+// fail fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while
+// Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already ended)
+// drops it.
 func (s *Session) fail(id uint64, err error) {
 	s.remember(id, err)
-	native.Loaded().CallbackFail(id, FailureReport(err))
+	if native.Loaded().CallbackFail(id, FailureReport(err)) != 0 {
+		s.failure(id)
+	}
 }
 
 // ---- the cancellation bridge --------------------------------------------------------------------------------------
@@ -775,7 +806,14 @@ func (m *ModelChunks) Send(text string) error {
 }
 
 // FailureReport is the text of a failed host callback: its message, plus the type, code and details of a typed ISH error (the error's own JSON); Rust derives everything else.
-func FailureReport(err error) string {
+// An error whose own text cannot be read (its Error method panics) is reported by its type name: the request is always answered.
+func FailureReport(err error) (text string) {
+	defer func() {
+		if recover() != nil {
+			report, _ := EncodeMarked(map[string]any{"type": "HostError", "message": fmt.Sprintf("%T", err)})
+			text = string(report)
+		}
+	}()
 	report := []byte(nil)
 	var typed interface {
 		Type() string
@@ -963,6 +1001,11 @@ func DecodeAs[R any](raw []byte) (R, error) {
 	return value, lift(err)
 }
 
+// CanonicalBytes refuses a bytes member whose text is not the base64 text of its bytes (decode_failed).
+func CanonicalBytes(raw []byte, key string, value *[]byte) error {
+	return wire.CanonicalBytes(raw, key, value)
+}
+
 // MarshalOpen writes the typed members of an open record and its open members as one JSON object.
 func MarshalOpen(plain any, extra map[string]any) ([]byte, error) {
 	out, err := wire.MarshalOpen(plain, extra)
@@ -1031,11 +1074,6 @@ func Spawn[T any](work func() (T, error)) *Future[T] {
 	f := newFuture[T]()
 	go f.run(work)
 	return f
-}
-
-// Widen is the await function of an untyped result of a typed await function.
-func Widen[T any](await func() (T, error)) func() (any, error) {
-	return func() (any, error) { value, err := await(); return value, err }
 }
 
 // ---- routes of host functions ------------------------------------------------------------------------------------------
@@ -1238,9 +1276,6 @@ func RegisteredWhen(when bool, payload any, field string, names []string) (any, 
 // NewChunks is the sink of the partial answers of the model request `id`.
 func NewChunks(id uint64) *ModelChunks { return &ModelChunks{id: id} }
 
-// Named is the one name a request carries (none when it carries none).
-func StringPointer(text string) *string { return &text }
-
 // Dispose is the host-side end of a retained session closed by a notice: it releases the session's handle.
 func (s *Session) Dispose() { s.release() }
 
@@ -1422,20 +1457,6 @@ func SetMember[T any](members map[string]any, key string, value T) {
 	if Set(value) {
 		members[key] = value
 	}
-}
-
-// LayeredMember is the member of the request Rust layered (`agent.request.layer`), when it holds one that is not null.
-func LayeredMember(layered any, key string) (any, bool) {
-	raw, ok := layered.(json.RawMessage)
-	if !ok {
-		return nil, false
-	}
-	var members map[string]any
-	if err := DecodeInto(raw, &members); err != nil {
-		return nil, false
-	}
-	value, present := members[key]
-	return value, present && value != nil
 }
 
 // ---- the members a call adds to its request ------------------------------------------------------------------------
@@ -1666,29 +1687,6 @@ func RouteOr(given bool, route, otherwise Route) Route {
 		return route
 	}
 	return otherwise
-}
-
-// SetOr is value when it is set (see Set), else otherwise.
-func SetOr[T any](value, otherwise T) T {
-	if Set(value) {
-		return value
-	}
-	return otherwise
-}
-
-// DerefOr is the value the pointer holds when it is set, else otherwise.
-func DerefOr[T any](value *T, otherwise T) T {
-	if value == nil {
-		return otherwise
-	}
-	return *value
-}
-
-// CopyLayered copies the member source of the request Rust layered to into[key] when it holds one (see LayeredMember).
-func CopyLayered(into map[string]any, key string, layered any, source string) {
-	if value, ok := LayeredMember(layered, source); ok {
-		into[key] = value
-	}
 }
 
 // Created is the handle id of a creator's answer (its member field); keep, when not nil, is where the full answer is decoded first.

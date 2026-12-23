@@ -36,6 +36,12 @@ pub const COMPLETION_UNKNOWN_ID: i32 = 1;
 pub const COMPLETION_ALREADY_COMPLETED: i32 = 2;
 /// A required pointer was null or a string was not valid UTF-8.
 pub const COMPLETION_INVALID_ARGUMENT: i32 = 3;
+/// The failure was delivered and no error envelope will ever name it: its requester answers a handler
+/// failure itself (a server's response, a fleet job's recorded error), so the host drops the error
+/// object it kept for the request. Only a failure report (`ish_ffi_callback_fail`,
+/// `ish_ffi_callback_reject_async`) answers it; a host keeps a failure's error object only after
+/// [`COMPLETION_OK`].
+pub const COMPLETION_FAILURE_ANSWERED: i32 = 4;
 
 pub(crate) const CANCELLED: &str = "operation cancelled";
 /// Prefix of the error of a request that missed its deadline. Error code `handler_timeout`.
@@ -65,6 +71,9 @@ struct Slot {
     chunks: Option<ChunkSink>,
     /// Set when the host failed the request (`ish_ffi_callback_fail`).
     host_failed: std::sync::atomic::AtomicBool,
+    /// The requester answers a failure of this request itself and never names it
+    /// ([`CompletionHost::answers_failures`]).
+    failure_answered: bool,
 }
 
 /// Receiver of the partial output of one streaming request.
@@ -178,7 +187,11 @@ fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i
     slot.host_failed.store(host_failed, Ordering::SeqCst);
     *result = Some(outcome);
     slot.ready.notify_all();
-    COMPLETION_OK
+    if host_failed && slot.failure_answered {
+        COMPLETION_FAILURE_ANSWERED
+    } else {
+        COMPLETION_OK
+    }
 }
 
 /// Bit set in the `handlers` argument of `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn` by a host's
@@ -279,6 +292,10 @@ pub(crate) struct CompletionHost {
     /// The requests of this host still waiting for a completion, and the gate that keeps `notify`
     /// from being called once [`CompletionHost::close`] returned.
     pub(crate) inflight: Inflight,
+    /// Every handler failure of this host is answered by its requester (an HTTP server's response, a
+    /// fleet job's recorded error) and never named by an error envelope: a failure report is
+    /// answered [`COMPLETION_FAILURE_ANSWERED`].
+    pub(crate) answers_failures: bool,
 }
 
 /// The requests of one [`CompletionHost`] still waiting for a completion.
@@ -339,6 +356,24 @@ pub(crate) fn retire<T: Send + 'static>(value: Box<T>) {
     retired.push_back((now, value));
 }
 
+/// Set by [`quiesce_hosts`]: no host `notify` is called again in this process.
+static HOSTS_QUIESCED: RwLock<bool> = RwLock::new(false);
+
+/// Call a host's `notify` through `call`, unless the hosts were quiesced ([`quiesce_hosts`]): then
+/// nothing is called and `None` is answered. Every call of a `notify` pointer goes through here.
+pub(super) fn notify_host<R>(call: impl FnOnce() -> R) -> Option<R> {
+    // Recursive: a host may issue another request from inside `notify` while `quiesce_hosts` waits.
+    let quiesced = HOSTS_QUIESCED.read_recursive();
+    (!*quiesced).then(call)
+}
+
+/// Stop calling into the host, for a host runtime that is shutting down (`ish_ffi_host_quiesce`):
+/// waits for every `notify` call running now, and none is made after this returns. A request Rust
+/// would send from then on fails as cancelled and a notice is dropped.
+pub(crate) fn quiesce_hosts() {
+    *HOSTS_QUIESCED.write() = true;
+}
+
 impl CompletionHost {
     /// Close the host when its native call returns: every request still waiting gets its
     /// `__ish_cancel` notice first (the host's `notify` is still valid), then waiting threads stop.
@@ -362,15 +397,18 @@ impl CompletionHost {
         }
         let c_name = CString::new(name).map_err(|error| error.to_string())?;
         let c_args = CString::new(args_json).map_err(|error| error.to_string())?;
-        catch_unwind(AssertUnwindSafe(|| unsafe {
-            (self.notify)(
-                id,
-                c_name.as_ptr(),
-                c_args.as_ptr(),
-                self.user_data as *mut c_void,
-            )
-        }))
-        .map_err(|_| format!("completion callback for '{name}' panicked"))
+        notify_host(|| {
+            catch_unwind(AssertUnwindSafe(|| unsafe {
+                (self.notify)(
+                    id,
+                    c_name.as_ptr(),
+                    c_args.as_ptr(),
+                    self.user_data as *mut c_void,
+                )
+            }))
+            .map_err(|_| format!("completion callback for '{name}' panicked"))
+        })
+        .unwrap_or_else(|| Err(CANCELLED.into()))
     }
 
     /// Ask the host for `name(args)` and wait for its completion. Returns the raw result text.
@@ -449,6 +487,7 @@ impl CompletionHost {
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(Slot {
             chunks: CHUNK_SINK.with(|sink| sink.borrow().clone()),
+            failure_answered: self.answers_failures,
             ..Slot::default()
         });
         registry.pending.lock().insert(id, slot.clone());
@@ -671,6 +710,7 @@ pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name:
         timeout: None,
         closed: CancellationToken::new(),
         inflight: Inflight::default(),
+        answers_failures: false,
     };
     let _ = host.send(0, name, "{}");
 }
@@ -980,6 +1020,7 @@ mod tests {
             timeout,
             closed: CancellationToken::new(),
             inflight: Inflight::default(),
+            answers_failures: false,
         }
     }
 

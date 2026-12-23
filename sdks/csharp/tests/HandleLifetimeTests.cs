@@ -13,9 +13,10 @@ namespace Ish.Harness.Tests;
 /// </summary>
 public static class HandleLifetimeTests
 {
-    private static readonly Lazy<Dictionary<string, object?>> ModelConfig = new(StartModel);
+    private static readonly Lazy<Dictionary<string, object?>> ModelConfig = new(() => StartModel(static () => { }).Config);
 
-    private static Dictionary<string, object?> StartModel()
+    /// <summary>Starts a loopback model server that streams a `done` reply to every request once `beforeReply` returns; stopping the listener ends it.</summary>
+    private static (Dictionary<string, object?> Config, TcpListener Listener) StartModel(Action beforeReply)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -25,13 +26,20 @@ public static class HandleLifetimeTests
         var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
         _ = Task.Run(async () =>
         {
-            while (true)
+            try
             {
-                var client = await listener.AcceptTcpClientAsync();
-                _ = Task.Run(() => Serve(client, head, body));
+                while (true)
+                {
+                    var client = await listener.AcceptTcpClientAsync();
+                    _ = Task.Run(() => Serve(client, head, body, beforeReply));
+                }
+            }
+            catch (Exception stopped) when (stopped is SocketException or ObjectDisposedException)
+            {
+                // the listener was stopped: the server is over
             }
         });
-        return new Dictionary<string, object?>
+        var config = new Dictionary<string, object?>
         {
             ["provider"] = "openai_chat",
             ["name"] = "fixture",
@@ -39,9 +47,10 @@ public static class HandleLifetimeTests
             ["api_key"] = "fixture",
             ["retry_attempts"] = 0,
         };
+        return (config, listener);
     }
 
-    private static void Serve(TcpClient client, byte[] head, byte[] body)
+    private static void Serve(TcpClient client, byte[] head, byte[] body, Action beforeReply)
     {
         using (client)
         {
@@ -60,6 +69,7 @@ public static class HandleLifetimeTests
                 var at = headers.ToLowerInvariant().IndexOf(marker, StringComparison.Ordinal);
                 var length = at < 0 ? 0 : int.Parse(headers[(at + marker.Length)..].Split('\r')[0].Trim());
                 for (var read = 0; read < length;) read += stream.Read(new byte[Math.Min(8192, length - read)], 0, Math.Min(8192, length - read));
+                beforeReply();
                 stream.Write(head);
                 stream.Write(body);
                 stream.Flush();
@@ -214,22 +224,45 @@ public static class HandleLifetimeTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (AgentStream Stream, string Handle) PromptOfTemporarySession(List<WeakReference> watched)
+    private static (AgentStream Stream, string Handle) PromptOfTemporarySession(List<WeakReference> watched, Dictionary<string, object?> model)
     {
-        var session = new Agent(modelConfig: ModelConfig.Value).StartSession();
+        var session = new Agent(modelConfig: model).StartSession();
         watched.Add(new WeakReference(session));
         return (session.Prompt("x"), session.Handle());
     }
 
+    /// <summary>
+    /// A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the end, closed
+    /// or released. The model holds its reply, so the turn is still running when the session is collected: Rust still has the session then, the
+    /// stream is read to its end once the reply is let go, and the session closes when the stream is closed.
+    /// </summary>
     [Test]
     public static void ASessionsPromptStreamIsReadToTheEndAfterTheSessionIsUnreachable()
     {
-        var watched = new List<WeakReference>();
-        var (stream, handle) = PromptOfTemporarySession(watched); // the session is unreachable now: only its turn keeps it open
-        RequireCollected(watched);
-        Check.Equal("done", Drain(stream), "the turn's result");
-        stream.Dispose();
-        WaitSessionClosed(handle);
+        using var asked = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var (model, listener) = StartModel(() =>
+        {
+            asked.Set();
+            release.Wait(TimeSpan.FromSeconds(60));
+        });
+        try
+        {
+            var watched = new List<WeakReference>();
+            var (stream, handle) = PromptOfTemporarySession(watched, model); // the session is unreachable now: only its running turn keeps it open
+            Check.That(asked.Wait(TimeSpan.FromSeconds(20)), "the turn never reached the model");
+            RequireCollected(watched);
+            Check.That(SessionIsOpen(handle), "the session closed under its running turn");
+            release.Set();
+            Check.Equal("done", Drain(stream), "the turn's result");
+            stream.Dispose();
+            WaitSessionClosed(handle);
+        }
+        finally
+        {
+            release.Set();
+            listener.Stop();
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

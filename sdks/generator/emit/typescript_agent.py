@@ -20,20 +20,20 @@ class AgentMixin:
         suffix = "Async" if is_async else ""
         aw = "await " if is_async else ""
         members = [m for m in c["members"] if not m.get("host")]
-        plain = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}]" for m in members if not m.get("handle"))
+        own_rows = [(m["name"], m["key"], None, m) for m in members if not m.get("handle")]
         handles = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}, {'true' if m['handle'].get('list') else 'false'}]" for m in members if m.get("handle"))
         # The per-run options (run and stream options beside the agent's own members), from the description.
         own_names = {m["name"] for m in c["members"]}
-        per_run: dict[str, str] = {}
+        per_run: dict[str, dict] = {}
         for method in c.get("methods", []):
             if method["call"]["kind"] in ("agent_run", "agent_stream"):
                 for m in method["options"]["members"]:
                     if m["name"] not in own_names and not m.get("host") and not m.get("handle"):
-                        per_run[m["name"]] = m["key"]
-        run_only = ", ".join(f"[{lit(n)}, {lit(k)}]" for n, k in per_run.items())
-        over_plain = f"{plain}, {run_only}" if run_only else plain
+                        per_run[m["name"]] = m
+        over_rows = own_rows + [(n, m["key"], None, m) for n, m in per_run.items()]
         allowed = ", ".join(lit(n) for n in [m["name"] for m in c["members"]] + list(per_run) + ["cancellation"])
-        lines = [f"  rejectUnknown(options, [{allowed}]);\n", f"  setGiven(own, agent, [{plain}]);\n", f"  setGiven(over, options, [{over_plain}]);\n",
+        # a member that is not set is in neither layer: one in the options would replace the agent's own (`setGivenText`: plain text left empty)
+        lines = [f"  rejectUnknown(options, [{allowed}]);\n", self.set_given("own", "agent", own_rows, "  "), self.set_given("over", "options", over_rows, "  "),
                  f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n", f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
         prompt_key = (self.agent_run_call(c) or {}).get("prompt_key", "user_prompt")
         head = (f"async function agentWireAsync(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): Promise<JsonObject> {{\n" if is_async
@@ -300,20 +300,18 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     this.cell = cell;
   }}
 
-  private finish(envelope: string): undefined {{
+  /** The end of the stream; a failed run ends it too (`result()` reports the failure), so the run's envelope is not opened here. */
+  private finish(): undefined {{
     this.ended = true;
-    try {{
-      openEnvelope(envelope, this.call?.session);
-    }} finally {{
-      this.call?.session.forget();
-    }}
+    this.call?.session.forget();
     return undefined;
   }}
 
   private finishPumped(pumped: StreamPump): undefined {{
     this.pumped = undefined;
     try {{
-      return this.finish(pumped.finish());
+      pumped.finish();
+      return this.finish();
     }} finally {{
       pumped.release();
     }}
@@ -325,12 +323,17 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private pullPumped(): unknown {{
-    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
+    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }};
     return response.event ?? this.finishPumped(this.pumped!);
   }}
 
+  /** The session of a run that is still going on the event loop (the stream was opened asynchronously): a blocking operation serves its callbacks. */
+  private waited(): Session | undefined {{
+    return this.run !== undefined ? this.call?.session : undefined;
+  }}
+
   private pullDirect(): unknown {{
-    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session) as {{ event?: unknown }};
+    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.waited()) as {{ event?: unknown }};
     return response.event ?? this.finishAsync();
   }}
 
@@ -352,7 +355,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
       const done = this.run;
       this.run = undefined;
       try {{
-        openEnvelope(await done, this.call?.session);
+        await done;
       }} finally {{
         this.call?.session.forget();
       }}
@@ -408,21 +411,13 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private resultPumped(pumped: StreamPump): AgentRunResponse {{
-    const answered = this.takeResult(pumped);
+    const answered = pumped.take("agent.stream.result", {{ stream: this.cell.id() }}) as AgentRunResponse;
     this.finishPumped(pumped);
     return answered;
   }}
 
-  private takeResult(pumped: StreamPump): AgentRunResponse {{
-    try {{
-      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}, "trace_id") as AgentRunResponse;
-    }} catch (error) {{
-      throw error;
-    }}
-  }}
-
   private resultDirect(): AgentRunResponse {{
-    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
+    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.waited()) as AgentRunResponse;
     return response;
   }}
 
@@ -430,11 +425,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   async resultAsync(): Promise<AgentRunResponse> {{
     if (this.pumped !== undefined) return this.result();
     const response = (await callOpAsync("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session)) as AgentRunResponse;
-    if (this.run !== undefined) {{
-      const done = this.run;
-      this.run = undefined;
-      openEnvelope(await done, this.call?.session);
-    }}
+    await this.settled();
     return response;
   }}
 

@@ -1,25 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 import * as ish from "../dist/index.js";
 
-const library = process.env.ISH_NATIVE_LIBRARY;
-const live = library !== undefined && existsSync(library);
+// Every test here needs the native library and none is skipped: a library that cannot be loaded (ISH_NATIVE_LIBRARY naming a missing
+// file, or no library at all) fails them, as it fails the other SDKs' suites.
 // A hung native call fails its test with a message after this long instead of holding the job until it is cancelled.
 const TEST_TIMEOUT_MS = 3 * 60 * 1000;
 
-test("a plain operation and a bare result through the native library", { skip: !live, timeout: TEST_TIMEOUT_MS }, () => {
+test("a plain operation and a bare result through the native library", { timeout: TEST_TIMEOUT_MS }, () => {
   const plan = new ish.Plan();
   assert.equal(plan.markdown().markdown, "");
   plan.close();
 });
 
-test("a Rust error surfaces as a typed IshError", { skip: !live, timeout: TEST_TIMEOUT_MS }, () => {
+test("a Rust error surfaces as a typed IshError", { timeout: TEST_TIMEOUT_MS }, () => {
   assert.throws(() => ish.Trace.parse("bad"), (error) => error instanceof ish.errors.IshError && typeof error.code === "string");
 });
 
-test("an operation with host functions runs them and the async form resolves", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("an operation with host functions runs them and the async form resolves", { timeout: TEST_TIMEOUT_MS }, async () => {
   const echo = new ish.Tool("echo", "Echoes.", { type: "object" }, (args) => args);
   const server = new ish.McpServer({ server_name: "t" });
   const answer = server.handle('{"jsonrpc":"2.0","id":1,"method":"tools/list"}', [echo]);
@@ -29,7 +30,7 @@ test("an operation with host functions runs them and the async form resolves", {
   server.close();
 });
 
-test("a Fleet with a synchronous function and a database path drains to completed and the process can exit", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a Fleet with a synchronous function and a database path drains to completed and the process can exit", { timeout: TEST_TIMEOUT_MS }, async () => {
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -60,7 +61,7 @@ test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host c
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { CELL, HANDLE, Session, callOp, core, releaseCancellation } from "../dist/runtime.js";
+import { CELL, HANDLE, Session, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
 
 setFlagsFromString("--expose-gc");
 const collect = runInNewContext("gc");
@@ -127,7 +128,7 @@ function assertOpen(id) {
 
 const model = () => ({ content: "done" });
 
-test("a stream of a dropped agent still runs with its context", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a stream of a dropped agent still runs with its context", { timeout: TEST_TIMEOUT_MS }, async () => {
   let id;
   let refs;
   const make = () => {
@@ -145,7 +146,7 @@ test("a stream of a dropped agent still runs with its context", { skip: !live, t
   stream.close();
 });
 
-test("an asynchronous call keeps the object it was made on reachable until it settles", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("an asynchronous call keeps the object it was made on reachable until it settles", { timeout: TEST_TIMEOUT_MS }, async () => {
   for (let run = 0; run < Number(process.env.ISH_LIFETIME_RUNS ?? 3); run++) {
     let id;
     const start = () => {
@@ -164,11 +165,20 @@ test("an asynchronous call keeps the object it was made on reachable until it se
   }
 });
 
-/** A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model). */
-async function modelServer() {
+/**
+ * A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model). With `held`, the
+ * reply waits until `release()` is called, and `asked` resolves when a request has arrived.
+ */
+async function modelServer(held = false) {
+  let release;
+  const released = held ? new Promise((resolve) => (release = resolve)) : Promise.resolve();
+  let arrived;
+  const asked = new Promise((resolve) => (arrived = resolve));
   const server = createServer((request, response) => {
     request.resume();
-    request.on("end", () => {
+    request.on("end", async () => {
+      arrived();
+      await released;
       const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
       const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
@@ -177,10 +187,10 @@ async function modelServer() {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${server.address().port}/v1`, api_key: "fixture", retry_attempts: 0 };
-  return { model_config, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { model_config, asked, release: () => release?.(), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test("a session prompted after its agent and context are unreachable still works", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a session prompted after its agent and context are unreachable still works", { timeout: TEST_TIMEOUT_MS }, async () => {
   const served = await modelServer();
   try {
     let id;
@@ -216,7 +226,7 @@ async function promptStream(session) {
   return stream;
 }
 
-test("an eval run works after its persistence is unreachable", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("an eval run works after its persistence is unreachable", { timeout: TEST_TIMEOUT_MS }, async () => {
   let id;
   let refs;
   const make = () => {
@@ -231,7 +241,7 @@ test("an eval run works after its persistence is unreachable", { skip: !live, ti
   assert.equal(run.finish({ status: "failed" }).released, true); // releasing the claim goes through the persistence handle
 });
 
-test("closing a context a session uses takes effect at once", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("closing a context a session uses takes effect at once", { timeout: TEST_TIMEOUT_MS }, async () => {
   const served = await modelServer();
   try {
     const context = new ish.Context();
@@ -249,7 +259,7 @@ test("closing a context a session uses takes effect at once", { skip: !live, tim
 
 // The request text is never scanned for handle ids: the agent's own members hold the objects. V8 also keeps the receiver of a suspended
 // async method alive, so this test passes even without `keepAlive`; it guards the end result (a long and an empty string before a handle member).
-test("an asynchronous agent run still has the handles of its agent whatever strings precede them", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("an asynchronous agent run still has the handles of its agent whatever strings precede them", { timeout: TEST_TIMEOUT_MS }, async () => {
   let id;
   const start = () => {
     const sandbox = new ish.Sandbox({ process_sandbox: false });
@@ -279,15 +289,168 @@ function toolThenDone() {
   return () => (++calls === 1 ? { tool_calls: [{ id: "call_1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
 }
 
+test("a handler's wait and onCancel see a call that is already cancelled", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The Cancellation a handler receives reads its call's token too: once the call is cancelled, wait returns at once and onCancel runs at
+  // once, before (or without) the request's own cancel notice.
+  const call = new ish.Cancellation();
+  call.cancel();
+  const request = requestCancellation(call.token);
+  const began = Date.now();
+  assert.ok(await request.wait(10), "wait answered not cancelled although the call was cancelled");
+  assert.ok(Date.now() - began < 5000, "wait slept although the call was cancelled");
+  let ran = false;
+  request.onCancel(() => (ran = true));
+  assert.ok(ran, "onCancel did not run although the call was cancelled");
+});
+
+test("a cancellation reaches a host tool and the run returns cancelled", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const cancel = new ish.Cancellation();
+  let saw = false;
+  const echo = new ish.AsyncTool("echo", "Echo", "text: string", async (_args, handlerCancel) => {
+    setTimeout(() => cancel.cancel(), 50);
+    saw = await handlerCancel.wait(10);
+    return "stopped";
+  });
+  const response = await new ish.Agent({ model_handler: toolThenDone(), tools: [echo] }).runAsync("x", { cancellation: cancel });
+  assert.ok(saw, "the host tool saw the cancellation");
+  assert.equal(response.stop_reason, "cancelled", "a cancelled run returns a result with stop_reason cancelled");
+});
+
+test("cancelling one fleet job wakes only its own handler, which keeps running and answers", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled): the
+  // handler waiting on its Cancellation wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other job
+  // running beside it is not cancelled.
+  const started = {};
+  const began = { a: new Promise((resolve) => (started.a = resolve)), b: new Promise((resolve) => (started.b = resolve)) };
+  const woke = {};
+  const finished = new Set();
+  const worker = new ish.AsyncSubagent("worker", "Waits on its cancellation.", async (args, cancellation) => {
+    const prompt = args.prompt;
+    started[prompt]();
+    woke[prompt] = await cancellation.wait(prompt === "a" ? 10 : 3);
+    await new Promise((resolve) => setTimeout(resolve, 50)); // still running after the notice
+    finished.add(prompt);
+    return `stopped ${prompt}`;
+  });
+  const fleet = new ish.Fleet([worker]);
+  try {
+    // Asynchronous handlers are served by asynchronous calls: a blocking launch would serve a job's request on this thread, where its
+    // handler's promise cannot be awaited.
+    const a = (await fleet.launchAsync("worker", "a")).job.job_id;
+    const b = (await fleet.launchAsync("worker", "b")).job.job_id;
+    const drained = fleet.drainAsync(); // the pending call keeps the event loop alive while the jobs start
+    await Promise.all([began.a, began.b]);
+    await fleet.cancelAsync(a);
+    await drained;
+    assert.deepEqual(woke, { a: true, b: false }, "cancelling job a woke the handlers");
+    assert.deepEqual([...finished].sort(), ["a", "b"], "Rust did not wait for the cancelled handler's answer");
+    assert.equal(fleet.get(a).status, "cancelled");
+    const job = fleet.get(b);
+    assert.deepEqual([job.status, job.result], ["completed", "stopped b"]);
+  } finally {
+    fleet.close();
+  }
+});
+
+test("a failed handler's error is dropped once Rust says no error will name it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+  // failure report, and the error object is dropped then, not kept for the life of the fleet.
+  const raised = [];
+  const worker = new ish.Subagent("worker", "Fails.", (args) => {
+    const error = new Error(`boom ${args.prompt}`);
+    raised.push(new WeakRef(error));
+    throw error;
+  });
+  const fleet = new ish.Fleet([worker]);
+  try {
+    const jobs = [0, 1, 2].map((number) => fleet.launch("worker", String(number)).job.job_id);
+    await fleet.drainAsync();
+    assert.deepEqual(jobs.map((job) => fleet.get(job).status), ["failed", "failed", "failed"]);
+    assert.match(fleet.get(jobs[0]).error, /boom 0/);
+    assert.equal(raised.length, 3);
+    assert.ok(await eventually(() => raised.every((error) => error.deref() === undefined), 5), "the fleet keeps its handlers' errors");
+  } finally {
+    fleet.close();
+  }
+});
+
+test("a failure whose text cannot be read still answers its request", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A handler's error whose message throws is reported by its type: the request is answered and the run ends with that failure.
+  class Unreadable extends Error {
+    get message() {
+      throw new Error("no text");
+    }
+  }
+  const model = () => {
+    throw new Unreadable();
+  };
+  await assert.rejects(new ish.Agent({ model_handler: model }).runAsync("x"), (error) => error instanceof ish.errors.IshError && error.code === "model_failure" && error.message.includes("object"));
+});
+
+test("an integer above 2^53 round-trips exactly", { timeout: TEST_TIMEOUT_MS }, () => {
+  // 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer.
+  const context = new ish.Context();
+  try {
+    context.set("n", 9007199254740993n);
+    assert.equal(context.get("n").value, 9007199254740993n);
+  } finally {
+    context.close();
+  }
+});
+
+test("releasing a handle after its close is harmless", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other handle;
+  // the closed object stays closed.
+  let handle;
+  const closedContext = () => {
+    const first = new ish.Context();
+    handle = first[HANDLE]();
+    first.close();
+    assert.throws(() => first.get("k"), (error) => error instanceof ish.errors.IshError && error.code === "handle_closed");
+    return weakly(first);
+  };
+  const watched = closedContext();
+  const second = new ish.Context();
+  try {
+    second.set("k", 1);
+    for (let i = 0; i < 2; i++) assert.equal(callOp("handle.release", { handle }).closed, false, "a release of the closed handle answered closed");
+    assert.ok(await collected(watched), "the closed context was never collected: the test would prove nothing");
+    assert.equal(second.get("k").value, 1);
+    assert.equal(callOp("handle.release", { handle }).closed, false, "a release of the closed handle answered closed");
+  } finally {
+    second.close();
+  }
+});
+
+test("closing a call's stream leaves the caller's shared Cancellation alone", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call
+  // under it runs to its end.
+  const shared = new ish.Cancellation();
+  let started;
+  const began = new Promise((resolve) => (started = resolve));
+  const echo = new ish.Tool("echo", "Echo", { type: "object" }, async (_args, cancellation) => {
+    started();
+    await cancellation.wait(30);
+    return "stopped";
+  });
+  const stream = await new ish.Agent({ model_handler: toolThenDone(), tools: [echo] }).streamAsync("x", { cancellation: shared });
+  const pulling = stream.nextAsync().catch(() => undefined);
+  await began;
+  stream.close();
+  assert.ok(!shared.isCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+  assert.equal(new ish.Agent({ model_handler: model }).run("x", { cancellation: shared }).content, "done");
+  await pulling;
+});
+
 const isStreamClosed = (error) => error instanceof ish.errors.IshError && error.code === "stream_closed";
 
-test("leaving a stream loop early closes the stream", { skip: !live, timeout: TEST_TIMEOUT_MS }, () => {
+test("leaving a stream loop early closes the stream", { timeout: TEST_TIMEOUT_MS }, () => {
   const stream = new ish.Agent({ model_handler: model }).stream("x");
   for (const _event of stream) break;
   assert.throws(() => stream.next(), isStreamClosed);
 });
 
-test("leaving an async stream loop early closes the stream, its run ends and the event loop is let go", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("leaving an async stream loop early closes the stream, its run ends and the event loop is let go", { timeout: TEST_TIMEOUT_MS }, async () => {
   const host = core().host;
   const stream = await new ish.Agent({ model_handler: model }).streamAsync("x");
   for await (const _event of stream) break;
@@ -295,14 +458,228 @@ test("leaving an async stream loop early closes the stream, its run ends and the
   assert.ok(await eventually(() => host.waiting === 0 && host.sessions.size === 0), "the run never ended: the MessagePort keeps the process alive");
 });
 
-test("a stream read to its end is not closed by the loop", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+// The child of the next test: Rust fails every pull of an agent stream (ISH_ABI_FAULT_INJECT is read once per process).
+const PULL_FAULT_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const model = () => ({ content: "done" });
+const check = (failures, stream) => {
+  if (failures !== 1) throw new Error("the loop surfaced " + failures + " errors");
+  let code;
+  try {
+    stream.result();
+  } catch (error) {
+    code = error.code;
+  }
+  if (code !== "stream_closed") throw new Error("the result after a failed pull: " + code);
+};
+const sync = new ish.Agent({ model_handler: model }).stream("x");
+let failures = 0;
+try {
+  for (const _event of sync);
+} catch (error) {
+  if (!(error instanceof ish.errors.IshError)) throw error;
+  failures += 1;
+}
+check(failures, sync);
+const later = await new ish.Agent({ model_handler: model }).streamAsync("x");
+failures = 0;
+try {
+  for await (const _event of later);
+} catch (error) {
+  if (!(error instanceof ish.errors.IshError)) throw error;
+  failures += 1;
+}
+check(failures, later);
+console.log("pull fault child ok");
+`;
+
+test("an error from a pull in the loop is thrown once and closes the stream", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The pull operation itself fails in Rust (not the run): the loop throws it once and closes the stream at once, so the result is
+  // Rust's stream_closed; a stream left open would answer stream_not_finished.
+  const { spawnSync } = await import("node:child_process");
+  const hooked = process.env.ISH_TEST_HOOK_LIBRARY;
+  assert.ok(hooked, "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", PULL_FAULT_CHILD], {
+    env: { ...process.env, ISH_NATIVE_LIBRARY: hooked, ISH_ABI_FAULT_INJECT: "agent.stream.advance" },
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.ok(child.status === 0 && child.stdout.includes("pull fault child ok"), `${child.stdout}${child.stderr}`);
+});
+
+const BLOCKING_PULL_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const stream = await new ish.Agent({ model_handler: () => ({ content: "done" }) }).streamAsync("x");
+const kinds = [];
+for (let event = stream.next(); event !== undefined; event = stream.next()) kinds.push(event.event_type);
+if (stream.result().content !== "done") throw new Error("the result of the run");
+stream.close();
+console.log("blocking pull child ok " + kinds.join(","));
+`;
+
+test("a blocking pull on a stream opened asynchronously serves the run's host functions", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The run of a stream opened with streamAsync calls its model handler on the event loop; a blocking next() or result() holds the
+  // event loop, so it serves the run's callbacks itself while it waits (a child process, so a hang fails the test instead of the suite).
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
+  assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+});
+
+/** The loopback model server of `modelServer` on a thread of its own: it answers while this thread blocks in a native call. */
+async function modelServerOnAThread() {
+  const source = `
+    const { createServer } = require("node:http");
+    const { parentPort } = require("node:worker_threads");
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => {
+        const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
+        const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+        response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+        response.end("data: " + JSON.stringify(text) + "\\n\\ndata: " + JSON.stringify(end) + "\\n\\ndata: [DONE]\\n\\n");
+      });
+    });
+    server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+  `;
+  const worker = new Worker(source, { eval: true });
+  const port = await new Promise((resolve, reject) => {
+    worker.once("message", resolve);
+    worker.once("error", reject);
+  });
+  const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${port}/v1`, api_key: "fixture", retry_attempts: 0 };
+  return { model_config, close: () => worker.terminate() };
+}
+
+test("a blocking turn of a session whose agent stores through a host function is served on the calling thread", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The turn runs in Rust and asks the host's storage function for its records while this thread blocks in the pull. No member of
+  // the pull's request names the store, so the request is served only if every retained session is routed to the blocking call.
+  const served = await modelServerOnAThread();
+  const stored = [];
+  const store = new ish.Persistence({
+    storage: (request) => {
+      stored.push(request.collection);
+      return request.op === "query" ? [] : {};
+    },
+  });
+  try {
+    const session = new ish.Agent({ model_config: served.model_config, persistence: store, session_id: "blocking" }).startSession();
+    const stream = session.prompt("x");
+    let events = 0;
+    for (const event of stream) events += event === undefined ? 0 : 1;
+    assert.ok(events > 0, "the turn streamed nothing");
+    assert.equal(stream.result().content, "done");
+    assert.ok(stored.includes("traces"), `the turn stored nothing through the host: ${stored}`);
+    stream.close();
+    session.close();
+  } finally {
+    store.close();
+    await served.close();
+  }
+});
+
+test("closing a blocking stream returns at once and a host function it never took is not run", { timeout: TEST_TIMEOUT_MS }, () => {
+  // The run asks for its tool while nobody pulls: the request waits in the stream's pump. The close releases the pump, Rust fails the
+  // request nobody can answer any more, and neither the close nor the run waits for it.
+  let turns = 0;
+  let ran = 0;
+  const tool = new ish.Tool("echo", "Echo", "text: string", () => String(++ran), { mutates: true });
+  const model = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
+  const stream = new ish.Agent({ model_handler: model, tools: [tool] }).stream("x");
+  assert.notEqual(stream.next(), undefined); // the model has answered: the run goes on to its tool
+  const started = Date.now();
+  stream.close();
+  assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
+  assert.equal(ran, 0, "a host function ran after its stream was closed");
+});
+
+test("a stream read to its end is not closed by the loop", { timeout: TEST_TIMEOUT_MS }, async () => {
   const stream = await new ish.Agent({ model_handler: model }).streamAsync("x");
   for await (const _event of stream);
   assert.equal((await stream.resultAsync()).content, "done");
   stream.close();
 });
 
-test("an async stream whose run cannot be spawned fails at once", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+const failingModel = () => {
+  throw new Error("the model is down");
+};
+
+/** `result` of a stream whose run failed: the run's own failure, with its code and message. */
+const isRunFailure = (message) => (error) => error instanceof ish.errors.IshError && error.code === "model_failure" && error.message.includes(message);
+
+test("a failed streamed run ends the loop and its result throws the failure", { timeout: TEST_TIMEOUT_MS }, () => {
+  // A failed run ends the loop with no error (an agent stream of a failed run delivers no event); result() reports it.
+  const stream = new ish.Agent({ model_handler: failingModel }).stream("x");
+  assert.deepEqual([...stream], []);
+  assert.throws(() => stream.result(), isRunFailure("the model is down"));
+  stream.close();
+});
+
+test("a failed streamed run ends the async loop and its result throws the failure", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const stream = await new ish.Agent({ model_handler: failingModel }).streamAsync("x");
+  const events = [];
+  for await (const event of stream) events.push(event);
+  assert.deepEqual(events, []);
+  await assert.rejects(stream.resultAsync(), isRunFailure("the model is down"));
+  stream.close();
+});
+
+test("a cancelled streamed run ends the loop and its result is cancelled", { timeout: TEST_TIMEOUT_MS }, () => {
+  const cancellation = new ish.Cancellation();
+  const model = () => {
+    cancellation.cancel();
+    return { content: "done" };
+  };
+  const stream = new ish.Agent({ model_handler: model }).stream("x", { cancellation });
+  for (const _event of stream);
+  assert.equal(stream.result().stop_reason, "cancelled");
+  stream.close();
+});
+
+/** A loopback model server that refuses every request (HTTP 400): a session turn fails. */
+async function failingModelServer() {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      response.writeHead(400, { "Content-Type": "application/json", Connection: "close" });
+      response.end(JSON.stringify({ error: { message: "the provider is down", type: "invalid_request_error" } }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${server.address().port}/v1`, api_key: "fixture", retry_attempts: 0 };
+  return { model_config, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+test("a failed session turn ends its streams with turn_end and its result throws the failure", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The prompt stream and the event stream of a failed turn end it with turn_end (stop reason error, the failure's message).
+  const served = await failingModelServer();
+  try {
+    const session = new ish.Agent({ model_config: served.model_config }).startSession();
+    const turn = session.prompt("x");
+    const events = [];
+    for await (const event of turn) events.push(event); // the loopback server answers on this event loop
+    const last = events.at(-1);
+    assert.equal(last.event_type, "turn_end");
+    assert.equal(last.data.stop_reason, "error");
+    assert.match(last.data.message, /the provider is down/);
+    await assert.rejects(turn.resultAsync(), isRunFailure("the provider is down"));
+    const log = session.events();
+    let ended;
+    for await (const event of log) {
+      if (event.kind === "turn_end") {
+        ended = event;
+        break;
+      }
+    }
+    assert.equal(ended.payload.stop_reason, "error");
+    assert.match(ended.payload.message, /the provider is down/);
+    turn.close();
+    session.close();
+  } finally {
+    await served.close();
+  }
+});
+
+test("an async stream whose run cannot be spawned fails at once", { timeout: TEST_TIMEOUT_MS }, async () => {
   const cancellation = new ish.Cancellation();
   releaseCancellation(cancellation); // Rust no longer knows its token: the spawn is refused
   const hung = new Promise((resolve) => setTimeout(() => resolve("hung"), 10_000).unref());
@@ -311,7 +688,7 @@ test("an async stream whose run cannot be spawned fails at once", { skip: !live,
   assert.ok(outcome instanceof ish.errors.IshError && outcome.code === "spawn_failed", String(outcome));
 });
 
-test("a blocking stream dropped without close releases its pump", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a blocking stream dropped without close releases its pump", { timeout: TEST_TIMEOUT_MS }, async () => {
   let pump;
   let refs;
   const make = () => {
@@ -327,7 +704,7 @@ test("a blocking stream dropped without close releases its pump", { skip: !live,
   assert.ok(await eventually(() => native.ish_ffi_pump_route(pump, core().host.trampoline, 0) === 5), "the pump of the dropped stream was never released");
 });
 
-test("the failures of host functions a stream served are forgotten when it ends", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("the failures of host functions a stream served are forgotten when it ends", { timeout: TEST_TIMEOUT_MS }, async () => {
   const failures = core().host.failures;
   const boom = new ish.Tool("echo", "Echo", { type: "object" }, () => {
     throw new Error("boom");
@@ -347,14 +724,55 @@ test("the failures of host functions a stream served are forgotten when it ends"
   assert.ok(await eventually(() => failures.size === before));
 });
 
-test("a null host member or option counts as not given", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a null host member or option counts as not given", { timeout: TEST_TIMEOUT_MS }, async () => {
   const agent = new ish.Agent({ model_handler: model, tools: null, persistence: null, on_event: null });
   assert.equal(agent.run("x").content, "done");
   assert.equal(agent.run("x", { model_handler: null, tools: null }).content, "done");
   assert.equal((await agent.runAsync("x", { model_handler: null })).content, "done");
 });
 
-test("a session's prompt stream and event stream are read to the end after the session is unreachable", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+/** Whether Rust still has the session behind `id` (asked by the handle id, past the SDK object). */
+function sessionOpen(id) {
+  try {
+    callOp("session.config", { handle: id });
+    return true;
+  } catch (error) {
+    assert.match(String(error?.message ?? error), /closed or never opened/);
+    return false;
+  }
+}
+
+test("a session released while its turn runs stays open until its prompt stream is read to the end", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the end,
+  // closed or released. The model holds its reply, so the turn is still running when the session is collected.
+  const served = await modelServer(true);
+  try {
+    let id;
+    let refs;
+    const open = () => {
+      const session = new ish.Agent({ model_config: served.model_config }).startSession();
+      id = session[HANDLE]();
+      refs = weakly(session);
+      return session.prompt("x"); // only the running turn keeps the session open now
+    };
+    const stream = open();
+    await served.asked;
+    assert.ok(await collected(refs), "the session was never collected: the test would prove nothing");
+    assert.ok(sessionOpen(id), "the session closed under its running turn");
+    served.release();
+    let count = 0;
+    for await (const _event of stream) count += 1; // the loopback server answers on this event loop
+    assert.ok(count > 0);
+    assert.equal((await stream.resultAsync()).content, "done");
+    stream.close();
+    assert.ok(await eventually(() => !sessionOpen(id)), "the session stayed open after its turn's stream was read and closed");
+  } finally {
+    served.release();
+    await served.close();
+  }
+});
+
+test("a session's prompt stream and event stream are read to the end after the session is unreachable", { timeout: TEST_TIMEOUT_MS }, async () => {
   const served = await modelServer();
   try {
     let refs;
@@ -382,7 +800,7 @@ test("a session's prompt stream and event stream are read to the end after the s
   }
 });
 
-test("a notice from Rust returns before the user code it triggers runs (on-cancel callbacks, a closed hook)", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("a notice from Rust returns before the user code it triggers runs (on-cancel callbacks, a closed hook)", { timeout: TEST_TIMEOUT_MS }, async () => {
   const host = core().host;
   const session = new Session(core(), new Map(), undefined, ["__ish_test_closed"]);
   host.sessions.set(session.id, session);
@@ -399,7 +817,7 @@ test("a notice from Rust returns before the user code it triggers runs (on-cance
   assert.deepEqual(ran, ["cancel", "closed"]);
 });
 
-test("a chunk sent after the run ended raises chunk_refused", { skip: !live, timeout: TEST_TIMEOUT_MS }, () => {
+test("a chunk sent after the run ended raises chunk_refused", { timeout: TEST_TIMEOUT_MS }, () => {
   const kept = [];
   const agent = new ish.Agent({
     model_handler: (_request, chunks) => {
@@ -482,11 +900,11 @@ function oneThreadHost(script) {
   };
 }
 
-test("blocking calls on a run and a context of a host store answer on a one-thread host", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("blocking calls on a run and a context of a host store answer on a one-thread host", { timeout: TEST_TIMEOUT_MS }, async () => {
   // The run and the context are forgotten once closed: only the store's own handle stays.
   assert.deepEqual(await oneThreadHost(ONE_THREAD_HOST)(), { finished: true, value: "v", held: 3, left: 1 });
 });
 
-test("blocking calls on a run and a context of an asynchronous host store refuse on a one-thread host and do not hang", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+test("blocking calls on a run and a context of an asynchronous host store refuse on a one-thread host and do not hang", { timeout: TEST_TIMEOUT_MS }, async () => {
   assert.deepEqual(await oneThreadHost(ONE_THREAD_ASYNC_HOST)(), { codes: ["async_handler_in_sync_call", "async_handler_in_sync_call"] });
 });

@@ -269,30 +269,17 @@ mod tests {
         Arc::new(move |name| map.get(name).cloned())
     }
 
-    /// The jobs folder is this user's own: `<temp>/ish-<uid>/…` on Unix (Windows' temp folder is per-user).
+    /// The jobs folder is this user's own: `<temp>/ish-<uid>/code-jobs` on Unix (the effective uid),
+    /// `<temp>/ish-code-jobs` on Windows, whose temp folder is per-user.
     #[test]
     fn the_jobs_folder_is_in_the_per_user_temp_folder() {
-        let dir = jobs_dir();
         #[cfg(unix)]
-        {
-            // `<temp>/ish-<uid>/code-jobs`
-            let root = dir.parent().unwrap();
-            let uid = root
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .strip_prefix("ish-")
-                .map(str::to_owned);
-            assert!(
-                root.parent() == Some(std::env::temp_dir().as_path())
-                    && uid.is_some_and(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_digit())),
-                "{}",
-                dir.display()
-            );
-        }
+        let expected = std::env::temp_dir()
+            .join(format!("ish-{}", unsafe { libc::geteuid() }))
+            .join("code-jobs");
         #[cfg(windows)]
-        assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
-        assert_eq!(dir, ish_caps::user_temp_dir("code-jobs"));
+        let expected = std::env::temp_dir().join("ish-code-jobs");
+        assert_eq!(jobs_dir(), expected);
     }
 
     #[test]

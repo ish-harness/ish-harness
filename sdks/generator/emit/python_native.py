@@ -1,7 +1,7 @@
 """The generated native layer of the Python SDK (ish/_native.py): library lookup and the ctypes binding of ish.h.
 
 The loader is the one lookup every SDK implements (sdks/generator/targets/native_library.py states it): the explicit path, the
-environment, the copy bundled with the package, the platform file name. The binding is parsed from sdks/c/include/ish.h:
+environment, else the copy bundled with the package. The binding is parsed from sdks/c/include/ish.h:
 the entry points the runtime description names, with their C signatures, and the two completion-mode callback typedefs.
 """
 
@@ -23,7 +23,7 @@ HEADER = ROOT / "sdks/c/include/ish.h"
 # The entry points the runtime calls directly; every other entry point is reached by name through ish_ffi_spawn_completion.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
-        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error")
+        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
 
 CTYPES = {"const char *": "C.c_char_p", "uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "void *": "C.c_void_p",
           "char *": "C.c_void_p", "void": "None", "ish_completion_callback": "NOTIFY", "ish_stream_callback": "EVENT"}
@@ -74,7 +74,7 @@ def loader_py(d: dict) -> str:
     typedefs, rows = _bindings(d)
     abi = d["abi"]
     host = json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))["host_codes"]
-    preload = "".join(f"    {code!r}: {host[code]['message']!r},\n" for code in ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte"))
+    preload = "".join(f"    {code!r}: {host[code]['message']!r},\n" for code in lib.PRELOAD_CODES)
     return f'''{BANNER}"""The native library: lookup, load and the ctypes binding of ish.h."""
 
 {lib.comment("#")}
@@ -91,11 +91,17 @@ from typing import Any, Callable
 from .errors import IshError
 
 ENV = "{lib.ENV}"
-# The failures that happen before the library is loaded: Rust cannot render them (error-codes.json host_codes).
+# The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones (the six ASCII white-space characters; str.strip() alone
+# would also remove a no-break space and others, which the other SDKs keep).
+TRIM = {lib.TRIM!r}
+# The failures the SDK words itself from the catalogue (error-codes.json host_codes), never by asking the library: the lookup's, raised
+# before a library is open, and the two a library cannot be trusted to word about itself (native_null, envelope_malformed).
 MESSAGES = {{
 {preload}}}
 ABI_MAJOR, ABI_MINOR = {abi["major"]}, {abi["minor"]}
 FILES = {lib.FILES!r}
+# Windows: LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, the search every loader asks for (ctypes ignores it elsewhere).
+WINDOWS_SEARCH = {lib.WINDOWS_SEARCH:#x}
 ARCHITECTURES = {lib.ARCHITECTURES!r}
 BUNDLED = {{
 {"".join(f'    "{s}-{a}": "{lib.bundled_relative(s, a)}",' + chr(10) for s, a in lib.PLATFORMS)}}}
@@ -116,7 +122,7 @@ _PROCESS = _Process()
 
 
 def _host_error(code: str, details: dict[str, str], cause: BaseException | None = None) -> IshError:
-    """The catalogue error of a failure before the library is loaded."""
+    """The catalogue error of a failure the SDK words itself (MESSAGES): no library is asked."""
     envelope = {{"error": MESSAGES[code].format_map(details), "code": code, "details": details}}
     return IshError._from_envelope(envelope, cause)
 
@@ -127,7 +133,7 @@ def loaded() -> Any:
 
 
 def _clean(text: str | None) -> str:
-    return text.strip() if text is not None else ""
+    return text.strip(TRIM) if text is not None else ""
 
 
 def _system() -> str:
@@ -142,7 +148,8 @@ def bundled_relative(system: str, machine: str) -> str | None:
 def _must_be_file(path: str) -> str:
     if "\\0" in path:
         raise _host_error("nul_byte", {{}})
-    if not os.path.isfile(path):
+    # An absolute path only (a relative one would be read from the current folder): joining a rooted path to "." answers that path alone.
+    if os.path.join(".", path) != path or not os.path.isfile(path):
         raise _host_error("library_not_found", {{"path": path}})
     return path
 
@@ -160,10 +167,15 @@ def _bundled() -> str:
 
 
 def locate(configured: str | None = None) -> str:
-    """The library to load: `configured` (the value of ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled
-    copy; else the platform file name for the system loader."""
+    """The library to load, always by its absolute path (never a bare name the system loader would search for): `configured` (the value of
+    ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled copy; else library_not_found."""
     given = _clean(configured)
-    return _must_be_file(given) if given else _bundled() or FILES[_system()]
+    if given:
+        return _must_be_file(given)
+    bundled = _bundled()
+    if not bundled:
+        raise _host_error("library_not_found", {{"path": FILES[_system()]}})
+    return bundled
 
 
 def _symbol(opened: Any, name: str) -> Any:
@@ -188,7 +200,7 @@ def _unload(opened: Any) -> None:
 
 def _open(path: str, check: Callable[[Any], None]) -> Any:
     try:
-        opened = C.CDLL(path)
+        opened = C.CDLL(path, winmode=WINDOWS_SEARCH)
     except OSError as error:
         raise _host_error("library_load_failed", {{"path": path}}, error) from error
     try:
@@ -208,7 +220,7 @@ class NativeLibrary:
 
 
 def load_native(check: Callable[[Any], None]) -> Any:
-    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader."""
+    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy."""
     with _PROCESS.lock:
         if _PROCESS.library is None:
             _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
@@ -230,16 +242,16 @@ from .errors import IshError
 
 
 def native_library() -> Any:
-    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, the copy bundled with the package, the system loader)."""
+    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, else the copy bundled with the package)."""
     return loaded() or load_native()
 
 
 def load_native() -> Any:
     """Loads the native library once per process, checked against the ABI this SDK was generated for."""
-    return _load(_check_abi)
+    return _load(lambda opened: _check_abi(opened, ABI_MAJOR, ABI_MINOR))
 
 
-def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> None:
+def _check_abi(opened: Any, major: int, minor: int) -> None:
     """Rust decides whether the library can serve this SDK's ABI: its answer is an envelope (the error is library_abi_mismatch)."""
     pointer = opened.ish_ffi_abi_check(major, minor)
     text = C.string_at(pointer).decode("utf-8", "replace") if pointer else None
@@ -249,18 +261,20 @@ def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> N
 
 def _normalized(text: str | None, library: Any) -> Any:
     """Rust's normalised envelope of a raw native answer (NULL included), parsed: native_null only when normalize itself answers no
-    text, envelope_malformed when its answer does not parse."""
+    text, envelope_malformed when its answer does not parse. Both are worded from the catalogue's message the loader carries, never by
+    asking `library` (which just failed to answer) and never by loading: this also runs while a library is being checked, before it is
+    the process's library."""
     pointer = library.ish_ffi_envelope_normalize(None if text is None else text.encode())
     if not pointer:
-        raise _host_error("native_null")
+        raise _loader_host_error("native_null", {{}})
     try:
         answer = C.string_at(pointer).decode("utf-8", "replace")
     finally:
         library.ish_ffi_free(pointer)
     try:
-        return json.loads(answer, parse_constant=_reject_non_finite)
-    except (ValueError, IshError) as error:
-        raise _host_error("envelope_malformed", cause=error) from error
+        return json.loads(answer, parse_constant=int)  # NaN, Infinity and -Infinity are not JSON: int() refuses each with a ValueError
+    except ValueError as error:
+        raise _loader_host_error("envelope_malformed", {{}}, error) from error
 
 
 def _open_envelope(text: str | None, library: Any, cause_of: Any = None) -> Any:

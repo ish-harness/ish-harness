@@ -46,6 +46,9 @@ except ImportError:  # pragma: no cover - environment bootstrap
                                           "python", str(Path(__file__).resolve()), *sys.argv[1:]]))
     raise RuntimeError("tree-sitter-language-pack is required; run with sdks/python extra 'dev'")
 
+sys.path.insert(0, str(ROOT / "sdks/generator"))
+import generate  # noqa: E402
+
 ALLOWLIST = HERE / "wrapper_allowlist.json"
 MAX_BRANCHES = 3
 # What an allowlisted callable may be: host plumbing. Anything else (a default, a decision, validation, a computation,
@@ -80,9 +83,11 @@ SOURCES = {
     # The C of the Go SDK (the cgo bridge: dlopen, dlsym, one wrapper per entry point) is SDK code like any other and obeys the same rules.
     "go-c": ("sdks/go/internal/native", (".c", ".h")),
 }
+# The generated test module of the Rust crate, by its path under the crate's `src` (a file of that name anywhere else is SDK source).
 GENERATED_RUST_TESTS = frozenset({"envelope_tests.rs"})
-IGNORED_PARTS = {"tests", "test", "node_modules", "target", "bin", "obj", "dist", ".venv", "build", "__pycache__",
-                 "cmd", "conformance", "examples", "example"}
+# What is not SDK source is decided once, for every gate: the exact test, runner and build roots of each SDK in generate.NOT_SDK_SOURCE.
+# No folder is skipped for its name alone.
+TARGET_OF = {"go-c": "go"}
 TREE_SITTER_NAME = {"python": "python", "typescript": "typescript", "go": "go", "csharp": "csharp", "java": "java", "rust": "rust", "go-c": "c"}
 
 CALLABLES = {
@@ -345,13 +350,14 @@ def walk(node):
 def source_files(sdk: str, root: Path = ROOT) -> list[Path]:
     base, suffix = SOURCES[sdk]
     suffixes = (suffix,) if isinstance(suffix, str) else suffix
+    target = generate.TARGETS[TARGET_OF.get(sdk, sdk)]
+    tree = root / target.SOURCE_ROOT.relative_to(generate.ROOT)
     out = []
     for sfx in suffixes:
         for p in sorted((root / base).rglob("*" + sfx)):
-            rel = p.relative_to(root / base).parts
-            if any(part in IGNORED_PARTS for part in rel[:-1]) or p.name.endswith(("_test.go", ".d.ts")) or ".Tests." in p.name:
+            if not generate.is_sdk_source(target.NAME, p.relative_to(tree)) or p.name.endswith(("_test.go", ".d.ts")):
                 continue
-            if sdk == "rust" and p.name in GENERATED_RUST_TESTS:
+            if sdk == "rust" and p.relative_to(root / base).as_posix() in GENERATED_RUST_TESTS:
                 continue
             if sdk == "go-c" and p.name == "ish.h":
                 continue

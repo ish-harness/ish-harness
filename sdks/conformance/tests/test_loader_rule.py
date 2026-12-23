@@ -29,11 +29,11 @@ OUTSIDE_LOOKUP = {
 }
 # What each lookup does (is-regular-file, same-file identity, the environment variable): the allowed shape inside the lookup function.
 LOOKUP = {
-    "python": "def load_native():\n    ok = os.path.isfile(path)\n    value = os.environ.get(ENV)\n",
-    "typescript": 'import { statSync } from "node:fs";\nfunction loadNative() {\n  const ok = statSync(path).isFile();\n  const v = process.env[ENV];\n}\n',
-    "go": 'import "os"\nfunc Load() {\n  info, err := os.Stat(path)\n  value := os.Getenv(Env)\n}\n',
-    "csharp": "class C {\n  public static void Load() {\n    var ok = new FileInfo(path).Exists;\n    var v = Environment.GetEnvironmentVariable(Env);\n  }\n}\n",
-    "java": "class Kernel {\n  static void load() {\n    boolean ok = new File(path).isFile();\n    String v = System.getenv(ENV);\n  }\n}\n",
+    "python": 'ENV = "ISH_NATIVE_LIBRARY"\ndef load_native():\n    ok = os.path.isfile(path)\n    value = os.environ.get(ENV)\n',
+    "typescript": 'import { statSync } from "node:fs";\nconst ENV = "ISH_NATIVE_LIBRARY";\nfunction loadNative() {\n  const ok = statSync(path).isFile();\n  const v = process.env[ENV];\n}\n',
+    "go": 'import "os"\nconst Env = "ISH_NATIVE_LIBRARY"\nfunc Load() {\n  info, err := os.Stat(path)\n  value := os.Getenv(Env)\n}\n',
+    "csharp": 'class C {\n  public const string Env = "ISH_NATIVE_LIBRARY";\n  public static void Load() {\n    var ok = new FileInfo(path).Exists;\n    var v = Environment.GetEnvironmentVariable(Env);\n  }\n}\n',
+    "java": 'class Kernel {\n  private static final String ENV = "ISH_NATIVE_LIBRARY";\n  static void load() {\n    boolean ok = new File(path).isFile();\n    String v = System.getenv(ENV);\n  }\n}\n',
 }
 
 

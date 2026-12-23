@@ -821,11 +821,11 @@
     "library_not_found": {
       "type": "NativeLibrary",
       "message": "the ISH native library path {path} is not a file",
-      "description": "The loader was given a native library path that is not an existing regular file: the explicit path given to the client, or ISH_NATIVE_LIBRARY. Raised by an SDK before the native library is loaded.",
+      "description": "The loader found no native library file: ISH_NATIVE_LIBRARY names a path that is not an existing regular file, or it is not given and the package bundles no copy for this platform. Raised by an SDK before the native library is loaded.",
       "details": {
         "path": {
           "type": "string",
-          "description": "The explicit path or the value of ISH_NATIVE_LIBRARY that is not a regular file"
+          "description": "The value of ISH_NATIVE_LIBRARY that is not a regular file, or the platform file name when neither ISH_NATIVE_LIBRARY nor a bundled copy names a file"
         }
       },
       "required": [

@@ -22,12 +22,15 @@ pub enum JobNotice {
         start_token: Option<String>,
         /// What the session records so a later process can take the job over ([`JobRecord::control`]).
         control: Option<serde_json::Value>,
+        /// The job's processes, for a job no later process can take over ([`JobRecord::procs`]).
+        procs: Vec<(u32, u64)>,
     },
-    /// A running job's processes or command changed: the session records the new `control`.
+    /// A running job's processes or command changed: the session records the new `control` and `procs`.
     Updated {
         session_id: String,
         job: JobInfo,
         control: Option<serde_json::Value>,
+        procs: Vec<(u32, u64)>,
     },
     Ended {
         session_id: String,

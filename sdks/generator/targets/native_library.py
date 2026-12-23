@@ -7,41 +7,95 @@ the loader of every SDK (Python, TypeScript, Go, C#, Java; Rust links the core i
 
 The lookup, in this order; the first step that yields a path decides:
 
-1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file. There is no
-   client or options object, so no public API can hand the loader a path (rule 1 of docs/design/simple-agent-api.md);
+1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file by an absolute path; a relative value is
+   refused, so nothing is ever loaded from the current folder. There is no client or options object, so no public API can hand the loader
+   a path (rule 1 of docs/design/simple-agent-api.md). Trimming removes the characters of TRIM from both ends and no others: the six
+   ASCII white-space characters. Each language's own "trim" removes a different set (a no-break space, U+001C to U+001F, a byte order
+   mark), so no loader uses it;
 2. the copy bundled with the package, at `native/<os>-<arch>/<file>` under the package root (PLATFORMS), when that file exists
-   (a Go build embeds the file of its platform's module, and the copy is extracted like the jar's);
-3. the platform file name (libish_core.so, libish_core.dylib or ish_core.dll), resolved by the system loader.
+   (a Go build embeds the file of its platform's module, and the copy is extracted like the jar's).
 
-A path that is not an existing regular file in step 1 is `library_not_found`. A NUL byte in the configured path (before or after trimming, in any
+The system loader is always handed the absolute path of a file the lookup found, never a bare file name: a bare name would be searched
+for (in the current folder too, on Windows and macOS), so a planted library in the folder a program runs in could be loaded. On
+Windows every loader opens the path with the wide (UTF-16) call, so a path any user name or folder can spell loads, and with the safe
+search flags (WINDOWS_SEARCH), so the library's own dependencies are searched for in its folder, the application's folder and the system
+folders only: never in the current folder or on PATH. A loader whose own load call cannot say the flags (Java, TypeScript) first opens the
+library with LoadLibraryExW and the flags, then loads it, which finds it in the process and searches for nothing, then releases the
+first reference; when LoadLibraryExW refuses, the failure is `library_load_failed` and nothing else is tried.
+
+A path that is not an existing regular file in step 1 is `library_not_found`; so is a lookup where neither step yields a file (details:
+the platform file name, libish_core.so, libish_core.dylib or ish_core.dll). A NUL byte in the configured path (before or after trimming, in any
 step that handles a path) is the catalogue's `nul_byte`: the loader refuses it before it asks the operating system, whose own text differs per
 platform. Rust links the core in process and has no loader, so no library path exists there; its `nul_byte` is the one of the call boundary (a
 string that cannot become a C string), not of the lookup. The loader's other failures are
 `library_load_failed` (the system loader refused the file), `library_symbol_missing` (an entry point is absent),
-`library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer;
-a NULL answer is `native_null`). `library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
+`library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer).
+`library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
 can pass later names another file, so no second, different file can be requested.
+
+The failures of PRELOAD_CODES are worded by the SDK from the catalogue's message (error-codes.json host_codes), never by asking the
+library: the four the lookup raises before a library is open, and the two a library cannot be trusted to word about itself, `native_null`
+(ish_ffi_envelope_normalize answered no text) and `envelope_malformed` (its answer is not an envelope). The ABI check of a library that
+answers NULL to everything therefore fails once with `native_null`; no loader asks that library for the message or starts the lookup
+again while it is checking it.
+
+Extraction (EXTRACTION), for the two SDKs whose bundled copy the system loader cannot open (a jar entry in Java, an embedded file in Go):
+the folders and what the loader may do to each are one rule in both.
 """
 
 from __future__ import annotations
 
 ENV = "ISH_NATIVE_LIBRARY"
+# The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: space, tab, line feed, vertical tab, form feed, carriage
+# return. A value of these alone is blank (none given). Every loader trims with this set, not with its language's own trim.
+TRIM = " \t\n\x0b\x0c\r"
+# The host codes an SDK words itself from the catalogue's message, without asking the library: the lookup's (no library is open yet), and
+# the two a library cannot be trusted to word about itself (its own normalize answered NULL, or something that is not an envelope).
+UNANSWERED_CODES = ("native_null", "envelope_malformed")
+PRELOAD_CODES = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte") + UNANSWERED_CODES
+# Text ish_ffi_envelope_normalize never answers (it is not JSON): what the tests' library answers for `envelope_malformed`.
+NOT_AN_ENVELOPE = "not an envelope"
 FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
+# LoadLibraryExW flags of every loader on Windows: LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS.
+WINDOWS_SEARCH = 0x00000100 | 0x00001000
 # The names a runtime reports for its processor, mapped to the table's architecture.
 ARCHITECTURES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 ARCHITECTURE_KEYS = ("x86_64", "aarch64")
 BUNDLED_DIRECTORY = "native"
+# The folder name of the load test (emit/native_tests.py): a copy of the library in a folder no ANSI code page can spell loads.
+NON_ASCII_FOLDER = "ish-José-Ünïcödé-библиотека-库"
 # The operating system key of every runtime: windows, macos, else linux.
 PLATFORMS = [(system, arch) for system in FILES for arch in ARCHITECTURE_KEYS]
 # The platforms the release builds and bundles (the lookup table lists every platform the SDKs recognise).
 SHIPPED = [("linux", "x86_64"), ("linux", "aarch64"), ("macos", "aarch64"), ("windows", "x86_64")]
+# EXTRACTION: the one rule of the two SDKs whose bundled copy the system loader cannot open (a jar entry in Java, an embedded file in Go).
+# The folder below the base that is the loader's alone.
+EXTRACTION_FOLDER = "native"
+# Windows: the accounts a base the loader shares with the core may allow besides its owner: the operating system's own, which can take
+# any folder anyway (SYSTEM, the Administrators group).
+WINDOWS_SYSTEM_ACCOUNTS = ("S-1-5-18", "S-1-5-32-544")
+CACHE_ROOTS = "`ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`"
+EXTRACTION = (
+    f"The bundled copy is extracted to `<base>/{EXTRACTION_FOLDER}/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.",
+    f"`<base>` is the cache base: the first of {CACHE_ROOTS} that is set, with `ish` added (the folder the core's job supervisor caches under). "
+    "A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: "
+    "`<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. "
+    "When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).",
+    "Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) "
+    "and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.",
+    "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group.",
+    f"The folders that are the loader's alone (`{EXTRACTION_FOLDER}`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given "
+    "a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
+    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place.",
+)
+
 # What "the package root" is in each SDK that bundles.
 PACKAGE_ROOT = {
     "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
     "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
     "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
-    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded; a cache folder that cannot be used falls back to the temporary one)",
-    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded)",
+    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading: see Extraction)",
+    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading: see Extraction)",
 }
 # The per-platform Go modules (sdks/go/native/<goos>-<goarch>, module path <GO_MODULE>/native/<goos>-<goarch>): one for every SHIPPED platform, so
 # `go get` downloads the library of the user's platform only. A build tag selects the module of the build; the loader extracts its embedded
@@ -64,24 +118,33 @@ LOADER_FILES = {
 LOADER_CAPABILITIES = {"python": ("lookup",), "typescript": ("lookup",), "go": ("lookup", "extract"), "csharp": ("lookup",), "java": ("lookup", "extract")}
 FAILURES = {
     "nul_byte": "a path or string handed to the native side contains a NUL byte (the lookup refuses it before the operating system sees it)",
-    "library_not_found": "step 1 named a path that is not an existing regular file (details: path)",
+    "library_not_found": "step 1 named a path that is not an existing regular file (details: path), or neither step found a file (details: the platform file name)",
     "library_load_failed": "the system loader refused the file (details: path; the operating system's own text is the cause)",
     "library_symbol_missing": "the library lacks an entry point (details: symbol)",
     "library_abi_mismatch": "Rust's answer to ish_ffi_abi_check (details: found, major, minor)",
     "native_null": "ish_ffi_abi_check answered NULL",
 }
 # The lookup tests: (name, configured, outcome), `configured` being the value of ISH_NATIVE_LIBRARY (None: unset). `{file}` is an
-# existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist. An outcome is `path:<text>` (that
+# existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist, `{relative}` the relative name of an
+# existing regular file in the current folder. An outcome is `path:<text>` (that
 # path), `not_found:<text>` (library_not_found with that `path` detail), `nul_byte` (the catalogue's nul_byte) or `platform` (the bundled copy or the platform file name: the
 # file name of this platform).
 CASES = [
     ("environment_file", "{file}", "path:{file}"),
     ("environment_file_is_trimmed", "  {file}  ", "path:{file}"),
+    ("environment_file_is_trimmed_of_the_six_ascii_white_space_characters", f"{TRIM}{{file}}{TRIM}", "path:{file}"),
+    # Characters one language's own trim removes and another's does not: none is trimmed, so each is part of the path, which no file has.
+    ("environment_no_break_space_is_not_trimmed", "\u00a0{file}", "not_found:\u00a0{file}"),
+    ("environment_information_separator_is_not_trimmed", "{file}\x1f", "not_found:{file}\x1f"),
+    ("environment_byte_order_mark_is_not_trimmed", "\ufeff{file}", "not_found:\ufeff{file}"),
+    ("environment_next_line_is_not_blank", "\u0085", "not_found:\u0085"),
+    ("environment_relative_file_is_refused", "{relative}", "not_found:{relative}"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
     ("environment_nul_byte", "a\x00b", "nul_byte"),
     ("environment_nul_byte_in_blank", "  \x00", "nul_byte"),
     ("blank_environment_falls_through", "  ", "platform"),
+    ("environment_of_trimmed_characters_alone_is_blank", TRIM, "platform"),
     ("nothing_given_falls_through", None, "platform"),
 ]
 # The bundled-path tests: (operating system key, processor name as a runtime reports it) -> the package-relative path, or None.
@@ -117,10 +180,10 @@ def comment(prefix: str) -> str:
     """The lookup as the comment every loader carries."""
     lines = [
         "Library lookup, the same in every ISH SDK. The first step that yields a path decides:",
-        f"1. {ENV}, trimmed (blank is none); it must name an existing regular file;",
-        f"2. the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root, when that file exists;",
-        f"3. the platform file name ({FILES['linux']}, {FILES['macos']} or {FILES['windows']}) for the system loader.",
-        "A path that is not an existing regular file in step 1 is library_not_found. The library is loaded once, on first use.",
+        f"1. {ENV}, trimmed (blank is none); it must name an existing regular file by an absolute path;",
+        f"2. the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root, when that file exists.",
+        "The system loader is handed that absolute path, never a bare file name. A path that is not an existing regular file in step 1 is",
+        "library_not_found, and so is a lookup where neither step finds a file. The library is loaded once, on first use.",
     ]
     return "\n".join(f"{prefix} {line}" for line in lines)
 
@@ -132,11 +195,13 @@ def describe() -> dict:
                        "The lookup is one algorithm, identical in every SDK that loads a library.",
         "environment": ENV,
         "lookup": [
-            {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}"},
+            {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}; named by an absolute path: a relative one is library_not_found (nothing is loaded from the current folder)"},
             {"step": "bundled", "source": f"the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root",
-             "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a per-user, owner-only folder (the user's cache folder, else `<temporary directory>/ish-<uid>`) and its sha256 checked"},
-            {"step": "system", "source": "the platform file name for the system loader", "rule": "always yields a path"},
+             "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a folder only the user can write (extraction)"},
         ],
+        "extraction": list(EXTRACTION),
+        "not_found": "when neither step yields a file the lookup fails with library_not_found {path: the platform file name}; the system loader is always handed the absolute path of the file found, never a bare file name it would search for (in the current folder too, on Windows and macOS)",
+        "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads, and with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, so the library's dependencies are searched for in its folder, the application's folder and the system folders only, never in the current folder or on PATH",
         "operating_systems": {"windows": "the Windows family", "macos": "macOS (darwin)", "linux": "every other operating system"},
         "architectures": ARCHITECTURES,
         "platforms": table(),
@@ -157,19 +222,21 @@ def markdown(sdk: str) -> str:
     root = PACKAGE_ROOT[sdk]
     bundled = f"2. The copy bundled with the package, when it exists: `{BUNDLED_DIRECTORY}/<os>-<arch>/<file>` under {root}."
     rows = "\n".join(f"| {system} | {arch} | `{BUNDLED_DIRECTORY}/{system}-{arch}/{FILES[system]}` |" for system, arch in PLATFORMS)
+    extraction = ("\n#### Extraction\n\n" + "\n".join(f"- {line}" for line in EXTRACTION) + "\n") if "extract" in LOADER_CAPABILITIES[sdk] else ""
     shipped = f"\nThe releases bundle {', '.join(f'`{s}-{a}`' for s, a in SHIPPED)}; the other rows are recognised, but no release carries them.\n"
     return f"""### Library lookup
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The `{ENV}` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+1. The `{ENV}` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
 {bundled}
-3. The platform file name (`{FILES['linux']}`, `{FILES['macos']}` or `{FILES['windows']}`) for the system loader.
 
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `{ENV}`.
 
-The library is loaded once, on first use, and stays loaded for the process.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `{FILES['linux']}`, `{FILES['macos']}` or `{FILES['windows']}`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
 
+The library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.
+{extraction}
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
 {rows}

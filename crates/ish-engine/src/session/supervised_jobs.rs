@@ -73,6 +73,15 @@ fn own_jobs_dir() -> std::path::PathBuf {
     ish_caps::user_temp_dir("session-jobs")
 }
 
+/// The processes a job no later process can take over (no `control`) is recorded with: each by pid and start
+/// time, as the controller knows them.
+fn group_only_procs(control: &Option<serde_json::Value>, job: &CapsJob) -> Vec<(u32, u64)> {
+    if control.is_some() {
+        return Vec::new();
+    }
+    job.procs.clone()
+}
+
 fn tracking_name(tracking: Tracking) -> &'static str {
     match tracking {
         Tracking::Subreaper => "subreaper",
@@ -192,39 +201,35 @@ impl Shared {
                     return;
                 };
                 let control = control(&job.id);
-                // A job no later process can take over (process-group control) keeps its process's identity,
-                // so a restarted ish can still tell whether it runs.
-                let start_token = control
-                    .is_none()
-                    .then(|| ish_caps::jobs::procid::start_time(job.pid).map(|s| s.to_string()))
-                    .flatten();
+                let procs = group_only_procs(&control, &job);
                 JobNotice::Started {
                     session_id,
                     job: self.info(&job),
-                    start_token,
+                    start_token: None,
                     control,
+                    procs,
                 }
             }
             JobEvent::Updated(job) => {
                 let Some(session_id) = job.owner.clone() else {
                     return;
                 };
+                let control = control(&job.id);
+                let procs = group_only_procs(&control, &job);
                 JobNotice::Updated {
                     session_id,
                     job: self.info(&job),
-                    control: control(&job.id),
+                    control,
+                    procs,
                 }
             }
             JobEvent::Ended {
                 job_id,
+                owner,
                 exit_code,
                 signal,
             } => {
-                let owner = controller
-                    .jobs_now()
-                    .into_iter()
-                    .find(|j| j.id == job_id)
-                    .and_then(|j| j.owner);
+                // The event names the owner: the job's call may already be forgotten.
                 let Some(session_id) = owner else { return };
                 self.adopted.lock().remove(&job_id);
                 JobNotice::Ended {
@@ -335,15 +340,13 @@ impl JobHost for SupervisedJobs {
                         record.command = job.command.clone();
                     }
                     // A job under process-group control has no supervisor record: no later process can take it
-                    // over (it is not listed, and ending it is `job_not_found`), but its recorded process is
-                    // checked: one still running is reported `orphaned`, not ended.
+                    // over (it is not listed, and ending it is `job_not_found`), but its recorded processes are
+                    // checked: while any of them still runs (its first may have exited) it is `orphaned`, not
+                    // ended.
                     None if record.control.is_none()
-                        && record.start_token.is_some()
-                        && u32::try_from(record.pid)
-                            .ok()
-                            .and_then(ish_caps::jobs::procid::start_time)
-                            .map(|s| s.to_string())
-                            == record.start_token =>
+                        && record.procs.iter().any(|&(pid, start)| {
+                            ish_caps::jobs::procid::start_time(pid) == Some(start)
+                        }) =>
                     {
                         record.state = "orphaned".into();
                     }

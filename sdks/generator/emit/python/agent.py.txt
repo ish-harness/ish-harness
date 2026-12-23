@@ -57,8 +57,9 @@ def is_async_function(value: Any) -> bool:
 
 
 def value_wire(value: Any) -> dict[str, Any]:
-    """The members of a value class that Rust sees (its descriptor): set members under their wire keys, objects as handle ids."""
-    return {key: wire_value(getattr(value, name)) for name, key in type(value)._WIRE if getattr(value, name) is not None}
+    """The members of a value class that Rust sees (its descriptor): set members under their wire keys, objects as handle ids, as a value of
+    the class's wire type is sent (`_SHAPE`: no unset member at any depth)."""
+    return shaped_as(type(value)._SHAPE, {key: wire_value(getattr(value, name)) for name, key in type(value)._WIRE if getattr(value, name) is not None})
 
 
 def primitive_of(kind: str, item: Any) -> dict[str, Any]:
@@ -76,14 +77,15 @@ def present(mapping: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def agent_wire(agent: Any) -> dict[str, Any]:
-    return {key: wire_value(getattr(agent, name)) for name, key in type(agent)._WIRE if getattr(agent, name) is not None}
+    return value_wire(agent)
 
 
 def layered_request(agent: Any, prompt: str, overrides: Mapping[str, object]) -> dict[str, Any]:
     """Rust's layering of the agent's members, the per-run overrides and the prompt (`agent.request.layer`)."""
     wire_names = dict(type(agent)._OPTIONS)  # a run option that is no Agent member (history, approved_actions, ...) is sent too
     reject_unknown(overrides, type(agent)._OVERRIDES)  # every member of the agent, host members too (compose_agent reads them)
-    over = wire_members({name: value for name, value in overrides.items() if name in wire_names}, wire_names)
+    # the overrides are a layer of the same request type: a member that is not set must not be in it, or it would replace the agent's own
+    over = shaped_as(type(agent)._SHAPE, wire_members({name: value for name, value in overrides.items() if name in wire_names}, wire_names))
     return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent), over, {"user_prompt": prompt}]}))["request"]
 
 
@@ -222,7 +224,7 @@ def agent_operation(agent: Any, operation: str, key: str, rows: list[tuple[str, 
         members = request_rows(parent_rows)
         if members:
             request[parent] = members
-    return decode(response, native_call(operation, encode(request)))
+    return decode(response, native_call(operation, encode(request_of(operation, request))))
 
 
 def run_on(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]], stop: Cancellation, loop: Any) -> Any:

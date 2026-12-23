@@ -43,9 +43,17 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     io::Write::write_all(&mut create_file(path)?, bytes)
 }
 
+/// The user this process acts as: the effective uid, which owns what it creates (`ish-<uid>` folders are
+/// named after it and checked against it).
+#[cfg(unix)]
+pub(crate) fn own_uid() -> u32 {
+    unsafe { libc::geteuid() }
+}
+
 /// Make `dir` (a per-user folder under a shared temp folder) usable: create it owner-only when
 /// missing, and refuse it when it is not a real folder owned by `uid` (a link, or a folder another
-/// user made first). A folder `uid` owns with group or other access is tightened to 0700.
+/// user made first) or when other users could write in it (they may have planted entries there). A
+/// folder `uid` owns that others could only read or enter is tightened to 0700.
 /// Windows and other non-Unix systems: the temp folder is already per-user; nothing is done.
 #[cfg_attr(not(unix), allow(dead_code))] // per-user folders are a Unix concern
 pub(crate) fn ensure_user_dir(dir: &Path, uid: u32) -> io::Result<()> {
@@ -68,6 +76,15 @@ pub(crate) fn ensure_user_dir(dir: &Path, uid: u32) -> io::Result<()> {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("{} belongs to another user", dir.display()),
+            ));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "{} could be written by other users; it is left alone",
+                    dir.display()
+                ),
             ));
         }
         if meta.mode() & 0o077 != 0 {
@@ -105,6 +122,24 @@ mod tests {
         assert_eq!(mode(&open), 0o700);
     }
 
+    /// Others could have planted entries in a folder of ours they could write in: it is refused, not tightened.
+    #[test]
+    fn a_folder_of_ours_others_could_write_in_is_refused_and_left_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let uid = std::fs::metadata(temp.path()).unwrap().uid();
+        for open in [0o777, 0o770, 0o722, 0o702] {
+            let dir = temp.path().join(format!("ish-{open:o}"));
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(open)).unwrap();
+            let error = ensure_user_dir(&dir, uid).unwrap_err();
+            assert!(
+                error.to_string().contains("written by other users"),
+                "{error}"
+            );
+            assert_eq!(mode(&dir), open, "the folder is left as it was");
+        }
+    }
+
     #[test]
     fn a_folder_another_user_made_first_is_refused_and_left_alone() {
         let temp = tempfile::tempdir().unwrap();
@@ -120,6 +155,50 @@ mod tests {
             0o755,
             "a folder that is not ours is not touched"
         );
+    }
+
+    /// The per-user folder is named after, created by and checked against the effective uid. Making the real
+    /// and effective uids differ needs root: run with `ISH_TEST_AS_ROOT=1` as root (the Linux CI job does);
+    /// otherwise there is nothing to compare and the test says so.
+    #[test]
+    fn the_per_user_folder_is_the_effective_users() {
+        if unsafe { libc::geteuid() } != 0 || std::env::var_os("ISH_TEST_AS_ROOT").is_none() {
+            eprintln!("not run: needs root and ISH_TEST_AS_ROOT=1");
+            return;
+        }
+        const REAL: libc::uid_t = 65534;
+        const EFFECTIVE: libc::uid_t = 4242;
+        let temp = tempfile::tempdir().unwrap();
+        // A shared temp folder, as /tmp is.
+        std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let temp_path = temp.path().to_path_buf();
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0, "fork");
+        if pid == 0 {
+            let code = (|| {
+                if unsafe { libc::setgid(EFFECTIVE) } != 0
+                    || unsafe { libc::setreuid(REAL, EFFECTIVE) } != 0
+                {
+                    return 2;
+                }
+                let root = crate::os_sandbox::per_user_root_in(&temp_path, own_uid());
+                if root.file_name() != Some(std::ffi::OsStr::new("ish-4242")) {
+                    return 3;
+                }
+                if ensure_user_dir(&root, own_uid()).is_err() {
+                    return 4;
+                }
+                match std::fs::symlink_metadata(&root) {
+                    Ok(meta) if meta.uid() == EFFECTIVE && mode(&root) == 0o700 => 0,
+                    _ => 5,
+                }
+            })();
+            unsafe { libc::_exit(code) };
+        }
+        let mut status = 0;
+        unsafe { libc::waitpid(pid, &mut status, 0) };
+        assert!(libc::WIFEXITED(status), "{status}");
+        assert_eq!(libc::WEXITSTATUS(status), 0, "the child's check failed");
     }
 
     #[test]

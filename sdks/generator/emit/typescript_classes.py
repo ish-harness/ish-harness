@@ -53,6 +53,8 @@ class ClassesMixin(AgentMixin):
     def assign_member(self, m: dict, src: str, is_async: bool, required: bool, indent: str = "    ") -> str:
         """One member's assignment into `request`: required ones always, optional ones when given."""
         value = self.convert(m, src, is_async)
+        if m.get("null_sent"):
+            value = f"{value} ?? null"  # a required any-JSON member: undefined, like null, is sent as JSON null (runtime.json json_codec)
         parent = m.get("wire_parent")
         line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value}; // disjoint: nested-parents" if parent
                 else self.set_request(m["key"], value))
@@ -62,10 +64,19 @@ class ClassesMixin(AgentMixin):
         """The optional members of `root` that need no conversion, set in one call (`setGiven`: the members that are given, by name and
         wire key); the others one by one."""
         plain = [o for o in members if not o.get("handle")]
-        rows = ", ".join(f"[{lit(o['name'])}, {lit(o['key'])}" + (f", {lit(o['wire_parent'])}" if o.get("wire_parent") else "") + "]" for o in plain)
-        out = f"    setGiven(request, {root}, [{rows}]);\n" if plain else ""
+        out = self.set_given("request", root, [(o["name"], o["key"], o.get("wire_parent"), o) for o in plain], "    ")
         return out + "".join(self.assign_member(o, f"{root}?.{prop(o['name'])}" if root == "options" else f"{root}.{prop(o['name'])}", is_async, False)
                              for o in members if o.get("handle"))
+
+    @staticmethod
+    def set_given(target: str, root: str, rows: list[tuple], indent: str) -> str:
+        """The members of `root` that are set, set in `target` under their wire key (rows of name, key, wire parent, member): `setGiven`
+        for the members that are given, `setGivenText` for the plain text ones, where the empty string is not set either (`empty_unset`)."""
+        out = ""
+        for function, chosen in (("setGiven", [r for r in rows if not r[3].get("empty_unset")]), ("setGivenText", [r for r in rows if r[3].get("empty_unset")])):
+            text = ", ".join(f"[{lit(name)}, {lit(key)}" + (f", {lit(parent)}" if parent else "") + "]" for name, key, parent, _ in chosen)
+            out += f"{indent}{function}({target}, {root}, [{text}]);\n" if chosen else ""
+        return out
 
     def host_param_ty(self, p: dict) -> str:
         kind = p["kind"]
@@ -176,8 +187,8 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
-                "  routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
+                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
+                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
                 + self.type_imports(body) + "\n")
@@ -274,7 +285,7 @@ class ClassesMixin(AgentMixin):
         pinned.append(self.carried_lines(c, m, is_async))
         text = "".join(pinned)
         if text.strip():
-            text = text.replace("request[", "pinned[").replace("setGiven(request,", "setGiven(pinned,")
+            text = text.replace("request[", "pinned[").replace("setGiven(request,", "setGiven(pinned,").replace("setGivenText(request,", "setGivenText(pinned,")
             out.append("    const pinned: JsonObject = {};\n" + text + "    request = layer(request, null, pinned);\n")
         return "".join(out)
 
@@ -285,8 +296,7 @@ class ClassesMixin(AgentMixin):
         root = "this.m" if c["kind"] == "handle" else "this"
         out = []
         plain = [(cm, key) for cm, key in carried if not cm.get("handle")]
-        if plain:
-            out.append(f"    setGiven(request, {root}, [{', '.join('[' + lit(cm['name']) + ', ' + lit(key) + ']' for cm, key in plain)}]);\n")
+        out.append(self.set_given("request", root, [(cm["name"], key, None, cm) for cm, key in plain], "    "))
         for cm, key in carried:
             if cm.get("handle"):
                 src = self.src(c, cm)
@@ -361,7 +371,7 @@ class ClassesMixin(AgentMixin):
                 reg = p["registers"]
                 prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
                             f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: true }}, undefined) as {{ handler: string; added: boolean }};\n"
-                            f"      if (entry.added) this.served.set(entry.handler, tool[HANDLER]());\n      registered.push([entry.handler, this.served.get(entry.handler) as ToolHandler]);\n    }}\n")
+                            f"      registered.push(registeredHandler(this.served, entry, () => tool[HANDLER]()));\n    }}\n")
                 entries.append("...registered")
             elif p["kind"] == "tools":
                 entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
@@ -560,6 +570,8 @@ class ClassesMixin(AgentMixin):
             out.append(self.close_methods())
         for p in props:
             out.append(self.property_ts(c, p))
+        for p in c.get("close_properties", []):
+            out.append(self.close_property_ts(p))
         ifaces = []
         methods = []
         for m in c.get("methods", []):
@@ -575,6 +587,11 @@ class ClassesMixin(AgentMixin):
         name = prop(p["name"])  # a property: the wire name, like every member
         read = f"this.created?.{prop(p['field'])}" if prop(p["field"]) == p["field"] else f"this.created?.[{lit(p['field'])}]"
         return (f"  /** `{p['field']}` of the creator's answer, or undefined when it holds none. */\n  {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
+
+    def close_property_ts(self, p: dict) -> str:
+        answer = f"(this[CELL].closeAnswer as {self.resp_ty(p['response'])} | undefined)"
+        return (f"  /** `{p['field']}` of Rust's answer to `close`; undefined before it, and when it holds none. */\n  {prop(p['name'])}(): {self.tty(p['type'])} | undefined {{\n"
+                f"    return {answer}?.{prop(p['field'])};\n  }}\n\n")
 
     # ---- static classes ----
     def static_class_ts(self, c: dict) -> str:
@@ -642,10 +659,10 @@ class ClassesMixin(AgentMixin):
         """Tool and Subagent: the descriptor Rust is given and the handler that serves the function."""
         fn = next(m for m in members if m.get("host") and m["host"]["kind"] == "function")
         data = [m for m in members if not m.get("host")]
-        items = ", ".join(f"[{lit(m['key'])}, this.{prop(m['name'])}]" for m in data)
         kind = self.d["runtime"]["functions"]["kinds"][fn["host"]["signature"]]["handler_kind"]
-        return (f"  /** The descriptor Rust is given: every member that is set. */\n  [DESCRIPTOR](): JsonObject {{\n"
-                f"    return Object.fromEntries(([{items}] as [string, unknown][]).filter(([, value]) => value !== undefined));\n  }}\n\n"
+        return (f"  /** The descriptor Rust is given: every member that is set. */\n  [DESCRIPTOR](): JsonObject {{\n    const descriptor: JsonObject = {{}};\n"
+                + self.set_given("descriptor", "this", [(m["name"], m["key"], None, m) for m in data], "    ")
+                + f"    return descriptor;\n  }}\n\n"
                 f"  /** The handler that serves the function: asynchronous when the function is. */\n  [HANDLER](): {pascal(kind)}Handler {{\n"
                 f"    const fn = this.{prop(fn['name'])};\n"
                 f"    return this.is_async ? {pascal(kind)}Handler.asynchronous({self.adapter(fn['host']['signature'], 'fn', True)}) : {pascal(kind)}Handler.blocking({self.adapter(fn['host']['signature'], 'fn')});\n  }}\n\n")

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, method_ident, pascal, setter
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
@@ -94,8 +94,13 @@ def _library_lookup(text: str) -> str:
     bundled = {f"{s}-{a}": native_library.bundled_relative(s, a) for s, a in native_library.PLATFORMS}
     tables = (f"  private static final Map<String, String> FILES = Map.of({quoted(native_library.FILES)});\n"
               f"  private static final Map<String, String> BUNDLED = Map.of(\n      {quoted(bundled)});\n"
-              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});")
-    return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables)
+              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});\n"
+              f"  /** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters ({{@code strip()}} would\n"
+              f"   * also remove U+001C to U+001F, which the other SDKs keep). */\n"
+              f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};\n"
+              f"  /** The folder below the base that is the loader's alone. */\n"
+              f"  private static final String EXTRACTION_FOLDER = {json.dumps(native_library.EXTRACTION_FOLDER)};")
+    return text.replace("%%WINDOWS_SEARCH%%", f"{native_library.WINDOWS_SEARCH:#x}").replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables).replace("%%SYSTEM_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_SYSTEM_ACCOUNTS))
 
 
 class Emitter(ClassesMixin):
@@ -177,6 +182,8 @@ class Emitter(ClassesMixin):
         h = f.get("handle")
         if h:
             return "Wire.listOf(Wire::handle)" if h["list"] else "Wire::handle"
+        if f.get("empty_unset"):
+            return "Wire::plain"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return self.enc(f["type"])
 
     def dec(self, t: dict) -> str:
@@ -314,7 +321,7 @@ class Emitter(ClassesMixin):
                 continue
             if f.get("host"):
                 continue
-            puts.append(f"    Wire.put(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
+            puts.append(f"    Wire.{'putSent' if f.get('null_sent') else 'put'}(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
             if f.get("handle"):
                 h = f["handle"]
                 one = f"Wire.borrow({h['class']}.class)"
@@ -352,15 +359,18 @@ class Emitter(ClassesMixin):
             "    return build(message, envelope.path(\"code\").asText(), details);\n  }\n\n"
             "  static IshError build(String message, String answered, Map<String, JsonNode> details) {\n"
             "    return Optional.ofNullable(MAKERS.get(answered)).map(maker -> maker.make(message, answered, details)).orElseThrow(() -> HostErrors.raise(\"envelope_malformed\", Map.of(), null));\n  }\n\n"
-            "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
-            "  public static JsonNode report(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
+            "  /**\n   * The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. An error whose own\n"
+            "   * text cannot be read (its getMessage throws) is reported by its class name: the request is always answered.\n   */\n"
+            "  public static JsonNode report(Throwable error) {\n    try {\n      return described(error);\n    } catch (RuntimeException unreadable) {\n"
+            "      ObjectNode report = Wire.object();\n      report.put(\"type\", \"HostError\");\n      report.put(\"message\", error.getClass().getSimpleName());\n      return report;\n    }\n  }\n\n"
+            "  private static JsonNode described(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
             "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")
-        loader = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")  # raised before the library is loaded (or at the C-string boundary): the only codes the SDK words itself
+        loader = native_library.PRELOAD_CODES  # the only codes the SDK words itself: the lookup's (no library is loaded yet, or the C-string boundary) and the two a library cannot word about itself
         rows = "".join(f"      {{{lit(code)}, {lit(e['host'][code]['message'])}}},\n" for code in loader)
         files["internal/HostErrors.java"] = (
-            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the three loader codes raised before the library is loaded.")
+            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the codes worded here from the catalogue's message without asking the library: the lookup's, raised before the library is loaded, and native_null and envelope_malformed, which a library cannot word about itself.")
             + "public final class HostErrors {\n"
             f"  private static final String[][] LOADER = {{\n{rows}  }};\n\n"
             "  private HostErrors() {}\n\n"
@@ -443,7 +453,7 @@ class Emitter(ClassesMixin):
                 if m.get("internal") or m["result"]["kind"] != "object":
                     continue
                 static = bool(m["static"])
-                body = _impl_of(text, ident(m["name"]), static)
+                body = _impl_of(text, method_ident(m["name"]), static)
                 where = f"{c['name']}.{m['name']}"
                 pins = re.search(r"Object\[\] pins_ = \{(.*)\};", body or "")
                 if body is None or pins is None or "reachabilityFence(pins_)" not in body:
@@ -469,6 +479,8 @@ class Emitter(ClassesMixin):
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
             if name == "Session":
                 text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
+            if name == "Cancellation":
+                text = text.replace("%%WAIT%%", method_ident("wait"))
             if name == "Ish":
                 text = text.replace("%%HANDLE_RELEASE_OPERATION%%", self.d["runtime"]["finalizers"]["operation"])
             if name == "Kernel":

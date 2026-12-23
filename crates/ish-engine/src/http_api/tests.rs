@@ -1192,10 +1192,15 @@ async fn a_client_reconnecting_during_replay_gets_every_event_once() {
 
 // ----- load, over a "restart" -----
 
-fn stub_spec(name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+fn stub_spec(python: &[String], name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+    let args: Vec<&str> = python[1..]
+        .iter()
+        .map(String::as_str)
+        .chain([STUB, prefix, pid_file.to_str().unwrap()])
+        .collect();
     json!({
-        "name": name, "transport": "stdio", "command": "python3",
-        "args": [STUB, prefix, pid_file.to_str().unwrap()], "env": []
+        "name": name, "transport": "stdio", "command": python[0],
+        "args": args, "env": []
     })
 }
 
@@ -1251,13 +1256,18 @@ async fn load_and_list_tools(
 
 #[tokio::test]
 async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
+    let Some(python) =
+        crate::test_python::python_for("load_uses_saved_servers_unless_the_request_gives_a_list")
+    else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let (api0, _) = restart(&store);
     let id = create(
         &api0,
-        json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]}),
+        json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
     )
     .await;
     kill_stub(&pid_file);
@@ -1278,7 +1288,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1289,7 +1299,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("beta", "B", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "beta", "B", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1498,6 +1508,11 @@ async fn a_store_that_cannot_be_read_ends_the_event_stream_with_an_error() {
 
 #[tokio::test]
 async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server",
+    ) else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pids: Vec<_> = (0..3)
         .map(|n| dir.path().join(format!("stub{n}.pid")))
@@ -1517,9 +1532,9 @@ async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server
     let id = create(
         &api,
         json!({"mcp_servers": [
-            stub_spec("dup.x", "A", &pids[0]),
-            stub_spec("dup_x", "B", &pids[1]),
-            stub_spec(&long_server, "C", &pids[2]),
+            stub_spec(&python, "dup.x", "A", &pids[0]),
+            stub_spec(&python, "dup_x", "B", &pids[1]),
+            stub_spec(&python, &long_server, "C", &pids[2]),
         ]}),
     )
     .await;

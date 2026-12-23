@@ -61,6 +61,7 @@ impl ProcessJobs {
             job,
             start_token: token,
             control: None,
+            procs: Vec::new(),
         });
     }
 
@@ -1099,6 +1100,7 @@ mod tests {
             exit_code: None,
             tracking: None,
             control: None,
+            procs: Vec::new(),
         };
         let reused = JobRecord {
             job_id: "b".into(),

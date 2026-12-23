@@ -83,6 +83,15 @@ async fn shell_env_through_the_cli_path(isolated: bool, key_var: &str, key: &str
         .join("\n")
 }
 
+/// The names of the variables the shell saw, for a failure message. Values stay out: a failing
+/// run would otherwise print whatever this machine's environment holds into a log.
+fn names(seen: &str) -> String {
+    seen.lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[tokio::test]
 async fn the_custom_key_variable_and_its_copies_stay_out_of_the_shell() {
     std::env::set_var(KEY_VAR, KEY);
@@ -90,13 +99,22 @@ async fn the_custom_key_variable_and_its_copies_stay_out_of_the_shell() {
     std::env::set_var(OTHER_VAR, "an-unrelated-value");
     for isolated in [true, false] {
         let seen = shell_env_through_the_cli_path(isolated, KEY_VAR, KEY).await;
-        assert!(seen.contains("PATH="), "the shell ran: {seen}");
+        assert!(seen.contains("PATH="), "the shell ran: {}", names(&seen));
         assert!(
             !seen.contains(KEY),
-            "isolated={isolated}: the key leaked: {seen}"
+            "isolated={isolated}: the key leaked; variables: {}",
+            names(&seen)
         );
-        assert!(!seen.contains(KEY_VAR), "isolated={isolated}: {seen}");
-        assert!(!seen.contains(COPY_VAR), "isolated={isolated}: {seen}");
+        assert!(
+            !seen.contains(KEY_VAR),
+            "isolated={isolated}: {}",
+            names(&seen)
+        );
+        assert!(
+            !seen.contains(COPY_VAR),
+            "isolated={isolated}: {}",
+            names(&seen)
+        );
         // Control: other variables are still passed on when isolated.
         assert_eq!(seen.contains(OTHER_VAR), isolated, "isolated={isolated}");
     }
@@ -113,10 +131,11 @@ async fn a_placeholder_key_removes_no_other_variable() {
     std::env::set_var(PLACEHOLDER_VAR, PLACEHOLDER);
     std::env::set_var(SAME_TEXT_VAR, PLACEHOLDER);
     let seen = shell_env_through_the_cli_path(true, PLACEHOLDER_VAR, PLACEHOLDER).await;
-    assert!(seen.contains("PATH="), "the shell ran: {seen}");
-    assert!(!seen.contains(PLACEHOLDER_VAR), "{seen}");
+    assert!(seen.contains("PATH="), "the shell ran: {}", names(&seen));
+    assert!(!seen.contains(PLACEHOLDER_VAR), "{}", names(&seen));
     assert!(
         seen.contains(&format!("{SAME_TEXT_VAR}={PLACEHOLDER}")),
-        "an unrelated variable was removed: {seen}"
+        "an unrelated variable was removed; variables: {}",
+        names(&seen)
     );
 }

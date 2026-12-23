@@ -108,34 +108,159 @@ public static class GlueTests
 
     private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
+    /// <summary>The Cancellation a handler receives reads its call's token too: once the call is cancelled, `Wait` returns at once and `OnCancel` runs at once, before (or without) the request's own cancel notice.</summary>
     [Test]
-    public static void AHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers()
+    public static void AHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled()
     {
         var call = new Cancellation();
-        var woke = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        call.Cancel();
+        var request = new Cancellation(call.Token);
+        var began = Stopwatch.StartNew();
+        Check.That(request.Wait(10), "Wait answered not cancelled although the call was cancelled");
+        Check.That(began.Elapsed < TimeSpan.FromSeconds(5), "Wait slept although the call was cancelled");
+        var ran = false;
+        request.OnCancel(() => ran = true);
+        Check.That(ran, "OnCancel did not run although the call was cancelled");
+    }
+
+    /// <summary>An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation.</summary>
+    private static Agent WaitingInATool(TaskCompletionSource started)
+    {
         var turns = 0;
-        var agent = new Agent(
+        return new Agent(
             tools: [Echo((_, handlerCancel) =>
             {
-                call.Cancel();
-                woke.TrySetResult(handlerCancel.Wait(10));
+                started.TrySetResult();
+                handlerCancel.Wait(30);
                 return "stopped";
             })],
-            modelHandler: (_, _) => turns++ == 0
+            modelHandler: (_, _) => Interlocked.Increment(ref turns) == 1
                 ? new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")] }
                 : new ModelResponse { Content = "done" });
-        var run = Task.Run(() =>
+    }
+
+    /// <summary>Cancelling one call's task cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end.</summary>
+    [Test]
+    public static async Task CancellingACallsTaskLeavesTheCallersSharedCancellationAlone()
+    {
+        var shared = new Cancellation();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var task = new CancellationTokenSource();
+        var run = WaitingInATool(started).RunAsync("x", cancellation: shared, cancellationToken: task.Token);
+        Check.That(started.Task.Wait(TimeSpan.FromSeconds(20)), "the tool never started");
+        task.Cancel();
+        var cancelled = await run.ConfigureAwait(false);
+        Check.Equal("cancelled", cancelled.StopReason.ToString(), "the stop reason of the run whose task was cancelled");
+        Check.That(!shared.IsCancelled(), "cancelling one call's task cancelled the Cancellation other calls share");
+        Check.Equal("done", AgentAnswering().Run("x", cancellation: shared).Content, "a later call under the shared Cancellation");
+    }
+
+    /// <summary>Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end.</summary>
+    [Test]
+    public static void ClosingACallsStreamLeavesTheCallersSharedCancellationAlone()
+    {
+        var shared = new Cancellation();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = WaitingInATool(started).Stream("x", cancellation: shared);
+        var pulling = Task.Run(() => stream.Next());
+        Check.That(started.Task.Wait(TimeSpan.FromSeconds(20)), "the tool never started");
+        stream.Close();
+        Check.That(!shared.IsCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+        Check.Equal("done", AgentAnswering().Run("x", cancellation: shared).Content, "a later call under the shared Cancellation");
+        try
         {
-            try
-            {
-                agent.Run("x", cancellation: call);
-            }
-            catch (IshException)
-            {
-            }
+            pulling.Wait(TimeSpan.FromSeconds(20));
+        }
+        catch (AggregateException)
+        {
+        }
+    }
+
+    /// <summary>Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled):
+    /// the handler blocked in Cancellation.Wait wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other
+    /// job running beside it is not cancelled.</summary>
+    [Test]
+    public static void CancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers()
+    {
+        var started = new Dictionary<string, ManualResetEventSlim> { ["a"] = new(), ["b"] = new() };
+        var woke = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        var finished = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        var worker = new Subagent("worker", "Waits on its cancellation.", (arguments, cancellation) =>
+        {
+            var prompt = arguments["prompt"]!.GetValue<string>();
+            started[prompt].Set();
+            woke[prompt] = cancellation.Wait(prompt == "a" ? 10 : 3);
+            Thread.Sleep(50); // still running after the notice
+            finished[prompt] = true;
+            return "stopped " + prompt;
         });
-        Check.That(woke.Task.Wait(TimeSpan.FromSeconds(20)) && woke.Task.Result, "the handler's Wait returned without its request being cancelled");
-        Check.That(run.Wait(TimeSpan.FromSeconds(20)), "the cancelled run never ended");
+        using var fleet = new Fleet([worker]);
+        var a = fleet.Launch("worker", "a").Job!.JobId;
+        var b = fleet.Launch("worker", "b").Job!.JobId;
+        Check.That(started["a"].Wait(TimeSpan.FromSeconds(20)) && started["b"].Wait(TimeSpan.FromSeconds(20)), "the jobs never started");
+        fleet.Cancel(a);
+        fleet.Drain();
+        Check.That(woke.GetValueOrDefault("a") && !woke.GetValueOrDefault("b", true), $"cancelling job a woke the handlers {string.Join(", ", woke)}");
+        Check.That(finished.ContainsKey("a") && finished.ContainsKey("b"), "Rust did not wait for the cancelled handler's answer");
+        Check.Equal("cancelled", fleet.Get(a)!.Status, "the cancelled job's status");
+        var job = fleet.Get(b)!;
+        Check.Equal("completed", job.Status, "the other job's status");
+        Check.Equal("stopped b", job.Result, "the other job's result");
+    }
+
+    /// <summary>A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+    /// failure report, and the error object is dropped then, not kept for the life of the fleet.</summary>
+    [Test]
+    public static void AFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt()
+    {
+        var raised = new System.Collections.Concurrent.ConcurrentBag<WeakReference>();
+        using var fleet = FleetOfFailingJobs(raised, out var jobs);
+        Check.Equal("failed, failed, failed", string.Join(", ", jobs.Select(job => fleet.Get(job)!.Status)), "the jobs' statuses");
+        Check.That(fleet.Get(jobs[0])!.Error!.Contains("boom 0"), "the job's error is the handler's message");
+        Check.Equal(3, raised.Count, "failed handlers");
+        var deadline = Stopwatch.StartNew();
+        while (raised.Any(error => error.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+            Thread.Sleep(20);
+        }
+        Check.Equal(0, raised.Count(error => error.IsAlive), "errors the fleet keeps of its handlers");
+    }
+
+    /// <summary>A fleet whose three jobs failed, drained (its own frame, so no local of the test keeps an error alive).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fleet FleetOfFailingJobs(System.Collections.Concurrent.ConcurrentBag<WeakReference> raised, out List<string> jobs)
+    {
+        var worker = new Subagent("worker", "Fails.", (arguments, _) => throw Watched(raised, "boom " + arguments["prompt"]!.GetValue<string>()));
+        var fleet = new Fleet([worker]);
+        jobs = Enumerable.Range(0, 3).Select(number => fleet.Launch("worker", number.ToString()).Job!.JobId).ToList();
+        fleet.Drain();
+        return fleet;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static InvalidOperationException Watched(System.Collections.Concurrent.ConcurrentBag<WeakReference> raised, string message)
+    {
+        var error = new InvalidOperationException(message);
+        raised.Add(new WeakReference(error));
+        return error;
+    }
+
+    /// <summary>An error whose message cannot be read.</summary>
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("no text");
+    }
+
+    /// <summary>A handler's error whose Message throws is reported by its type: the request is answered and the run ends with that failure.</summary>
+    [Test]
+    public static void AFailureWhoseTextCannotBeReadStillAnswersItsRequest()
+    {
+        var agent = new Agent(modelHandler: (_, _) => throw new UnreadableException());
+        var error = Check.Throws<IshException>(() => agent.Run("x"), "a run whose model handler failed");
+        Check.Equal("model_failure", error.Code, "code");
+        Check.That(error.Message.Contains("UnreadableException"), $"the failure names the error's type: {error.Message}");
     }
 
     /// <summary>Whether Rust still serves the fleet behind `handle` (asked by the handle id).</summary>
@@ -224,6 +349,9 @@ public static class GlueTests
         if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
         start.ArgumentList.Add(nameof(FailEveryPullInTheLoops));
         start.Environment[PullFaultChild] = "1";
+        var hooked = Environment.GetEnvironmentVariable("ISH_TEST_HOOK_LIBRARY");
+        Check.That(!string.IsNullOrEmpty(hooked), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
+        start.Environment["ISH_NATIVE_LIBRARY"] = hooked;
         start.Environment["ISH_ABI_FAULT_INJECT"] = "agent.stream.advance";
         using var child = Process.Start(start)!;
         var output = child.StandardOutput.ReadToEndAsync();

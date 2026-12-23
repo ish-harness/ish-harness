@@ -93,7 +93,10 @@ class ClassesMixin:
                       + [f"({json.dumps(k)}, {v!r})" for k, v in fixed.items()]
                       + ([] if handle_field is None else [f"({json.dumps(handle_field)}, self._handle())"]))
         # The members the class carries and the call fixes are laid over the request by Rust (`agent.request.layer`), as in every SDK.
-        literal = f"layered(request_rows([{', '.join(own)}]), request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else f"request_rows([{', '.join(own)}])"
+        # A required any-JSON member (`null_sent`) is always sent: None goes as JSON null (runtime.json json_codec).
+        sent = tuple(x["key"] for x in [*m["options"]["members"], *(p for p in m["params"] if p["kind"] == "member")] if x.get("null_sent"))
+        own_rows = f"request_rows([{', '.join(own)}]{f', sent={sent!r}' if sent else ''})"
+        literal = f"layered({own_rows}, request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else own_rows
         # Every key of the shape is written for every call: the kernel reads `shape[key]` and supplies nothing.
         parts = [f"request=lambda: {literal}", f"allowed={tuple(m['options']['names'])!r}", f"cancellable={bool(m['cancellable'])}"]
         return "".join(", " + p for p in parts)
@@ -193,6 +196,10 @@ class ClassesMixin:
         return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
                 f"        return created_response(self).{field}\n")
 
+    def close_property_py(self, p: dict) -> str:
+        return (f"    def {ident(p['name'])}(self) -> {self.pty(p['type'], 'types.')} | None:\n        \"\"\"The `{p['field']}` Rust answered to `close`; None before it, and when it holds none.\"\"\"\n"
+                f"        return closed_member(self, types.{p['response']}, {json.dumps(ident(p['field']))})\n")
+
     # ---- classes ----
     def class_init(self, c: dict) -> str:
         """`Cls(positional, **options)`: a handle class keeps its members and runs its creator at once (construction can fail with Rust's error);
@@ -258,6 +265,7 @@ class ClassesMixin:
         elif c.get("close"):
             parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n\n    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        return None\n")
         parts += [self.property_py(c, p) for p in c.get("properties", [])]
+        parts += [self.close_property_py(p) for p in c.get("close_properties", [])]
         parts += [self.property_py(c, p) for p in c.get("shadowed_properties", [])]
         # A method named like a builtin type (`list`) is defined after every other member of the class: an annotation `list[...]` below
         # its definition would name the method for the type checkers.
@@ -282,7 +290,7 @@ class ClassesMixin:
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
                 "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
-                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 
@@ -309,6 +317,9 @@ class ClassesMixin:
             out += [self.field_line(m, agent) for m in members]
             wire = ", ".join(f"({json.dumps(ident(m['name']))}, {json.dumps(m['key'])})" for m in members if not m.get("host") and m.get("key"))
             out.append(f"    _WIRE: ClassVar[tuple[tuple[str, str], ...]] = ({wire}{',' if wire else ''})\n")
+            # The type the members are sent as (the request the class builds, or its descriptor): the kernel walks the members by it.
+            shape = (c.get("value") or {}).get("request") or (c.get("value") or {}).get("descriptor")
+            out.append(f"    _SHAPE: ClassVar[str | None] = {shape!r}\n")
             if agent:
                 # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
                 members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}

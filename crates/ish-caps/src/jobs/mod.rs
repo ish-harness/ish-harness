@@ -125,6 +125,9 @@ pub enum JobEvent {
     Updated(JobInfo),
     Ended {
         job_id: String,
+        /// The job's owner ([`JobInfo::owner`]), carried so a consumer never has to look the job up: its call may
+        /// be forgotten by the time the event arrives.
+        owner: Option<String>,
         exit_code: Option<i32>,
         signal: Option<i32>,
     },
@@ -395,6 +398,8 @@ struct Inner {
     calls: parking_lot::Mutex<HashMap<String, CallRec>>,
     sinks: parking_lot::Mutex<Vec<Sink>>,
     poller: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// When each finished call's jobs had all ended (an increasing count): the oldest ends are forgotten first.
+    ended_order: parking_lot::Mutex<(u64, HashMap<String, u64>)>,
 }
 
 #[derive(Clone)]
@@ -444,6 +449,7 @@ impl JobController {
                 calls: Default::default(),
                 sinks: Default::default(),
                 poller: Default::default(),
+                ended_order: Default::default(),
             }),
         }
     }
@@ -560,7 +566,7 @@ impl JobController {
         log_path: PathBuf,
         l: launch::Launched,
     ) -> Result<CallOutcome, JobError> {
-        let sup_start = procid::start_time(l.pid).unwrap_or(0);
+        let sup_start = l.start;
         let cancel = Arc::new(AtomicU8::new(0));
         self.inner.calls.lock().insert(
             key.clone(),
@@ -852,7 +858,8 @@ impl JobController {
     }
 
     /// A finished call with no jobs is forgotten; of the finished calls whose jobs have all ended, only the
-    /// newest [`KEPT_FINISHED_CALLS`] are kept.
+    /// [`KEPT_FINISHED_CALLS`] that ended last are kept. `key` is the call that just changed: when its jobs have
+    /// all ended it counts as the latest to end, so it is never the one dropped.
     fn forget_finished(&self, key: &str) {
         let mut calls = self.inner.calls.lock();
         if calls
@@ -861,11 +868,21 @@ impl JobController {
         {
             calls.remove(key);
         }
-        let mut ended: Vec<(u64, String)> = calls
+        let all_ended =
+            |c: &CallRec| c.started_announced && c.jobs.iter().all(|j| j.state == JobState::Exited);
+        let mut order = self.inner.ended_order.lock();
+        let (count, ends) = &mut *order;
+        if calls.get(key).is_some_and(all_ended) && !ends.contains_key(key) {
+            *count += 1;
+            ends.insert(key.to_string(), *count);
+        }
+        // Calls that ended without passing through here (taken over already ended) count as the oldest.
+        let mut ended: Vec<(u64, u64, String)> = calls
             .values()
-            .filter(|c| c.started_announced && c.jobs.iter().all(|j| j.state == JobState::Exited))
+            .filter(|c| all_ended(c))
             .map(|c| {
                 (
+                    ends.get(&c.key).copied().unwrap_or(0),
                     c.jobs.iter().map(|j| j.started_at).max().unwrap_or(0),
                     c.key.clone(),
                 )
@@ -874,10 +891,11 @@ impl JobController {
         if ended.len() > KEPT_FINISHED_CALLS {
             ended.sort();
             let drop = ended.len() - KEPT_FINISHED_CALLS;
-            for (_, key) in ended.into_iter().take(drop) {
+            for (_, _, key) in ended.into_iter().take(drop) {
                 calls.remove(&key);
             }
         }
+        ends.retain(|k, _| calls.contains_key(k));
     }
 
     fn ensure_poller(&self) {
@@ -924,18 +942,20 @@ impl JobController {
                         client::request(&asked, "LIST", Some(Duration::from_secs(5)))
                     })
                     .await
-                    .ok()
-                    .and_then(|r| r.ok());
+                    .ok();
                     match r {
-                        Some(reply) => Some(self.parse_reply(&key, &reply)),
-                        // No answer from a supervisor that is still there (busy, or a timeout): nothing is
-                        // known, nothing changes. Only a supervisor that is gone leaves the recorded identities.
-                        None if server.start != 0
-                            && procid::start_time(server.pid) == Some(server.start) =>
+                        Some(Ok(reply)) => Some(self.parse_reply(&key, &reply)),
+                        // A timeout on an established connection to a supervisor that is still there (busy):
+                        // nothing is known, nothing changes. A supervisor that cannot be reached (the connection
+                        // failed) or is gone leaves the recorded identities.
+                        Some(Err(e))
+                            if client::timed_out(&e)
+                                && server.start != 0
+                                && procid::start_time(server.pid) == Some(server.start) =>
                         {
                             continue
                         }
-                        None => None,
+                        _ => None,
                     }
                 }
                 None => None,
@@ -963,6 +983,7 @@ impl JobController {
                                 if was_running && old.state == JobState::Exited {
                                     ended.push(JobEvent::Ended {
                                         job_id: old.id.clone(),
+                                        owner: old.owner.clone(),
                                         exit_code: old.exit_code,
                                         signal: old.signal,
                                     });
@@ -1060,7 +1081,7 @@ impl JobController {
     /// warning instead).
     pub async fn end_job(&self, job_id: &str) -> Result<JobInfo, JobError> {
         self.refresh().await;
-        let (key, ep, ident) = {
+        let (key, ep, ident, taken) = {
             let calls = self.inner.calls.lock();
             let Some(rec) = calls
                 .values()
@@ -1072,10 +1093,16 @@ impl JobController {
             if job.state == JobState::Exited {
                 return Ok(job.clone());
             }
-            (rec.key.clone(), rec.backend.server(), job.procs.clone())
+            (
+                rec.key.clone(),
+                rec.backend.server(),
+                job.procs.clone(),
+                job.clone(),
+            )
         };
         let n = job_id.rsplit('-').next().unwrap_or("0").to_string();
         let mut pids_left: Vec<u32> = Vec::new();
+        let mut by_identity = false;
         match ep {
             _ if self.inner.cfg.test_hooks.end_refused => {
                 pids_left = ident.iter().map(|(pid, _)| *pid).collect();
@@ -1094,17 +1121,26 @@ impl JobController {
                         pids_left = warn_pids(&lines);
                     }
                     Err(_) => {
-                        // Supervisor gone: fall through to identity control.
+                        // Supervisor gone, unreachable or not answering: fall through to identity control.
                         kill_identity(&ident, &mut pids_left);
+                        by_identity = true;
                     }
                 }
             }
-            None => kill_identity(&ident, &mut pids_left),
+            None => {
+                kill_identity(&ident, &mut pids_left);
+                by_identity = true;
+            }
         }
         if !pids_left.is_empty() {
             return Err(JobError::NotEnded(format!(
                 "processes could not be ended: {pids_left:?}"
             )));
+        }
+        if by_identity {
+            // Ended through its processes' identities, which were checked gone: the job is marked from them, as
+            // no supervisor will report it.
+            self.mark_ended_by_identity(&key, job_id);
         }
         // Its processes have ended: the signal is recorded before the look that reports the end, so the `Ended`
         // event and this result agree.
@@ -1119,13 +1155,49 @@ impl JobController {
         }
         self.refresh().await;
         self.mark_signalled(&key, Some(job_id), 9);
-        let calls = self.inner.calls.lock();
-        calls
+        let found = self
+            .inner
+            .calls
+            .lock()
             .values()
             .flat_map(|c| c.jobs.iter())
             .find(|j| j.id == job_id)
-            .cloned()
-            .ok_or_else(|| JobError::NotFound(job_id.to_string()))
+            .cloned();
+        // A concurrent look may already have forgotten its call: the job ended all the same.
+        Ok(found.unwrap_or_else(|| JobInfo {
+            state: JobState::Exited,
+            signal: taken.signal.or(Some(9)),
+            procs: Vec::new(),
+            ..taken
+        }))
+    }
+
+    /// `job_id`'s processes were ended through their identities and none is left: the job is exited, with
+    /// an `Ended` event, unless a look already reported it.
+    fn mark_ended_by_identity(&self, key: &str, job_id: &str) {
+        let event = {
+            let mut calls = self.inner.calls.lock();
+            let Some(job) = calls
+                .get_mut(key)
+                .and_then(|rec| rec.jobs.iter_mut().find(|j| j.id == job_id))
+            else {
+                return;
+            };
+            if job.state == JobState::Exited {
+                return;
+            }
+            job.state = JobState::Exited;
+            job.signal.get_or_insert(9);
+            job.procs.clear();
+            JobEvent::Ended {
+                job_id: job.id.clone(),
+                owner: job.owner.clone(),
+                exit_code: job.exit_code,
+                signal: job.signal,
+            }
+        };
+        self.emit(event);
+        self.forget_finished(key);
     }
 
     /// Records the signal ish sent and emits `Ended` for jobs that the refresh did not already report.
@@ -1318,7 +1390,7 @@ impl JobController {
                         .procs
                         .iter()
                         .copied()
-                        .filter(|(pid, start)| procid::start_time(*pid) == Some(*start))
+                        .filter(|(pid, start)| procid::may_be_alive(*pid, *start))
                         .collect();
                     if live.is_empty() {
                         j.state = JobState::Exited;
@@ -1406,44 +1478,95 @@ fn is_new_child(procs: &[(u32, u64)], m: &procid::ProcInfo) -> bool {
         && !procs.iter().any(|(p, _)| *p == m.pid)
 }
 
-/// Each recorded process is signalled only if its start time still matches (SIGKILL / TerminateProcess).
+/// Each recorded process is signalled only if its start time still matches (SIGKILL / TerminateProcess), with
+/// (Unix) the descendants it has now. `left` gets every targeted process that may still run after 2 s.
 fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
-    for (pid, start) in procs {
+    kill_identity_with(procs, left, |_p, _s| {
         #[cfg(unix)]
         {
-            // A recorded process whose pid now belongs to another process (other start time) is not the job's:
-            // neither it nor its children are touched.
-            if procid::start_time(*pid) != Some(*start) {
-                continue;
-            }
-            // Include descendants the recorded process has now: they are part of the job.
-            let mut targets = vec![(*pid, *start)];
-            let all = procid::all();
-            let mut frontier = vec![(*pid, *start)];
-            while let Some((p, ps)) = frontier.pop() {
-                for c in all
-                    .iter()
-                    .filter(|q| q.ppid == p && q.start >= ps && !q.zombie)
-                {
-                    targets.push((c.pid, c.start));
-                    frontier.push((c.pid, c.start));
-                }
-            }
-            for (p, s) in targets {
-                procid::signal_if_same(p, s, libc::SIGSTOP);
-                procid::signal_if_same(p, s, libc::SIGKILL);
-            }
+            procid::signal_if_same(_p, _s, libc::SIGSTOP);
+            procid::signal_if_same(_p, _s, libc::SIGKILL);
         }
         #[cfg(windows)]
-        {
-            procid::terminate_if_same(*pid, *start);
+        procid::terminate_if_same(_p, _s);
+    });
+}
+
+/// [`kill_identity`] with `end` ending each targeted process.
+fn kill_identity_with(procs: &[(u32, u64)], left: &mut Vec<u32>, end: impl Fn(u32, u64)) {
+    let targets = identity_end(procs, end);
+    left.extend(survivors(&targets, procid::may_be_alive));
+    left.sort_unstable();
+    left.dedup();
+}
+
+/// Ends the recorded processes through `end` and returns every process it targeted: on Unix each recorded
+/// process still there with its start time, plus its descendants in the same snapshot.
+#[cfg(unix)]
+fn identity_end(procs: &[(u32, u64)], end: impl Fn(u32, u64)) -> Vec<(u32, u64)> {
+    let mut targeted: Vec<(u32, u64)> = Vec::new();
+    for (pid, start) in procs {
+        let all = procid::all();
+        for (p, s) in identity_targets(&all, *pid, *start) {
+            end(p, s);
+            if !targeted.contains(&(p, s)) {
+                targeted.push((p, s));
+            }
         }
     }
-    std::thread::sleep(Duration::from_millis(50));
+    targeted
+}
+
+#[cfg(windows)]
+fn identity_end(procs: &[(u32, u64)], end: impl Fn(u32, u64)) -> Vec<(u32, u64)> {
     for (pid, start) in procs {
-        if procid::start_time(*pid) == Some(*start) {
-            left.push(*pid);
+        end(*pid, *start);
+    }
+    procs.to_vec()
+}
+
+/// The recorded process `(pid, start)` and its descendants, all from one snapshot: nothing when the snapshot
+/// has no live process `pid` with that start time (it exited, or the pid was reused). A recorded process whose
+/// pid now belongs to another process is not the job's: neither it nor its children are touched.
+#[cfg(unix)]
+fn identity_targets(all: &[procid::ProcInfo], pid: u32, start: u64) -> Vec<(u32, u64)> {
+    if !all
+        .iter()
+        .any(|q| q.pid == pid && q.start == start && !q.zombie)
+    {
+        return Vec::new();
+    }
+    let mut targets = vec![(pid, start)];
+    let mut frontier = vec![(pid, start)];
+    while let Some((p, ps)) = frontier.pop() {
+        // A child cannot have started before its parent: otherwise the pid was reused.
+        for c in all
+            .iter()
+            .filter(|q| q.ppid == p && q.start >= ps && !q.zombie)
+        {
+            if !targets.iter().any(|(x, _)| *x == c.pid) {
+                targets.push((c.pid, c.start));
+                frontier.push((c.pid, c.start));
+            }
         }
+    }
+    targets
+}
+
+/// The processes of `targets` still there by `alive`, looked at every 10 ms until none is or 2 s have passed (a
+/// killed process can take a while to go, and `TerminateProcess` is asynchronous).
+fn survivors(targets: &[(u32, u64)], alive: impl Fn(u32, u64) -> bool) -> Vec<u32> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let left: Vec<u32> = targets
+            .iter()
+            .filter(|(p, s)| alive(*p, *s))
+            .map(|(p, _)| *p)
+            .collect();
+        if left.is_empty() || std::time::Instant::now() >= deadline {
+            return left;
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -1523,11 +1646,12 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
         }
         #[cfg(not(unix))]
         j.procs
-            .retain(|(pid, start)| procid::start_time(*pid) == Some(*start));
+            .retain(|(pid, start)| procid::may_be_alive(*pid, *start));
         if j.procs.is_empty() {
             j.state = JobState::Exited;
             ended.push(JobEvent::Ended {
                 job_id: j.id.clone(),
+                owner: j.owner.clone(),
                 exit_code: j.exit_code,
                 signal: j.signal,
             });
@@ -1599,6 +1723,67 @@ mod reuse_tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
+    /// The recorded process and its descendants come from one snapshot: a recorded pid that the snapshot shows
+    /// with another start time (reused) or as a zombie has no targets, children included.
+    #[test]
+    fn identity_targets_check_the_recorded_process_in_the_same_snapshot() {
+        let reused = vec![pi(100, 1, 60), pi(200, 100, 70)];
+        assert!(identity_targets(&reused, 100, 50).is_empty());
+        let mut zombie = pi(100, 1, 50);
+        zombie.zombie = true;
+        assert!(identity_targets(&[zombie, pi(200, 100, 70)], 100, 50).is_empty());
+        let mut same = identity_targets(
+            &[pi(100, 1, 50), pi(200, 100, 70), pi(300, 200, 80)],
+            100,
+            50,
+        );
+        same.sort();
+        assert_eq!(same, vec![(100, 50), (200, 70), (300, 80)]);
+    }
+
+    /// Processes that survive the end are all named, the recorded one's descendants included.
+    #[test]
+    fn processes_left_after_an_identity_end_include_the_descendants_it_targeted() {
+        let mut parent = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & sleep 30 & wait"])
+            .spawn()
+            .unwrap();
+        let pid = parent.id();
+        struct Cleanup(Vec<u32>);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                for p in &self.0 {
+                    unsafe { libc::kill(*p as i32, libc::SIGKILL) };
+                }
+            }
+        }
+        let mut cleanup = Cleanup(Vec::new());
+        let start = procid::start_time(pid).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        let children = loop {
+            let c: Vec<u32> = procid::all()
+                .into_iter()
+                .filter(|p| p.ppid == pid && !p.zombie)
+                .map(|p| p.pid)
+                .collect();
+            if c.len() == 2 {
+                break c;
+            }
+            assert!(std::time::Instant::now() < end, "the children started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        cleanup.0.extend(&children);
+        let mut left = Vec::new();
+        // Ending is refused: nothing is signalled, so everything targeted survives.
+        kill_identity_with(&[(pid, start)], &mut left, |_, _| {});
+        let mut expected = vec![pid, children[0], children[1]];
+        expected.sort_unstable();
+        drop(cleanup);
+        let _ = parent.kill();
+        let _ = parent.wait();
+        assert_eq!(left, expected);
+    }
+
     #[test]
     fn descendants_skip_children_older_than_their_parent() {
         let root = pi(100, 1, 50);
@@ -1635,6 +1820,130 @@ mod controller_tests {
         c.emit(warning());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(c.inner.sinks.lock().is_empty());
+    }
+
+    /// A process that takes a while to go after it was ended is waited for (up to 2 s), not reported left.
+    #[test]
+    fn survivors_are_looked_for_until_they_are_gone() {
+        let started = std::time::Instant::now();
+        let gone_at = Duration::from_millis(200);
+        let left = survivors(&[(1, 1), (2, 2)], |_, _| started.elapsed() < gone_at);
+        assert!(left.is_empty(), "{left:?}");
+        assert!(started.elapsed() >= gone_at);
+        let started = std::time::Instant::now();
+        let left = survivors(&[(1, 1), (2, 2)], |p, _| p == 2);
+        assert_eq!(left, vec![2]);
+        assert!(started.elapsed() >= Duration::from_secs(2));
+    }
+
+    /// A process of this test's own that runs until dropped.
+    struct Sleeper(std::process::Child);
+
+    impl Sleeper {
+        fn spawn() -> Self {
+            #[cfg(unix)]
+            let child = std::process::Command::new("sleep").arg("30").spawn();
+            #[cfg(windows)]
+            let child = std::process::Command::new("ping")
+                .args(["-n", "31", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn();
+            Sleeper(child.unwrap())
+        }
+    }
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn job(key: &str, started_at: u64, procs: Vec<(u32, u64)>) -> JobInfo {
+        JobInfo {
+            id: format!("{key}-1"),
+            call_id: key.to_string(),
+            run_id: None,
+            owner: Some("session-1".into()),
+            pid: procs.first().map(|p| p.0).unwrap_or(0),
+            pgid: None,
+            command: "server".into(),
+            started_at,
+            state: if procs.is_empty() {
+                JobState::Exited
+            } else {
+                JobState::Running
+            },
+            exit_code: None,
+            signal: None,
+            tracking: Tracking::Subreaper,
+            unattributed: false,
+            log_path: None,
+            procs,
+        }
+    }
+
+    fn call(key: &str, job: JobInfo) -> CallRec {
+        CallRec {
+            key: key.to_string(),
+            call_id: key.to_string(),
+            run_id: None,
+            owner: job.owner.clone(),
+            command: job.command.clone(),
+            backend: Backend::Identity,
+            tracking: job.tracking,
+            log_path: PathBuf::new(),
+            jobs: vec![job],
+            started_announced: true,
+            cancel: Arc::new(AtomicU8::new(0)),
+        }
+    }
+
+    /// A long-lived controller holds the most finished calls it keeps, plus an older call whose server still
+    /// runs. Ending the server succeeds and returns it: its call, the latest to end, is kept, and the oldest
+    /// finished call is the one forgotten. Its `Ended` event names its owner.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ending_a_job_beside_the_most_finished_calls_kept_returns_it_and_keeps_its_call() {
+        let server = Sleeper::spawn();
+        let pid = server.0.id();
+        let start = procid::start_time(pid).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let c = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let events = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let log = events.clone();
+        c.set_event_sink(move |e| log.lock().push(e));
+        c.inner.calls.lock().insert(
+            "server0000000000".into(),
+            call(
+                "server0000000000",
+                job("server0000000000", 1, vec![(pid, start)]),
+            ),
+        );
+        for i in 0..KEPT_FINISHED_CALLS {
+            let key = format!("done{i:012}");
+            c.inner.calls.lock().insert(
+                key.clone(),
+                call(&key, job(&key, 1000 + i as u64, Vec::new())),
+            );
+            c.forget_finished(&key);
+        }
+        let ended = c.end_job("server0000000000-1").await.unwrap();
+        drop(server);
+        assert_eq!(ended.id, "server0000000000-1");
+        assert_eq!(ended.state, JobState::Exited);
+        let calls = c.inner.calls.lock();
+        assert_eq!(calls.len(), KEPT_FINISHED_CALLS);
+        assert!(calls.contains_key("server0000000000"));
+        assert!(
+            !calls.contains_key("done000000000000"),
+            "the oldest end is forgotten"
+        );
+        drop(calls);
+        assert!(events.lock().iter().any(|e| matches!(
+            e,
+            JobEvent::Ended { job_id, owner: Some(owner), .. }
+                if job_id == "server0000000000-1" && owner == "session-1"
+        )));
     }
 
     #[test]

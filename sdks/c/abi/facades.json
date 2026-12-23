@@ -2203,6 +2203,9 @@
         }
       ],
       "excluded": {},
+      "close_properties": {
+        "close_warnings": "warnings"
+      },
       "properties": {
         "kernel_isolation_backend": "kernel_isolation_backend",
         "root_dir": "root_dir"

@@ -180,6 +180,13 @@ pub fn start_time(pid: u32) -> Option<u64> {
     info(pid).filter(|p| !p.zombie).map(|p| p.start)
 }
 
+/// Whether the process `(pid, start)` may still run: where a survivor is decided, a process that cannot be
+/// looked at (Windows: opening it is denied) counts as running.
+#[cfg(unix)]
+pub fn may_be_alive(pid: u32, start: u64) -> bool {
+    start_time(pid) == Some(start)
+}
+
 /// Live members of a process group.
 #[cfg(unix)]
 pub fn group_members(pgid: u32) -> Vec<ProcInfo> {
@@ -280,7 +287,12 @@ mod win {
         ) -> i32;
         pub fn TerminateProcess(h: Handle, code: u32) -> i32;
         pub fn GetExitCodeProcess(h: Handle, code: *mut u32) -> i32;
+        pub fn GetLastError() -> u32;
+        pub fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     }
+    pub const SYNCHRONIZE: u32 = 0x0010_0000;
+    pub const WAIT_TIMEOUT: u32 = 258;
+    pub const ERROR_ACCESS_DENIED: u32 = 5;
     pub const QUERY_LIMITED: u32 = 0x1000;
     pub const TERMINATE: u32 = 0x0001;
     pub const STILL_ACTIVE: u32 = 259;
@@ -297,19 +309,77 @@ mod win {
     }
 }
 
+/// What opening a process for a look (`PROCESS_QUERY_LIMITED_INFORMATION` only) finds.
 #[cfg(windows)]
-pub fn start_time(pid: u32) -> Option<u64> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Running, created at this time.
+    Alive(u64),
+    /// Opening it was denied (`ERROR_ACCESS_DENIED`): a process is there, but it cannot be told which.
+    Denied,
+    /// No running process has this pid.
+    Gone,
+}
+
+#[cfg(windows)]
+pub fn look(pid: u32) -> Look {
     unsafe {
-        let h = win::OpenProcess(win::QUERY_LIMITED, 0, pid);
-        if h.is_null() {
-            return None;
+        // With SYNCHRONIZE a process is running until it has fully ended (a terminated process reports its exit
+        // code before it is gone); without it, until it has an exit code.
+        let mut synchronized = true;
+        let mut h = win::OpenProcess(win::QUERY_LIMITED | win::SYNCHRONIZE, 0, pid);
+        if h.is_null() && win::GetLastError() == win::ERROR_ACCESS_DENIED {
+            synchronized = false;
+            h = win::OpenProcess(win::QUERY_LIMITED, 0, pid);
         }
-        let mut code = 0u32;
-        let alive = win::GetExitCodeProcess(h, &mut code) != 0 && code == win::STILL_ACTIVE;
+        if h.is_null() {
+            return if win::GetLastError() == win::ERROR_ACCESS_DENIED {
+                Look::Denied
+            } else {
+                Look::Gone
+            };
+        }
+        let alive = if synchronized {
+            win::WaitForSingleObject(h, 0) == win::WAIT_TIMEOUT
+        } else {
+            let mut code = 0u32;
+            win::GetExitCodeProcess(h, &mut code) != 0 && code == win::STILL_ACTIVE
+        };
         let t = win::creation_time(h);
         win::CloseHandle(h);
-        alive.then_some(t)
+        if alive {
+            Look::Alive(t)
+        } else {
+            Look::Gone
+        }
     }
+}
+
+/// The creation time of a running process that can be looked at; `None` when it is gone or opening it is
+/// denied ([`look`] tells the two apart).
+#[cfg(windows)]
+pub fn start_time(pid: u32) -> Option<u64> {
+    match look(pid) {
+        Look::Alive(t) => Some(t),
+        Look::Denied | Look::Gone => None,
+    }
+}
+
+/// Whether the process `(pid, start)` may still run: where a survivor is decided, a process that cannot be
+/// looked at (opening it is denied) counts as running.
+#[cfg(windows)]
+pub fn may_be_alive(pid: u32, start: u64) -> bool {
+    match look(pid) {
+        Look::Alive(t) => t == start,
+        Look::Denied => true,
+        Look::Gone => false,
+    }
+}
+
+/// The creation time of the process behind `handle` (a handle with query access).
+#[cfg(windows)]
+pub(crate) fn handle_creation_time(handle: std::os::windows::io::RawHandle) -> u64 {
+    win::creation_time(handle)
 }
 
 /// Windows: open a process handle, check its creation time, terminate through the handle.
