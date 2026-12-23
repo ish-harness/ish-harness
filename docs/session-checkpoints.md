@@ -68,6 +68,10 @@ When the process ends during a restore, the list shows it as `restore_incomplete
 prompt or another restore gives it up, with a `checkpoint_restored` event that says what it had done and `left` with the
 reason `interrupted`.
 
+A file that goes back keeps its permissions. On Linux and macOS, when its group is one the user is not in and a new
+file cannot be given it (a folder that does not hand that group on), it has the group a new file gets there: that
+group may do nothing with it, others only what both could before, and no set-id bit is set.
+
 ## Whose change it is
 
 | What happened | `attribution` | `certain` | A restore |

@@ -1239,7 +1239,7 @@ impl<'a> Swap<'a> {
                 let mut file = self.new.create().map_err(Self::failed)?;
                 file.write_all(bytes).map_err(Self::failed)?;
                 hooks::event("write", &self.new.path);
-                if let Some(carried) = carried {
+                if let Some(carried) = &carried {
                     if !carried.give(&file, &self.new.path) {
                         return Err(Decision::Unavailable {
                             reason: Why::known(
@@ -1250,8 +1250,14 @@ impl<'a> Swap<'a> {
                     }
                 }
                 #[cfg(unix)]
-                file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(*mode))
-                    .map_err(Self::failed)?;
+                {
+                    let mode = match &carried {
+                        Some(carried) => carried.mode_for(&file, *mode).map_err(Self::failed)?,
+                        None => *mode,
+                    };
+                    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))
+                        .map_err(Self::failed)?;
+                }
                 #[cfg(not(unix))]
                 let _ = mode;
                 self.store_flushed()?;

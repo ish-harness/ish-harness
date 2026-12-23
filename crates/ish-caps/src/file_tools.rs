@@ -325,10 +325,12 @@ impl LocalSandbox {
         // What the new file must carry, or `None` when it cannot: no new file at all then.
         #[cfg(unix)]
         let target_attributes = match (existing, &metadata) {
-            (Some(file), Some(metadata)) => match unix_replace::target_attributes(file, metadata) {
-                Some(attributes) => Some(attributes),
-                None => return self.write_in_place(file, shown, bytes),
-            },
+            (Some(file), Some(metadata)) => {
+                match unix_replace::target_attributes(file, metadata, false) {
+                    Some(attributes) => Some(attributes),
+                    None => return self.write_in_place(file, shown, bytes),
+                }
+            }
             _ => None,
         };
         #[cfg(windows)]
@@ -389,7 +391,7 @@ impl LocalSandbox {
             remove_stale_temps(&dir, name, &file.file);
             #[cfg(unix)]
             if let (Some(metadata), Some(attributes)) = (&metadata, &target_attributes) {
-                if !unix_replace::reproduce(&file.file, &temp_path, metadata, attributes) {
+                if !unix_replace::reproduce(&file.file, &temp_path, metadata, attributes, false) {
                     return Ok(false);
                 }
             }
@@ -1547,8 +1549,10 @@ fn refused(e: &std::io::Error) -> bool {
 }
 
 /// What a file carries besides its bytes (owner, permissions, access lists, attributes), so that a
-/// new file can take its place without anyone gaining or losing access to it. As for a replace by
-/// `write` and `edit`, a file whose place a new one cannot take is told instead.
+/// new file can take its place without anyone gaining access to it. As for a replace by `write`
+/// and `edit`, a file whose place a new one cannot take is told instead; but a group the caller is
+/// not in does not stand in the way, since those can write in place and a replace cannot: the new
+/// file has its own group then, which may do nothing with it ([`Carried::mode_for`]).
 pub struct Carried {
     #[cfg(unix)]
     metadata: std::fs::Metadata,
@@ -1571,7 +1575,7 @@ impl Carried {
             let metadata = file
                 .metadata()
                 .map_err(|e| format!("it cannot be looked at: {e}"))?;
-            let attributes = unix_replace::target_attributes(file, &metadata).ok_or(OWN)?;
+            let attributes = unix_replace::target_attributes(file, &metadata, true).ok_or(OWN)?;
             Ok(Self {
                 metadata,
                 attributes,
@@ -1589,12 +1593,24 @@ impl Carried {
         }
     }
 
+    /// The permission bits `new` is to have where `mode` is asked for, after [`Self::give`]:
+    /// fewer when it could not be given the group.
+    #[cfg(unix)]
+    pub fn mode_for(&self, new: &std::fs::File, mode: u32) -> std::io::Result<u32> {
+        use std::os::unix::fs::MetadataExt;
+        Ok(if new.metadata()?.gid() == self.metadata.gid() {
+            mode
+        } else {
+            unix_replace::without_group(mode)
+        })
+    }
+
     /// Gives the written new file at `path` all of it; false when it could not be given. On
     /// Windows `new` must be open for `WRITE_DAC` too.
     pub fn give(&self, new: &std::fs::File, path: &Path) -> bool {
         #[cfg(unix)]
         {
-            unix_replace::reproduce(new, path, &self.metadata, &self.attributes)
+            unix_replace::reproduce(new, path, &self.metadata, &self.attributes, true)
         }
         #[cfg(windows)]
         {
@@ -1824,18 +1840,28 @@ mod unix_replace {
         }
     }
 
+    /// The permission bits for a file that cannot have the group `mode` was meant for: the new
+    /// group may do nothing, others only what both the old group and others could (who was in the
+    /// old group counts among the others now), and no set-id bit.
+    pub(super) fn without_group(mode: u32) -> u32 {
+        (mode & 0o1700) | (mode & (mode >> 3) & 0o007)
+    }
+
     /// The extended attributes of the target (read through `file`, the descriptor the tool
     /// checked) a new file must carry to replace it, or `None` when it cannot: the target belongs
-    /// to another user or to a group the caller is not in (only root could hand the new file
-    /// over, so it would be written twice), carries an attribute other than an SELinux label (a
+    /// to another user or (unless the caller may give the new file its own group instead) to a
+    /// group the caller is not in (only root could hand the new file over, so it would be written
+    /// twice), carries an attribute other than an SELinux label (a
     /// POSIX ACL, file capabilities, a macOS ACL or quarantine, user data: a new file never gets
     /// them), or its attributes cannot be read.
     pub(super) fn target_attributes(
         file: &std::fs::File,
         metadata: &std::fs::Metadata,
+        may_change_group: bool,
     ) -> Option<Vec<Attribute>> {
         let euid = effective_uid();
-        if euid != 0 && (metadata.uid() != euid || !in_group(metadata.gid())) {
+        if euid != 0 && (metadata.uid() != euid || !(may_change_group || in_group(metadata.gid())))
+        {
             return None;
         }
         let attributes = xattr::of_file(file).ok()?;
@@ -1849,19 +1875,25 @@ mod unix_replace {
     /// equal `attributes` while it is still 0600, then gives it the target's permission bits
     /// (set-user and set-group-ID bits only for root, as an in-place write by anyone else clears
     /// them) and checks it has them. False when any of that fails: the caller writes the target
-    /// in place.
+    /// in place. With `may_change_group`, a group that cannot be given is no failure: the file
+    /// keeps the one it was made with, and the permissions are narrowed ([`without_group`]).
     pub(super) fn reproduce(
         file: &std::fs::File,
         temp: &Path,
         metadata: &std::fs::Metadata,
         attributes: &[Attribute],
+        may_change_group: bool,
     ) -> bool {
         // Owner and group first (a change of owner clears set-id bits), the mode last. Each is
         // checked on the file itself, not by the call's result.
         let _ = std::os::unix::fs::fchown(file, Some(metadata.uid()), Some(metadata.gid()));
-        match file.metadata() {
-            Ok(now) if (now.uid(), now.gid()) == (metadata.uid(), metadata.gid()) => {}
-            _ => return false,
+        let regrouped = match file.metadata() {
+            Ok(now) if now.uid() != metadata.uid() => return false,
+            Ok(now) => now.gid() != metadata.gid(),
+            Err(_) => return false,
+        };
+        if regrouped && !may_change_group {
+            return false;
         }
         // Before the mode widens it: a new file the folder gave an ACL is never readable beyond
         // its owner.
@@ -1871,6 +1903,9 @@ mod unix_replace {
         let mut mode = metadata.mode() & 0o7777;
         if effective_uid() != 0 {
             mode &= !0o6000;
+        }
+        if regrouped {
+            mode = without_group(mode);
         }
         let moded = replace_hooks::at(ReplaceStep::Mode, temp)
             .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(mode)))
