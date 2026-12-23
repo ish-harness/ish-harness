@@ -17,12 +17,44 @@ cargo install ish-cli
 ish code --help
 ```
 
-On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64.
-`scripts/install_ish.sh` in the repository downloads it, checks its sha256 and installs it to `~/.local/bin`:
+### Released binaries
+
+Each `ish-harness` GitHub release also carries the `ish` binary, so no Rust toolchain is needed. Every archive has a
+`.sha256` file beside it.
+
+| System | Archive |
+| --- | --- |
+| Linux x86_64, aarch64 (static) | `ish-<version>-<arch>-unknown-linux-musl.tar.gz` |
+| macOS 11 or newer, Apple silicon and Intel | `ish-<version>-<arch>-apple-darwin.tar.gz` |
+| Windows x86_64, ARM64 | `ish-<version>-<arch>-pc-windows-msvc.zip` |
+
+**Linux and macOS.** `scripts/install_ish.sh` in the repository downloads the archive for the machine, checks its sha256
+and only then installs `ish` to `~/.local/bin` (`ISH_INSTALL_DIR` changes the folder):
 
 ```sh
-ISH_VERSION=<version> sh install_ish.sh
+curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/scripts/install_ish.sh | ISH_VERSION=<version> sh
 ```
+
+**Windows.** Download the `.zip` and its `.sha256` from the release page, then in PowerShell:
+
+```powershell
+$zip = "ish-<version>-x86_64-pc-windows-msvc.zip"
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne (-split (Get-Content "$zip.sha256"))[0]) { throw "checksum mismatch" }
+Expand-Archive $zip -DestinationPath "$env:LOCALAPPDATA\Programs\ish"
+```
+
+Add the folder that holds `ish.exe` (`%LOCALAPPDATA%\Programs\ish\ish-<version>-x86_64-pc-windows-msvc`) to your `PATH`.
+The binary needs no Visual C++ redistributable. The `bash` tool needs Git for Windows.
+
+**Signing.** The release notes state for each macOS and Windows binary whether it is signed. When they say it is not:
+
+- macOS marks a file downloaded with a browser and refuses to open it ("Apple could not verify" or "cannot be opened").
+  After checking the sha256, remove the mark with `xattr -d com.apple.quarantine ./ish`, or allow it under System Settings,
+  Privacy & Security. The install script downloads with `curl`, which sets no mark.
+- Windows SmartScreen may show "Windows protected your PC"; after checking the sha256, choose **More info**, then
+  **Run anyway**.
+
+A notarized macOS binary carries no stapled ticket, so its first start needs a network connection for macOS to confirm it.
 
 ## Build from source
 

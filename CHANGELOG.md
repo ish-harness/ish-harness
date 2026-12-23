@@ -61,7 +61,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The bundled Linux libraries use rustls with the system's root certificates instead of OpenSSL.
 - The macOS wheel is tagged for what its library needs: macOS 11.0 or later on Apple silicon. Earlier wheels claimed macOS 10.13 and Intel.
 - The published `ish-harness` crate contains its unit tests.
-- Each GitHub release carries a static `ish` binary for Linux x86_64 and aarch64; `scripts/install_ish.sh` downloads it, checks its sha256 and installs it.
+- Each GitHub release carries the `ish` binary for Linux (static, x86_64 and aarch64), macOS 11 or newer (Apple silicon and Intel) and Windows (x86_64 and ARM64); `scripts/install_ish.sh` installs it on Linux and macOS after checking its sha256. The release notes say which macOS and Windows binaries are signed.
 
 ### Release and CI
 

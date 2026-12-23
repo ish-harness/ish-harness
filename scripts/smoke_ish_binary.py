@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Start a released `ish` binary on the system it was built for (standard library only).
+
+    python3 scripts/smoke_ish_binary.py PATH_TO_ISH --version 0.2.1
+
+With no model key in the environment and a fresh home folder, it requires that
+  * `ish --version` prints `ish <version>`,
+  * `ish code --help` exits 0 and names `serve-acp`,
+  * `ish code serve-acp` answers an ACP `initialize` over stdio and exits 0 when its input ends,
+  * one `ish code run` against the scripted stub model on the loopback address runs the `bash` tool through the job
+    supervisor the binary carries (on Windows the shell is Git Bash, as for any user).
+No step needs the network. Exit status 0 only when all hold.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CERTIFICATE|ENDPOINT|BASE_URL|PROXY|^ISH_|^OPENAI_|^ANTHROPIC_|^AZURE_", re.IGNORECASE)
+
+
+def clean_environment(home: pathlib.Path) -> dict[str, str]:
+    env = {name: value for name, value in os.environ.items() if not SECRET_NAMES.search(name)}
+    env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "appdata"), LOCALAPPDATA=str(home / "localappdata"),
+               ISH_CACHE_DIR=str(home / "cache"), NO_PROXY="127.0.0.1,localhost")
+    return env
+
+
+def run(command: list[str], env: dict[str, str], cwd: pathlib.Path, stdin: str = "") -> subprocess.CompletedProcess:
+    print("$ " + " ".join(command), flush=True)
+    done = subprocess.run(command, env=env, cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=180)
+    if done.returncode != 0:
+        raise SystemExit(f"exit status {done.returncode} from {command}\n{done.stdout}\n{done.stderr}")
+    return done
+
+
+def smoke(ish: pathlib.Path, version: str, root: pathlib.Path) -> None:
+    home, work = root / "home", root / "work"
+    for folder in (home, work, root / "config", root / "logs"):
+        folder.mkdir()
+    env = clean_environment(home)
+
+    out = run([str(ish), "--version"], env, work).stdout.strip()
+    if out != f"ish {version}":
+        raise SystemExit(f"--version printed {out!r}, expected 'ish {version}'")
+    if "serve-acp" not in run([str(ish), "code", "--help"], env, work).stdout:
+        raise SystemExit("`ish code --help` does not name serve-acp")
+
+    request = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}
+    out = run([str(ish), "code", "serve-acp", "--config-dir", str(root / "config")], env, work, json.dumps(request) + "\n").stdout
+    replies = [json.loads(line) for line in out.splitlines() if line.strip()]
+    result = next((reply.get("result") for reply in replies if reply.get("id") == 1), None)
+    if not result or result.get("protocolVersion") != 1 or "agentCapabilities" not in result:
+        raise SystemExit(f"no ACP initialize result in {out!r}")
+    print("ACP initialize: " + json.dumps(result)[:300])
+
+    server = subprocess.Popen([sys.executable, str(SCRIPTS / "stub_model_server.py"), "--port", "0",
+                               "--script", str(SCRIPTS / "headless_stub_script.json")],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        line = server.stderr.readline()
+        match = re.search(r"listening on 127\.0\.0\.1:(\d+)", line)
+        if not match:
+            raise SystemExit(f"the stub model did not start: {line!r}")
+        done = run([str(ish), "code", "run", "--task-file", "-", "--workspace", str(work), "--model", "stub-model",
+                    "--base-url", f"http://127.0.0.1:{match.group(1)}/v1", "--api-key-env", "SMOKE_STUB_KEY",
+                    "--provider-api", "chat-completions", "--output-format", "json", "--config-dir", str(root / "config"),
+                    "--log-dir", str(root / "logs"), "--trajectory", str(root / "logs/trajectory.json"), "--mode", "auto"],
+                   dict(env, SMOKE_STUB_KEY="stub-key"), work, "Run echo hi, then report.\n")
+    finally:
+        server.kill()
+        server.wait()
+    (root / "stdout.json").write_text(done.stdout, encoding="utf-8")
+    run([sys.executable, str(SCRIPTS / "check_headless_run.py"), "--stdout", str(root / "stdout.json"),
+         "--log-dir", str(root / "logs"), "--trajectory", str(root / "logs/trajectory.json"), "--answer", "stub answer",
+         "--tool", "bash", "--tool-output", "hi", "--exit-code", "0"], env, work)
+    # The supervisor is written under the cache folder when it is first used: without it the call falls back to plain
+    # process control, which would still print `hi`.
+    supervisors = [path for path in (home / "cache").rglob("*") if path.is_file() and "supervisor" in path.name]
+    if not supervisors:
+        raise SystemExit("the bash call left no job supervisor in the cache folder: the embedded one was not used")
+    print(f"job supervisor used: {supervisors[0].name}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("ish", type=pathlib.Path)
+    parser.add_argument("--version", required=True)
+    args = parser.parse_args()
+    # A supervisor of the run may still hold a file for a moment on Windows.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
+        smoke(args.ish.resolve(), args.version, pathlib.Path(root).resolve())
+    print(f"{args.ish}: started, answered ACP initialize and ran a tool")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

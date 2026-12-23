@@ -22,8 +22,9 @@ cargo install ish-cli
 cargo build --release -p ish-cli
 ```
 
-On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64
-(`scripts/install_ish.sh` downloads it, checks its sha256 and installs it).
+Each `ish-harness` GitHub release also carries the `ish` binary for Linux, macOS and Windows. On Linux and macOS
+`scripts/install_ish.sh` downloads it, checks its sha256 and installs it; on Windows unzip the release's `.zip`. See the
+[install instructions](../../README.md#released-binaries), including what each system says about an unsigned download.
 
 By default, the app selects `ISH_MODEL`, then `OPENAI_MODEL`, then
 `AZURE_AI_MODEL`, and falls back to `gpt-4o-mini`.
