@@ -361,6 +361,11 @@ const COMPUTED: &[(&str, &str, &str)] = &[
         "the_details_of_a_failed_acp_prompt",
     ),
     (
+        "ish-engine/session/turn.rs",
+        "details",
+        "an InvalidHistory, among the typed run errors",
+    ),
+    (
         "ish-server/lib.rs",
         "json!({\"kind\": kind})",
         "invalid_request.kind, checked by the server's own tests",

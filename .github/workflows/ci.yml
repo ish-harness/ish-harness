@@ -363,6 +363,15 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked --no-fail-fast
+      # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
+      # `cargo test` skips them. The count makes sure that they ran.
+      - name: Test restores in folders of a group the user is not in
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p ish-engine --locked --lib changes::tests::groups -- --ignored | tee "$RUNNER_TEMP/groups.log"
+          grep -q "test result: ok. 3 passed" "$RUNNER_TEMP/groups.log"
       - name: Test the ABI test hooks, which only a build with their feature has
         run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
       - run: cargo build --workspace --locked
@@ -664,6 +673,7 @@ jobs:
           python3 sdks/conformance/check_portable_abi_parity.py
           python3 sdks/conformance/check_operation_coverage.py
           python3 sdks/conformance/check_conformance_coverage.py
+          python3 sdks/conformance/check_pending_items.py
           python3 sdks/conformance/check_sdk_ops_generated.py
           python3 sdks/conformance/check_sdk_size_budget.py
           python3 sdks/generator/check_generated.py

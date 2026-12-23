@@ -22,6 +22,7 @@ pub mod paths;
 pub mod permissions;
 pub mod private_fs;
 pub mod protocols;
+pub mod redact;
 pub mod schema;
 pub mod sse;
 pub mod tool_arguments;

@@ -118,10 +118,10 @@ strict run must complete all 1,922 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 502
+The strict gate also runs a generated ABI validation sweep over all 529
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 502 published request schemas. The 2026-12-04 historical full report
+request property in the 529 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -494,6 +494,7 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | One feature set | `check_sdk_feature_parity.py`, `sdks/generator/surface/surface.json` | Every public declaration maps to one feature of the canonical surface and every feature exists in all six SDKs with its call forms and option names (no option is exempt as "SDK-filled"; iteration and enum protocol are compared). Types, optionality and arity are `check_sdk_signature_parity.py`'s. |
 | Whole surface inventoried | `public_api_inventory.py`, `check_conformance_coverage.py` | `public-api-surface.json` inventories all six SDKs (Go, C#, Java and Rust from the API locks, Python and TypeScript also in detail), and the inventory must match the locks. |
 | Reachability | `check_operation_coverage.py` | Every ABI operation is named by every SDK (by a generated typed method in Go, C# and Java), or is `rust_internal` with a written reason. |
+| Operations not built yet | `check_pending_items.py` | `pending_items.json` lists the operations that answer `unavailable` with `details.reason` `not_built`. Each one must exist in `operations.json`; the list exempts nothing from any other gate. |
 | Call paths | `check_source_ownership.py` | Each public Python/TypeScript callable traces to a Rust path. |
 | Conformance suite | `check_conformance_coverage.py` | Every `sdk` case runs in all six SDKs and only a `rust_tests` case runs in Rust alone, every error code of `error-codes.json` is asserted by an `sdk` level case (the `codes` of a `rust_tests` case do not count), every capability family declares its `scope` and `differential_status` and a `covered` one names existing cases, `operation_exposure.json` has no `untested`/exception entries and its `rust_internal` reasons name functions, not line numbers, the committed matrix shows all six SDKs reaching every non-internal operation, and `operation-differential.json` is empty. The suite itself (`run.py --sdk all --require-surface-complete`) runs in `parity.yml` only, not in `ci.yml` or `release-all.yml`. |
 | Dynamic reach | `run.py` + `operation_exercise.py` | The Rust dispatcher's own trace (`ISH_ABI_TRACE_FILE`) shows each SDK reached each operation in a conformance case. An SDK's own unit-test traces do not count. Every SDK must send Rust the same requests for a case (same keys, same masked values, same number of calls), and the cross-SDK comparison of a case includes `error_message`. |

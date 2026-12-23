@@ -9,8 +9,8 @@ use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs,
-    TurnAgent, TurnBuild,
+    SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
+    SupervisedJobs, TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -29,6 +29,10 @@ struct CodingSessionFactory {
     mode: Mode,
     /// The model every turn uses in place of the provider model the settings name (tests).
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    /// The key the last turn was built with, which may come from the credential store.
+    turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
+    /// Set once the key was asked for ahead of the turns: one time only, whatever came of it.
+    asked: std::sync::OnceLock<()>,
 }
 
 /// The `--mode` a server's sessions start in.
@@ -152,6 +156,36 @@ impl SessionFactory for CodingSessionFactory {
         Ok(cwd.map(str::to_string))
     }
 
+    /// The keys in the variables a key is read from, and the one the last turn used. Before the
+    /// first turn that is the one it would use, from the credential store when no variable has it:
+    /// a title or a waiting message may hold the key before any turn runs.
+    fn secrets(&self) -> Vec<String> {
+        let read = |name: String| (self.env)(&name);
+        let ask = || {
+            // a store that cannot be read is the first turn's error
+            if let Ok(settings) = self.settings(&Default::default()) {
+                self.turn_key
+                    .lock()
+                    .unwrap_or_else(|held| held.into_inner())
+                    .get_or_insert(settings.api_key);
+            }
+        };
+        // a second session that opens meanwhile waits for the same answer
+        crate::credentials::unblocked(|| self.asked.get_or_init(ask));
+        let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
+        let turn_key = self
+            .turn_key
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        keys.extend(turn_key.iter().map(|key| key.to_string()));
+        let base_url = self.started().map(|settings| settings.base_url);
+        let base_url = base_url.unwrap_or_default();
+        let secrets = |key: &String| {
+            ish_models::transport::request_secrets(&base_url, key, &Default::default())
+        };
+        keys.iter().flat_map(secrets).collect()
+    }
+
     fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
         Some(Arc::new(crate::login::CodeSignIn {
             options: self.options.clone(),
@@ -159,7 +193,7 @@ impl SessionFactory for CodingSessionFactory {
         }))
     }
 
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         let current = self.started();
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();
@@ -170,6 +204,10 @@ impl SessionFactory for CodingSessionFactory {
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let settings = self.settings(build.config)?;
+        *self
+            .turn_key
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()) = Some(settings.api_key.clone());
         if let Some(effort) = settings.effort.as_deref() {
             validate_effort(settings.provider_api, effort).map_err(invalid)?;
         }
@@ -288,6 +326,8 @@ fn host(
             jobs: Some(controller),
             mode,
             model,
+            turn_key: Default::default(),
+            asked: Default::default(),
         }),
         jobs,
     }))
@@ -597,6 +637,100 @@ mod tests {
     }
 
     #[test]
+    fn a_session_knows_the_keys_in_the_environment_and_the_one_its_turn_used() {
+        let arguments = ["serve-acp", "--api-key-env", "MY_KEY"];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[
+                ("MY_KEY", "key-of-this-agent-1"),
+                ("OPENAI_API_KEY", "key-of-the-provider-2"),
+            ]),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
+        };
+        let known = factory.secrets();
+        for key in ["key-of-this-agent-1", "key-of-the-provider-2"] {
+            assert!(known.iter().any(|known| known == key), "{key}");
+        }
+        // as a turn leaves it that took its key from the credential store
+        let stored = crate::credentials::Secret::new("key-from-the-store-3".into());
+        *factory.turn_key.lock().unwrap() = Some(stored);
+        assert!(factory.secrets().contains(&"key-from-the-store-3".into()));
+    }
+
+    #[test]
+    fn a_session_knows_the_key_of_the_credential_store_before_its_first_turn() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-key-{}", std::process::id()));
+        let store = crate::credentials::Credentials::of(Some(&dir), &|_| None);
+        let arguments = ["serve-acp", "--config-dir", &dir.to_string_lossy()];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[]),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
+        };
+        let key = "key-from-the-store-3".to_string();
+        let settings = factory.started().unwrap();
+        store
+            .store(settings.provider_api.provider(), &settings.base_url, &key)
+            .unwrap();
+        let known = factory.secrets();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(known.contains(&key));
+    }
+
+    #[test]
+    fn a_credential_store_that_cannot_be_read_is_asked_once_ahead_of_the_turns() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-unread-{}", std::process::id()));
+        // a folder in the place of the key file
+        std::fs::create_dir_all(dir.join("credentials.json")).unwrap();
+        let arguments = ["serve-acp", "--config-dir", &dir.to_string_lossy()];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        // this variable is read each time the store is
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = reads.clone();
+        let factory = Arc::new(CodingSessionFactory {
+            options,
+            env: Arc::new(move |name| match name {
+                "HOME" => Some("/nowhere".into()),
+                "ISH_CREDENTIAL_STORE" => {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Some("file".into())
+                }
+                _ => None,
+            }),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
+        });
+        let opened: Vec<_> = (0..4)
+            .map(|_| {
+                let factory = factory.clone();
+                std::thread::spawn(move || factory.secrets())
+            })
+            .collect();
+        for session in opened {
+            assert!(session.join().unwrap().is_empty());
+        }
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // the turn asks for itself, and says why it has no key
+        let error = factory.settings(&Default::default()).unwrap_err();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(error.message.contains("credentials.json"), "{error:?}");
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
     fn auth_env_names_includes_provider_defaults_and_custom_env() {
         let options = parse_options_from(
             [
@@ -616,6 +750,8 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
         };
         let names = factory.auth_env_names();
         assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
@@ -629,6 +765,8 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
         };
         let default_names = default_factory.auth_env_names();
         assert!(
@@ -655,6 +793,8 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
         };
         let mut bad_effort = std::collections::BTreeMap::new();
         bad_effort.insert("effort".into(), json!("extreme"));
@@ -695,6 +835,8 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
         };
         let session_id = format!("acp-test-{unique}");
         let config = std::collections::BTreeMap::new();

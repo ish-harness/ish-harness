@@ -247,7 +247,7 @@ impl Agent {
     fn start(&self, app: &App, mode: &str) -> Value {
         data(
             "session.start",
-            json!({"agent": self.definition, "agent_host": app.handle(), "options": {"mode": mode}}),
+            json!({"agent": self.definition, "agent_host": app.handle(), "options": {"mode": mode, "interactive": true}}),
         )
     }
 }
@@ -400,11 +400,39 @@ fn a_readonly_session_does_not_mount_the_apps_other_functions() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["peek"]);
+    // (Somebody answers for this session: the model may ask.)
+    assert_eq!(app.offered(0), ["ask_user", "peek"]);
     assert!(app.asked().is_empty());
     close(&session["handle"]);
     app.release();
     app.gone();
+}
+
+/// Where nobody answers, the model has nothing to ask with, in any mode. `interactive` is off unless
+/// the app turns it on.
+#[test]
+fn a_session_nobody_answers_for_offers_no_question() {
+    let agent = Agent::new(json!({"tools": [
+        {"name": "peek", "description": "reads", "read_only": true},
+    ]}));
+    for mode in ["readonly", "ask", "auto", "plan"] {
+        for options in [
+            json!({"mode": mode}),
+            json!({"mode": mode, "interactive": false}),
+        ] {
+            let app = App::new(0, vec![json!({"content": "end"})], |_, _| text("ran"));
+            let session = data(
+                "session.start",
+                json!({"agent": agent.definition, "agent_host": app.handle(), "options": options}),
+            );
+            let (_, result) = turn(&session, "go", "");
+            assert_eq!(result["data"]["content"], "end", "{result}");
+            assert_eq!(app.offered(0), ["peek"], "{options}");
+            close(&session["handle"]);
+            app.release();
+            app.gone();
+        }
+    }
 }
 
 /// A name says nothing of what an app's function does: `http`, `search` or `think` are asked for in
@@ -442,7 +470,7 @@ fn no_name_makes_an_apps_function_read_only() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["bash"]);
+    assert_eq!(app.offered(0), ["ask_user", "bash"]);
     assert_eq!(app.asked(), ["bash"]);
     close(&session["handle"]);
     app.release();
@@ -491,7 +519,7 @@ fn no_name_makes_an_operation_an_app_mounts_read_only() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["bash"]);
+    assert_eq!(app.offered(0), ["ask_user", "bash"]);
     close(&session["handle"]);
     app.release();
 }
@@ -627,9 +655,9 @@ fn an_approval_is_asked_for_at_every_call_whatever_was_allowed() {
 }
 
 /// The policy handler only makes a session stricter: what it allows is still asked for, and what it
-/// refuses is neither asked for nor run, whatever was allowed for the whole session before.
+/// refuses is neither asked for nor run, whatever was allowed before.
 #[test]
-fn a_stored_permission_allows_nothing_the_policy_handler_refuses() {
+fn an_earlier_permission_allows_nothing_the_policy_handler_refuses() {
     let app = App::new(
         POLICY,
         vec![
@@ -650,13 +678,28 @@ fn a_stored_permission_allows_nothing_the_policy_handler_refuses() {
     }));
     let session = agent.start(&app, "ask");
     let sent = || app.asked().iter().filter(|name| *name == "send").count();
-    let (events, result) = turn(&session, "go", "allow_always");
+    let (events, result) = turn(&session, "go", "allow_once");
     assert_eq!(result["data"]["content"], "end", "{result}");
     assert_eq!(count(&events, "permission_requested"), 1, "{events:?}");
     assert_eq!(sent(), 1);
-    let (events, refused) = turn(&session, "go on", "allow_always");
+    let (events, refused) = turn(&session, "go on", "allow_once");
     assert_eq!(refused["code"], "data_plane_policy_violation", "{refused}");
     assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
+    // the refused call is in the stream like any other
+    let of_call = |event: &&Value| {
+        let kind = event["event_type"].as_str().unwrap();
+        ["tool_start", "permission_resolved", "tool_end"].contains(&kind)
+    };
+    let seen: Vec<&Value> = events.iter().filter(of_call).collect();
+    let kinds: Vec<&Value> = seen.iter().map(|event| &event["event_type"]).collect();
+    assert_eq!(
+        kinds,
+        ["tool_start", "permission_resolved", "tool_end"],
+        "{seen:?}"
+    );
+    assert_eq!(seen[1]["data"]["outcome"], "policy", "{seen:?}");
+    assert_eq!(seen[2]["data"]["status"], "failed", "{seen:?}");
+    assert_eq!(seen[2]["data"]["refused"], "policy", "{seen:?}");
     assert_eq!(sent(), 1);
     close(&session["handle"]);
     app.release();
@@ -696,7 +739,7 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
         assert_eq!(app.asked(), ["peek"]);
         assert!(
             app.tool_result(1)
-                .contains("nobody can be asked in this session"),
+                .contains("Nobody can answer permission requests in this session"),
             "{}",
             app.tool_result(1)
         );
@@ -709,40 +752,6 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
         assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
         assert_eq!(app.asked(), ["peek"]);
         close(&loaded["handle"]);
-        app.release();
-        app.gone();
-    }
-}
-
-/// A decision for the whole session belongs to the tool it was made about: it outlives a load by an
-/// agent that lacks the tool.
-#[test]
-fn a_loaded_session_keeps_the_decisions_about_a_tool_its_agent_lacks() {
-    let agent = Agent::new(json!({"tools": [{"name": "send", "description": "sends"}]}));
-    let mut without = agent.definition.clone();
-    without["tools"] = json!([]);
-    let call_once = || vec![uses("send", json!({})), json!({"content": "end"})];
-    let mut id = Value::Null;
-    for (definition, requests, calls) in [
-        (&agent.definition, 1, 1),
-        (&without, 0, 0),
-        (&agent.definition, 0, 1),
-    ] {
-        let app = App::new(0, call_once(), |_, _| text("sent"));
-        let session = if id.is_null() {
-            agent.start(&app, "ask")
-        } else {
-            data(
-                "session.load",
-                json!({"agent": definition, "agent_host": app.handle(), "session_id": id}),
-            )
-        };
-        id = session["session_id"].clone();
-        let (events, result) = turn(&session, "go", "allow_always");
-        assert_eq!(result["data"]["content"], "end", "{result}");
-        assert_eq!(count(&events, "permission_requested"), requests);
-        assert_eq!(app.asked().len(), calls);
-        close(&session["handle"]);
         app.release();
         app.gone();
     }

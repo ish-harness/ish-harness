@@ -164,6 +164,36 @@ impl std::fmt::Display for SecurityPolicyError {
 
 impl std::error::Error for SecurityPolicyError {}
 
+/// What looks like a secret without being registered: the pattern and the group that holds the
+/// secret. Each has its open form in [`crate::redact`].
+pub(crate) fn secret_patterns() -> &'static [(Regex, usize)] {
+    static SECRET_MASK_RE: OnceLock<Vec<(Regex, usize)>> = OnceLock::new();
+    SECRET_MASK_RE.get_or_init(|| {
+        [
+            (r"sk-[a-zA-Z0-9_-]{20,}", 0),
+            (r"Bearer\s+[a-zA-Z0-9_\-\.]{20,}", 0),
+            (r"ghp_[a-zA-Z0-9]{36}", 0),
+            (r"AKIA[0-9A-Z]{16}", 0),
+            (
+                r#"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"]([^'"]{8,})['"]"#,
+                1,
+            ),
+            // A private key: a whole block, or the beginning of one.
+            (
+                concat!(
+                    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:",
+                    r"(?:-{0,4}[^-])*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+                    r"|(?:\\[rn]|[A-Za-z0-9+/=\s])*[A-Za-z0-9+/=]{40}(?:\\[rn]|[A-Za-z0-9+/=\s])*)",
+                ),
+                0,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(p, g)| Regex::new(p).ok().map(|r| (r, g)))
+        .collect()
+    })
+}
+
 #[derive(Default)]
 struct SecretMaskerInner {
     vault: HashMap<String, String>,
@@ -352,6 +382,13 @@ impl SecretMasker {
         write(value, &known)
     }
 
+    /// The registered secrets, in the order [`Self::mask`] replaces them (longest first).
+    pub fn known_secrets(&self) -> Vec<String> {
+        let mut known: Vec<String> = self.inner.read().reverse_vault.keys().cloned().collect();
+        known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        known
+    }
+
     pub fn mask(&self, text: &str) -> String {
         self.mask_with_provenance(text, "unknown")
     }
@@ -389,23 +426,7 @@ impl SecretMasker {
             }
         }
 
-        static SECRET_MASK_RE: OnceLock<Vec<(Regex, usize)>> = OnceLock::new();
-        let compiled = SECRET_MASK_RE.get_or_init(|| {
-            [
-                (r"sk-[a-zA-Z0-9_-]{20,}", 0),
-                (r"Bearer\s+[a-zA-Z0-9_\-\.]{20,}", 0),
-                (r"ghp_[a-zA-Z0-9]{36}", 0),
-                (r"AKIA[0-9A-Z]{16}", 0),
-                (
-                    r#"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"]([^'"]{8,})['"]"#,
-                    1,
-                ),
-            ]
-            .into_iter()
-            .filter_map(|(p, g)| Regex::new(p).ok().map(|r| (r, g)))
-            .collect()
-        });
-
+        let compiled = secret_patterns();
         for (re, group_idx) in compiled {
             let matches: Vec<String> = re
                 .captures_iter(&res)

@@ -181,10 +181,50 @@ pub fn serialised_types() -> BTreeSet<String> {
                     other => panic!("{}: a derive on {other:?}", path.display()),
                 }
             };
-            found.insert(format!("{krate}::{name}"));
+            // a macro's `$name`: its uses are named below
+            if !name.is_empty() {
+                found.insert(format!("{krate}::{name}"));
+            }
+        }
+        for (start, matched) in text.match_indices("words! {") {
+            let name = text[start + matched.len()..].split('{').next().unwrap();
+            let name = name.split_whitespace().last().unwrap();
+            if name.starts_with(char::is_uppercase) {
+                found.insert(format!("{krate}::{name}"));
+            }
         }
     }
     found
+}
+
+/// The member names of the struct `name`, those of its flattened members' types among them, as its source says.
+pub fn fields_with_flattened(name: &str) -> BTreeSet<String> {
+    let head = format!("struct {name} {{");
+    let sources = runtime_sources();
+    let text = sources
+        .iter()
+        .find_map(|(_, _, text)| text.split_once(&head));
+    let body = text.unwrap_or_else(|| panic!("no source has {head}")).1;
+    let body = body.split_once("\n}").unwrap().0;
+    let mut names = BTreeSet::new();
+    let mut attributes = String::new();
+    for line in body.lines().map(str::trim) {
+        if line.starts_with("#[serde(") {
+            attributes.push_str(line);
+        } else if let Some((field, kind)) =
+            line.strip_prefix("pub ").and_then(|l| l.split_once(": "))
+        {
+            if attributes.contains("flatten") {
+                names.extend(fields_with_flattened(kind.trim_end_matches(',')));
+            } else {
+                let renamed = attributes.split_once("rename = \"").map(|(_, rest)| rest);
+                let renamed = renamed.map(|rest| rest.split_once('"').unwrap().0);
+                names.insert(renamed.unwrap_or(field).to_string());
+            }
+            attributes.clear();
+        }
+    }
+    names
 }
 
 /// One place that writes an error's `details`.
@@ -261,12 +301,11 @@ pub fn details_sites() -> Vec<DetailsSite> {
                             .collect();
                         (at, snake(&name))
                     }),
-                    before
-                        .rfind("invalid_request(")
-                        .map(|at| (at, "invalid_request".to_string())),
-                    before
-                        .rfind("bad(")
-                        .map(|at| (at, "invalid_request".to_string())),
+                    constructor(before, "bad(", "invalid_request"),
+                    constructor(before, "invalid_request(", "invalid_request"),
+                    constructor(before, "invalid_argument(", "invalid_argument"),
+                    constructor(before, "conflict(", "conflict"),
+                    constructor(before, "forbidden(", "forbidden"),
                 ]
                 .into_iter()
                 .flatten()
@@ -286,6 +325,11 @@ pub fn details_sites() -> Vec<DetailsSite> {
         }
     }
     sites
+}
+
+/// The last call of `name` in `before`, and the error code it makes.
+fn constructor(before: &str, name: &str, code: &str) -> Option<(usize, String)> {
+    before.rfind(name).map(|at| (at, code.to_string()))
 }
 
 /// Where the function around `at` starts, so a neighbour's code is not taken.

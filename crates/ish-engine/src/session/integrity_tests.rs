@@ -209,7 +209,7 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         .unwrap();
     let id = session.id().to_string();
     let refused = second.load_session(&id, None).await.err().expect("refused");
-    assert_eq!(refused.code, UiErrorCode::InvalidRequest);
+    assert_eq!(refused.code, UiErrorCode::Conflict);
     assert!(
         refused
             .message
@@ -348,8 +348,8 @@ struct Defined {
 }
 
 impl SessionFactory for Defined {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        let mut options = self.inner.config_options();
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let mut options = self.inner.config_options(context);
         options.push(ConfigOption {
             key: "model".into(),
             name: "Model".into(),
@@ -475,10 +475,14 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     assert_eq!(kinds, ["mode_changed", "session_closed"]);
     assert_eq!(
         host.summary(&id).unwrap().closed_reason.as_deref(),
-        Some("deleted")
+        Some("closed")
     );
-    // the delete can be asked again
+    // no host finishes a delete that was said to have failed: the session opens again
     host.store().execute_batch("DROP TRIGGER keep_sessions;");
+    let other = host_on(host.store(), quiet_factory());
+    let loaded = other.load_session(&id, None).await.unwrap();
+    loaded.session.close().await;
+    // the delete can be asked again
     host.delete_session(&id).await.unwrap();
     assert!(!host.store().exists(&id).unwrap());
     assert_eq!(host.store().last_sequence(&id).unwrap(), 0);
@@ -574,7 +578,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // the first owner (the handle that started it) is closing while a second one loads
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(!loaded.newly_live);
     assert!(!session.close_unless_held().await);
     assert!(!loaded.session.is_closed(), "the second owner's session");
@@ -583,7 +587,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     assert!(session.close_unless_held().await);
     assert!(session.is_closed());
     // a stored session loaded for an owner is held the same way
-    let loaded = host.load_session_held(&id, None, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None).await.unwrap();
     assert!(loaded.newly_live && loaded.hold.is_some());
     assert!(!loaded.session.close_unless_held().await);
     // and a load for nobody holds nothing
@@ -874,9 +878,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     // a name only the guard knows: the connection uses the guard's answer, not a lookup of its own
     table.set("pinned.test", Ok(vec![LOOPBACK]));
     let spec = stub.spec("pinned", "pinned.test");
-    let connection = mcp::start_server(&spec, None, true, Some(&guard))
-        .await
-        .expect("connected where the guard said");
+    let connection = mcp::start_server(
+        &mcp::ServerStart::new(spec.clone(), None),
+        true,
+        Some(&guard),
+    )
+    .await
+    .expect("connected where the guard said");
     assert_eq!(connection.tools.len(), 1);
     let asked = table.asked.load(Ordering::SeqCst);
     assert!(asked >= 2, "asked for each connection, {asked} times");
@@ -895,8 +903,7 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     let literal = McpStub::start(OnDelete::Answer).await;
     table.set("127.0.0.1", Err("its address 127.0.0.1 is not public"));
     let error = mcp::start_server(
-        &literal.spec("literal", "127.0.0.1"),
-        None,
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
         true,
         Some(&guard),
     )
@@ -906,9 +913,13 @@ async fn a_guarded_mcp_server_is_connected_to_only_where_the_guard_says_each_tim
     assert!(error.contains("is not public"), "{error}");
     assert!(literal.requests.lock().is_empty());
     // and without a guard the same server is reached
-    let open = mcp::start_server(&literal.spec("literal", "127.0.0.1"), None, true, None)
-        .await
-        .unwrap();
+    let open = mcp::start_server(
+        &mcp::ServerStart::new(literal.spec("literal", "127.0.0.1"), None),
+        true,
+        None,
+    )
+    .await
+    .unwrap();
     mcp::stop_all(vec![open]).await;
 }
 
@@ -951,7 +962,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Together(arrived.clone(), 3)).await;
         let spec = stub.spec(&format!("s{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -965,7 +980,11 @@ async fn the_servers_of_a_session_stop_together_under_one_deadline() {
     for n in 0..3 {
         let stub = McpStub::start(OnDelete::Never).await;
         let spec = stub.spec(&format!("n{n}"), "127.0.0.1");
-        connections.push(mcp::start_server(&spec, None, true, None).await.unwrap());
+        connections.push(
+            mcp::start_server(&mcp::ServerStart::new(spec.clone(), None), true, None)
+                .await
+                .unwrap(),
+        );
         stubs.push(stub);
     }
     let started = std::time::Instant::now();
@@ -1349,7 +1368,7 @@ async fn an_abandoned_load_does_not_close_the_session_of_the_next_caller() {
     assert!(first.await.unwrap_err().is_cancelled());
     let second = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
-        async move { host.load_session_held(&id, None, None).await }
+        async move { host.load_session_held(&id, None).await }
     });
     crate::session::lifecycle_tests::load_waits_or(&host, &id, || second.is_finished()).await;
     while !second.is_finished() {
@@ -1404,6 +1423,7 @@ async fn a_running_turn_keeps_its_session_owned_when_the_host_is_dropped() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await
@@ -1664,7 +1684,7 @@ async fn a_panicked_turn_ends_its_open_calls_with_their_terminal_and_signal() {
         kind: ish_data_plane::events::ToolKind::Execute,
         locations: Vec::new(),
         gated: false,
-        rejected: false,
+        refused: None,
         terminal_id: Some("term-1".into()),
         signal: Some("SIGKILL".into()),
         unfinished: true,
@@ -1740,7 +1760,7 @@ async fn a_load_ahead_of_a_sparing_close_gets_its_servers() {
     let loading = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
         async move {
-            let loaded = host.load_session_held(&id, None, servers).await.unwrap();
+            let loaded = host.load_session_held(&id, servers).await.unwrap();
             let count = loaded.session.mcp.lock().await.len();
             (loaded, count)
         }
@@ -1861,8 +1881,7 @@ async fn an_answer_nobody_read_closes_the_session() {
             let session = host.start_session(SessionOptions::default()).await.unwrap();
             let id = session.id().to_string();
             session.close().await;
-            drop_after_the_answer(&host, host.load_session_for_client(&id, None, None, origin))
-                .await;
+            drop_after_the_answer(&host, host.load_session_for_client(&id, None, origin)).await;
         } else {
             let options = SessionOptions::default();
             drop_after_the_answer(&host, host.start_session_for_client(options, origin)).await;
@@ -1915,6 +1934,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
         let (host, _jobs) = host_with(quiet_factory());
         let options = SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         };
         let session = host.start_session(options).await.unwrap();
@@ -1959,7 +1979,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
 struct Models(Vec<&'static str>, Arc<TestFactory>);
 
 impl SessionFactory for Models {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         let names = self.0.iter().map(|name| json!(name)).collect();
         vec![ConfigOption::model("The model", self.0[0], names)]
     }
@@ -2189,4 +2209,185 @@ async fn a_mode_change_that_meets_a_close_is_stored_only_if_it_is_reported_done(
         done,
         "stored {stored}, reported done: {done}"
     );
+}
+
+/// Something a server's notice was told of: the request ids, in the order told.
+fn hearing() -> (Arc<RequestNotice>, Arc<Mutex<Vec<String>>>) {
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let told = heard.clone();
+    let notice = move |event: &CoreEvent| {
+        let id = event.payload_str("request_id").unwrap();
+        told.lock().push(id.to_string());
+    };
+    (Arc::new(notice), heard)
+}
+
+/// A session with an open turn that asked `r1`; the next read of its open turn says that it began
+/// and waits to be let on.
+async fn asked_and_read_held() -> (
+    SessionHost,
+    Arc<Session>,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r0"}));
+    session.emit(kind::QUESTION_RESOLVED, json!({"request_id": "r0"}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    let (began, reading) = std::sync::mpsc::channel();
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    *store.on_open_turn.lock() = Some(Box::new(move || {
+        began.send(()).unwrap();
+        held.recv_timeout(Duration::from_secs(20)).unwrap();
+    }));
+    (host, session, reading, go_on)
+}
+
+const READ_WAIT: Duration = Duration::from_secs(5);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_each_request_once_whenever_it_came() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    assert!(session.tell_requests_to(&notice).is_none(), "known");
+    reading.recv_timeout(READ_WAIT).unwrap();
+    // between the registration and the read: one more is asked, and the first is answered
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r2"}));
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// Also when that turn is over and the next one runs by the time the store is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_a_request_whose_turn_ended_before_the_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    reading.recv_timeout(READ_WAIT).unwrap();
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    session.emit(kind::TURN_END, json!({"turn_id": "t1"}));
+    session.emit(kind::TURN_START, json!({"turn_id": "t2", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+}
+
+/// A long turn is read for a new notice while the turn goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_are_recorded_while_the_open_requests_are_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let telling = {
+        let (session, notice) = (session.clone(), notice.clone());
+        std::thread::spawn(move || session.tell_requests_to(&notice))
+    };
+    reading.recv_timeout(READ_WAIT).unwrap();
+    let (done, recorded) = std::sync::mpsc::channel();
+    let writer = session.clone();
+    std::thread::spawn(move || {
+        writer.emit(kind::TOKEN, json!({"text": "on"}));
+        let _ = done.send(());
+    });
+    let during = recorded.recv_timeout(READ_WAIT);
+    go_on.send(()).unwrap();
+    assert!(during.is_ok(), "the event waited for the read");
+    telling.join().unwrap().unwrap().await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r1"]);
+}
+
+/// Damage the stored `permission_requested` of a log, or repair it.
+fn damage_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json='{' || payload_json WHERE kind='permission_requested'",
+    );
+}
+
+fn repair_request(store: &SessionStore) {
+    store.execute_batch(
+        "UPDATE ui_events SET payload_json=substr(payload_json, 2) WHERE kind='permission_requested'",
+    );
+}
+
+/// The later requests come as they are asked, the one it could not read once the store can be read.
+#[tokio::test]
+async fn a_notice_whose_first_read_fails_is_told_of_every_request_once() {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    damage_request(&store);
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "the store's error is known");
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    assert_eq!(*heard.lock(), ["r2"]);
+    assert!(!session.is_closed());
+
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "still damaged");
+    repair_request(&store);
+    let read = session.tell_requests_to(&notice).expect("read again");
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+    assert!(session.tell_requests_to(&notice).is_none(), "all is told");
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// A session file with a turn its process left open, whose request cannot be read.
+async fn damaged_turn(path: &std::path::Path) -> (Arc<SessionStore>, String) {
+    let store = Arc::new(SessionStore::open(path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    damage_request(&store);
+    (store.clone(), session.id().to_string())
+}
+
+#[tokio::test]
+async fn a_load_that_cannot_read_the_open_turn_fails_and_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let (store, id) = damaged_turn(&path).await;
+    let before = store.last_sequence(&id).unwrap();
+    let first = host_on(&store, quiet_factory());
+    let refused = first.load_session(&id, None).await.err().expect("refused");
+    assert!(
+        refused.message.starts_with("session store: "),
+        "{refused:?}"
+    );
+    assert!(first.session(&id).is_err(), "it is not live");
+    assert_eq!(store.last_sequence(&id).unwrap(), before);
+
+    // another host can own it while the first one lives, and then the first one again
+    repair_request(&store);
+    let other = Arc::new(SessionStore::open(&path).unwrap());
+    let second = host_on(&other, quiet_factory());
+    let loaded = second.load_session(&id, None).await.unwrap();
+    let added = second.stored_events(&id, before).unwrap();
+    let kinds: Vec<&str> = added.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds[..2], [kind::PERMISSION_RESOLVED, kind::TURN_END]);
+    loaded.session.close().await;
+    first.load_session(&id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
+    let host = host_on(&store, quiet_factory());
+    host.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
 }

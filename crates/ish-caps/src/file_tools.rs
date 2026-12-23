@@ -106,6 +106,12 @@ fn refuse_device_names(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a component of `path` is a Windows device name.
+pub(crate) fn names_device(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|component| windows_device_name(component).is_some())
+}
+
 /// One replacement of an `edit` call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditSpec {
@@ -319,10 +325,12 @@ impl LocalSandbox {
         // What the new file must carry, or `None` when it cannot: no new file at all then.
         #[cfg(unix)]
         let target_attributes = match (existing, &metadata) {
-            (Some(file), Some(metadata)) => match unix_replace::target_attributes(file, metadata) {
-                Some(attributes) => Some(attributes),
-                None => return self.write_in_place(file, shown, bytes),
-            },
+            (Some(file), Some(metadata)) => {
+                match unix_replace::target_attributes(file, metadata, false) {
+                    Some(attributes) => Some(attributes),
+                    None => return self.write_in_place(file, shown, bytes),
+                }
+            }
             _ => None,
         };
         #[cfg(windows)]
@@ -383,7 +391,10 @@ impl LocalSandbox {
             remove_stale_temps(&dir, name, &file.file);
             #[cfg(unix)]
             if let (Some(metadata), Some(attributes)) = (&metadata, &target_attributes) {
-                if !unix_replace::reproduce(&file.file, &temp_path, metadata, attributes) {
+                let given = unix_replace::reproduce(
+                    &file.file, &temp_path, metadata, attributes, false, None,
+                );
+                if given.is_none() {
                     return Ok(false);
                 }
             }
@@ -713,64 +724,31 @@ impl LocalSandbox {
             .map_err(too_big)?;
         let original = String::from_utf8(bytes)
             .map_err(|_| format!("'{path}' is not valid UTF-8; edit works on text files."))?;
-        // Inserted text takes the file's own line ending: CRLF when most of its line ends are
-        // CRLF (a file with both keeps every existing line as it is), else LF as given.
-        let crlf = uses_crlf(&original);
-        let mut text = original.clone();
-        let mut failures = Vec::new();
-        let mut shown = Vec::new();
-        for (index, edit) in edits.iter().enumerate() {
-            let label = if edits.len() == 1 {
-                "edit".to_string()
-            } else {
-                format!("edit {}", index + 1)
-            };
-            if edit.old_string.is_empty() {
-                failures.push(format!("{label}: old_string is empty."));
-                continue;
-            }
-            self.interrupt.check()?;
-            let located = if crlf {
-                match locate(&text, &to_crlf(&edit.old_string)) {
-                    Located::None => locate(&text, &edit.old_string),
-                    found => found,
-                }
-            } else {
-                locate(&text, &edit.old_string)
-            };
-            match located {
-                Located::One(start, end) => {
-                    let inserted = if crlf {
-                        to_crlf(&edit.new_string)
-                    } else {
-                        edit.new_string.clone()
-                    };
-                    let mut new_text = String::with_capacity(text.len());
-                    new_text.push_str(&text[..start]);
-                    new_text.push_str(&inserted);
-                    new_text.push_str(&text[end..]);
-                    shown.push(changed_lines(&new_text, start, inserted.len()));
-                    text = new_text;
-                }
-                Located::Many(count) => failures.push(format!(
-                    "{label}: old_string matches {count} places; add surrounding lines so it matches one."
-                )),
-                Located::None => failures.push(format!(
-                    "{label}: old_string not found. Closest lines:\n{}",
-                    closest_lines(&text, &edit.old_string)
-                )),
-            }
-        }
-        if !failures.is_empty() {
-            return Err(format!(
-                "{} of {} edits failed; {path} is unchanged.\n{}",
-                failures.len(),
-                edits.len(),
-                failures.join("\n")
-            ));
-        }
+        let (text, shown) = apply_edits(path, &original, edits, &self.interrupt)?;
         self.replace_contents(&resolved, path, text.as_bytes(), Some(&file))?;
         Ok(edit_summary(path, edits.len(), &shown))
+    }
+
+    /// Where a `write` or `edit` of `path` would land, and what the file holds now (at most `max` bytes are read).
+    /// Nothing is created or changed. An error is one the tool itself would give.
+    pub(crate) fn before_change(&self, path: &str, max: u64) -> Result<(PathBuf, Current), String> {
+        let resolved = self.tool_path(path)?;
+        let current = match self.open_regular(&resolved, Access::Read) {
+            Ok(file) => match file.metadata().map(|metadata| metadata.len()) {
+                Ok(size) if size > max => Current::Large(size),
+                _ => match read_bounded(&file, max, &self.interrupt) {
+                    Ok(Ok(bytes)) => Current::Bytes(bytes),
+                    Ok(Err(size)) => Current::Large(size),
+                    Err(error) => Current::Unreadable(error.to_string()),
+                },
+            },
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Current::Missing,
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Current::Unreadable(e.to_string())
+            }
+            Err(failure) => return Err(failure.message(path, "write")),
+        };
+        Ok((resolved, current))
     }
 
     /// The paths a tool call touches, for per-path ordering (A.6): the engine runs calls on one
@@ -857,7 +835,12 @@ impl LocalSandbox {
             background_log_path,
         };
         let started = Instant::now();
+        // Whoever watches the call reads the same file beside the capture; without one, nothing runs.
+        let live = crate::live_output::watch(&output_path);
         let outcome = self.launcher().run(request).await?;
+        if let Some(live) = live {
+            live.finish().await;
+        }
         let took = started.elapsed().as_secs_f64();
         *self.last_output_path.lock() = Some(output_path.clone());
 
@@ -1000,6 +983,88 @@ impl LocalSandbox {
         let root = ish_data_plane::paths::canonicalize(&dir).unwrap_or(dir.clone());
         Ok((self.rooted_at(root), name, Some(dir)))
     }
+}
+
+/// The text of a file after `edits`, and for each edit the changed lines with their first number; or the message that
+/// says which edits do not apply. `edit` writes what this returns and a preview shows it, so both are the same.
+#[allow(clippy::type_complexity)]
+pub(crate) fn apply_edits(
+    path: &str,
+    original: &str,
+    edits: &[EditSpec],
+    interrupt: &Interrupt,
+) -> Result<(String, Vec<(usize, String)>), String> {
+    if edits.is_empty() {
+        return Err("edits must hold at least one {old_string, new_string}".into());
+    }
+    // Inserted text takes the file's own line ending: CRLF when most of its line ends are
+    // CRLF (a file with both keeps every existing line as it is), else LF as given.
+    let crlf = uses_crlf(original);
+    let mut text = original.to_string();
+    let mut failures = Vec::new();
+    let mut shown = Vec::new();
+    for (index, edit) in edits.iter().enumerate() {
+        let label = if edits.len() == 1 {
+            "edit".to_string()
+        } else {
+            format!("edit {}", index + 1)
+        };
+        if edit.old_string.is_empty() {
+            failures.push(format!("{label}: old_string is empty."));
+            continue;
+        }
+        interrupt.check()?;
+        let located = if crlf {
+            match locate(&text, &to_crlf(&edit.old_string)) {
+                Located::None => locate(&text, &edit.old_string),
+                found => found,
+            }
+        } else {
+            locate(&text, &edit.old_string)
+        };
+        match located {
+            Located::One(start, end) => {
+                let inserted = if crlf {
+                    to_crlf(&edit.new_string)
+                } else {
+                    edit.new_string.clone()
+                };
+                let mut new_text = String::with_capacity(text.len());
+                new_text.push_str(&text[..start]);
+                new_text.push_str(&inserted);
+                new_text.push_str(&text[end..]);
+                shown.push(changed_lines(&new_text, start, inserted.len()));
+                text = new_text;
+            }
+            Located::Many(count) => failures.push(format!(
+                "{label}: old_string matches {count} places; add surrounding lines so it matches one."
+            )),
+            Located::None => failures.push(format!(
+                "{label}: old_string not found. Closest lines:\n{}",
+                closest_lines(&text, &edit.old_string)
+            )),
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "{} of {} edits failed; {path} is unchanged.\n{}",
+            failures.len(),
+            edits.len(),
+            failures.join("\n")
+        ));
+    }
+    Ok((text, shown))
+}
+
+/// What a file holds before a change, for a preview of it.
+#[derive(Debug)]
+pub(crate) enum Current {
+    Missing,
+    Bytes(Vec<u8>),
+    /// Larger than what was asked for: its size.
+    Large(u64),
+    /// It is there and cannot be read.
+    Unreadable(String),
 }
 
 fn short_id() -> String {
@@ -1486,6 +1551,92 @@ fn refused(e: &std::io::Error) -> bool {
         .is_some_and(|code| refusals.contains(&code))
 }
 
+/// How [`Carried::give`] went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Given {
+    All,
+    /// All but the group, which the user is not in: the new file has another one, which may do
+    /// nothing with it, others no more than both could before, and it has no set-id bits.
+    OtherGroup,
+    /// It could not be given: the new file must not take the place.
+    Not,
+}
+
+/// What a file carries besides its bytes (owner, permissions, access lists, attributes), so that a
+/// new file can take its place without anyone gaining access to it. As for a replace by `write`
+/// and `edit`, a file whose place a new one cannot take is told instead; but a group the caller is
+/// not in does not stand in the way, since those can write in place and a replace cannot: the new
+/// file has its own group then, which may do nothing with it ([`Given::OtherGroup`]).
+pub struct Carried {
+    #[cfg(unix)]
+    metadata: std::fs::Metadata,
+    #[cfg(unix)]
+    attributes: Vec<unix_replace::Attribute>,
+    #[cfg(windows)]
+    security: windows_replace::Security,
+}
+
+impl Carried {
+    /// What `file` carries, or why a new file cannot take its place.
+    pub fn of(file: &std::fs::File) -> Result<Self, String> {
+        if link_count(file).map_err(|e| format!("it cannot be looked at: {e}"))? > 1 {
+            return Err("it has other names (hard links)".into());
+        }
+        const OWN: &str =
+            "it has an owner, access list or attribute that a new file cannot be given";
+        #[cfg(unix)]
+        {
+            let metadata = file
+                .metadata()
+                .map_err(|e| format!("it cannot be looked at: {e}"))?;
+            let attributes = unix_replace::target_attributes(file, &metadata, true).ok_or(OWN)?;
+            Ok(Self {
+                metadata,
+                attributes,
+            })
+        }
+        #[cfg(windows)]
+        {
+            let security = windows_replace::target_security(file).ok_or(OWN)?;
+            Ok(Self { security })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = OWN;
+            Ok(Self {})
+        }
+    }
+
+    /// Gives the written new file at `path` all of it, with the permission bits `mode` (Unix).
+    /// Its mode is set once: it is never more open than `mode` on the way there. On Windows `new`
+    /// must be open for `WRITE_DAC` too.
+    pub fn give(&self, new: &std::fs::File, path: &Path, mode: u32) -> Given {
+        #[cfg(unix)]
+        {
+            let mode = Some(mode);
+            match unix_replace::reproduce(new, path, &self.metadata, &self.attributes, true, mode) {
+                None => Given::Not,
+                Some(false) => Given::All,
+                Some(true) => Given::OtherGroup,
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = (path, mode);
+            if windows_replace::same_security(new, &self.security) {
+                Given::All
+            } else {
+                Given::Not
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (new, path, mode);
+            Given::All
+        }
+    }
+}
+
 /// How many names (hard links) the file has.
 fn link_count(file: &std::fs::File) -> std::io::Result<u64> {
     #[cfg(unix)]
@@ -1701,18 +1852,28 @@ mod unix_replace {
         }
     }
 
+    /// The permission bits for a file that cannot have the group `mode` was meant for: the new
+    /// group may do nothing, others only what both the old group and others could (who was in the
+    /// old group counts among the others now), and no set-id bit.
+    pub(super) fn without_group(mode: u32) -> u32 {
+        (mode & 0o1700) | (mode & (mode >> 3) & 0o007)
+    }
+
     /// The extended attributes of the target (read through `file`, the descriptor the tool
     /// checked) a new file must carry to replace it, or `None` when it cannot: the target belongs
-    /// to another user or to a group the caller is not in (only root could hand the new file
-    /// over, so it would be written twice), carries an attribute other than an SELinux label (a
+    /// to another user or (unless the caller may give the new file its own group instead) to a
+    /// group the caller is not in (only root could hand the new file over, so it would be written
+    /// twice), carries an attribute other than an SELinux label (a
     /// POSIX ACL, file capabilities, a macOS ACL or quarantine, user data: a new file never gets
     /// them), or its attributes cannot be read.
     pub(super) fn target_attributes(
         file: &std::fs::File,
         metadata: &std::fs::Metadata,
+        may_change_group: bool,
     ) -> Option<Vec<Attribute>> {
         let euid = effective_uid();
-        if euid != 0 && (metadata.uid() != euid || !in_group(metadata.gid())) {
+        if euid != 0 && (metadata.uid() != euid || !(may_change_group || in_group(metadata.gid())))
+        {
             return None;
         }
         let attributes = xattr::of_file(file).ok()?;
@@ -1726,34 +1887,51 @@ mod unix_replace {
     /// equal `attributes` while it is still 0600, then gives it the target's permission bits
     /// (set-user and set-group-ID bits only for root, as an in-place write by anyone else clears
     /// them) and checks it has them. False when any of that fails: the caller writes the target
-    /// in place.
+    /// in place. With `may_change_group`, a group that cannot be given is no failure: the file
+    /// keeps the one it was made with, and the permissions are narrowed ([`without_group`]).
     pub(super) fn reproduce(
         file: &std::fs::File,
         temp: &Path,
         metadata: &std::fs::Metadata,
         attributes: &[Attribute],
-    ) -> bool {
+        may_change_group: bool,
+        wanted: Option<u32>,
+    ) -> Option<bool> {
         // Owner and group first (a change of owner clears set-id bits), the mode last. Each is
         // checked on the file itself, not by the call's result.
         let _ = std::os::unix::fs::fchown(file, Some(metadata.uid()), Some(metadata.gid()));
-        match file.metadata() {
-            Ok(now) if (now.uid(), now.gid()) == (metadata.uid(), metadata.gid()) => {}
-            _ => return false,
+        let regrouped = match file.metadata() {
+            Ok(now) if now.uid() != metadata.uid() => return None,
+            Ok(now) => now.gid() != metadata.gid(),
+            Err(_) => return None,
+        };
+        if regrouped && !may_change_group {
+            return None;
         }
         // Before the mode widens it: a new file the folder gave an ACL is never readable beyond
         // its owner.
         if !xattr::of_file(file).is_ok_and(|now| now == attributes) {
-            return false;
+            return None;
         }
-        let mut mode = metadata.mode() & 0o7777;
-        if effective_uid() != 0 {
-            mode &= !0o6000;
+        // a mode that is asked for is the user's own file's; one that is taken over from the file
+        // that is replaced loses its set-id bits, as a write by another than root would
+        let mut mode = wanted.unwrap_or_else(|| {
+            let mode = metadata.mode() & 0o7777;
+            if effective_uid() == 0 {
+                mode
+            } else {
+                mode & !0o6000
+            }
+        });
+        if regrouped {
+            mode = without_group(mode);
         }
         let moded = replace_hooks::at(ReplaceStep::Mode, temp)
             .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(mode)))
             .and_then(|()| replace_hooks::at(ReplaceStep::ModeSet, temp));
         // Some mounts accept a mode change and ignore it.
-        moded.is_ok() && file.metadata().is_ok_and(|now| now.mode() & 0o7777 == mode)
+        let kept = moded.is_ok() && file.metadata().is_ok_and(|now| now.mode() & 0o7777 == mode);
+        kept.then_some(regrouped)
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

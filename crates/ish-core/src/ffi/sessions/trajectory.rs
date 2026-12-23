@@ -18,8 +18,8 @@ pub(super) fn export(args: &Value) -> Result<Value, String> {
     let id = entry.session.id();
     let mut trajectory = SessionTrajectory::new(id, &model);
     entry
-        ._host
         .host
+        .host()
         .each_history_page(id, |page| {
             page.iter().for_each(|event| trajectory.push(event))
         })

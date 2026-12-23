@@ -22,7 +22,23 @@ use crate::types::ChatMessage;
 /// finished.
 pub(crate) const UNFINISHED_CALL_RESULT: &str =
     "The call was cancelled before it finished: it may not \
-     have run, or may have run in part. Check its effects before you rely on them.";
+     have run, or may have run in part or in full. Check its effects before you rely on them.";
+
+/// [`UNFINISHED_CALL_RESULT`] for a call that ended as `status` says (`cancelled`, `failed` or
+/// `interrupted`): the client and the model read the same words.
+pub(crate) fn unfinished_call_result(status: &str) -> String {
+    let how = match status {
+        "failed" => "failed".to_string(),
+        other => format!("was {other}"),
+    };
+    UNFINISHED_CALL_RESULT.replacen("was cancelled", &how, 1)
+}
+
+/// Whether a run with `system_prompt` puts it before a history that starts with `first`.
+pub(crate) fn lacks_system(first: Option<&ChatMessage>, system_prompt: Option<&str>) -> bool {
+    system_prompt.is_some_and(|prompt| !prompt.is_empty())
+        && first.is_none_or(|message| message.role != "system")
+}
 
 fn calls_of(message: &ChatMessage) -> &[crate::types::ToolCall] {
     if message.role == "assistant" {
@@ -230,5 +246,22 @@ mod tests {
         let before = answered.clone();
         answer_open_calls(&mut answered);
         assert_eq!(answered, before);
+    }
+
+    #[test]
+    fn an_unfinished_call_says_how_it_ended() {
+        let rest = " before it finished: it may not have run, or may have run in part or in full. \
+                    Check its effects before you rely on them.";
+        for (status, how) in [
+            ("cancelled", "was cancelled"),
+            ("failed", "failed"),
+            ("interrupted", "was interrupted"),
+        ] {
+            assert_eq!(
+                unfinished_call_result(status),
+                format!("The call {how}{rest}")
+            );
+        }
+        assert_eq!(unfinished_call_result("cancelled"), UNFINISHED_CALL_RESULT);
     }
 }

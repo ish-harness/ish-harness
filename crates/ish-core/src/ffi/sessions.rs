@@ -15,8 +15,8 @@ use super::{
     stream,
 };
 use crate::engine::session::{
-    EventCursor, FnSessionFactory, NoJobs, Session, SessionHost, SessionHostConfig, SessionStore,
-    SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
+    EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost, SessionHostConfig,
+    SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
 use dashmap::DashMap;
 use ish_data_plane::events::{
@@ -41,7 +41,7 @@ pub(super) const HTTP_PREFIX: &str = "session_http_";
 
 /// The host of one agent definition: the session store, the factory and the resources (skill
 /// catalogs, MCP transports) the definition's string members created.
-struct HostEntry {
+pub(super) struct HostEntry {
     host: SessionHost,
     definition: Definition,
     _resources: agent_definition::RunResources,
@@ -50,9 +50,9 @@ struct HostEntry {
     _pins: super::handles::Pins,
 }
 
-struct SessionEntry {
-    _host: Arc<HostEntry>,
-    session: Arc<Session>,
+pub(super) struct SessionEntry {
+    pub(super) host: Arc<HostEntry>,
+    pub(super) session: Arc<Session>,
     /// The SDK handle owns the session: an HTTP server does not close it when it closes or when the
     /// session is idle.
     /// The handle's hold on its session, given up when the handle is closed (or dropped).
@@ -147,6 +147,8 @@ impl Definition {
                 build,
             )
         });
+        let prepared = self.prepared.clone();
+        factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.options = self.options.clone();
         factory.auth_env_names = auth_env_names;
         factory.functions = handle;
@@ -161,7 +163,11 @@ impl Definition {
 
 impl HostEntry {
     /// The host of the definition's sessions; those opened through it call `functions`.
-    fn serving(&self, functions: Option<Arc<AgentHost>>) -> SessionHost {
+    pub(super) fn host(&self) -> &SessionHost {
+        &self.host
+    }
+
+    pub(super) fn serving(&self, functions: Option<Arc<AgentHost>>) -> SessionHost {
         self.host
             .with_factory(Arc::new(self.definition.factory(functions)))
     }
@@ -204,21 +210,19 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
         "session.set_mode" => set_mode(args),
         "session.config" => with_session(args, |session| Ok(json!({"options": session.config()}))),
         "session.set_config" => set_config(args),
-        "session.jobs" => with_session(args, |session| {
-            Ok(json!({"jobs": session.jobs().iter().map(job_of).collect::<Vec<_>>()}))
-        }),
+        "session.jobs" => with_session(args, |session| Ok(json!({"jobs": session.jobs()}))),
         "session.end_job" => end_job(args),
         "session.trajectory" => trajectory::export(args),
         "session.serve_acp" => serve_acp(args),
         "session.serve_http" => serve_http(args),
         "session.http.address" => http_address(args),
-        _ => return None,
+        _ => return super::session_ops::dispatch(op, args),
     })
 }
 
 // --- errors ------------------------------------------------------------------------------------
 
-fn ui_error(error: UiError) -> String {
+pub(super) fn ui_error(error: UiError) -> String {
     let details = if error.details.is_null() {
         json!({})
     } else {
@@ -231,7 +235,7 @@ fn invalid_request(message: impl std::fmt::Display) -> String {
     ui_error(UiError::invalid_request(message.to_string()))
 }
 
-fn string_field<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
+pub(super) fn string_field<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
     match args.get(name) {
         Some(Value::String(value)) if !value.is_empty() => Ok(value),
         _ => Err(invalid_argument(format!(
@@ -302,7 +306,10 @@ fn store_path_of(prepared: &Value) -> PathBuf {
         .unwrap_or_else(crate::engine::session::default_store_path)
 }
 
-fn host_of(agent: &Value, functions: Option<&AgentHost>) -> Result<Arc<HostEntry>, String> {
+pub(super) fn host_of(
+    agent: &Value,
+    functions: Option<&AgentHost>,
+) -> Result<Arc<HostEntry>, String> {
     if !agent.is_object() {
         return Err(invalid_argument(
             "agent must be an object (the agent definition)",
@@ -626,7 +633,7 @@ impl TurnHooks for TurnFunctions {
 
 // --- session operations ------------------------------------------------------------------------
 
-fn session_handle(args: &Value) -> Result<(&str, Arc<SessionEntry>), String> {
+pub(super) fn session_handle(args: &Value) -> Result<(&str, Arc<SessionEntry>), String> {
     let handle = string_field(args, "handle")?;
     match sessions().get(handle) {
         Some(entry) => Ok((handle, entry.clone())),
@@ -666,7 +673,7 @@ fn serve_through(session: &Session, answer: &Value) {
     }
 }
 
-fn opened(
+pub(super) fn opened(
     host: Arc<HostEntry>,
     session: Arc<Session>,
     hold: crate::engine::session::SessionHold,
@@ -679,7 +686,7 @@ fn opened(
     sessions().insert(
         handle.clone(),
         Arc::new(SessionEntry {
-            _host: host,
+            host,
             hold: parking_lot::Mutex::new(Some(hold)),
             session,
         }),
@@ -717,7 +724,7 @@ fn start(args: &Value) -> Result<Value, String> {
 
 /// Run an open that registers its handle itself, as the last thing it does: a call cancelled
 /// after that would leave a live session nobody has, so its handle is closed.
-fn open_owned(
+pub(super) fn open_owned(
     open: impl std::future::Future<Output = Result<Value, String>> + Send + 'static,
 ) -> Result<Value, String> {
     super::run_owned_on_shared_ffi_runtime(open, |opened| {
@@ -763,6 +770,17 @@ fn load(args: &Value) -> Result<Value, String> {
                 .map_err(|error| invalid_request(format!("invalid mcp_servers: {error}")))?,
         ),
     };
+    let mut settings = args.as_object().cloned().unwrap_or_default();
+    settings.retain(|name, _| {
+        !["agent", "agent_host", "session_id", "cwd", "mcp_servers"].contains(&name.as_str())
+    });
+    let settings = serde_json::from_value(Value::Object(settings))
+        .map_err(|error| invalid_request(format!("invalid session options: {error}")))?;
+    let options = LoadOptions {
+        cwd,
+        mcp_servers: servers,
+        settings,
+    };
     let functions = agent_host::named(args)?;
     let host = host_of(agent, functions.as_deref())?;
     #[cfg(test)]
@@ -770,7 +788,7 @@ fn load(args: &Value) -> Result<Value, String> {
     open_owned(async move {
         let loaded = host
             .serving(functions)
-            .load_session_held(&id, cwd, servers)
+            .load_session_held(&id, options)
             .await
             .map_err(ui_error)?;
         // The hold was taken by the load, under the lock a close of the session takes: a handle
@@ -1206,14 +1224,33 @@ fn serve_acp(args: &Value) -> Result<Value, String> {
     };
     let functions = agent_host::named(args)?;
     let host = host_of(agent, functions.as_deref())?;
-    let mut config = crate::engine::acp::AcpServerConfig::new(host.serving(functions));
-    config.add_auth_env_names(extra);
     let served = super::run_on_shared_ffi_runtime_no_enter(async move {
-        let _keep = host;
-        crate::engine::acp::serve_acp_stdio(config).await
+        serve_acp_on(
+            host,
+            functions,
+            extra,
+            tokio::io::stdin(),
+            tokio::io::stdout(),
+        )
+        .await
     })?;
     served.map_err(|error| format!("the ACP server failed: {error}"))?;
     Ok(json!({}))
+}
+
+/// Serve ACP until the client leaves; then the sessions it opened are closed (not the ones an SDK
+/// handle holds), so that the store's sessions can be opened again as soon as the call returned.
+pub(super) async fn serve_acp_on(
+    host: Arc<HostEntry>,
+    functions: Option<Arc<AgentHost>>,
+    auth_env_names: Vec<String>,
+    reader: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+    writer: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
+) -> Result<(), crate::engine::acp::AcpError> {
+    let mut config = crate::engine::acp::AcpServerConfig::new(host.serving(functions));
+    config.add_auth_env_names(auth_env_names);
+    config.close_sessions = Some(crate::engine::http_api::SESSION_CLOSE_DEADLINE);
+    crate::engine::acp::serve_acp(reader, writer, config).await
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -1249,7 +1286,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
         Some(_) => return Err(invalid_argument("options must be an object")),
     };
     let mut server_options = crate::session_http::SessionHttpOptions::default();
-    let mut limits = crate::engine::http_api::ClientLimits::untrusted_clients();
+    let mut limits = crate::engine::http_api::ClientLimits::default();
     let mut webhook = super::webhook::PermissionWebhook::default();
     let flag = |key: &str, value: &Value| {
         value
@@ -1335,7 +1372,11 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                 limits.idle_timeout =
                     (seconds > 0.0).then(|| std::time::Duration::from_secs_f64(seconds));
             }
-            "allow_stdio_mcp_servers" => limits.allow_stdio_mcp_servers = flag(key, value)?,
+            "allow_stdio_mcp_servers" => {
+                limits.allow_stdio_mcp_servers = flag(key, value)?;
+                limits.allow_trust = limits.allow_stdio_mcp_servers;
+            }
+            "allow_unconfined" => limits.allow_unconfined = flag(key, value)?,
             "allow_private_mcp_servers" => limits.allow_private_mcp_servers = flag(key, value)?,
             "allow_session_cwd" => limits.allow_cwd = flag(key, value)?,
             key if webhook.set(key, value)? => {}
@@ -1363,12 +1404,11 @@ fn serve_http(args: &Value) -> Result<Value, String> {
         host.serving(functions),
         crate::engine::http_api::ApiPolicy {
             allow_agent_options: false,
-            legacy_session_routes: false,
         },
         limits,
     );
     if let Some(notice) = &notice {
-        api = api.with_permission_notice(notice.sender());
+        api = api.with_request_notice(notice.sender());
     }
     let server = super::run_on_shared_ffi_runtime_no_enter(async move {
         crate::session_http::start(api, server_options).await

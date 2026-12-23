@@ -279,9 +279,8 @@ fn engine_api(root: &Path) -> SessionApi {
         host,
         ApiPolicy {
             allow_agent_options: true,
-            legacy_session_routes: true,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     )
 }
 
@@ -292,6 +291,7 @@ async fn engine_turn(api: &SessionApi, options: Value, text: &str) -> Vec<(Strin
         query: None,
         headers: vec![],
         body: body.to_string().into_bytes(),
+        origin: None,
     };
     let ApiReply::Json { body, .. } = api
         .handle(request(
@@ -458,7 +458,7 @@ async fn ask_mode_permission_answers_allow_once_and_reject_once() {
     let env = Env::new();
     for (option, status) in [("allow_once", "completed"), ("reject_once", "failed")] {
         let id = env
-            .create(json!({"mode": "ask", "agent": fixture_agent()}))
+            .create(json!({"mode": "ask", "interactive": true, "agent": fixture_agent()}))
             .await;
         let mut stream = env.prompt(&id, "go").await;
         let mut events = stream.until("permission_requested").await;
@@ -608,7 +608,7 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
         .await;
     assert_eq!(
         (status, body["code"].as_str()),
-        (400, Some("invalid_request")),
+        (409, Some("conflict")),
         "{body}"
     );
     assert!(body["error"].as_str().unwrap().contains("is open in"));
@@ -709,7 +709,7 @@ async fn every_route_under_an_unknown_session_is_404_session_not_found() {
 }
 
 #[tokio::test]
-async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matching() {
+async fn sessions_are_listed_shown_and_forked_with_exact_matching() {
     let env = Env::new();
     let id = env.create(json!({"agent": fixture_agent()})).await;
     env.prompt(&id, "go").await.drain().await;
@@ -718,23 +718,13 @@ async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matchi
     assert_eq!(status, 200);
     let row = &body["sessions"][0];
     assert_eq!(row["session_id"], id.as_str());
-    for key in [
-        "created_ms",
-        "updated_ms",
-        "title",
-        "last_sequence",
-        "closed_reason",
-    ] {
+    for key in ["created_at", "updated_at", "title", "last_sequence"] {
         assert!(row.get(key).is_some(), "{key}: {row}");
     }
     let (status, body) = env.json("GET", &format!("/api/sessions/{id}"), None).await;
     assert_eq!(status, 200);
     assert_eq!(body["session_id"], id.as_str());
-    assert!(body["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|e| e["kind"] == "turn_start"));
+    assert_eq!(body["turn_running"], false);
     let (status, body) = env
         .json("POST", &format!("/api/sessions/{id}/fork"), None)
         .await;
@@ -787,9 +777,8 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         env.state.sessions.host().clone(),
         ApiPolicy {
             allow_agent_options: false,
-            legacy_session_routes: false,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     );
     let ApiReply::Json { status, body } = plain
         .handle(ApiRequest {
@@ -1098,6 +1087,40 @@ fn touch(marker: &Path) -> (String, Vec<String>) {
     }
 }
 
+/// The server's provider keys are not stored or shown, whatever a model writes.
+#[tokio::test]
+async fn the_servers_provider_keys_are_hidden_in_a_session() {
+    let root = policy_root("keys");
+    let key = "server-provider-key-01";
+    let mut settings = ControlPlaneSettings::default();
+    settings
+        .provider_api_keys
+        .insert("anthropic".into(), key.into());
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(ServerSessionFactory::new(
+            root.to_path_buf(),
+            root.join("engine.sqlite3"),
+            hermetic(settings),
+        )),
+        jobs: Arc::new(NoJobs),
+    });
+    let options = ish_data_plane::events::SessionOptions {
+        agent: Some(json!({
+            "provider": "mock",
+            "mock_responses": [{"content": format!("the key is {key}.")}],
+        })),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let parts = vec![serde_json::from_value(json!({"type": "text", "text": "go"})).unwrap()];
+    let mut turn = session.prompt(parts).await.unwrap();
+    while turn.next().await.is_some() {}
+    let events = serde_json::to_string(&host.stored_events(session.id(), 0).unwrap()).unwrap();
+    assert!(events.contains("the key is [redacted]"), "{events}");
+    assert!(!events.contains(key), "{events}");
+}
+
 /// Settings with no environment fallbacks, so the policies are at their defaults.
 fn hermetic(settings: ControlPlaneSettings) -> ResolvedSettings {
     settings.resolve_with(|_| None)
@@ -1191,6 +1214,59 @@ async fn stdio_mcp_servers_are_refused_unless_the_operator_enables_them() {
 }
 
 #[tokio::test]
+async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
+    for allowed in [false, true] {
+        let root = policy_root(if allowed { "limits-on" } else { "limits" });
+        let mut settings = hermetic(ControlPlaneSettings::default());
+        settings.allow_stdio_mcp = allowed;
+        settings.allow_unconfined = allowed;
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let id = env.create(json!({})).await;
+        let trust = env
+            .json(
+                "PUT",
+                &format!("/api/sessions/{id}/trust"),
+                Some(json!({"path": "/tmp", "decision": "trust", "content_hash": "0"})),
+            )
+            .await;
+        let off = env
+            .json(
+                "POST",
+                "/api/sessions",
+                Some(json!({"options": {"sandbox": "off"}})),
+            )
+            .await;
+        if allowed {
+            assert_ne!(trust.0, 403, "{}", trust.1);
+            assert_eq!(off.0, 200, "{}", off.1);
+        } else {
+            for (answer, option) in [
+                (&trust, "allow_stdio_mcp_servers"),
+                (&off, "allow_unconfined"),
+            ] {
+                assert_eq!(answer.0, 403, "{}", answer.1);
+                assert_eq!(answer.1["code"], "forbidden");
+                assert_eq!(answer.1["details"]["option"], option);
+            }
+        }
+        // whatever the operator allows, a folder is one of the server's workspace
+        let (status, body) = env
+            .json(
+                "POST",
+                &format!("/api/sessions/{id}/folders"),
+                Some(json!({"path": "/tmp"})),
+            )
+            .await;
+        assert_eq!(status, 400, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("outside"),
+            "{body}"
+        );
+        env.stop();
+    }
+}
+
+#[tokio::test]
 async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operator_allows_them() {
     let private = json!([{"name": "h", "transport": "http", "url": "http://127.0.0.1:9/mcp"}]);
     let root = policy_root("mcp-private");
@@ -1207,7 +1283,7 @@ async fn http_mcp_servers_at_non_public_addresses_are_refused_unless_the_operato
         )
         .await;
     assert_eq!(status, 403, "{body}");
-    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body["code"], "forbidden");
     assert_eq!(
         body["details"]["option"], "allow_private_mcp_servers",
         "{body}"
@@ -1608,6 +1684,14 @@ async fn the_server_holds_its_session_limit_and_closes_its_sessions_when_it_shut
     remove_test_root(&root);
 }
 
+#[test]
+fn a_request_to_the_user_stays_open_for_a_day() {
+    use ish_engine::session::SessionFactory as _;
+    let (_, factory) = crate::sessions::in_memory_api();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    assert_eq!(factory.longest_answer_wait(), Some(day));
+}
+
 #[tokio::test]
 async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_workspace() {
     let root = policy_root("load-cwd");
@@ -1621,6 +1705,7 @@ async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_wor
             path,
             query: None,
             headers: vec![],
+            origin: None,
             body: body.to_string().into_bytes(),
         };
         async {
@@ -1672,6 +1757,7 @@ async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created()
         path: "/api/sessions".into(),
         query: None,
         headers: vec![],
+        origin: None,
         body: json!({"options": {"cwd": cwd, "agent": {"provider": "mock"}}})
             .to_string()
             .into_bytes(),

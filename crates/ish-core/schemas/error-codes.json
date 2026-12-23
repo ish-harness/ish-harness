@@ -685,7 +685,7 @@
     "invalid_argument": {
       "type": "InvalidArgument",
       "python_builtin": "ValueError",
-      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason).",
+      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason). A session operation rejects with it a member whose value has the wrong form or is out of range.",
       "details": {
         "kind": {
           "type": "string",
@@ -712,8 +712,22 @@
         },
         "ext": {
           "type": "array",
-          "items": {"type": "object"},
+          "items": {
+            "type": "object"
+          },
           "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
+        },
+        "max_characters": {
+          "type": "integer",
+          "description": "The most characters a title may have."
+        },
+        "request_id": {
+          "type": "string",
+          "description": "The question or plan whose answer was refused; it stays open."
+        },
+        "allowed": {
+          "type": "object",
+          "description": "What an answer to it may name: `option_id`, `selected`, or `decision`, and what goes with them."
         }
       }
     },
@@ -890,34 +904,11 @@
     },
     "invalid_request": {
       "type": "InvalidRequest",
-      "description": "A session operation or an HTTP session route was refused: a malformed or conflicting request, a prompt while a turn runs, or a session that is closed.",
+      "description": "A session operation or an HTTP session route was refused: a missing or unknown member, a malformed or conflicting request, or a session that is closed or closing.",
       "details": {
         "kind": {
           "type": "string",
           "description": "What of a model request the server refused: `field`, `base_url` or `extra_headers`."
-        },
-        "session_id": {
-          "type": "string",
-          "description": "The session another host has open."
-        },
-        "owner_pid": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "description": "The process that has the session open; null when it cannot be told."
-        },
-        "field": {
-          "type": "string",
-          "description": "The session option the server refused."
-        },
-        "option": {
-          "type": "string",
-          "description": "The server option that allows it."
-        },
-        "stored": {
-          "type": "boolean",
-          "description": "Whether the refused value is a stored session's own."
         },
         "max_mcp_servers": {
           "type": "integer"
@@ -935,8 +926,18 @@
         },
         "ext": {
           "type": "array",
-          "items": {"type": "object"},
+          "items": {
+            "type": "object"
+          },
           "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
+        },
+        "field": {
+          "type": "string",
+          "description": "The member that names too many MCP servers."
+        },
+        "stored": {
+          "type": "boolean",
+          "description": "Whether the refused value is a stored session's own."
         }
       }
     },
@@ -985,6 +986,77 @@
         }
       },
       "required": []
+    },
+    "turn_running": {
+      "type": "TurnRunning",
+      "description": "The operation needs a session with no running turn: a second prompt, a compaction or a restore while a turn runs.",
+      "details": {}
+    },
+    "item_not_found": {
+      "type": "ItemNotFound",
+      "description": "A session has no such item, or it was already answered or removed. details: kind names what was looked for (permission, queued_message, question, plan, checkpoint, rule or folder), id is the id or path that was given.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "conflict": {
+      "type": "Conflict",
+      "description": "The caller's view is out of date (set_trust with an old content_hash, enqueue with a message_id known with other content), or another host has the session open (load_session, set_title, delete_session).",
+      "details": {
+        "session_id": {
+          "type": "string",
+          "description": "The session another host has open."
+        },
+        "owner_pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The process that has the session open; null when it cannot be told."
+        }
+      }
+    },
+    "unavailable": {
+      "type": "Unavailable",
+      "description": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+      "details": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "forbidden": {
+      "type": "Forbidden",
+      "description": "The server does not allow this to its clients. details: option names the server option that would allow it; field names the refused member of the request, and stored is true when the refused value came from the stored session.",
+      "details": {
+        "option": {
+          "type": "string",
+          "description": "The server option that allows it."
+        },
+        "field": {
+          "type": "string",
+          "description": "The session option the server refused."
+        },
+        "stored": {
+          "type": "boolean",
+          "description": "Whether the refused value is a stored session's own."
+        }
+      },
+      "required": [
+        "option"
+      ]
     }
   },
   "host_codes": {

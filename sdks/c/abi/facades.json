@@ -461,6 +461,21 @@
           }
         },
         {
+          "name": "sessions",
+          "call": "self_request",
+          "op": "session.list"
+        },
+        {
+          "name": "search_sessions",
+          "call": "self_request",
+          "op": "session.search"
+        },
+        {
+          "name": "delete_session",
+          "call": "self_request",
+          "op": "session.delete"
+        },
+        {
           "name": "serve_acp",
           "call": "self_request",
           "op": "session.serve_acp",
@@ -3191,6 +3206,108 @@
           }
         },
         {
+          "op": "session.enqueue",
+          "name": "enqueue"
+        },
+        {
+          "op": "session.queue",
+          "name": "queue"
+        },
+        {
+          "op": "session.update_queued",
+          "name": "update_queued"
+        },
+        {
+          "op": "session.remove_queued",
+          "name": "delete_queued",
+          "ack": true
+        },
+        {
+          "op": "session.resume_queue",
+          "name": "resume_queue"
+        },
+        {
+          "op": "session.answer_question",
+          "name": "answer_question"
+        },
+        {
+          "op": "session.answer_plan",
+          "name": "answer_plan"
+        },
+        {
+          "op": "session.rules",
+          "name": "rules"
+        },
+        {
+          "op": "session.remove_rule",
+          "name": "delete_rule",
+          "ack": true
+        },
+        {
+          "op": "session.trust",
+          "name": "trust"
+        },
+        {
+          "op": "session.set_trust",
+          "name": "set_trust"
+        },
+        {
+          "op": "session.add_folder",
+          "name": "register_folder"
+        },
+        {
+          "op": "session.remove_folder",
+          "name": "unregister_folder"
+        },
+        {
+          "op": "session.checkpoints",
+          "name": "checkpoints"
+        },
+        {
+          "op": "session.preview_checkpoint",
+          "name": "preview_checkpoint"
+        },
+        {
+          "op": "session.restore_checkpoint",
+          "name": "restore_checkpoint"
+        },
+        {
+          "op": "session.clear_checkpoint_files",
+          "name": "clear_checkpoint_files"
+        },
+        {
+          "op": "session.changes",
+          "name": "changes"
+        },
+        {
+          "op": "session.set_title",
+          "name": "set_title"
+        },
+        {
+          "op": "session.info",
+          "name": "info"
+        },
+        {
+          "op": "session.history",
+          "name": "history"
+        },
+        {
+          "op": "session.fork",
+          "name": "fork",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "op": "session.compact",
+          "name": "compact"
+        },
+        {
+          "op": "session.job_output",
+          "name": "job_output"
+        },
+        {
           "op": "session.trajectory",
           "name": "trajectory"
         }
@@ -3201,7 +3318,7 @@
       "properties": {
         "id": "session_id"
       },
-      "doc": "A running or loaded session of an agent: a durable event log, turns, controls that act on a running turn, modes, config options and background jobs. Agent.start_session and Agent.load_session return it; closing it ends the session in the host (its stored log stays loadable)."
+      "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable). A call on a closed one fails with invalid_argument."
     },
     "AgentHttpServer": {
       "kind": "handle",

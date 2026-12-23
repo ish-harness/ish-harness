@@ -1,4 +1,4 @@
-//! The HTTP/1.1 listener behind `serve_http`: F's session routes on a TCP port.
+//! The HTTP/1.1 listener behind `serve_http`: the session routes on a TCP port.
 //!
 //! This is only the transport. Every route, body and error code lives in
 //! `ish_engine::http_api::SessionApi`, which this file feeds parsed requests and whose replies it
@@ -15,7 +15,7 @@
 //! all read), and a body must be `application/json`. So a web page in the user's browser cannot reach the API, by a plain
 //! cross-site request or by DNS rebinding, with or without a token.
 //!
-//! Not here: the webhook of a waiting permission (`ffi::webhook`).
+//! Not here: the webhook of a request that waits for the user (`ffi::webhook`).
 
 use crate::http_head::{
     asks_head, HeadScanner, LineRefusal, LineScanner, Refusal, RequestHead, BARE_LINE_BREAK,
@@ -857,6 +857,7 @@ async fn serve_connection(
             query,
             headers: head.headers,
             body: bytes,
+            origin: None,
         };
         // a stream takes a stream slot before it starts (a prompt's turn is not run without one)
         let stream_slot = if shared.api.opens_stream(&request) {
@@ -1038,7 +1039,7 @@ mod tests {
     use ish_data_plane::types::{ChatMessage, ModelResponse};
     use ish_engine::http_api::{ApiPolicy, ClientLimits};
     use ish_engine::session::{
-        SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
+        Session, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
     };
     use ish_engine::{ModelBackend, RunnerConfig};
     use serde_json::json;
@@ -1055,12 +1056,17 @@ mod tests {
         .expect("model response")
     }
 
-    struct Script(parking_lot::Mutex<Vec<ModelResponse>>);
+    struct Script {
+        replies: parking_lot::Mutex<Vec<ModelResponse>>,
+        /// Every reply takes one permit: a test holds the turn by giving none.
+        go: Arc<tokio::sync::Semaphore>,
+    }
 
     #[async_trait]
     impl ModelBackend for Script {
         async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
-            let mut script = self.0.lock();
+            self.go.acquire().await.unwrap().forget();
+            let mut script = self.replies.lock();
             Ok(if script.is_empty() {
                 reply(Some("done"), vec![])
             } else {
@@ -1101,10 +1107,16 @@ mod tests {
         }
     }
 
-    fn host(script: Vec<ModelResponse>) -> ish_engine::session::SessionHost {
+    fn host(
+        script: Vec<ModelResponse>,
+        go: Arc<tokio::sync::Semaphore>,
+    ) -> ish_engine::session::SessionHost {
         SessionHost::new(SessionHostConfig {
             store: Arc::new(SessionStore::open_in_memory().unwrap()),
-            factory: Arc::new(Factory(Arc::new(Script(parking_lot::Mutex::new(script))))),
+            factory: Arc::new(Factory(Arc::new(Script {
+                replies: parking_lot::Mutex::new(script),
+                go,
+            }))),
             jobs: Arc::new(ish_engine::session::NoJobs),
         })
     }
@@ -1113,8 +1125,25 @@ mod tests {
         script: Vec<ModelResponse>,
         tweak: impl FnOnce(&mut SessionHttpOptions),
     ) -> (SessionHttpServer, SessionHost) {
-        let host = host(script);
-        let api = SessionApi::new(host.clone(), ApiPolicy::default(), ClientLimits::default());
+        serve_held(script, never_held(), tweak).await
+    }
+
+    fn never_held() -> Arc<tokio::sync::Semaphore> {
+        Arc::new(tokio::sync::Semaphore::new(1000))
+    }
+
+    /// As [`serve`]; each reply of the model waits for a permit of `go`.
+    async fn serve_held(
+        script: Vec<ModelResponse>,
+        go: Arc<tokio::sync::Semaphore>,
+        tweak: impl FnOnce(&mut SessionHttpOptions),
+    ) -> (SessionHttpServer, SessionHost) {
+        let host = host(script, go);
+        let api = SessionApi::new(
+            host.clone(),
+            ApiPolicy::default(),
+            ClientLimits::trusted_clients(),
+        );
         let mut options = SessionHttpOptions::default();
         tweak(&mut options);
         (start(api, options).await.unwrap(), host)
@@ -1593,7 +1622,7 @@ mod tests {
         .await;
         let address = server.address();
         let mut control = Client::connect(address).await;
-        let id = new_session(&mut control, json!({"mode": "ask"})).await;
+        let id = new_session(&mut control, json!({"mode": "ask", "interactive": true})).await;
         let mut first = Client::connect(address).await;
         first
             .open_sse(
@@ -1725,8 +1754,8 @@ mod tests {
         );
         let response = client.call("GET", "/api/sessions", None).await;
         assert_eq!(
-            response.status, 405,
-            "the legacy list route is ish-server only"
+            (response.status, response.body),
+            (200, json!({"sessions": []}))
         );
         let response = client.call("DELETE", "/api/sessions/x/jobs/j", None).await;
         assert_eq!(
@@ -2047,7 +2076,11 @@ mod tests {
                 auth_token: Some(token.into()),
                 ..SessionHttpOptions::default()
             };
-            let api = SessionApi::new(host(vec![]), ApiPolicy::default(), ClientLimits::default());
+            let api = SessionApi::new(
+                host(vec![], never_held()),
+                ApiPolicy::default(),
+                ClientLimits::trusted_clients(),
+            );
             let error = start(api, options).await.err().expect("refused");
             assert!(error.contains("auth_token must not be empty"), "{error}");
         }
@@ -2057,7 +2090,11 @@ mod tests {
                 auth_token: Some(token.into()),
                 ..SessionHttpOptions::default()
             };
-            let api = SessionApi::new(host(vec![]), ApiPolicy::default(), Default::default());
+            let api = SessionApi::new(
+                host(vec![], never_held()),
+                ApiPolicy::default(),
+                Default::default(),
+            );
             let error = start(api, options).await.err().expect("refused");
             assert!(error.contains("visible ASCII"), "{token:?}: {error}");
         }
@@ -2633,11 +2670,34 @@ mod tests {
         server.close().await;
     }
 
+    /// Wait until `reached`, at most `limit`; a failure names the stage and the session's state.
+    async fn stage(
+        session: &Session,
+        what: &str,
+        limit: Duration,
+        reached: impl Fn(&Session) -> bool,
+    ) {
+        let deadline = tokio::time::Instant::now() + limit;
+        while !reached(session) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "stuck before: {what}; turn_running {}, last_sequence {}, open_cursors {}",
+                session.turn_running(),
+                session.last_sequence(),
+                session.open_cursors()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// A client is dropped for not taking what it was sent, not for a turn that takes long.
     #[tokio::test]
     async fn a_client_that_stops_reading_is_dropped_after_the_write_timeout() {
         let big = "x".repeat(8 * 1024 * 1024);
-        let (server, host) = serve(vec![reply(Some(&big), vec![])], |o| {
-            o.write_timeout = Duration::from_millis(300);
+        let write_timeout = Duration::from_millis(300);
+        let go = Arc::new(tokio::sync::Semaphore::new(0));
+        let (server, host) = serve_held(vec![reply(Some(&big), vec![])], go.clone(), |o| {
+            o.write_timeout = write_timeout;
         })
         .await;
         let address = server.address();
@@ -2667,19 +2727,35 @@ mod tests {
             )
             .await;
         let session = host.session(&id).unwrap();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        // the turn ran (its events are stored) and then both readers were let go
-        while (session.last_sequence() == 0 || session.turn_running() || session.open_cursors() > 0)
-            && tokio::time::Instant::now() < deadline
-        {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(session.last_sequence() > 0, "the turn ran");
-        assert_eq!(
-            session.open_cursors(),
-            0,
-            "the stalled clients' streams were ended"
-        );
+        let bound = Duration::from_secs(10);
+        stage(
+            &session,
+            "the turn runs, with two streams",
+            bound,
+            |session| session.turn_running() && session.open_cursors() == 2,
+        )
+        .await;
+        // while the model is silent nothing is owed to the clients: they stay
+        tokio::time::sleep(write_timeout * 4).await;
+        assert!(session.turn_running());
+        assert_eq!(session.open_cursors(), 2, "a waiting client was dropped");
+        go.add_permits(1);
+        // the large reply is masked and stored on this test's one thread, which takes seconds on a
+        // busy machine; the clients' own time counts from the end of the turn
+        stage(
+            &session,
+            "the turn ended",
+            Duration::from_secs(60),
+            |session| !session.turn_running(),
+        )
+        .await;
+        stage(
+            &session,
+            "the stalled clients' streams ended",
+            bound,
+            |session| session.open_cursors() == 0,
+        )
+        .await;
         drop((stalled, client));
         tokio::time::timeout(Duration::from_secs(10), server.close())
             .await
@@ -2734,7 +2810,11 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let slots = |count| Arc::new(tokio::sync::Semaphore::new(count));
         let shared = Arc::new(Shared {
-            api: SessionApi::new(host(vec![]), ApiPolicy::default(), Default::default()),
+            api: SessionApi::new(
+                host(vec![], never_held()),
+                ApiPolicy::default(),
+                Default::default(),
+            ),
             address,
             options: SessionHttpOptions::default(),
             shutdown: CancellationToken::new(),

@@ -928,6 +928,8 @@ pub struct NativeMcpClient {
     withheld: Arc<Withheld>,
 }
 
+pub use super::process::StdioServer;
+
 impl NativeMcpClient {
     /// Starts a stdio server with `timeout_secs` for every request.
     pub async fn start_stdio(
@@ -948,14 +950,27 @@ impl NativeMcpClient {
         client_name: Option<String>,
         client_version: Option<String>,
     ) -> Result<Self, String> {
-        if command.is_empty() {
+        let server = StdioServer {
+            command,
+            argv0: None,
+            cwd,
+            env,
+        };
+        Self::start_stdio_server(server, timeouts, client_name, client_version).await
+    }
+
+    pub async fn start_stdio_server(
+        server: StdioServer,
+        timeouts: McpTimeouts,
+        client_name: Option<String>,
+        client_version: Option<String>,
+    ) -> Result<Self, String> {
+        if server.command.is_empty() {
             return Err("MCP stdio command cannot be empty".to_string());
         }
         let spawn = || {
             Self::spawn_stdio(
-                &command,
-                cwd.clone(),
-                env.clone(),
+                &server,
                 timeouts,
                 client_name.clone(),
                 client_version.clone(),
@@ -1008,15 +1023,13 @@ impl NativeMcpClient {
 
     /// Starts a stdio server process and its reader, without any message sent.
     async fn spawn_stdio(
-        command: &[String],
-        cwd: Option<String>,
-        env: Option<HashMap<String, String>>,
+        server: &StdioServer,
         timeouts: McpTimeouts,
         client_name: Option<String>,
         client_version: Option<String>,
     ) -> Result<Self, String> {
-        let withheld = Arc::new(Withheld::of_env(env.as_ref()));
-        let mut cmd = super::process::server_command(command, cwd, env);
+        let withheld = Arc::new(Withheld::of_env(server.env.as_ref()));
+        let mut cmd = super::process::server_command(server);
         cmd.stdin(std::process::Stdio::piped());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
