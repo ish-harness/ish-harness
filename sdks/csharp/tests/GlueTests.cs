@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Ish.Harness.Errors;
 using Ish.Harness.Native;
@@ -386,6 +387,185 @@ public static class GlueTests
         {
         }
         Check.Equal("stream_closed", Check.Throws<IshException>(() => later.Result(), "the result after the failing async loop").Code, "code");
+    }
+
+    private const string DrainChild = "ISH_TEST_DRAIN_CHILD";
+
+    /// <summary>
+    /// The jobs of a fleet go on when the call that waits for them is cancelled: that call fails with stream_cancelled and a later one waits for them
+    /// again. The core says when it runs the drain: it writes each operation it starts to the file ISH_ABI_TRACE_FILE names, which it reads once
+    /// per process, so the test runs in a child process.
+    /// </summary>
+    [Test]
+    public static void ACancelledDrainLeavesTheJobsRunning()
+    {
+        var folder = Directory.CreateTempSubdirectory("ish-drain-");
+        try
+        {
+            var self = Environment.ProcessPath!;
+            var start = new ProcessStartInfo(self) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
+            start.ArgumentList.Add(nameof(CancelADrainOnceTheCoreRunsIt));
+            start.Environment[DrainChild] = "1";
+            start.Environment["ISH_ABI_TRACE_FILE"] = Path.Combine(folder.FullName, "abi.txt");
+            using var child = Process.Start(start)!;
+            var output = child.StandardOutput.ReadToEndAsync();
+            var errors = child.StandardError.ReadToEndAsync();
+            Check.That(child.WaitForExit(120_000), "the child process did not finish");
+            Check.That(child.ExitCode == 0 && output.Result.Contains("1/1 tests passed", StringComparison.Ordinal),
+                $"the cancelled drain (exit {child.ExitCode}): {output.Result} {errors.Result}");
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    /// <summary>Whether the core has started a fleet drain in this process.</summary>
+    private static bool DrainStarted()
+    {
+        var trace = Environment.GetEnvironmentVariable("ISH_ABI_TRACE_FILE")!;
+        if (!File.Exists(trace)) return false;
+        using var reader = new StreamReader(new FileStream(trace, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd().Contains("async_fleet.drain\t", StringComparison.Ordinal);
+    }
+
+    /// <summary>The child's part.</summary>
+    [Test]
+    public static void CancelADrainOnceTheCoreRunsIt()
+    {
+        if (Environment.GetEnvironmentVariable(DrainChild) != "1") return;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var worker = new Subagent("worker", "Blocks until released.", (_, _) =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(60));
+            return "done";
+        });
+        using var fleet = new Fleet([worker]);
+        try
+        {
+            var job = fleet.Launch("worker", "x").Job!.JobId;
+            Check.That(started.Wait(TimeSpan.FromSeconds(20)), "the job never started");
+            var cancellation = new Cancellation();
+            IshException? error = null;
+            var draining = new Thread(() => error = Check.Throws<IshException>(() => fleet.Drain(cancellation: cancellation, timeoutSeconds: 60), "a cancelled drain"));
+            draining.Start();
+            Check.That(SpinWait.SpinUntil(DrainStarted, TimeSpan.FromSeconds(20)), "the drain never started");
+            cancellation.Cancel();
+            Check.That(draining.Join(TimeSpan.FromSeconds(20)), "the cancelled drain did not end");
+            Check.Equal("stream_cancelled", error?.Code, "code");
+            Check.Equal("running", fleet.Get(job)!.Status, "the job's status after the cancelled drain");
+            release.Set();
+            Check.That(fleet.Drain(timeoutSeconds: 30).Idle, "the fleet is not idle after its job ended");
+            Check.Equal("completed", fleet.Get(job)!.Status, "the job's status");
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    /// <summary>A session that runs no turn: its mode changes are its events.</summary>
+    private static AgentSession QuietSession() => new Agent(modelConfig: new Dictionary<string, object?> { ["provider"] = "openai_chat", ["name"] = "fixture", ["api_key"] = "fixture" }).StartSession();
+
+    /// <summary>A pull whose task token fires fails with stream_cancelled and takes no event: the next pull has it.</summary>
+    [Test]
+    public static async Task APullWhoseTaskWasCancelledTakesNoEvent()
+    {
+        using var release = new ManualResetEventSlim();
+        using var stream = await new Agent(modelHandler: (_, sink) =>
+        {
+            sink.Send("a");
+            release.Wait(TimeSpan.FromSeconds(60));
+            sink.Send("b");
+            return new ModelResponse { Content = "done" };
+        }).StreamAsync("x");
+        while ((await stream.NextAsync())!.EventType != "token")
+        {
+        }
+        using var wait = new CancellationTokenSource();
+        var pull = stream.NextAsync(cancellationToken: wait.Token);
+        wait.Cancel();
+        Check.Equal("stream_cancelled", (await Check.ThrowsAsync<IshException>(() => pull, "a cancelled pull")).Code, "code");
+        release.Set();
+        Check.Equal("b", (await stream.NextAsync())!.Data?.ToString(), "the event of the next pull");
+    }
+
+    /// <summary>An event that cannot be decoded fails the pull that took it, once; the next pull goes on behind it.</summary>
+    [Test]
+    public static async Task AnEventThatCannotBeDecodedFailsItsPullOnly()
+    {
+        using var stream = AgentAnswering("a", "b", "c").Stream("x");
+        while (stream.Next()!.Data?.ToString() != "a")
+        {
+        }
+        var pulls = (Pulls)typeof(AgentStream).GetField("_pulls", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(stream)!;
+        Check.Throws<Exception>(() => pulls.Take<List<int>>(pulls.Enter(), null), "a pull of an event of another shape");
+        Check.Equal("c", (await stream.NextAsync())!.Data?.ToString(), "the event behind it");
+    }
+
+    /// <summary>A pull that is cancelled leaves the run the host's own cancellation: cancelling that afterwards still cancels the run.</summary>
+    [Test]
+    public static async Task ACancelledPullLeavesTheRunCancellable()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new CancellationTokenSource();
+        using var stream = await WaitingInATool(started).StreamAsync("x", cancellationToken: host.Token);
+        using var wait = new CancellationTokenSource();
+        var pulling = Task.Run(async () =>
+        {
+            while (await stream.NextAsync(cancellationToken: wait.Token) is not null)
+            {
+            }
+        });
+        await started.Task;
+        wait.Cancel();
+        Check.Equal("stream_cancelled", (await Check.ThrowsAsync<IshException>(() => pulling, "the cancelled pull")).Code, "code");
+        host.Cancel();
+        foreach (var _ in stream)
+        {
+        }
+        Check.Equal(StopReason.Cancelled, stream.Result().StopReason, "the stop reason of the run");
+    }
+
+    private static readonly List<string> LayerRequests = [];
+    private static nint calledThrough;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe byte* RecordLayers(byte* operation, byte* payload)
+    {
+        if (Marshal.PtrToStringUTF8((nint)operation) == "agent.request.layer") LayerRequests.Add(Marshal.PtrToStringUTF8((nint)payload)!);
+        return ((delegate* unmanaged[Cdecl]<byte*, byte*, byte*>)calledThrough)(operation, payload);
+    }
+
+    /// <summary>The agent's own members are the only layer of a session, as in every SDK: nothing lies over them.</summary>
+    [Test]
+    public static unsafe void ASessionStartAndLoadSendTheAgentsMembersAsOneLayer()
+    {
+        var agent = new Agent(sessionId: "alone", modelConfig: new Dictionary<string, object?> { ["provider"] = "openai_chat", ["name"] = "fixture", ["api_key"] = "fixture" });
+        Library.Load();
+        var call = typeof(Library).GetField("_call", BindingFlags.Static | BindingFlags.NonPublic)!;
+        calledThrough = (nint)call.GetValue(null)!;
+        call.SetValue(null, (nint)(delegate* unmanaged[Cdecl]<byte*, byte*, byte*>)&RecordLayers);
+        LayerRequests.Clear();
+        try
+        {
+            using var session = agent.StartSession();
+            using var loaded = agent.LoadSession(session.Id()!);
+        }
+        finally
+        {
+            call.SetValue(null, calledThrough);
+        }
+        Check.Equal(2, LayerRequests.Count, "layered requests");
+        foreach (var request in LayerRequests)
+        {
+            var layers = Check.Json(request).GetProperty("layers");
+            Check.Equal(1, layers.GetArrayLength(), "layers");
+            Check.Equal("alone", layers[0].GetProperty("session_id").GetString(), "the agent's own member");
+        }
     }
 
     /// <summary>

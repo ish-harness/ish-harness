@@ -348,6 +348,24 @@ pub struct JobOwner {
     pub id: String,
     /// How its commands are confined. It goes wherever the owner goes, so no command of a session runs without it.
     pub sandbox: Option<Arc<crate::confine::SessionSandbox>>,
+    /// The tool call the work is done for ([`with_job_call`]): its id after those of the calls it was started in (a
+    /// subagent's call has an id of its own, which may be another call's). Empty outside a call.
+    pub call: Vec<String>,
+}
+
+impl JobOwner {
+    /// The call `id` as [`Self::call`] has it, asked in that call or where it is made.
+    pub fn call_named(&self, id: &str) -> Vec<String> {
+        let mut call = self.call.clone();
+        if call.last().is_none_or(|last| last != id) {
+            call.push(id.to_owned());
+        }
+        call
+    }
+
+    pub(crate) fn confinement(&self) -> Option<Arc<crate::confine::ConfinementSettings>> {
+        self.sandbox.as_ref()?.confinement(&self.call)
+    }
 }
 
 impl From<&str> for JobOwner {
@@ -355,6 +373,7 @@ impl From<&str> for JobOwner {
         JobOwner {
             id: id.to_owned(),
             sandbox: None,
+            call: Vec::new(),
         }
     }
 }
@@ -374,6 +393,15 @@ pub async fn with_job_owner<F: std::future::Future>(
         Some(owner) => JOB_OWNER.scope(owner, future).await,
         None => future.await,
     }
+}
+
+/// Runs `future` as the tool call `id` of the running task's owner.
+pub async fn with_job_call<F: std::future::Future>(id: &str, future: F) -> F::Output {
+    let owner = current_job_owner().map(|mut owner| {
+        owner.call.push(id.to_owned());
+        owner
+    });
+    with_job_owner(owner, future).await
 }
 
 /// The owner [`with_job_owner`] set for the running task, if any. Code that moves work to another task or
@@ -1650,7 +1678,7 @@ impl JobController {
             )
         };
         let n = job_id.rsplit('-').next().unwrap_or("0").to_string();
-        let mut pids_left: Vec<u32> = Vec::new();
+        let pids_left: Vec<u32>;
         let mut by_identity = false;
         // The supervisor found the job already gone: nothing was signalled, and nothing is recorded as sent.
         let mut already_exited = false;
@@ -1676,13 +1704,13 @@ impl JobController {
                     }
                     Err(_) => {
                         // Supervisor gone, unreachable or not answering: fall through to identity control.
-                        kill_identity(&ident, &mut pids_left);
+                        pids_left = kill_identity(ident).await;
                         by_identity = true;
                     }
                 }
             }
             None => {
-                kill_identity(&ident, &mut pids_left);
+                pids_left = kill_identity(ident).await;
                 by_identity = true;
             }
         }
@@ -1833,11 +1861,10 @@ impl JobController {
         })
         .await;
         for ((key, _, procs, ids), reply) in calls.into_iter().zip(replies) {
-            let mut left: Vec<u32> = Vec::new();
-            match reply {
-                Some(Ok(lines)) => left = warn_pids(&lines),
-                _ => kill_identity(&procs, &mut left),
-            }
+            let left = match reply {
+                Some(Ok(lines)) => warn_pids(&lines),
+                _ => kill_identity(procs).await,
+            };
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
                 self.emit(JobEvent::Warning {
@@ -2234,9 +2261,9 @@ fn is_new_child(procs: &[(u32, u64)], m: &procid::ProcInfo) -> bool {
 }
 
 /// Each recorded process is signalled only if its start time still matches (SIGKILL / TerminateProcess), with
-/// (Unix) the descendants it has now. `left` gets every targeted process that may still run after 2 s.
-fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
-    kill_identity_with(procs, left, |_p, _s| {
+/// (Unix) the descendants it has now. Returns every targeted process that may still run after 2 s.
+async fn kill_identity(procs: Vec<(u32, u64)>) -> Vec<u32> {
+    kill_identity_with(procs, |_p, _s| {
         #[cfg(unix)]
         {
             procid::signal_if_same(_p, _s, libc::SIGSTOP);
@@ -2244,15 +2271,32 @@ fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
         }
         #[cfg(windows)]
         procid::terminate_if_same(_p, _s);
-    });
+    })
+    .await
 }
 
-/// [`kill_identity`] with `end` ending each targeted process.
-fn kill_identity_with(procs: &[(u32, u64)], left: &mut Vec<u32>, end: impl Fn(u32, u64)) {
-    let targets = identity_end(procs, end);
-    left.extend(survivors(&targets, procid::may_be_alive));
+/// [`kill_identity`] with `end` ending each targeted process. The look at the process table and the wait for the
+/// end run on the blocking pool, not on the caller's async thread.
+async fn kill_identity_with(
+    procs: Vec<(u32, u64)>,
+    end: impl Fn(u32, u64) + Send + 'static,
+) -> Vec<u32> {
+    let recorded = procs.clone();
+    let ended = tokio::task::spawn_blocking(move || {
+        let targets = identity_end(&procs, end);
+        survivors(&targets, procid::may_be_alive)
+    })
+    .await;
+    // Not run (the runtime is shutting down): what is still there was not ended.
+    let mut left = ended.unwrap_or_else(|_| {
+        let alive = recorded
+            .iter()
+            .filter(|(p, s)| procid::may_be_alive(*p, *s));
+        alive.map(|(p, _)| *p).collect()
+    });
     left.sort_unstable();
     left.dedup();
+    left
 }
 
 /// Ends the recorded processes through `end` and returns every process it targeted: on Unix each recorded
@@ -2494,8 +2538,8 @@ mod reuse_tests {
 
     /// A recorded process whose pid now belongs to another process (here the recorded start time is earlier
     /// than the live process's): neither it nor its children are signalled.
-    #[test]
-    fn kill_identity_leaves_the_children_of_a_reused_pid_alone() {
+    #[tokio::test]
+    async fn kill_identity_leaves_the_children_of_a_reused_pid_alone() {
         let mut parent = std::process::Command::new("sh")
             .args(["-c", "sleep 30 & wait"])
             .spawn()
@@ -2513,8 +2557,7 @@ mod reuse_tests {
             assert!(std::time::Instant::now() < end, "the child started");
             std::thread::sleep(Duration::from_millis(10));
         };
-        let mut left = Vec::new();
-        kill_identity(&[(pid, start - 1)], &mut left);
+        let left = kill_identity(vec![(pid, start - 1)]).await;
         let child_alive = procid::start_time(child.pid) == Some(child.start);
         let parent_alive = parent.try_wait().unwrap().is_none();
         unsafe { libc::kill(child.pid as i32, libc::SIGKILL) };
@@ -2547,8 +2590,8 @@ mod reuse_tests {
     }
 
     /// Processes that survive the end are all named, the recorded one's descendants included.
-    #[test]
-    fn processes_left_after_an_identity_end_include_the_descendants_it_targeted() {
+    #[tokio::test]
+    async fn processes_left_after_an_identity_end_include_the_descendants_it_targeted() {
         let mut parent = std::process::Command::new("sh")
             .args(["-c", "sleep 30 & sleep 30 & wait"])
             .spawn()
@@ -2578,15 +2621,25 @@ mod reuse_tests {
             std::thread::sleep(Duration::from_millis(10));
         };
         cleanup.0.extend(&children);
-        let mut left = Vec::new();
-        // Ending is refused: nothing is signalled, so everything targeted survives.
-        kill_identity_with(&[(pid, start)], &mut left, |_, _| {});
+        // Ending is refused: nothing is signalled, so everything targeted survives. The wait for it leaves the
+        // async thread (this runtime's only one) free.
+        let mut left = None;
+        let mut turns = 0;
+        let ending = kill_identity_with(vec![(pid, start)], |_, _| {});
+        tokio::pin!(ending);
+        while left.is_none() {
+            tokio::select! {
+                ended = &mut ending => left = Some(ended),
+                () = tokio::time::sleep(Duration::from_millis(20)) => turns += 1,
+            }
+        }
+        assert!(turns > 1, "the async thread was blocked ({turns} turns)");
         let mut expected = vec![pid, children[0], children[1]];
         expected.sort_unstable();
         drop(cleanup);
         let _ = parent.kill();
         let _ = parent.wait();
-        assert_eq!(left, expected);
+        assert_eq!(left, Some(expected));
     }
 
     #[test]

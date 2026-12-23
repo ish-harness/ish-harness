@@ -12,7 +12,7 @@
       "minor": 0,
       "encoded": 393216
     },
-    "operation_count": 526
+    "operation_count": 529
   },
   "agent_request_contract": {
     "type": "agent_request",

@@ -114,7 +114,7 @@ impl SessionHost {
         let (state, live, options, sandbox) = match &session {
             Some(session) => {
                 let state = session.state.lock().clone();
-                let sandbox = session.sandbox_state(&state);
+                let sandbox = session.sandbox_state();
                 (state, session.live(), session.config(), sandbox)
             }
             None => {

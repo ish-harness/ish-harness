@@ -118,6 +118,13 @@ pub struct RunnerConfig {
     /// 16 MiB), for a consumer that records it. Off by default: the event has the inline result
     /// and `raw_output_path`.
     pub full_tool_results: bool,
+    /// The most characters of a result of the caller's own tools the model gets: a longer one is
+    /// shown as its first third and last two thirds, and kept whole in the run's archive, which
+    /// the archive reader pages through. 0: no limit. A tool's own limit comes first.
+    pub max_tool_result_chars: usize,
+    /// Warnings the caller's layer raised while it built the run (a tool read-only mode left
+    /// out): the run reports them as its first `warning` events and in its result.
+    pub startup_warnings: Vec<crate::types::Warning>,
     pub agent_name: String,
     pub max_unfolded_calls: usize,
     pub initial_source_data: HashMap<String, String>,
@@ -1034,11 +1041,13 @@ impl Default for RunnerConfig {
             async_data_plane_access_control: None,
             sanitize_literal_arguments: false,
             lifecycle_observer: None,
+            startup_warnings: Vec::new(),
             agent_name: "agent".to_string(),
             max_unfolded_calls: 32,
             initial_source_data: HashMap::new(),
             context_archives: None,
             full_tool_results: false,
+            max_tool_result_chars: ish_caps::output_cap::OUTPUT_INLINE_LIMIT,
             inherited_source_data: HashMap::new(),
             context_store: None,
             context_publish_excluded_tools: Vec::new(),
@@ -1335,6 +1344,10 @@ impl RunnerConfig {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
                 resolve_source_data_in_rust,
+                startup_warnings: val
+                    .get("startup_warnings")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default(),
                 sanitize_literal_arguments: val
                     .get("sanitize_literal_arguments")
                     .and_then(|v| v.as_bool())
@@ -1362,6 +1375,11 @@ impl RunnerConfig {
                     .unwrap_or_default(),
                 context_archives: None,
                 full_tool_results: false,
+                max_tool_result_chars: val
+                    .get("max_tool_result_chars")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| usize::try_from(v).ok())
+                    .unwrap_or(ish_caps::output_cap::OUTPUT_INLINE_LIMIT),
                 inherited_source_data: val
                     .get("inherited_source_data")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())

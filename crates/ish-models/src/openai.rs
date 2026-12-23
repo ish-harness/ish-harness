@@ -47,6 +47,10 @@ impl ModelBackend for OpenAIModel {
         self.0.resolved_limits()
     }
 
+    fn settings(&self) -> Vec<crate::settings::ModelSettings> {
+        self.0.settings()
+    }
+
     async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
         self.0.generate(history).await
     }

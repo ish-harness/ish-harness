@@ -41,19 +41,23 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 /// The current turn's session, captured so a spawned task can keep forwarding child events:
 /// `let scope = current_scope(); tokio::spawn(async move { match scope { Some(s) => s.run(work).await, None => work.await } })`.
 #[derive(Clone)]
-pub struct SessionScope(Arc<Session>);
+pub struct SessionScope {
+    session: Arc<Session>,
+    /// The call the work is part of ([`ish_caps::jobs::JobOwner::call`]).
+    call: Vec<String>,
+}
 
 impl SessionScope {
     pub(crate) fn session(&self) -> &Arc<Session> {
-        &self.0
+        &self.session
     }
 
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
-        let owner = Some(self.0.job_owner());
-        let access = Some(super::plan::access(&self.0));
+        let owner = Some(self.session.job_owner(self.call.clone()));
+        let access = Some(super::plan::access(&self.session));
         CURRENT_SESSION
             .scope(
-                self.0.clone(),
+                self.session.clone(),
                 ish_caps::jobs::with_job_owner(owner, crate::access::within(access, future)),
             )
             .await
@@ -62,7 +66,10 @@ impl SessionScope {
 
 pub fn current_scope() -> Option<SessionScope> {
     CURRENT_SESSION
-        .try_with(|session| SessionScope(session.clone()))
+        .try_with(|session| SessionScope {
+            session: session.clone(),
+            call: ish_caps::jobs::current_job_owner().map_or_else(Vec::new, |owner| owner.call),
+        })
         .ok()
 }
 
@@ -629,6 +636,55 @@ fn read_small(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// The change a finished edit made to `path`: `None` when the file cannot be shown or is as it was.
+fn edit_diff(cwd: Option<&str>, path: &str, old_text: &Option<String>) -> Option<Value> {
+    let new_text = read_small(&resolve(cwd, path))?;
+    (old_text.as_ref() != Some(&new_text))
+        .then(|| json!({"path": path, "old_text": old_text, "new_text": new_text}))
+}
+
+/// The edits one subagent run has in progress: the text of each file before its call, by call id, so
+/// the call's end shows the change as an edit of the session's own does.
+#[derive(Default)]
+pub(crate) struct ChildEdits(std::collections::HashMap<String, (String, Option<String>)>);
+
+impl ChildEdits {
+    /// Notes the start of an edit, and gives its end the `diff`. Nothing outside a session turn.
+    pub(crate) fn note(&mut self, event: &mut StreamEvent) {
+        let (start, end) = (
+            event.event_type == "tool_start",
+            event.event_type == "tool_end",
+        );
+        let text = |key: &str| event.data.get(key).and_then(Value::as_str);
+        let Some(id) = text("id").filter(|_| start || end) else {
+            return;
+        };
+        let Ok(cwd) = CURRENT_SESSION.try_with(|session| session.cwd()) else {
+            return;
+        };
+        if start {
+            if text("name").map(ToolKind::of_tool) != Some(ToolKind::Edit) {
+                return;
+            }
+            let locations = tool_locations(event.data.get("arguments").unwrap_or(&Value::Null));
+            if let Some(path) = locations.first().and_then(|l| l["path"].as_str()) {
+                let old_text = read_small(&resolve(cwd.as_deref(), path));
+                self.0.insert(id.to_string(), (path.to_string(), old_text));
+            }
+            return;
+        }
+        let edit = self.0.remove(id);
+        let completed = event.data.get("failed").and_then(Value::as_bool) != Some(true)
+            && matches!(text("status"), None | Some("completed"));
+        if let Some(diff) = edit
+            .filter(|_| completed)
+            .and_then(|(path, old_text)| edit_diff(cwd.as_deref(), &path, &old_text))
+        {
+            event.data["diff"] = diff;
+        }
+    }
+}
+
 impl Session {
     pub(crate) fn forward_child_event(&self, parent_tool_call_id: &str, event: StreamEvent) {
         let child_sequence = event.sequence;
@@ -714,7 +770,7 @@ impl Session {
                     });
                 }
                 let confinement = track
-                    .then(|| self.call_confinement(&name, &arguments))
+                    .then(|| self.call_confinement(&id, &name, &arguments))
                     .flatten();
                 let mut started = json!({
                     "id": id, "name": name, "kind": tool_kind.as_str(),
@@ -739,6 +795,7 @@ impl Session {
                     .to_string();
                 let result = data.get("result").cloned().unwrap_or(Value::Null);
                 let call = if track {
+                    self.call_confinement_ends(&id);
                     let mut calls = self.in_flight.lock();
                     calls
                         .iter()
@@ -794,21 +851,17 @@ impl Session {
                     payload.insert("signal".into(), json!(signal));
                 }
                 let mut out = Vec::new();
-                if let Some(call) = &call {
-                    if status == "completed" && call.kind == ToolKind::Edit {
-                        if let Some(path) = &call.path {
-                            let cwd = self.cwd();
-                            let new_text = read_small(&resolve(cwd.as_deref(), path));
-                            if let Some(new_text) = new_text {
-                                if call.old_text.as_deref() != Some(new_text.as_str()) {
-                                    payload.insert(
-                                        "diff".into(),
-                                        json!({"path": path, "old_text": call.old_text, "new_text": new_text}),
-                                    );
-                                }
-                            }
-                        }
-                    }
+                let diff = match &call {
+                    Some(call) if status == "completed" && call.kind == ToolKind::Edit => call
+                        .path
+                        .as_ref()
+                        .and_then(|path| edit_diff(self.cwd().as_deref(), path, &call.old_text)),
+                    Some(_) => None,
+                    // a subagent's: its run found the change ([`ChildEdits`])
+                    None => data.get("diff").cloned(),
+                };
+                if let Some(diff) = diff {
+                    payload.insert("diff".into(), diff);
                 }
                 if let Some(outcome) = by_loop.and_then(RefusedBy::outcome) {
                     let resolved = PermissionResolved {
@@ -963,7 +1016,12 @@ impl Session {
     /// `future` as part of a turn of this session: its events, background jobs (listed, ended and
     /// found again after a restart by the session's job host) and tool access are the session's.
     async fn scoped<F: std::future::Future>(self: &Arc<Self>, future: F) -> F::Output {
-        SessionScope(self.clone()).run(future).await
+        SessionScope {
+            session: self.clone(),
+            call: Vec::new(),
+        }
+        .run(future)
+        .await
     }
 
     async fn turn(self: &Arc<Self>, slot: &Slot, message: Message, begun: &Mutex<Option<String>>) {
@@ -1133,6 +1191,8 @@ impl Session {
             );
             return;
         }
+        // What a folder holds may have changed since the last look.
+        self.sandbox_changed();
         // The first run gets the message as its prompt, a later one goes on from the conversation.
         let mut prompted = true;
         let mut spent = None;
@@ -1411,7 +1471,7 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
-        self.end_let_out();
+        self.sandbox_turn_ended();
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
             json!({"content": partial_text, "stop_reason": reason.as_str(), "tool_calls_count": 0})

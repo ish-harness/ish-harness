@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 6.0, with 526 operation names and 526 published request schemas.
+- **C ABI:** version 6.0, with 529 operation names and 529 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -166,7 +166,7 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Open enums | `str` subclass | string union and constants | `type X string` | `readonly struct` | `record` | `struct` over a string | The same wire strings, and unknown values are accepted the same way |
 | Native library file | bundled in the wheel | bundled in the npm package | embedded per-platform Go module, extracted to a cache file | bundled in the NuGet package | extracted from the jar to a cache file | linked into the crate | The same lookup order (`ISH_NATIVE_LIBRARY`, bundled copy, system loader), errors and ABI check |
 | Cleanup without `close` | finalizer | `FinalizationRegistry` | `runtime.AddCleanup` | finalizer | `Cleaner` | `Drop` | Calling `close` gives identical behaviour; only the timing of garbage-collected cleanup differs |
-| Blocking call inside a running event loop | blocks the loop (a handler awaiting that loop deadlocks) | blocks the event loop | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
+| Blocking call inside a running event loop | blocks the loop; an async function on that loop that the call cannot end without is refused (`async_handler_in_sync_call`) | blocks the event loop; the same refusal | blocks one goroutine | blocks one thread | blocks one thread | blocks the runtime thread (single-thread Tokio can deadlock) | Avoid it: use the async form. The Rust operation, result and errors are the same |
 | Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
 | Invalid characters in C-string arguments (operation name, error code, library path) | raises Python's `UnicodeEncodeError` | escaped, then refused by Rust | refused by Rust | refused by Rust | refused by Rust | not representable | Invalid characters in JSON text are refused by Rust in all six |
 | Async results from blocking handlers | awaitables | real `Promise`s only | cannot compile | cannot compile | cannot compile | cannot compile | Refused through Rust's `async_handler_in_sync_call` error |
@@ -186,6 +186,10 @@ Agent tools may be implemented as Rust operations or host-language callbacks. Ru
 - An asynchronous function returns an awaitable in Python, a `Promise` in TypeScript, a `Task` in C#, a `CompletionStage` in Java and a future in Rust; in Go it starts the work and returns the function that awaits the result.
 - Cancellation stops later dispatches, but does not forcibly interrupt a host callback already running.
 
+### Images on Chat Completions
+
+A tool message of Chat Completions carries text only, so images that tools return are sent in one user message after the tool results. A turn that returns images therefore ends on a user message. Some chat templates drop the reasoning of the turns before the last user message: the model may then not see its earlier reasoning, although ish sends it. Responses, Anthropic and Gemini carry the images in the tool result or beside it in the same message.
+
 ### Agent runs
 
 Construct an `Agent` directly. Use `subagents` for host subagents and `subagent_definitions` for declarative definitions. Run and stream options include `approved_actions`, `history`, `trace_id`, `trace_context`, `checkpoint_run_id` and `resume_checkpoint`.
@@ -204,6 +208,7 @@ Construct an `Agent` directly. Use `subagents` for host subagents and `subagent_
 | Security | portable security controls |
 
 Rust owns the shared scoring, event state, quotas, sandbox filesystem behavior, WASI execution, durable lease transitions, permission checks, and sanitization. Evaluation run scheduling and host callback invocation integrate with the language runtime.
+- Debug text (`repr`, `ToString`, `%v`, `util.inspect`, `Debug`) shows the names of secret members and never their values. An MCP `url`, `mcp_servers` and `webhook_url` are hidden whole; `base_url`, a remote agent's `url`, an OTLP `endpoint` and an MCP server's `command` and `args` are shown, so put credentials in the key, header and env members.
 
 ### Process sandbox
 
@@ -218,6 +223,7 @@ Security limits:
 
 - A process that a command leaves in the background ends when the sandbox is closed (not with `isolated`); one that cannot be ended is named in the close warnings.
 - Shell children do not directly inherit arbitrary application variables; they receive a small environment allowlist.
+- ish removes its own credentials (the model providers' keys, `ISH_ADMIN_API_KEY`, the tracing exporters' secrets), the variables `secret_env_vars` names, and every variable whose value holds one of them (shorter secrets than 16 characters only as a whole value, and only those of `secret_env_vars`). A sandbox with `isolated` passes on every other variable. ish leaves the environment of the host process as it is, and a command may be able to read it: other secrets are the host's to remove.
 - This reduces ambient credential exposure, but it is not a complete secret boundary, because host-shell execution can inspect other host resources.
 - Kernel-isolated execution denies network access unless enabled, but current profiles still allow host filesystem reads.
 - Use WASI or a container/VM with minimal mounts when untrusted code must not read host files or secrets.

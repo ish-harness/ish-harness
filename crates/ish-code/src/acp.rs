@@ -96,7 +96,7 @@ impl CodingSessionFactory {
         )
         .map_err(|message| {
             UiError::new(UiErrorCode::AuthRequired, message).with_details(
-                json!({"variables": variables, "authMethods": [crate::login::TERMINAL_METHOD]}),
+                json!({"variables": variables, "auth_methods": [crate::login::TERMINAL_METHOD]}),
             )
         })?;
         Ok(if other_model {
@@ -170,7 +170,12 @@ impl SessionFactory for CodingSessionFactory {
     /// Reads the key before the session's MCP servers start: what was read is kept out of the
     /// environment a server gets, whatever variable has a copy of it. A key that cannot be read
     /// is the turn's error, not the session's.
-    fn admit(&self, _agent: Option<&Value>, servers: &[McpServerSpec]) -> Result<(), UiError> {
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
         if servers.iter().any(|server| server.transport == "stdio") {
             let _ = RunSettings::resolve(
                 &self.options.flags,
@@ -179,7 +184,7 @@ impl SessionFactory for CodingSessionFactory {
                 true,
             );
         }
-        Ok(())
+        Ok(cwd.map(str::to_string))
     }
 
     /// The keys in the variables a key is read from, and the one the last turn used. The credential
@@ -922,7 +927,7 @@ mod tests {
         assert_eq!(auth_err.code, UiErrorCode::AuthRequired);
         assert_eq!(
             auth_err.details,
-            json!({"variables": ["ANTHROPIC_API_KEY"], "authMethods": ["ish-code-login"]})
+            json!({"variables": ["ANTHROPIC_API_KEY"], "auth_methods": ["ish-code-login"]})
         );
     }
 

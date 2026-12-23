@@ -404,9 +404,9 @@ fn keep_absolute_entries(path: &mut String) {
         .unwrap_or_else(|| if cfg!(windows) { "" } else { "/usr/bin:/bin" }.into());
 }
 
-/// Longest wait for the `git config` call of [`fallback_git_identity`]; a `git` that does not
+/// Longest wait for a `git` call of this module; a `git` that does not
 /// answer by then counts as having an identity (nothing is set).
-const GIT_IDENTITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long the answer that nothing must be set is used again for the same folder and environment.
 const GIT_IDENTITY_KEPT: std::time::Duration = std::time::Duration::from_secs(300);
@@ -416,7 +416,7 @@ type IdentityQuestion = (BTreeMap<String, String>, PathBuf, bool, bool);
 
 /// The git identity variables to add when `git` has no identity in `cwd` (B.1): an existing
 /// identity (configuration or environment) is kept. One `git config` call answers both names; it
-/// blocks for at most [`GIT_IDENTITY_TIMEOUT`]. An answer that leaves nothing to set is kept for
+/// blocks for at most [`GIT_TIMEOUT`]. An answer that leaves nothing to set is kept for
 /// [`GIT_IDENTITY_KEPT`]; one that sets something is not, because a command may configure an
 /// identity at any time and it must then be used.
 pub fn fallback_git_identity(
@@ -462,22 +462,40 @@ pub fn fallback_git_identity(
 }
 
 /// Whether git in `cwd` has a non-empty `user.name` and `user.email`; `None` when git cannot be
-/// run or does not answer within [`GIT_IDENTITY_TIMEOUT`] (it is then ended).
+/// run or does not answer within [`GIT_TIMEOUT`] (it is then ended).
 fn git_identity_keys(
     env: &BTreeMap<String, String>,
     cwd: &std::path::Path,
 ) -> Option<(bool, bool)> {
-    let mut child = std::process::Command::new("git")
-        .args(["config", "--get-regexp", r"^user\.(name|email)$"])
+    let mut git = std::process::Command::new("git");
+    git.args(["config", "--get-regexp", r"^user\.(name|email)$"])
         .current_dir(cwd)
         .env_clear()
-        .envs(env)
+        .envs(env);
+    let (status, out) = git_answer(git)?;
+    // Exit status 1: neither key is set.
+    if !status.success() && status.code() != Some(1) {
+        return None;
+    }
+    let set = |key: &str| {
+        out.lines().any(|line| {
+            line.split_once(' ')
+                .is_some_and(|(k, v)| k.eq_ignore_ascii_case(key) && !v.trim().is_empty())
+        })
+    };
+    Some((set("user.name"), set("user.email")))
+}
+
+/// What a `git` command prints and its exit status; `None` when it cannot be run or does not answer within
+/// [`GIT_TIMEOUT`] (it is then ended).
+fn git_answer(mut git: std::process::Command) -> Option<(std::process::ExitStatus, String)> {
+    let mut child = git
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + GIT_IDENTITY_TIMEOUT;
+    let deadline = std::time::Instant::now() + GIT_TIMEOUT;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -495,52 +513,207 @@ fn git_identity_keys(
     if let Some(mut stdout) = child.stdout.take() {
         let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
     }
-    // Exit status 1: neither key is set.
-    if !status.success() && status.code() != Some(1) {
-        return None;
-    }
-    let set = |key: &str| {
-        out.lines().any(|line| {
-            line.split_once(' ')
-                .is_some_and(|(k, v)| k.eq_ignore_ascii_case(key) && !v.trim().is_empty())
-        })
-    };
-    Some((set("user.name"), set("user.email")))
+    Some((status, out))
 }
 
-/// The shell program: `ISH_BASH`, else `bash` on PATH, else the usual places.
+/// The shell program as [`find_shell`] finds it, and `/bin/sh` where it finds none.
 pub fn resolve_shell() -> PathBuf {
-    if let Some(path) = std::env::var_os("ISH_BASH").filter(|v| !v.is_empty()) {
-        return PathBuf::from(path);
-    }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            for name in ["bash", "bash.exe"] {
-                let candidate = dir.join(name);
-                if candidate.is_file() && !is_wsl_launcher(&candidate) {
-                    return candidate;
-                }
-            }
-        }
-    }
-    for candidate in [
-        "/bin/bash",
-        "/usr/bin/bash",
-        "/usr/local/bin/bash",
-        "C:\\Program Files\\Git\\bin\\bash.exe",
-    ] {
-        if std::path::Path::new(candidate).is_file() {
-            return PathBuf::from(candidate);
-        }
-    }
-    PathBuf::from("/bin/sh")
+    find_shell().unwrap_or_else(|_| PathBuf::from("/bin/sh"))
 }
 
-fn is_wsl_launcher(path: &std::path::Path) -> bool {
-    path.to_string_lossy()
-        .to_ascii_lowercase()
-        .replace('/', "\\")
-        .ends_with("\\windows\\system32\\bash.exe")
+/// The shell program: `ISH_BASH`, else `bash` on PATH, else the usual places. On Windows these are Git for
+/// Windows (its usual folders, then where `git --exec-path` says it is) and MSYS2; WSL's `bash.exe` is never
+/// taken, as it runs in another system. Elsewhere `/bin/sh` serves when there is no bash. The error says what to
+/// install or set. May start `git`: call it off the async threads.
+pub fn find_shell() -> Result<PathBuf, String> {
+    let folders = std::env::var_os("PATH")
+        .map(|paths| {
+            std::env::split_paths(&paths)
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    find_shell_with(&ShellLookup {
+        windows: cfg!(windows),
+        folders,
+        variable: &|name| {
+            std::env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map(|value| value.to_string_lossy().into_owned())
+        },
+        is_file: &|path| std::path::Path::new(path).is_file(),
+        git_exec_path: &git_exec_path,
+    })
+    .map(PathBuf::from)
+}
+
+/// The folder `git --exec-path` prints, asked once for each PATH.
+fn git_exec_path() -> Option<String> {
+    type Asked = Option<(Option<std::ffi::OsString>, Option<String>)>;
+    static ASKED: std::sync::Mutex<Asked> = std::sync::Mutex::new(None);
+    let path = std::env::var_os("PATH");
+    let mut asked = ASKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, answer)) = asked.as_ref().filter(|(of, _)| *of == path) {
+        return answer.clone();
+    }
+    let mut git = std::process::Command::new("git");
+    git.arg("--exec-path");
+    let answer = git_answer(git)
+        .filter(|(status, _)| status.success())
+        .map(|(_, out)| out.trim().to_string())
+        .filter(|folder| !folder.is_empty());
+    *asked = Some((path, answer.clone()));
+    answer
+}
+
+/// What [`find_shell_with`] looks at.
+struct ShellLookup<'a> {
+    windows: bool,
+    /// The folders of PATH, in order.
+    folders: Vec<String>,
+    /// A variable of ish's environment that is set and not empty.
+    variable: &'a dyn Fn(&str) -> Option<String>,
+    is_file: &'a dyn Fn(&str) -> bool,
+    git_exec_path: &'a dyn Fn() -> Option<String>,
+}
+
+fn find_shell_with(lookup: &ShellLookup<'_>) -> Result<String, String> {
+    if let Some(named) = (lookup.variable)("ISH_BASH") {
+        // A bare name is looked up on PATH when it is started.
+        if named.contains(['/', '\\']) && !(lookup.is_file)(&named) {
+            return Err(format!(
+                "no bash was found: ISH_BASH names '{named}', which is not a file"
+            ));
+        }
+        return Ok(named);
+    }
+    let separator = if lookup.windows { '\\' } else { '/' };
+    let join = |folder: &str, file: &str| {
+        let folder = folder.trim_end_matches(['/', '\\']);
+        format!("{folder}{separator}{file}")
+    };
+    let first = |candidates: Vec<String>| candidates.into_iter().find(|c| (lookup.is_file)(c));
+    let names: &[&str] = if lookup.windows {
+        &["bash.exe"]
+    } else {
+        &["bash"]
+    };
+    let on_path = lookup
+        .folders
+        .iter()
+        .filter(|folder| !folder.is_empty())
+        .flat_map(|folder| names.iter().map(|name| join(folder, name)))
+        .find(|candidate| (lookup.is_file)(candidate) && !is_wsl_launcher(candidate));
+    if let Some(found) = on_path {
+        return Ok(found);
+    }
+    if !lookup.windows {
+        return first(
+            ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/bin/sh"]
+                .map(String::from)
+                .to_vec(),
+        )
+        .ok_or_else(|| {
+            "no bash was found on PATH, in /bin, /usr/bin or /usr/local/bin, and there is no /bin/sh; \
+             install bash or set ISH_BASH to its path"
+                .to_string()
+        });
+    }
+    let below = |variable: &str, folder: &str| {
+        (lookup.variable)(variable).map(|parent| join(&parent, folder))
+    };
+    // Git for Windows: `bin\bash.exe` starts the shell with its tools on PATH, so it comes first.
+    let in_git = |root: &str| {
+        [
+            join(root, "bin\\bash.exe"),
+            join(root, "usr\\bin\\bash.exe"),
+        ]
+    };
+    let git_folders = [
+        below("ProgramFiles", "Git"),
+        below("ProgramW6432", "Git"),
+        below("ProgramFiles(x86)", "Git"),
+        below("LOCALAPPDATA", "Programs\\Git"),
+        Some("C:\\Program Files\\Git".to_string()),
+    ];
+    if let Some(found) = first(
+        git_folders
+            .iter()
+            .flatten()
+            .flat_map(|r| in_git(r))
+            .collect(),
+    ) {
+        return Ok(found);
+    }
+    // `<root>\mingw64\libexec\git-core` for a Git in any other folder: its root is one of the folders above.
+    if let Some(exec_path) = (lookup.git_exec_path)() {
+        let exec_path = exec_path.replace('/', "\\");
+        let mut folder = exec_path.trim_end_matches('\\');
+        while let Some((parent, _)) = folder.rsplit_once('\\') {
+            if parent.is_empty() || parent.ends_with(':') {
+                break;
+            }
+            if let Some(found) = first(in_git(parent).to_vec()) {
+                return Ok(found);
+            }
+            folder = parent;
+        }
+    }
+    let msys2 = [
+        below("SystemDrive", "msys64"),
+        below("SystemDrive", "msys32"),
+        below("SystemDrive", "tools\\msys64"),
+        below("USERPROFILE", "scoop\\apps\\msys2\\current"),
+        Some("C:\\msys64".to_string()),
+    ];
+    first(
+        msys2
+            .iter()
+            .flatten()
+            .map(|root| join(root, "usr\\bin\\bash.exe"))
+            .collect(),
+    )
+    .ok_or_else(|| {
+        "no bash was found on PATH, in Git for Windows or in MSYS2 (WSL's bash.exe is not used); install Git for \
+         Windows, or set ISH_BASH to the path of a bash.exe"
+            .to_string()
+    })
+}
+
+/// Whether `path` is one of the programs that start WSL's bash: `System32\bash.exe` and the Store's alias.
+fn is_wsl_launcher(path: &str) -> bool {
+    let path = path.to_ascii_lowercase().replace('/', "\\");
+    path.ends_with("\\windows\\system32\\bash.exe")
+        || path.ends_with("\\windows\\sysnative\\bash.exe")
+        || path.ends_with("\\microsoft\\windowsapps\\bash.exe")
+}
+
+/// Puts the folder of `shell` first on the call's PATH when `shell` is the `usr\bin\bash.exe` of MSYS2 or Git for
+/// Windows: started as `bash -c` it does not add the folder that holds its own `ls`, `grep` and `sed`.
+pub(crate) fn add_shell_tools(env: &mut BTreeMap<String, String>, shell: &str) {
+    let plain = |text: &str| text.replace('/', "\\").to_ascii_lowercase();
+    if !plain(shell).ends_with("\\usr\\bin\\bash.exe") {
+        return;
+    }
+    let folder = &shell[..shell.len() - "\\bash.exe".len()];
+    let name = env
+        .keys()
+        .find(|name| name.eq_ignore_ascii_case("PATH"))
+        .cloned()
+        .unwrap_or_else(|| "PATH".to_string());
+    let path = env.entry(name).or_default();
+    let there = path.split(';').any(|entry| {
+        plain(entry.trim_matches('"')).trim_end_matches('\\') == plain(folder).as_str()
+    });
+    if !there {
+        *path = if path.is_empty() {
+            folder.to_string()
+        } else {
+            format!("{folder};{path}")
+        };
+    }
 }
 
 /// Tests only: the process-group-only launcher, one `bash -c` per call in its own process group, no job
@@ -1378,5 +1551,139 @@ mod git_identity_tests {
             "waited {:?}",
             started.elapsed()
         );
+    }
+}
+
+#[cfg(test)]
+mod shell_lookup_tests {
+    use super::{add_shell_tools, find_shell_with, ShellLookup};
+    use std::collections::BTreeMap;
+
+    /// The shell found on a Windows machine with these PATH folders, variables and files, whose
+    /// `git --exec-path` prints `git`.
+    fn on_windows(
+        folders: &[&str],
+        variables: &[(&str, &str)],
+        files: &[&str],
+        git: Option<&str>,
+    ) -> Result<String, String> {
+        find_shell_with(&ShellLookup {
+            windows: true,
+            folders: folders.iter().map(|folder| folder.to_string()).collect(),
+            variable: &|name| {
+                let found = variables.iter().find(|(known, _)| *known == name);
+                found.map(|(_, value)| value.to_string())
+            },
+            is_file: &|path| files.iter().any(|file| file.eq_ignore_ascii_case(path)),
+            git_exec_path: &|| git.map(String::from),
+        })
+    }
+
+    #[test]
+    fn windows_takes_bash_from_path_but_never_wsls() {
+        let wsl = [
+            r"C:\Windows\System32\bash.exe",
+            r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\bash.exe",
+        ];
+        let folders = [
+            r"C:\Windows\System32",
+            r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\",
+            r"D:\bin",
+        ];
+        let files = [wsl[0], wsl[1], r"D:\bin\bash.exe"];
+        assert_eq!(
+            on_windows(&folders, &[], &files, None).unwrap(),
+            r"D:\bin\bash.exe"
+        );
+        assert!(on_windows(&folders, &[], &wsl, None).is_err());
+    }
+
+    #[test]
+    fn windows_finds_the_bash_of_a_git_in_any_folder_through_git_exec_path() {
+        for (git, bash) in [
+            (
+                "D:/apps/git/mingw64/libexec/git-core",
+                r"D:\apps\git\bin\bash.exe",
+            ),
+            (
+                r"D:\apps\git\clangarm64\libexec\git-core\",
+                r"D:\apps\git\usr\bin\bash.exe",
+            ),
+        ] {
+            let found = on_windows(&[r"D:\apps\git\cmd"], &[], &[bash], Some(git));
+            assert_eq!(found.unwrap(), bash);
+        }
+    }
+
+    #[test]
+    fn windows_looks_in_the_usual_folders_of_git_and_msys2() {
+        let variables = [
+            ("ProgramFiles", r"E:\Programs"),
+            ("LOCALAPPDATA", r"C:\Users\me\AppData\Local"),
+            ("SystemDrive", "E:"),
+        ];
+        for bash in [
+            r"E:\Programs\Git\bin\bash.exe",
+            r"C:\Users\me\AppData\Local\Programs\Git\bin\bash.exe",
+            r"E:\msys64\usr\bin\bash.exe",
+            r"C:\msys64\usr\bin\bash.exe",
+        ] {
+            // An `/usr/lib/git-core` (MSYS2's own git) names no Windows folder.
+            let found = on_windows(&[], &variables, &[bash], Some("/usr/lib/git-core"));
+            assert_eq!(found.unwrap(), bash);
+        }
+    }
+
+    #[test]
+    fn no_bash_is_said_clearly() {
+        let error = on_windows(&[], &[], &[], None).unwrap_err();
+        assert!(error.starts_with("no bash was found"), "{error}");
+        assert!(error.contains("Git for Windows") && error.contains("MSYS2"));
+        assert!(error.contains("ISH_BASH"), "{error}");
+        let named = [("ISH_BASH", r"D:\gone\bash.exe")];
+        let error = on_windows(&[], &named, &[r"D:\bin\bash.exe"], None).unwrap_err();
+        assert!(
+            error.contains(r"ISH_BASH names 'D:\gone\bash.exe'"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn elsewhere_sh_serves_when_there_is_no_bash() {
+        let lookup = |files: &'static [&'static str]| {
+            find_shell_with(&ShellLookup {
+                windows: false,
+                folders: vec!["/opt/bin".into()],
+                variable: &|_| None,
+                is_file: &|path| files.contains(&path),
+                git_exec_path: &|| panic!("git is not asked"),
+            })
+        };
+        assert_eq!(
+            lookup(&["/opt/bin/bash", "/bin/bash"]).unwrap(),
+            "/opt/bin/bash"
+        );
+        assert_eq!(lookup(&["/bin/bash", "/bin/sh"]).unwrap(), "/bin/bash");
+        assert_eq!(lookup(&["/bin/sh"]).unwrap(), "/bin/sh");
+        assert!(lookup(&[]).unwrap_err().starts_with("no bash was found"));
+    }
+
+    #[test]
+    fn the_tools_beside_an_msys_bash_are_on_the_calls_path() {
+        let path_after = |shell: &str, path: &str| {
+            let mut env = BTreeMap::from([("Path".to_string(), path.to_string())]);
+            add_shell_tools(&mut env, shell);
+            env["Path"].clone()
+        };
+        let msys = r"C:\msys64\usr\bin\bash.exe";
+        assert_eq!(
+            path_after(msys, r"C:\Windows"),
+            r"C:\msys64\usr\bin;C:\Windows"
+        );
+        let present = r"C:\Windows;c:\MSYS64\usr\bin\";
+        assert_eq!(path_after(msys, present), present);
+        let git = r"C:\Program Files\Git\bin\bash.exe";
+        assert_eq!(path_after(git, r"C:\Windows"), r"C:\Windows");
+        assert_eq!(path_after("/usr/bin/bash", "/bin"), "/bin");
     }
 }

@@ -38,6 +38,7 @@ mod seatbelt;
 mod session;
 
 pub use ish_data_plane::events::SandboxMode;
+pub(crate) use session::enforced;
 pub use session::SessionSandbox;
 
 use crate::os_sandbox::{

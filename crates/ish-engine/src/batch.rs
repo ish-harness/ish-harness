@@ -157,37 +157,6 @@ fn finished_through_cancel(
     }
 }
 
-impl CoreRunner {
-    /// Run one tool call ([`call_tool_parts_with_cancellation`]). A result of the application's own
-    /// function comes back within the output cap.
-    pub(crate) async fn call_tool_parts(
-        &self,
-        tool: Arc<dyn ToolBackend>,
-        arguments: serde_json::Value,
-        source_data: Option<&HashMap<String, String>>,
-        cancellation: Option<&CancellationToken>,
-        trace_id: Option<&str>,
-        parent_span_id: Option<&str>,
-    ) -> ToolPartsCompletion {
-        let done = call_tool_parts_with_cancellation(
-            tool.clone(),
-            arguments,
-            source_data,
-            cancellation,
-            trace_id,
-            parent_span_id,
-        )
-        .await;
-        match (done, &self.results) {
-            (ToolPartsCompletion::Completed(result), Some(results)) => {
-                let masker = self.config.secret_masker.as_ref();
-                ToolPartsCompletion::Completed(results.capped(&*tool, masker, result).await)
-            }
-            (done, _) => done,
-        }
-    }
-}
-
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
 /// goes through here: a call does not start once the token fired, an interruptible call is dropped
 /// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
@@ -562,6 +531,8 @@ pub(crate) struct BatchContext<'a, 'b> {
     pub warnings: &'a mut Vec<crate::types::Warning>,
     pub on_event: &'a mut Option<&'b mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     pub cancellation: Option<&'a CancellationToken>,
+    /// Where the whole text of a cut result is kept.
+    pub archives: &'a crate::runner::turn_loop::ArchiveStore,
     pub stuck: Option<&'a mut crate::stuck::StuckGuard>,
     /// The run's trace and span: each call (a subagent's run) is recorded under them.
     pub trace_id: &'a str,
@@ -780,7 +751,7 @@ impl CoreRunner {
                             crate::subagents::CURRENT_CALL
                                 .scope(
                                     scope,
-                                    self.call_tool_parts(
+                                    call_tool_parts_with_cancellation(
                                         tool,
                                         arguments,
                                         Some(registers),
@@ -827,9 +798,16 @@ impl CoreRunner {
                 )
             };
             let (call, canonical_name, tool, arguments) = match item {
-                PreparedCall::Reject { call, by, message } => {
+                PreparedCall::Reject {
+                    call,
+                    by,
+                    mut message,
+                } => {
                     if let Some(callback) = ctx.on_event.as_deref_mut() {
                         emit_refused_end(callback, &call, by, &message);
+                    }
+                    if let Some(guard) = ctx.stuck.as_deref_mut() {
+                        guard.answer(&call.name, &call.arguments, &mut message);
                     }
                     ctx.history
                         .push(ChatMessage::tool(message, call.id, Some(call.name)));
@@ -912,16 +890,15 @@ impl CoreRunner {
                     .insert(call.name.clone(), masked_observation.clone());
             }
 
-            let mut final_observation = masked_observation;
+            let mut final_observation = self.cap_tool_result(
+                tool.as_ref(),
+                &call.name,
+                masked_observation,
+                ctx.archives,
+                ctx.source_data,
+            );
             if let Some(guard) = ctx.stuck.as_deref_mut() {
-                if let Some(nudge) = guard.record(crate::stuck::Fingerprint::new(
-                    &canonical_name,
-                    &arguments,
-                    &final_observation,
-                )) {
-                    final_observation.push_str("\n\n");
-                    final_observation.push_str(&nudge);
-                }
+                guard.answer(&canonical_name, &arguments, &mut final_observation);
             }
 
             if let (Some(callback), Some(scope)) =

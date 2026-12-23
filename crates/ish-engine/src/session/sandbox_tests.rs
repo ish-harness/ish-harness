@@ -94,7 +94,18 @@ impl World {
 
     /// A host over the world's store whose model calls `bash` with each of `calls` in a turn of its own.
     fn host(&self, calls: Vec<Value>, sandbox: SandboxMode) -> SessionHost {
-        let bash = ish_caps::LocalSandbox::new(&self.at("ws").to_string_lossy())
+        let bash = ish_caps::LocalSandbox::new(&self.at("ws").to_string_lossy());
+        self.host_of(bash, calls, sandbox)
+    }
+
+    /// The same with the `bash` of `tools`.
+    fn host_of(
+        &self,
+        tools: ish_caps::LocalSandbox,
+        calls: Vec<Value>,
+        sandbox: SandboxMode,
+    ) -> SessionHost {
+        let bash = tools
             .coding_tools(&ToolSelection {
                 read_only_mode: false,
                 ls: false,
@@ -132,9 +143,19 @@ impl World {
 
 /// The `confinement` its one call started with and what it answered.
 async fn turn(session: &Arc<Session>) -> (Value, String) {
+    turn_asked(session, |_| {}).await
+}
+
+/// [`turn`], where `meanwhile` gets the id of a call that waits for permission before it is allowed.
+async fn turn_asked(session: &Arc<Session>, meanwhile: impl Fn(&str)) -> (Value, String) {
     let mut turn = session.prompt(text("go")).await.unwrap();
     let mut events = Vec::new();
     while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            meanwhile(event.payload["tool_call_id"].as_str().unwrap());
+            let request = event.payload["request_id"].as_str().unwrap();
+            session.answer_permission(request, "allow_once").unwrap();
+        }
         events.push(event);
     }
     let of = |kind: &str| {
@@ -150,6 +171,14 @@ async fn turn(session: &Arc<Session>) -> (Value, String) {
         .unwrap_or_default()
         .to_owned();
     (of("tool_start")["confinement"].clone(), result)
+}
+
+/// Whether the model was told that a command may ask to run outside.
+fn offers(world: &World) -> bool {
+    let tools = world.offered.lock().clone();
+    serde_json::to_string(&tools)
+        .unwrap()
+        .contains("\"unconfined\"")
 }
 
 fn announced(host: &SessionHost, id: &str) -> Vec<SandboxState> {
@@ -320,59 +349,147 @@ async fn two_sessions_at_once_are_each_confined_as_they_say() {
 }
 
 #[tokio::test]
-async fn a_command_runs_outside_only_when_it_was_let_out() {
-    if !confined_here("a_command_runs_outside_only_when_it_was_let_out") {
+async fn a_command_runs_outside_only_when_its_call_was_let_out() {
+    if !confined_here("a_command_runs_outside_only_when_its_call_was_let_out") {
         return;
     }
     let world = World::new();
     let mut outside = world.touch("beside/out");
     outside["unconfined"] = json!(true);
     outside["reason"] = json!("it writes beside the workspace");
-    let mut calls = vec![outside.clone(); 3];
-    calls.push(world.touch("ws/in"));
-    let host = world.host(calls, SandboxMode::Workspace);
+    let host = world.host(vec![outside.clone(); 4], SandboxMode::Workspace);
     let options = SessionOptions {
+        mode: Some("ask".into()),
         settings: may_run_outside(),
         ..SessionOptions::default()
     };
     let session = host.start_session(options).await.unwrap();
-    let offers = || {
-        let tools = world.offered.lock().clone();
-        serde_json::to_string(&tools)
-            .unwrap()
-            .contains("\"unconfined\"")
-    };
-    // asking alone lets nothing out
-    let (_, result) = turn(&session).await;
-    assert!(offers(), "the model is told that it may ask");
+    // asking alone lets nothing out, nor does an answer to another call with the same command
+    let (_, result) = turn_asked(&session, |_| {}).await;
+    assert!(offers(&world), "the model is told that it may ask");
     assert!(!wrote(&world.at("beside/out")), "{result}");
-    // allowed: it runs outside, once, and says so
-    session.let_command_out(&outside);
-    let (confinement, result) = turn(&session).await;
+    turn_asked(&session, |_| session.let_command_out("other", &outside)).await;
+    assert!(!wrote(&world.at("beside/out")));
+    // allowed: it runs outside and says so
+    let (confinement, result) =
+        turn_asked(&session, |id| session.let_command_out(id, &outside)).await;
     assert_eq!(confinement, json!({"files": "off", "network": "off"}));
     assert!(wrote(&world.at("beside/out")), "{result}");
-    std::fs::remove_file(world.at("beside/out")).unwrap();
-    turn(&session).await;
-    assert!(!wrote(&world.at("beside/out")));
     // what was let out and did not run is taken back at the end of a turn
-    session.let_command_out(&outside);
-    turn(&session).await;
-    assert!(!session.sandbox_lets_out(&outside));
+    turn_asked(&session, |_| session.let_command_out("c9", &outside)).await;
+    assert!(!session.sandbox_lets_out("c9", &outside));
 }
 
+/// A change while a call waits holds for the next call: this one runs as its `tool_start` said.
 #[tokio::test]
-async fn a_session_that_may_not_run_outside_does_not_offer_it() {
+async fn a_change_between_the_start_of_a_call_and_its_command_does_not_reach_it() {
+    if !confined_here("a_change_between_the_start_of_a_call_and_its_command") {
+        return;
+    }
+    let world = World::new();
+    let calls = ["beside/a", "beside/b", "beside/c"].map(|name| world.touch(name));
+    let host = world.host(calls.to_vec(), SandboxMode::Workspace);
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        settings: may_run_outside(),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let set = |mode: &str| drop(session.set_config("sandbox", json!(mode)).unwrap());
+    let (confinement, result) = turn_asked(&session, |_| set("off")).await;
+    assert_eq!(confinement["files"], "enforced");
+    assert!(!wrote(&world.at("beside/a")), "{result}");
+    let (confinement, _) = turn_asked(&session, |_| set("workspace")).await;
+    assert_eq!(confinement["files"], "off");
+    assert!(wrote(&world.at("beside/b")));
+    let (confinement, _) = turn_asked(&session, |_| {}).await;
+    assert_eq!(confinement["files"], "enforced");
+    assert!(!wrote(&world.at("beside/c")));
+}
+
+/// What a folder holds changes without a word to the session: the next turn says it, and `info` only what was said.
+#[tokio::test]
+async fn a_turn_says_first_what_confines_its_commands_now() {
     let world = World::new();
     let host = world.host(vec![world.touch("ws/in")], SandboxMode::Workspace);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.state.lock().unconfined_allowed = false;
-    session.sandbox_changed();
+    let id = session.id().to_owned();
+    if !confined_here("a_turn_says_first_what_confines_its_commands_now") {
+        return;
+    }
+    let before = state(&host, &id);
+    let beside = world.at("beside").to_string_lossy().into_owned();
+    session.state.lock().folders.push(beside);
+    assert_eq!(state(&host, &id), before);
     turn(&session).await;
-    let tools = serde_json::to_string(&*world.offered.lock()).unwrap();
-    assert!(
-        tools.contains("bash") && !tools.contains("\"unconfined\""),
-        "{tools}"
-    );
+    assert_eq!(state(&host, &id).write_roots.len(), 2);
+    let kinds = host.stored_events(&id, 0).unwrap();
+    let kinds: Vec<&str> = kinds.iter().take(3).map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["sandbox_state", "turn_start", "sandbox_state"]);
+    // and again when it is asked to
+    session.say_sandbox_again();
+    let said = announced(&host, &id);
+    assert_eq!((said.len(), &said[1]), (3, &said[2]));
+}
+
+/// Both are needed: the session allows it, and somebody can answer.
+#[tokio::test]
+async fn a_session_that_may_not_run_outside_does_not_offer_it() {
+    let world = World::new();
+    let mut outside = world.touch("ws/in");
+    outside["unconfined"] = json!(true);
+    outside["reason"] = json!("to try");
+    let host = world.host(vec![outside; 4], SandboxMode::Workspace);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_owned();
+    for (allowed, interactive) in [(true, false), (false, true), (true, true)] {
+        session.state.lock().unconfined_allowed = allowed;
+        let options = LoadOptions {
+            settings: SettingsChange {
+                interactive: Some(interactive),
+                ..SettingsChange::default()
+            },
+            ..LoadOptions::default()
+        };
+        // (a load through the host makes the session the host's again)
+        host.load_session_with(&id, options).await.unwrap();
+        session.state.lock().unconfined_allowed = allowed;
+        session.sandbox_changed();
+        let (confinement, _) = turn(&session).await;
+        assert!(serde_json::to_string(&*world.offered.lock())
+            .unwrap()
+            .contains("bash"));
+        let may = allowed && interactive && ish_caps::confine::status().files;
+        assert_eq!(offers(&world), may, "{allowed} {interactive}");
+        // one that cannot be let out does not run, so nothing is said of it
+        assert_eq!(confinement.is_null(), !may, "{confinement}");
+        assert!(!wrote(&world.at("ws/in")));
+    }
+}
+
+/// A sandbox with confinement of its own keeps it, whatever the session says, and the call says that.
+#[tokio::test]
+async fn a_call_says_the_confinement_its_sandbox_has_of_its_own() {
+    if !confined_here("a_call_says_the_confinement_its_sandbox_has_of_its_own") {
+        return;
+    }
+    use ish_caps::os_sandbox::SandboxNetworkPolicy;
+    let world = World::new();
+    let own = ish_caps::confine::ConfinementSettings {
+        network: SandboxNetworkPolicy::Allow,
+        ..Default::default()
+    };
+    let sandbox = ish_caps::LocalSandbox::new(&world.at("ws").to_string_lossy());
+    let calls = vec![world.touch("beside/out"); 2];
+    let host = world.host_of(sandbox.with_confinement(own), calls, SandboxMode::Off);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let expected = json!({"files": "enforced", "network": "allowed"});
+    assert_eq!(turn(&session).await.0, expected);
+    session.set_config("sandbox", json!("workspace")).unwrap();
+    let network = state(&host, session.id()).network;
+    let expected = json!({"files": "enforced", "network": network});
+    assert_eq!(turn(&session).await.0, expected);
+    assert!(!wrote(&world.at("beside/out")));
 }
 
 /// A tool of another kind, one of an application named `bash` included, says nothing of a confinement ish does not give.

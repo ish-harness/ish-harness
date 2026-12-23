@@ -14,7 +14,7 @@ use ish_data_plane::events::{
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -63,8 +63,8 @@ pub(super) struct Sandbox {
     settled: Mutex<BTreeMap<PathBuf, PathBuf>>,
     /// What the log says last. Held while a change is made known, so changes are logged in their order.
     announced: Mutex<Option<SandboxState>>,
-    /// The names of the running turn's tools that are ish's `bash`.
-    bash: Mutex<HashSet<String>>,
+    /// The running turn's tools that are ish's `bash`, by name, with the confinement that is their sandbox's own.
+    bash: Mutex<HashMap<String, Option<CallConfinement>>>,
 }
 
 /// What the session is to be confined as, and where.
@@ -72,6 +72,11 @@ struct Wanted {
     mode: SandboxMode,
     folders: Vec<PathBuf>,
     own: Vec<PathBuf>,
+}
+
+/// Whether a command may ask to run outside: the session allows it, and somebody is there to answer.
+fn may_ask(state: &SessionState) -> bool {
+    state.unconfined_allowed && state.options.interactive
 }
 
 /// The sandbox a session asks for: the option its client set, else what it was started or loaded with, else `default`.
@@ -191,7 +196,7 @@ impl Sandbox {
         let mut settled = BTreeMap::new();
         let context = super::info::context(Some(id), state, None);
         let wanted = wanted(factory, &context, state, &mut settled);
-        let commands = SessionSandbox::new(wanted.mode, wanted.folders, state.unconfined_allowed);
+        let commands = SessionSandbox::new(wanted.mode, wanted.folders, may_ask(state));
         Sandbox {
             commands: Arc::new(commands),
             settled: Mutex::new(settled),
@@ -203,10 +208,11 @@ impl Sandbox {
 
 impl Session {
     /// The owner of what this session's work starts.
-    pub(super) fn job_owner(&self) -> JobOwner {
+    pub(super) fn job_owner(&self, call: Vec<String>) -> JobOwner {
         JobOwner {
             id: self.id.clone(),
             sandbox: Some(self.sandbox.commands.clone()),
+            call,
         }
     }
 
@@ -220,24 +226,24 @@ impl Session {
         )
     }
 
-    /// What confines the commands of the session whose state is `state`.
-    pub(super) fn sandbox_state(&self, state: &SessionState) -> SandboxState {
-        self.wanted_sandbox(state).state()
+    /// What confines the session's commands, as its log says.
+    pub(super) fn sandbox_state(&self) -> SandboxState {
+        let announced = self.sandbox.announced.lock().clone();
+        announced.unwrap_or_else(|| {
+            let state = self.state.lock().clone();
+            self.wanted_sandbox(&state).state()
+        })
     }
 
     /// Makes the sandbox what the session's state says now: for its next command, and in the log when that is a change.
-    /// Called after each change of the folders, the working folder or the sandbox, with none of the session's locks
-    /// held.
+    /// Called as a turn starts and after each change of the folders, the working folder, the sandbox or `interactive`,
+    /// with none of the session's locks held.
     pub(crate) fn sandbox_changed(&self) {
         let mut announced = self.sandbox.announced.lock();
         let state = self.state.lock().clone();
         let wanted = self.wanted_sandbox(&state);
         let commands = &self.sandbox.commands;
-        commands.set(
-            wanted.mode,
-            wanted.folders.clone(),
-            state.unconfined_allowed,
-        );
+        commands.set(wanted.mode, wanted.folders.clone(), may_ask(&state));
         let now = wanted.state();
         if announced.as_ref() == Some(&now) {
             return;
@@ -252,62 +258,85 @@ impl Session {
         }
     }
 
+    /// Logs the state again: for whoever hides the last `sandbox_state` of the log (a restore).
+    #[cfg_attr(not(test), allow(dead_code))] // the restore calls it
+    pub(crate) fn say_sandbox_again(&self) {
+        *self.sandbox.announced.lock() = None;
+        self.sandbox_changed();
+    }
+
     /// The turn that starts now has `tools`.
     pub(super) fn turn_has_tools(&self, tools: &[Arc<dyn ToolBackend>]) {
         let bash = tools.iter().filter(|tool| {
             tool.own_tool() && tool.host_function().is_none() && is_bash(tool.name())
         });
-        *self.sandbox.bash.lock() = bash.map(|tool| tool.name().to_ascii_lowercase()).collect();
+        *self.sandbox.bash.lock() = bash
+            .map(|tool| (tool.name().to_ascii_lowercase(), tool.own_confinement()))
+            .collect();
     }
 
-    /// What confines a call of the session's own: only ish's `bash` runs commands ish confines. One that asks to run
-    /// outside runs outside, or not at all.
+    /// What confines the session's own call `id`, which holds until it ends: only ish's `bash` runs commands ish
+    /// confines. One that asks to run outside runs outside, or not at all; `None` also where it cannot be let out.
     pub(super) fn call_confinement(
         &self,
+        id: &str,
         tool: &str,
         arguments: &Value,
     ) -> Option<CallConfinement> {
-        if !self
-            .sandbox
-            .bash
-            .lock()
-            .contains(&tool.to_ascii_lowercase())
-        {
-            return None;
-        }
+        let bash = self.sandbox.bash.lock();
+        let own = *bash.get(&tool.to_ascii_lowercase())?;
         let asks_out = !matches!(
             arguments.get("unconfined"),
             None | Some(Value::Null | Value::Bool(false))
         );
-        let state = self.sandbox.announced.lock();
-        let state = state.as_ref().filter(|_| !asks_out);
-        Some(state.map_or(CallConfinement::OFF, |state| CallConfinement {
-            files: state.files,
-            network: state.network,
+        if own.is_some() && asks_out {
+            return None;
+        }
+        let commands = &self.sandbox.commands;
+        let session = commands.call_starts(vec![id.to_owned()], asks_out)?;
+        Some(own.map_or(session, |own| CallConfinement {
+            // the network is refused when either refuses it
+            network: match session.network {
+                NetworkConfinement::Enforced => session.network,
+                _ => own.network,
+            },
+            ..own
         }))
     }
 
-    /// Lets the command of a `bash` call with `arguments` run once outside the sandbox: called when a call that asked
-    /// for it (`unconfined`) was allowed by a person or by a rule that names it. Without this it does not run.
+    /// The session's own call `id` ended.
+    pub(super) fn call_confinement_ends(&self, id: &str) {
+        self.sandbox.commands.call_ended(&[id.to_owned()]);
+    }
+
+    /// Lets the command of the `bash` call `call_id` with `arguments` run once outside the sandbox: called by the gate
+    /// of that call, on its task, when a person or a rule that names it allowed what it asked for (`unconfined`).
+    /// Without this it does not run.
     #[cfg_attr(not(test), allow(dead_code))] // the permission flow calls it
-    pub(crate) fn let_command_out(&self, arguments: &Value) {
+    pub(crate) fn let_command_out(&self, call_id: &str, arguments: &Value) {
         if let Ok(MutatingCall::Bash { command, .. }) = mutating_call("bash", arguments) {
-            self.sandbox.commands.let_out(&command);
+            let call = match ish_caps::jobs::current_job_owner() {
+                Some(owner) => owner.call_named(call_id),
+                None => vec![call_id.to_owned()],
+            };
+            self.sandbox.commands.let_out(call, &command);
         }
     }
 
     /// The turn is over: what was let out and has not run does not run outside later.
-    pub(super) fn end_let_out(&self) {
-        self.sandbox.commands.end_let_out();
+    pub(super) fn sandbox_turn_ended(&self) {
+        self.sandbox.commands.turn_ended();
     }
 }
 
 #[cfg(test)]
 impl Session {
     /// Whether the command of a `bash` call with `arguments` would still run outside.
-    pub(super) fn sandbox_lets_out(&self, arguments: &Value) -> bool {
+    pub(super) fn sandbox_lets_out(&self, call_id: &str, arguments: &Value) -> bool {
         let command = arguments["command"].as_str().unwrap_or_default();
-        self.sandbox.commands.lets_out(command)
+        self.sandbox
+            .commands
+            .lets_out(&[call_id.to_owned()], command)
     }
 }
 

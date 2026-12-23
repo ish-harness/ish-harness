@@ -77,19 +77,15 @@ pub struct ChatMessage {
     pub tool_call_id: Option<String>,
 }
 
-/// A message as a caller or a store gives it: `content` may be null where it may be empty.
+/// A message as a caller or a store gives it. `content` may be null only for an assistant message with tool calls; one left
+/// out is null (a host's encoding may drop a null member).
 #[derive(Deserialize)]
 struct ReceivedMessage {
     role: String,
-    #[serde(default = "no_parts")]
     content: Option<Vec<MessagePart>>,
     name: Option<String>,
     tool_calls: Option<Vec<ToolCall>>,
     tool_call_id: Option<String>,
-}
-
-fn no_parts() -> Option<Vec<MessagePart>> {
-    Some(Vec::new())
 }
 
 impl TryFrom<ReceivedMessage> for ChatMessage {

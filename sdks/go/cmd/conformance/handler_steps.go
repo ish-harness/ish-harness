@@ -29,6 +29,7 @@ func runHandlerStep(client *IshClient, step map[string]any) (answer map[string]a
 		"host_task_cancel": hostTaskCancel, "token_release": tokenRelease, "lazy_close": lazyClose, "storage_directory": storageDirectory,
 		"close_warnings":       closeWarnings,
 		"failing_model_stream": failingModelStream,
+		"typed_history":        typedHistory,
 	}
 	for key, run := range steps {
 		if spec, named := step[key].(map[string]any); named {
@@ -311,6 +312,21 @@ func lazyClose(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	return map[string]any{"first_close_ok": first == nil, "use_code": errorCode(use), "second_close_ok": second == nil}, nil
 }
 
+// typedHistory: a run whose history, built from the SDK's own message type, holds a user message with its content never set.
+func typedHistory(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	asked := false
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		asked = true
+		return types.ModelResponse{Content: new("answered")}, nil
+	}
+	code := any("none")
+	history := []types.ChatMessage{{Role: "user"}}
+	if _, err := (ish.Agent{ModelHandler: model}).RunWith("next", types.AgentRunRequest{History: history}); err != nil {
+		code = errorCode(err)
+	}
+	return map[string]any{"code": code, "model_asked": asked}, nil
+}
+
 // failingModelStream: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
 func failingModelStream(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
@@ -320,10 +336,11 @@ func failingModelStream(_ *IshClient, _ map[string]any) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	var loopCode, resultCode any
+	loopEnded, loopCode := true, any("none")
+	var resultCode any
 	for _, err := range stream.Events() {
 		if err != nil {
-			loopCode = errorCode(err)
+			loopEnded, loopCode = false, errorCode(err)
 		}
 	}
 	if _, err := stream.Result(); err != nil {
@@ -332,7 +349,7 @@ func failingModelStream(_ *IshClient, _ map[string]any) (map[string]any, error) 
 	if err := stream.Close(); err != nil {
 		return nil, err
 	}
-	return map[string]any{"loop_code": loopCode, "result_code": resultCode}, nil
+	return map[string]any{"loop_ended": loopEnded, "loop_code": loopCode, "result_code": resultCode}, nil
 }
 
 // closeWarnings: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.

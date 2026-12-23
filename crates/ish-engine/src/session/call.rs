@@ -86,6 +86,7 @@ pub async fn call(
         // these work on a session that is not open
         "session.info" => {
             members.end()?;
+            super::confinement_known().await;
             answer(host.info(id)?)
         }
         "session.set_title" => {

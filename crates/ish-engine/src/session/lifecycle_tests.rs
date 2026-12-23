@@ -709,11 +709,22 @@ impl SessionFactory for Refusing {
     fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         Err(UiError::invalid_request("no turn runs in this test"))
     }
-    fn admit(&self, _agent: Option<&Value>, _servers: &[McpServerSpec]) -> Result<(), UiError> {
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        _servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
         if self.0.load(Ordering::SeqCst) {
             return Err(UiError::invalid_request("not under this policy"));
         }
-        Ok(())
+        Ok(cwd.map(str::to_string))
+    }
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        match path {
+            "/gone" => Err(UiError::invalid_argument("'/gone' is not a folder")),
+            _ => Ok(()),
+        }
     }
     fn end_jobs_on_close(&self) -> bool {
         false
@@ -742,6 +753,43 @@ impl JobHost for Stubborn {
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
         recorded.to_vec()
     }
+}
+
+/// The folders added to a session are checked at each load, as its working folder is, unless the load names others.
+#[tokio::test]
+async fn a_load_checks_the_stored_folders_again() {
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(Refusing(AtomicBool::new(false))),
+        jobs: Arc::new(NoJobs),
+    });
+    let folders = |path: &str| SettingsChange {
+        additional_folders: Some(vec![path.into()]),
+        ..SettingsChange::default()
+    };
+    let options = SessionOptions {
+        settings: folders("/there"),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    session.state.lock().folders.push("/gone".into());
+    session.close().await;
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::InvalidArgument);
+    assert!(error.message.contains("/gone") && error.message.contains("additional_folders"));
+    assert_eq!(host.store().holder(&id).unwrap(), None);
+    let options = LoadOptions {
+        settings: folders("/there"),
+        ..LoadOptions::default()
+    };
+    host.load_session_with(&id, options).await.unwrap();
+    host.session(&id).unwrap().close().await;
+    host.load_session(&id, None).await.unwrap();
+    host.delete_session(&id).await.unwrap();
 }
 
 #[tokio::test]

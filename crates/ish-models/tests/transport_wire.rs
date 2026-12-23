@@ -217,6 +217,34 @@ async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
     }
 }
 
+/// The deadline also names the error when a limit of the last attempt is exactly as long.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_deadline_of_a_call_wins_over_a_headers_timeout_of_the_same_length() {
+    const CALLS: usize = 60;
+    let late = || chat_stop("late").with_delay_headers(Duration::from_secs(5));
+    let server = StubServer::start((0..CALLS).map(|_| late()).collect()).await;
+    let transport = ish_models::TransportOptions {
+        headers_timeout: Some(0.3),
+        ..Default::default()
+    };
+    let m = model("openai_chat", "gpt-4.1", &server)
+        .with_transport_options(transport)
+        .with_retry_attempts(0)
+        .with_timeout_seconds(0.3);
+    let messages = [user("hi")];
+    let options = opts();
+    let calls = (0..CALLS).map(|_| run(&m, &messages, &[], &options));
+    for (result, events) in futures::future::join_all(calls).await {
+        match result {
+            Err(ModelError::RequestTransport(text)) => {
+                assert_eq!(text, "request exceeded the configured deadline of 0.3 s")
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(retries(&events).is_empty());
+    }
+}
+
 #[tokio::test]
 async fn an_idle_gap_longer_than_idle_timeout_is_a_broken_stream_and_is_retried() {
     let slow = Reply::sse_slow(vec![

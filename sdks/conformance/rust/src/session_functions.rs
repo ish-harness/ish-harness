@@ -5,17 +5,17 @@
 use crate::host::{to_json, InvokeError};
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentSessionOptions, HostModelRequest, ModelResponse, SessionHttpServerOptions,
-    SessionServeHttpRequest, SessionStartRequest, ToolCall,
+    AgentSessionOptions, ChatMessage, HostModelRequest, ModelResponse, SessionHttpServerOptions,
+    SessionLoadRequest, SessionServeHttpRequest, SessionStartRequest, ToolCall,
 };
 use ish_harness::{
-    Agent, AgentRunResponse, AgentSession, Cancellation, Persistence, PersistenceOptions,
-    StreamEvent, Subagent, Tool,
+    Agent, AgentRunResponse, AgentSession, Cancellation, Persistence, PersistenceOptions, Sandbox,
+    SandboxOptions, StreamEvent, Subagent, Tool,
 };
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -49,6 +49,16 @@ impl Latch {
     }
 }
 
+/// What a function of the case does; `answer` when it names none.
+const BEHAVIOURS: [&str; 6] = [
+    "",
+    "answer",
+    "meet",
+    "wait_for_cancel",
+    "throw",
+    "call_session",
+];
+
 /// What the functions of one agent saw.
 #[derive(Default)]
 struct Seen {
@@ -56,12 +66,15 @@ struct Seen {
     events: Vec<Value>,
     policy: Vec<Value>,
     requests: Vec<HostModelRequest>,
+    session_calls: Vec<Value>,
 }
 
 /// The functions of one agent and what they saw.
 struct Observed {
     spec: Value,
     seen: Mutex<Seen>,
+    /// The session the function of `call_session` calls.
+    session: Mutex<Option<AgentSession>>,
     started: Latch,
     cancelled: Latch,
     meeting: Latch,
@@ -84,6 +97,7 @@ impl Observed {
         Arc::new(Self {
             spec: spec.clone(),
             seen: Mutex::default(),
+            session: Mutex::default(),
             started: Latch::default(),
             cancelled: Latch::default(),
             meeting: Latch::default(),
@@ -96,11 +110,11 @@ impl Observed {
 
     fn call(
         &self,
-        name: &str,
-        behaviour: &str,
+        item: &Value,
         arguments: &Map<String, Value>,
         cancellation: &Cancellation,
     ) -> Result<String, Error> {
+        let name = text(&item["name"]);
         let given = arguments.get("order").or_else(|| arguments.get("prompt"));
         let given = given.and_then(Value::as_str).unwrap_or_default();
         self.seen
@@ -108,7 +122,7 @@ impl Observed {
             .unwrap()
             .calls
             .push(format!("{name} {given}"));
-        match behaviour {
+        match text(&item["behaviour"]) {
             // returns only while the other session's call is in flight too
             "meet" => {
                 self.meeting.arrive();
@@ -120,6 +134,15 @@ impl Observed {
                 self.started.arrive();
                 if cancellation.wait(Some(WAIT.as_secs_f64()))? {
                     self.cancelled.arrive();
+                }
+            }
+            "throw" => return Err(host_failure(format!("{name} failed on {given}"))),
+            "call_session" => {
+                let session = self.session.lock().unwrap().clone();
+                let session = session.ok_or_else(|| host_failure("the case has no session"))?;
+                for call in items(&item["session_calls"]) {
+                    let answer = call_session(&session, call)?;
+                    self.seen.lock().unwrap().session_calls.push(answer);
                 }
             }
             _ => {}
@@ -138,6 +161,9 @@ impl Observed {
                     && messages.contains(text(&entry["requires"]))
             })
             .ok_or_else(|| host_failure("no model entry matches"))?;
+        if let Some(failure) = entry["throw"].as_str() {
+            return Err(host_failure(failure));
+        }
         let calls = items(&entry["tool_calls"]).iter().map(|call| {
             ToolCall::new()
                 .id(text(&call["id"]))
@@ -151,12 +177,15 @@ impl Observed {
         })
     }
 
-    fn decide(&self, request: &Value) -> Value {
+    fn decide(&self, request: &Value) -> Result<Value, Error> {
         self.seen.lock().unwrap().policy.push(json!({
             "action": request["action"], "target_tool": request["target_tool"], "payload": request["payload"],
         }));
+        if let Some(failure) = self.spec["policy_throws"].as_str() {
+            return Err(host_failure(failure));
+        }
         let denied = items(&self.spec["policy_denies"]).contains(&request["payload"]);
-        json!({"allowed": !denied, "reason": "denied by the policy"})
+        Ok(json!({"allowed": !denied, "reason": "denied by the policy"}))
     }
 
     fn event(&self, event: &StreamEvent) -> Result<(), Error> {
@@ -176,19 +205,31 @@ impl Observed {
         Ok(())
     }
 
+    /// The function of a tool or subagent of the case.
+    fn function(
+        self: &Arc<Self>,
+        item: &Value,
+    ) -> impl Fn(Map<String, Value>, Cancellation) -> Result<String, Error> {
+        let behaviour = text(&item["behaviour"]);
+        assert!(
+            BEHAVIOURS.contains(&behaviour),
+            "unknown behaviour '{behaviour}' of {}",
+            item["name"]
+        );
+        let (this, item) = (self.clone(), item.clone());
+        move |arguments, cancellation| this.call(&item, &arguments, &cancellation)
+    }
+
     fn tools(self: &Arc<Self>, tools: &Value) -> Vec<Tool> {
         items(tools)
             .iter()
             .map(|item| {
-                let (this, name) = (self.clone(), text(&item["name"]).to_string());
-                let behaviour = text(&item["behaviour"]).to_string();
+                let function = self.function(item);
                 let tool = Tool::new(
                     text(&item["name"]),
                     text(&item["description"]),
                     "order: string",
-                    move |arguments, cancellation| {
-                        this.call(&name, &behaviour, &arguments, &cancellation)
-                    },
+                    function,
                 );
                 let tool = tool.requires_approval(item["requires_approval"] == true);
                 match item["read_only"].as_bool() {
@@ -203,12 +244,8 @@ impl Observed {
     fn agent(self: &Arc<Self>, store: Option<&Persistence>, tools: &Value) -> Agent {
         let spec = &self.spec;
         let subagents = items(&spec["subagents"]).iter().map(|item| {
-            let (this, name) = (self.clone(), text(&item["name"]).to_string());
-            Subagent::new(
-                text(&item["name"]),
-                text(&item["description"]),
-                move |arguments, cancellation| this.call(&name, "", &arguments, &cancellation),
-            )
+            let function = self.function(item);
+            Subagent::new(text(&item["name"]), text(&item["description"]), function)
         });
         let mut agent = Agent::new()
             .name("clerk")
@@ -228,10 +265,10 @@ impl Observed {
             let this = self.clone();
             agent = agent.model_handler(move |request, _chunks| this.model(request));
         }
-        if !spec["policy_denies"].is_null() {
+        if !spec["policy_denies"].is_null() || !spec["policy_throws"].is_null() {
             let this = self.clone();
             agent = agent
-                .policy_handler(move |request| Ok(this.decide(&request)))
+                .policy_handler(move |request| this.decide(&request))
                 .sanitize_literal_arguments(true);
         }
         if !spec["on_event"].is_null() {
@@ -247,8 +284,18 @@ impl Observed {
         agent
     }
 
-    /// What the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the tool
-    /// results the last one carried.
+    /// The tool results of its own turn (after the last user message) each model request carried.
+    fn results_read(&self) -> Case<Vec<Vec<String>>> {
+        let seen = self.seen.lock().unwrap();
+        let requests = seen.requests.iter().map(|request| {
+            let last = request.messages.iter().rposition(|m| m.role == "user");
+            tool_results(&request.messages[last.unwrap_or(0)..])
+        });
+        requests.collect()
+    }
+
+    /// What the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool
+    /// results the last one carried, and what the session answered a function that called it.
     fn report(&self) -> Case<Value> {
         let seen = self.seen.lock().unwrap();
         let mut offered: Vec<&str> = seen.requests.first().map_or_else(Vec::new, |request| {
@@ -256,19 +303,45 @@ impl Observed {
             names.map(|tool| text(&tool["function"]["name"])).collect()
         });
         offered.sort_unstable();
-        let mut results = Vec::new();
-        for message in seen.requests.last().iter().flat_map(|last| &last.messages) {
-            if message.role == "tool" {
-                let content = to_json(&message.content)?;
-                let parts = items(&content).iter();
-                results.push(parts.map(|part| text(&part["text"])).collect::<String>());
-            }
-        }
+        let last = seen.requests.last();
+        let results = last.map_or(Ok(Vec::new()), |last| tool_results(&last.messages))?;
         let event_types: Vec<&Value> = seen.events.iter().map(|event| &event["type"]).collect();
         Ok(json!({
             "calls": seen.calls, "policy": seen.policy, "offered": offered, "tool_results": results, "event_types": event_types,
+            "session_calls": seen.session_calls,
         }))
     }
+}
+
+/// The text of every tool result among the messages.
+fn tool_results(messages: &[ChatMessage]) -> Case<Vec<String>> {
+    let results = messages.iter().filter(|message| message.role == "tool");
+    results
+        .map(|message| {
+            let content = to_json(&message.content)?;
+            let parts = items(&content).iter();
+            Ok(parts.map(|part| text(&part["text"])).collect())
+        })
+        .collect()
+}
+
+/// What the session answers one call of a function that runs in its turn: a value, or the code of the error.
+fn call_session(session: &AgentSession, call: &Value) -> Result<Value, Error> {
+    let answered = match text(&call["call"]) {
+        "config" => session.config().map(|options| {
+            let options = options.iter();
+            let options = options.map(|option| json!({"key": option.key, "value": option.value}));
+            json!({"config": options.collect::<Vec<_>>()})
+        }),
+        "set_mode" => session
+            .set_mode(text(&call["mode"]))
+            .map(|mode| json!({"mode": mode})),
+        "prompt" => session
+            .prompt(text(&call["text"]))
+            .map(|_| json!({"prompt": "started"})),
+        other => return Err(host_failure(format!("unknown session call '{other}'"))),
+    };
+    Ok(answered.unwrap_or_else(|error| json!({"code": error.code()})))
 }
 
 /// The answer of a run or a turn, or the code of the error it ended with.
@@ -286,6 +359,9 @@ fn with(mut report: Value, more: Value) -> Value {
     }
     report
 }
+
+/// What stops a running turn: a cancel or a close of its session.
+type Stop = fn(&AgentSession) -> Result<(), Error>;
 
 /// The turns of one session: the answers left for its permission requests and the requests it got.
 struct Turns<'a> {
@@ -305,9 +381,9 @@ impl<'a> Turns<'a> {
         }
     }
 
-    /// One turn read to its end; each permission request is recorded and gets the next answer. With `cancel`, the turn is cancelled while
-    /// its function runs.
-    fn turn(&mut self, prompt: &Value, cancel: bool) -> Case<Value> {
+    /// One turn read to its end; each permission request is recorded and gets the next answer. A given `stop` is called
+    /// while its function runs.
+    fn turn(&mut self, prompt: &Value, stop: Option<Stop>) -> Case<Value> {
         let stream = self.session.prompt(text(prompt))?;
         while let Some(event) = stream.next()? {
             if event.event_type == "permission_requested" {
@@ -323,22 +399,20 @@ impl<'a> Turns<'a> {
                 self.session
                     .answer_permission(text(&data["request_id"]), text(&answer))?;
             }
-            if cancel && event.event_type == "tool_start" {
+            if let Some(stop) = stop.filter(|_| event.event_type == "tool_start") {
                 if !self.observed.started.reached(1) {
                     return Err(InvokeError::new("the function never started"));
                 }
-                self.session.cancel()?;
+                stop(self.session)?;
             }
         }
         Ok(outcome(stream.result()))
     }
 
-    /// The prompts one after the other; with `cancel_first` the first turn is cancelled while its function runs.
-    fn all(&mut self, prompts: &Value, cancel_first: bool) -> Case<Vec<Value>> {
-        let prompts = items(prompts).iter().enumerate();
-        prompts
-            .map(|(index, prompt)| self.turn(prompt, cancel_first && index == 0))
-            .collect()
+    /// The prompts one after the other.
+    fn all(&mut self, prompts: &Value) -> Case<Vec<Value>> {
+        let prompts = items(prompts).iter();
+        prompts.map(|prompt| self.turn(prompt, None)).collect()
     }
 }
 
@@ -357,12 +431,16 @@ fn session_options(spec: &Value) -> SessionStartRequest {
 /// Every prompt as a turn of one session.
 fn drive_session(spec: &Value, store: &Persistence) -> Case<Value> {
     let observed = Observed::new(spec);
-    let session = observed
-        .agent(Some(store), &spec["tools"])
-        .start_session_with(session_options(spec))?;
+    let agent = observed.agent(Some(store), &spec["tools"]);
+    let session = agent.start_session_with(session_options(spec))?;
+    if spec["drop_agent"] == true {
+        drop(agent); // the session alone keeps the agent's functions
+    }
+    *observed.session.lock().unwrap() = Some(session.clone());
     let mut turns = Turns::new(&observed, &session);
-    let answered = turns.all(&spec["prompts"], false);
+    let answered = turns.all(&spec["prompts"]);
     let permissions = std::mem::take(&mut turns.permissions);
+    observed.session.lock().unwrap().take();
     session.close()?;
     let answered = answered?;
     let mut out = with(
@@ -377,28 +455,45 @@ fn drive_session(spec: &Value, store: &Persistence) -> Case<Value> {
             .iter()
             .map(|prompt| outcome(agent.run(text(prompt))))
             .collect();
+        let same_results = run.results_read()? == observed.results_read()?;
         let (run, seen) = (run.seen.lock().unwrap(), observed.seen.lock().unwrap());
         out["as_in_run"] = json!({
             "turns": runs == answered, "calls": run.calls == seen.calls, "policy": run.policy == seen.policy,
-            "events": run.events == seen.events,
+            "events": run.events == seen.events, "tool_results": same_results,
         });
     }
     Ok(out)
 }
 
-/// The first prompt is cancelled while its function runs; the session then answers the others.
-fn drive_cancel(spec: &Value, store: &Persistence) -> Case<Value> {
+/// The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts.
+fn drive_stopped(spec: &Value, store: &Persistence) -> Case<Value> {
     let observed = Observed::new(spec);
     let session = observed
         .agent(Some(store), &spec["tools"])
         .start_session()?;
-    let answered = Turns::new(&observed, &session).all(&spec["prompts"], true);
-    let cancelled =
-        answered.is_ok() && !observed.calls().is_empty() && observed.cancelled.reached(1);
-    session.close()?;
+    let closes = spec["drive"] == "close";
+    let stop: Stop = if closes {
+        AgentSession::close
+    } else {
+        AgentSession::cancel
+    };
+    let mut turns = Turns::new(&observed, &session);
+    let mut answered = Vec::new();
+    for (index, prompt) in items(&spec["prompts"]).iter().enumerate() {
+        answered.push(match turns.turn(prompt, (index == 0).then_some(stop)) {
+            Err(InvokeError {
+                code: Some(code), ..
+            }) => json!({"code": code}),
+            other => other?,
+        });
+    }
+    let cancelled = !observed.calls().is_empty() && observed.cancelled.reached(1);
+    if !closes {
+        session.close()?;
+    }
     let mut out = with(
         observed.report()?,
-        json!({"turns": answered?, "permissions": [], "function_cancelled": cancelled}),
+        json!({"turns": answered, "permissions": [], "function_cancelled": cancelled}),
     );
     // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
     if let Some(report) = out.as_object_mut() {
@@ -422,7 +517,7 @@ fn drive_two_sessions(spec: &Value, store: &Persistence) -> Case<Value> {
             .zip(prompts)
             .map(|(session, prompt)| {
                 let observed = &observed;
-                scope.spawn(move || Turns::new(observed, session).turn(prompt, false))
+                scope.spawn(move || Turns::new(observed, session).turn(prompt, None))
             })
             .collect();
         let turns = running.into_iter().map(|turn| turn.join().expect("a turn"));
@@ -436,36 +531,28 @@ fn drive_two_sessions(spec: &Value, store: &Persistence) -> Case<Value> {
     Ok(json!({"turns": turns, "calls": calls}))
 }
 
-/// A session started by the first of `agents` (each a list of tools) and loaded by every later one from the store reopened on the same
-/// file; one prompt per agent.
-fn drive_load(spec: &Value, store: &Persistence, path: &str) -> Case<Value> {
+/// A session started by the first of `agents` (each a list of tools) and loaded by every later one, each with a store of its own on
+/// the same file; one prompt per agent.
+fn drive_load(spec: &Value, path: &str) -> Case<Value> {
     let (mut turns, mut permissions, mut ids) = (Vec::new(), Vec::new(), Vec::<String>::new());
     let (mut calls, mut offered, mut results) = (Vec::new(), Vec::new(), Value::Null);
     let mut answers: VecDeque<Value> = items(&spec["answers"]).iter().cloned().collect();
     for (index, tools) in items(&spec["agents"]).iter().enumerate() {
         let observed = Observed::new(spec);
-        let (opened, session) = match ids.first() {
-            None => {
-                let agent = observed.agent(Some(store), tools);
-                (
-                    store.clone(),
-                    agent.start_session_with(session_options(spec))?,
-                )
-            }
-            Some(id) => {
-                let reopened = Persistence::new(PersistenceOptions::new().path(path))?;
-                let agent = observed.agent(Some(&reopened), tools);
-                (reopened, agent.load_session(id)?)
-            }
+        let store = Persistence::new(PersistenceOptions::new().path(path))?;
+        let agent = observed.agent(Some(&store), tools);
+        let session = match ids.first() {
+            None => agent.start_session_with(session_options(spec))?,
+            Some(id) => agent.load_session(id)?,
         };
         ids.push(session.id()?);
         let mut driven = Turns::new(&observed, &session);
         driven.answers = std::mem::take(&mut answers);
-        turns.push(driven.turn(&spec["prompts"][index], false)?);
+        turns.push(driven.turn(&spec["prompts"][index], None)?);
         answers = driven.answers;
         permissions.extend(driven.permissions);
         session.close()?;
-        opened.close()?;
+        store.close()?;
         let mut report = observed.report()?;
         calls.push(report["calls"].take());
         offered.push(report["offered"].take());
@@ -474,6 +561,110 @@ fn drive_load(spec: &Value, store: &Persistence, path: &str) -> Case<Value> {
     let same = ids.iter().all(|id| *id == ids[0]);
     Ok(json!({
         "turns": turns, "permissions": permissions, "same_session": same, "calls": calls, "offered": offered, "tool_results": results,
+    }))
+}
+
+fn io_failed(error: std::io::Error) -> InvokeError {
+    InvokeError::new(error.to_string())
+}
+
+/// The folder of the case's sandbox, with its `files`.
+fn write_files(spec: &Value, folder: &str) -> Case<PathBuf> {
+    let root = Path::new(folder).join("work");
+    for (name, content) in spec["files"].as_object().into_iter().flatten() {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap_or(&root)).map_err(io_failed)?;
+        std::fs::write(path, text(content)).map_err(io_failed)?;
+    }
+    Ok(root)
+}
+
+/// The text of each of the case's `files` now, null for one that is gone.
+fn read_files(spec: &Value, root: &Path) -> Case<Value> {
+    let mut files = Map::new();
+    for name in spec["files"].as_object().into_iter().flat_map(Map::keys) {
+        let content = match std::fs::read_to_string(root.join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
+            content => content.map_err(io_failed)?.into(),
+        };
+        files.insert(name.clone(), content);
+    }
+    Ok(files.into())
+}
+
+/// A session started in the folder `cwd`, which is then removed; each of `loads` loads it, with a `cwd` or none, and prompts it or is
+/// refused.
+fn drive_moved_folder(spec: &Value, folder: &str) -> Case<Value> {
+    let (observed, root) = (Observed::new(spec), write_files(spec, folder)?);
+    let path = Path::new(folder).join("sessions.db").display().to_string();
+    let store = Persistence::new(PersistenceOptions::new().path(path))?;
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir(root.display().to_string()))?;
+    let agent = observed
+        .agent(Some(&store), &spec["tools"])
+        .sandbox(&sandbox);
+    let options = AgentSessionOptions::new().cwd(text(&spec["cwd"]));
+    let first = agent.start_session_with(SessionStartRequest::new().options(options))?;
+    let started = first.id()?;
+    first.close()?;
+    let moved = root.join(text(&spec["cwd"]));
+    std::fs::remove_dir_all(&moved).map_err(io_failed)?;
+    let mut loads = Vec::new();
+    for load in items(&spec["loads"]) {
+        let loaded = match load["cwd"].as_str() {
+            Some(cwd) => {
+                agent.load_session_with(started.as_str(), SessionLoadRequest::new().cwd(cwd))
+            }
+            None => agent.load_session(started.as_str()),
+        };
+        match loaded {
+            Err(error) => {
+                let refusal = load["refusal"].as_str();
+                let says_why = refusal.is_some_and(|refusal| error.to_string().contains(refusal));
+                loads.push(json!({"refused": error.code(), "says_why": says_why}));
+            }
+            Ok(session) => {
+                let same = session.id()? == started;
+                let answered = Turns::new(&observed, &session).turn(&load["prompt"], None);
+                session.close()?;
+                loads.push(json!({"same_session": same, "turn": answered?, "files": read_files(spec, &root)?}));
+            }
+        }
+    }
+    sandbox.close()?;
+    store.close()?;
+    let requests = observed.seen.lock().unwrap().requests.len();
+    Ok(json!({"loads": loads, "folder_came_back": moved.exists(), "model_requests": requests}))
+}
+
+/// An agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal of its start.
+fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
+    let (observed, root) = (Observed::new(spec), write_files(spec, folder)?);
+    let path = Path::new(folder).join("sessions.db").display().to_string();
+    let store = Persistence::new(PersistenceOptions::new().path(path))?;
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir(root.display().to_string()))?;
+    let agent = observed
+        .agent(Some(&store), &spec["tools"])
+        .sandbox(&sandbox);
+    let mut sessions = Vec::new();
+    for cwd in items(&spec["cwds"]).iter().map(text) {
+        let options = SessionStartRequest::new().options(AgentSessionOptions::new().cwd(cwd));
+        match agent.start_session_with(options) {
+            Err(error) => sessions.push(json!({
+                "refused": error.code(), "names_the_cwd": error.to_string().contains(&format!("'{cwd}'")),
+            })),
+            Ok(session) => {
+                let answered = Turns::new(&observed, &session).turn(&spec["prompts"][0], None);
+                session.close()?;
+                sessions.push(answered?);
+            }
+        }
+    }
+    sandbox.close()?;
+    store.close()?;
+    let files = read_files(spec, &root)?;
+    let requests = observed.seen.lock().unwrap().requests.len();
+    Ok(json!({
+        "sessions": sessions, "files": files, "model_requests": requests, "tool_results": observed.report()?["tool_results"],
     }))
 }
 
@@ -637,34 +828,42 @@ fn drive_acp(spec: &Value, folder: &str) -> std::io::Result<Value> {
     }))
 }
 
-/// The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and whether it names the member.
+/// The case, driven as its `drive` says.
+fn drive(spec: &Value, folder: &str) -> Case<Value> {
+    let path = Path::new(folder).join("sessions.db").display().to_string();
+    let drive = match text(&spec["drive"]) {
+        "acp" => {
+            return drive_acp(spec, folder).map_err(|error| InvokeError::new(error.to_string()))
+        }
+        "load" => return drive_load(spec, &path),
+        "folders" => return drive_folders(spec, folder),
+        "moved_folder" => return drive_moved_folder(spec, folder),
+        "session" => drive_session,
+        "cancel" | "close" => drive_stopped,
+        "two_sessions" => drive_two_sessions,
+        "http" => drive_http,
+        other => return Err(InvokeError::new(format!("unknown drive '{other}'"))),
+    };
+    let store = Persistence::new(PersistenceOptions::new().path(&path))?;
+    let driven = drive(spec, &store);
+    store.close()?;
+    driven
+}
+
+/// The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and whether its message begins
+/// with the name of the case's `refused_member`.
 pub fn results(case: &Value) -> Case<Value> {
     let (spec, folder) = (&case["session"], text(&case["storage_path"]));
-    let io_failed = |error: std::io::Error| InvokeError::new(error.to_string());
-    std::fs::create_dir_all(folder).map_err(io_failed)?;
-    if spec["drive"] == "acp" {
-        return drive_acp(spec, folder).map_err(io_failed);
-    }
-    let path = Path::new(folder).join("sessions.db").display().to_string();
-    let store = Persistence::new(PersistenceOptions::new().path(&path))?;
-    let driven = match text(&spec["drive"]) {
-        "two_sessions" => drive_two_sessions(spec, &store),
-        "load" => drive_load(spec, &store, &path),
-        "http" => drive_http(spec, &store),
-        "cancel" => drive_cancel(spec, &store),
-        _ => drive_session(spec, &store),
-    };
-    store.close()?;
-    match driven {
+    std::fs::create_dir_all(folder).map_err(|error| InvokeError::new(error.to_string()))?;
+    match drive(spec, folder) {
         Err(InvokeError {
             message,
             code: Some(code),
             ..
         }) => {
-            let named = ["persistence_hooks", "host_persistence"];
-            Ok(
-                json!({"refused": code, "names_the_member": named.iter().any(|name| message.contains(name))}),
-            )
+            let member = spec["refused_member"].as_str();
+            let named = member.is_some_and(|member| message.starts_with(&format!("{member}: ")));
+            Ok(json!({"refused": code, "names_the_member": named}))
         }
         other => other,
     }

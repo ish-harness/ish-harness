@@ -822,6 +822,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         Some(ish_caps::jobs::JobOwner {
             id: "a-session".into(),
             sandbox: Some(sandbox.clone()),
+            call: vec!["call".into()],
         })
     }
 
@@ -912,7 +913,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
             (workspace, true, true),
         ] {
             now.set(mode, vec![], may_ask);
-            now.let_out(command);
+            now.let_out(vec!["call".into()], command);
             let sandbox = if own {
                 place.sandbox(Default::default())
             } else {
@@ -926,12 +927,14 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         now.set(workspace, vec![], true);
         let (offered, result) = call(&sandbox, ask("needed")).await;
         assert!(offered && result.unwrap_err().contains("nobody allowed"));
-        now.let_out("true");
+        now.let_out(vec!["call".into()], "true");
         assert!(call(&sandbox, ask("needed")).await.1.is_err());
-        now.let_out(command);
-        now.end_let_out();
+        now.let_out(vec!["other".into(), "call".into()], command);
         assert!(call(&sandbox, ask("needed")).await.1.is_err());
-        now.let_out(command);
+        now.let_out(vec!["call".into()], command);
+        now.turn_ended();
+        assert!(call(&sandbox, ask("needed")).await.1.is_err());
+        now.let_out(vec!["call".into()], command);
         assert!(call(&sandbox, ask(" ")).await.1.is_err());
         assert_eq!(kept(), "kept\n");
         // Let out, once; what does not ask stays confined.

@@ -3,7 +3,9 @@
 
 use crate::runtime::native_call;
 use crate::types::ModelResponse;
-use crate::types::{EvalCase, EvalRunFinishRequest, EvalRunPrepareRequest, TerminalStatus};
+use crate::types::{
+    EvalCase, EvalRunFinishRequest, EvalRunPrepareRequest, EvalRunReleaseRequest, TerminalStatus,
+};
 use crate::{Agent, Context, ContextOptions, Evaluation, Persistence, PersistenceOptions};
 use serde_json::json;
 
@@ -264,4 +266,31 @@ fn a_session_dropped_while_its_turn_runs_stays_open_until_its_prompt_stream_is_r
 /// Whether Rust still knows the session handle `id` (a closed session is refused).
 fn session_open(id: &str) -> bool {
     native_call("session.config", &json!({"handle": id}).to_string()).is_ok()
+}
+
+#[test]
+fn a_released_run_claim_lets_the_run_id_be_prepared_again() {
+    let persistence = Persistence::new(PersistenceOptions::new()).unwrap();
+    let prepare = || {
+        Evaluation::prepare_run_with(
+            [EvalCase::new().input("x").id("a")],
+            EvalRunPrepareRequest::new()
+                .persistence(persistence.clone())
+                .run_id("run-1"),
+        )
+    };
+    let release = || {
+        Evaluation::release_run_claim_with(
+            "run-1",
+            EvalRunReleaseRequest::new().persistence(persistence.clone()),
+        )
+        .unwrap()
+    };
+    let _abandoned = prepare().unwrap();
+    assert!(prepare().is_err(), "a claimed run was prepared twice");
+    let released = release();
+    assert!(released.released);
+    assert_eq!(released.run_id, "run-1");
+    assert!(!release().released, "nothing is claimed any more");
+    prepare().unwrap();
 }

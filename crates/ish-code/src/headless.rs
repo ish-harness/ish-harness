@@ -3,7 +3,6 @@
 //! No prompts or approvals, every tool auto-runs, `@path` mentions are not expanded, and nothing but the model is
 //! contacted. The run ends with a one-line JSON result and an exit status (listed in `docs/coding-cli/headless-and-ci.md`).
 
-use crate::atif::{write_atomic, TrajectoryWriter};
 use crate::cli::{agent_options, process_env, Options, VERSION};
 use crate::config::RunSettings;
 use crate::{
@@ -11,6 +10,7 @@ use crate::{
     model::build_model,
 };
 use ish_data_plane::types::StreamEvent;
+use ish_engine::atif::{final_metrics, write_atomic, TrajectoryWriter};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -141,7 +141,7 @@ fn failure_result(code: &str, message: &str, exit: i32) -> Value {
 /// Emits the one-line JSON result: stdout in JSON mode; in text mode `<log dir>/result.json`, or with no log dir the
 /// last line on stderr. The file is written in either mode when there is a log dir.
 fn emit_result(result: &Value, json_mode: bool, log_dir: Option<&Path>) {
-    let line = crate::atif::encode(result);
+    let line = ish_engine::atif::encode(result);
     let mut wrote_file = false;
     if let Some(dir) = log_dir {
         wrote_file = write_atomic(&dir.join("result.json"), format!("{line}\n").as_bytes()).is_ok();
@@ -883,23 +883,6 @@ fn set_modes(dir: std::fs::File, path: &Path, dir_mode: u32, file_mode: u32) {
         }
     }
     let _ = dir.set_permissions(std::fs::Permissions::from_mode(dir_mode));
-}
-
-fn final_metrics(run: &Value, stop_reason: &str, tool_calls: u64) -> Value {
-    json!({
-        "total_prompt_tokens": count(run, "prompt_tokens"),
-        "total_completion_tokens": count(run, "completion_tokens"),
-        "total_cached_tokens": run.get("cached_tokens").and_then(Value::as_u64).unwrap_or_else(|| {
-            run.get("model_usages")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|usage| count(usage, "cached_prompt_tokens"))
-                .sum()
-        }),
-        "total_cost_usd": run.get("total_cost_usd").and_then(Value::as_f64).unwrap_or(0.0),
-        "extra": {"stop_reason": stop_reason, "tool_calls": tool_calls},
-    })
 }
 
 /// What a run used, counted from its events (its subagents' included): the usage of a run that

@@ -6,6 +6,8 @@ mod dispatch;
 mod filled;
 mod host;
 mod leftovers;
+mod public_runs;
+mod public_surface;
 mod session_functions;
 mod simple;
 mod uerrors;

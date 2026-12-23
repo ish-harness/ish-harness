@@ -6,6 +6,9 @@
 using System.Reflection;
 using Ish.Harness.Tests;
 
+// a child process of AgentHostCloseTests: nothing runs between the end of its part and the end of the process
+if (args is [AgentHostCloseTests.ChildArgument, var part]) return AgentHostCloseTests.Child(part);
+
 var filter = args.Length > 0 ? args[0] : "";
 var tests = typeof(Check).Assembly.GetTypes()
     .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))

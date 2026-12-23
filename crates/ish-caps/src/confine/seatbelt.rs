@@ -111,6 +111,13 @@ pub(super) fn profile(policy: &Policy) -> Result<String, String> {
     for path in &policy.hide {
         add(2, "deny file-read* file-write* (subpath", path)?;
     }
+    // `mkdir -p` asks for each folder above a path: those in a hidden one say that they are there, not what they hold.
+    for path in policy.show.iter().chain(&policy.write) {
+        let hidden = |above: &&Path| policy.hide.iter().any(|hide| above.starts_with(hide));
+        for above in path.ancestors().skip(1).filter(hidden) {
+            add(3, "allow file-read-metadata (literal", above)?;
+        }
+    }
     // Nor are the folders above such a path renamed or removed, for others to be put in their place.
     for path in policy.protect.iter().chain(&policy.hide) {
         let in_writable = |above: &&Path| {

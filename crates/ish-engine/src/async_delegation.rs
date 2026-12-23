@@ -1158,6 +1158,7 @@ mod usage_tests {
         let owner = JobOwner {
             id: "session-1".into(),
             sandbox: Some(Arc::new(sandbox)),
+            call: Vec::new(),
         };
         let result = ish_caps::jobs::with_job_owner(
             Some(owner.clone()),

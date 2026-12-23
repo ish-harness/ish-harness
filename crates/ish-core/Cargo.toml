@@ -16,7 +16,7 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["wasm", "server", "native-tls"]
+default = ["wasm", "server", "native-tls", "node-api"]
 wasm = ["ish-caps/wasm"]
 # The ish-server control plane behind the control_plane.* operations. Without it those operations
 # fail with the stable code `feature_disabled`.
@@ -33,6 +33,9 @@ rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
 # Only for the conformance sweeps, never for a released library: `ISH_ABI_FAULT_INJECT` makes Rust fail an operation and `ISH_ABI_MUTATE`
 # alters its answer, to prove that an SDK's results are Rust's (sdks/conformance/hooked_library.py builds it, in a folder of its own).
 abi-mutation-hook = []
+# The library as a Node-API module (src/ffi/node_api.rs), which the TypeScript SDK needs: on in every libish_core that is built as a library.
+# The Rust SDK leaves it out: a program that links ish-core may itself be a Node-API module, and only one can have the entry point.
+node-api = []
 
 [dependencies]
 dunce = "1.0.5"

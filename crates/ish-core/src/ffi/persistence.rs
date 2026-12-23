@@ -582,16 +582,23 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
-            let status = match args
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("manual_reconciliation_required")
-            {
-                "pending_intent" => SideEffectStatus::PendingIntent,
-                "committed_intent" => SideEffectStatus::CommittedIntent,
-                "executed" => SideEffectStatus::Executed,
-                "completed" => SideEffectStatus::Completed,
-                "failed" => SideEffectStatus::Failed,
+            let status = match super::overrides::choice(
+                args,
+                "status",
+                &[
+                    "pending_intent",
+                    "committed_intent",
+                    "executed",
+                    "completed",
+                    "failed",
+                    "manual_reconciliation_required",
+                ],
+            )? {
+                Some("pending_intent") => SideEffectStatus::PendingIntent,
+                Some("committed_intent") => SideEffectStatus::CommittedIntent,
+                Some("executed") => SideEffectStatus::Executed,
+                Some("completed") => SideEffectStatus::Completed,
+                Some("failed") => SideEffectStatus::Failed,
                 _ => SideEffectStatus::ManualReconciliationRequired,
             };
             let result = args.get("result").map(Value::to_string);

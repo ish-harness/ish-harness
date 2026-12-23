@@ -3,9 +3,9 @@
 // thread: a call that serves host callbacks while it blocks (the blocking forms) runs through a Rust pump and answers every
 // callback on the calling thread; the async forms run the call on a Rust thread and answer callbacks on the event loop.
 import { types } from "node:util";
-import { MessageChannel, type MessagePort } from "node:worker_threads";
+import { MessageChannel, threadId, type MessagePort } from "node:worker_threads";
 import { hostError, IshError, openText } from "./error-core.js";
-import { loadNative, registerCallback, type Native } from "./native.js";
+import { loadNative, nodeSide, type Native } from "./native.js";
 import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } from "./shapes.js";
 
 /** A JSON object. */
@@ -18,6 +18,9 @@ const BLOCKING_CALL_MASK = @@BLOCKING_MASK@@;
 
 const NON_FINITE: { [text: string]: string } = { NaN: "\u0000ish:NaN\u0000", Infinity: "\u0000ish:+Inf\u0000", "-Infinity": "\u0000ish:-Inf\u0000" };
 const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
+
+/** The deepest nesting of containers a value is written with (runtime.json json_codec.max_depth). */
+const MAX_DEPTH = @@MAX_DEPTH@@;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -35,8 +38,21 @@ function encodeNumber(written: unknown): unknown {
   return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
 }
 
-function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
-  return encodeNumber(encodeRaw(this[key], value));
+/** Notes that `holder` takes its next member: `open` holds the containers around it, the text's own wrapper first. */
+function enter(open: unknown[], holder: unknown): void {
+  const at = open.lastIndexOf(holder);
+  at < 0 ? open.push(holder) : (open.length = at + 1);
+  if (open.length > MAX_DEPTH + 1) throw hostError("encode_failed", {});
+}
+
+/** The replacer of one text. JSON.stringify goes depth first and calls it on the container each member is in, so a container it was not
+ * called on before is inside the last one. */
+function encodeReplacer(): (this: JsonObject, key: string, value: unknown) => unknown {
+  const open: unknown[] = [];
+  return function (this: JsonObject, key: string, value: unknown): unknown {
+    enter(open, this);
+    return encodeNumber(encodeRaw(this[key], value));
+  };
 }
 
 function bareTokens(text: string): string {
@@ -46,7 +62,7 @@ function bareTokens(text: string): string {
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
 export function encode(value: unknown): string {
   try {
-    return bareTokens(JSON.stringify(value === undefined ? null : value, encodeReplacer) as string);
+    return bareTokens(JSON.stringify(value === undefined ? null : value, encodeReplacer()) as string);
   } catch (error) {
     throw hostError("encode_failed", {}, error);
   }
@@ -154,9 +170,18 @@ function writeFloats(floats: TypedFloat[]): void {
 /** `value` as a value of the generated type `ref` is sent (shapes.ts). */
 export function encodeShape(value: unknown, ref: Ref): unknown {
   const floats: TypedFloat[] = [];
-  const out = encodeTyped(value, ref, floats);
+  const out = encodeWhole(value, ref, floats);
   writeFloats(floats);
   return out;
+}
+
+/** The walk of a typed value; one that nests past the stack (a definition that holds itself) is refused as the codec refuses it. */
+function encodeWhole(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
+  try {
+    return encodeTyped(value, ref, floats);
+  } catch (error) {
+    throw error instanceof RangeError ? hostError("encode_failed", {}, error) : error;
+  }
 }
 
 function encodeTyped(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
@@ -338,30 +363,32 @@ function redacted(value: unknown): unknown {
 
 function redactedSet(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactedItem);
-  return codecIsRecord(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, "<redacted>"])) : "<redacted>";
+  return codecIsRecord(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, "@@REDACTED@@"])) : "@@REDACTED@@";
 }
 
-/** The only objects in a secret list are name-value pairs: the name is shown. */
+/** A name-value pair shows its name; any other object (a provider entry) shows its keys. */
 function redactedItem(item: unknown): unknown {
-  return codecIsRecord(item) ? { name: item["name"], value: "<redacted>" } : redacted(item);
+  return codecIsRecord(item) && "value" in item ? { name: item["name"], value: "@@REDACTED@@" } : redacted(item);
 }
 
 /** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
-export function shown(value: object, secret: readonly string[]): object {
-  const members = Object.entries(value).map(([key, item]) => [key, shownMember(key, item, secret)]);
+export function shown(value: object, secret: readonly string[], dropped: readonly string[]): object {
+  const members = Object.entries(value)
+    .filter(([key]) => !dropped.includes(key))
+    .map(([key, item]) => [key, shownMember(key, item, secret)]);
   const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
   Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
   return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
 }
 
 function shownMember(key: string, item: unknown, secret: readonly string[]): unknown {
-  if (key === "m") return shown(item as object, secret);
+  if (key === "m") return shown(item as object, secret, []);
   return secret.includes(key) ? redacted(item) : item;
 }
 
 /** Gives a decoded value its redacted `util.inspect` text; the hook is not enumerable, so it is never serialised or compared. */
 function attachShown(out: JsonObject, secret: string[] | undefined): JsonObject {
-  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret), enumerable: false, configurable: true });
+  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, []), enumerable: false, configurable: true });
   return out;
 }
 
@@ -446,7 +473,7 @@ export function requireState(native: Native, subject: string, state: string, nam
   throw hostError("state_unexpected", { subject, state });
 }
 
-// ---- the process: one library, one notify trampoline ----------------------------------------------------------------
+// ---- the process: one library, one pump ----------------------------------------------------------------
 
 /** Releases the Rust token of a Cancellation that is collected without having been released. */
 const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ native, id }) => {
@@ -551,7 +578,10 @@ export class Work {
 
   /** A value now; a promise (an asynchronous function's answer) is a later value, which a blocking call refuses. */
   static ready(value: unknown): Work {
-    return isThenable(value) ? new Work(undefined, () => Promise.resolve(value)) : new Work(value, undefined);
+    if (!isThenable(value)) return new Work(value, undefined);
+    const later = Promise.resolve(value);
+    later.catch(() => undefined); // a refused request awaits it no more: its failure is nobody's
+    return new Work(undefined, () => later);
   }
 
   static deferred(later: () => Promise<unknown>): Work {
@@ -570,6 +600,8 @@ export class Session {
   readonly pending = new Map<string, Cancellation>();
   /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
   private raised = new Set<string>();
+  /** The failures of a stream that reached its end: they left `Host.failures`, and its result still finds its cause here. */
+  private readonly kept = new Map<string, unknown>();
   done: ((text: string) => void) | undefined;
   onClosed: (() => void) | undefined;
   /** The Rust token the call runs under (0: none); the Cancellation of each of its requests reads it too. */
@@ -594,7 +626,7 @@ export class Session {
 
   /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
   causeOf(details: JsonObject): unknown {
-    const cause = this.core.host.failures.get(String(details.callback_id));
+    const cause = this.core.host.failures.get(String(details.callback_id)) ?? this.kept.get(String(details.callback_id));
     this.drop(details.callback_id as Id);
     return cause;
   }
@@ -617,8 +649,20 @@ export class Session {
     cancellation !== undefined && releaseCancellation(cancellation);
   }
 
-  /** Forgets the failures this session raised (its call ended, or it was released). */
+  /** The end of a stream: the failures this session raised move from `Host.failures` to the session. */
+  retire(): void {
+    const failures = this.core.host.failures;
+    this.raised.forEach((key) => failures.has(key) && this.kept.set(key, failures.get(key)));
+    this.release();
+  }
+
+  /** Forgets the failures this session raised (its call ended, or it was released or closed). */
   forget(): void {
+    this.kept.clear();
+    this.release();
+  }
+
+  private release(): void {
     this.raised.forEach((key) => this.core.host.failures.delete(key));
     this.raised.clear();
   }
@@ -629,56 +673,52 @@ export class Host {
   readonly sessions = new Map<number, Session>();
   /** The host errors of failed callbacks by callback id, until the call that served them ends. */
   readonly failures = new Map<string, unknown>();
-  readonly trampoline: unknown;
-  /** The sessions routed to the shared pump now. */
-  private readonly routed = new Set<Session>();
-  private shared: unknown;
-  private counter = 1;
+  /** What the sessions name as their callback: Rust's own, called only when their pump is gone with this environment. */
+  readonly notify: unknown;
+  /**
+   * The pump every session is routed to. Node serves callbacks on one thread only while it is free, so the notifications queue here:
+   * a blocked thread takes them with those of its own pump, and Rust wakes a free one through Node-API. No thread of Rust ever runs a
+   * JavaScript callback, so an environment that ends (a worker thread) has none left in it; Node releases the pump with it.
+   */
+  readonly shared: unknown;
+  /** The sessions that serve requests now. */
+  private readonly serving = new Set<Session>();
   private waiting = 0;
   private port: MessagePort | undefined;
 
   constructor(readonly native: Native) {
-    this.trampoline = registerCallback("ish_completion_callback", (id: Id, name: string, args: string, user: number) => this.notify(id, name, args, user));
+    const node = nodeSide();
+    this.notify = node.notify;
+    this.shared = native.ish_ffi_pump_create();
+    node.watch(Number(this.shared), () => this.drain());
   }
 
-  /** Whether a session is routed: a blocking call then runs on a Rust thread and serves it. */
+  /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */
   routing(): boolean {
-    return this.routed.size > 0;
+    return this.serving.size > 0;
   }
 
+  /** The id of a session: Rust's, so no other environment of the process gives one of its own. */
   nextId(): number {
-    return this.counter++;
-  }
-
-  /**
-   * The pump of the routed sessions. Node serves callbacks on one thread only while it is free, so a session's notifications queue
-   * here: a blocked thread takes them with those of its own pump, and Rust tells a free one through the trampoline.
-   */
-  pump(): unknown {
-    if (this.shared === undefined) {
-      this.shared = this.native.ish_ffi_pump_create();
-      this.native.ish_ffi_pump_watch(this.shared, this.trampoline, 0);
-      // The environment that ends (a worker thread) releases its pump, and Rust the thread that watches it.
-      process.once("exit", () => this.native.ish_ffi_pump_release(this.shared));
-    }
-    return this.shared;
+    return Number(this.native.ish_ffi_session_id());
   }
 
   route(session: Session): void {
-    this.native.ish_ffi_pump_route(this.pump(), this.trampoline, session.id);
-    this.routed.add(session);
+    this.native.ish_ffi_pump_route(this.shared, this.notify, session.id);
+    session.serves() && this.serving.add(session);
   }
 
   unroute(session: Session): void {
-    this.routed.delete(session) && this.native.ish_ffi_pump_route(0, this.trampoline, session.id);
+    this.serving.delete(session);
+    this.native.ish_ffi_pump_route(0, this.notify, session.id);
   }
 
-  /** Takes what the routed sessions sent while this thread was free. */
+  /** Takes what the sessions were sent while this thread was free. */
   private drain(): void {
     const next = (): string | null => this.native.ish_ffi_pump_next(0, this.shared) as string | null;
     for (let text = next(); text !== null; text = next()) {
       const item = decode(text) as Item;
-      this.notify(item.id as Id, item.name as string, item.args as string, item.session as number);
+      this.take(item.id as Id, item.name as string, item.args as string, item.session as number);
     }
   }
 
@@ -689,19 +729,10 @@ export class Host {
     this.waiting > 0 ? this.port.ref() : this.port.unref();
   }
 
-  /**
-   * The notifier Rust calls from its own threads: it never blocks and never throws. A notice runs on a later turn of the event loop,
-   * so the user code it triggers (on-cancel callbacks, a closed hook) never holds up Rust's notifying thread.
-   */
-  notify(id: Id, name: string, args: string, user: number): void {
-    try {
-      if (name === "__ish_pump") return void setImmediate(() => this.drain());
-      const session = this.sessions.get(user);
-      if (session === undefined) return;
-      this.deliver(session, id, name, args);
-    } catch {
-      // Never unwind into native koffi trampoline
-    }
+  /** One notification of the pump: that of a session that has ended is dropped. */
+  private take(id: Id, name: string, args: string, user: number): void {
+    const session = this.sessions.get(user);
+    session !== undefined && this.deliver(session, id, name, args);
   }
 
   /** One notification of a session: a notice (id 0) runs on a later turn of the event loop, a request is served. */
@@ -715,7 +746,7 @@ export class Host {
     try {
       (NOTICES[name] ?? closedNotice)(this, session, name, args);
     } catch {
-      // Never unwind into native koffi trampoline
+      // A notice has no caller its failure could reach.
     }
   }
 
@@ -760,6 +791,9 @@ export function hostFor(): Host {
   return (shared ??= new Host(native));
 }
 
+/** The number Rust knows this thread's event loop by: every worker thread has a loop, and a copy of this module, of its own. */
+const EVENT_LOOP = threadId + 1;
+
 /**
  * One request served on the event loop. A value that is ready is answered at once (a blocking call that has already ended
  * leaves no event-loop turn to run a later step); only a promise is awaited.
@@ -773,6 +807,8 @@ function serve(host: Host, session: Session, id: Id, name: string, argsText: str
       end();
       return;
     }
+    // Rust refuses it, now or later, when a blocking operation holds this thread and cannot end without the answer.
+    if ((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0) return end();
     work.later().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
   } catch (error) {
     host.fail(session, id, error);
@@ -802,6 +838,7 @@ export class Core {
   constructor() {
     this.host = hostFor();
     this.native = this.host.native;
+    this.native.ish_ffi_thread_loop(EVENT_LOOP);
   }
 
   /**
@@ -863,7 +900,7 @@ export class Core {
     try {
       // Routed first: a request made while the open still runs queues for the thread that serves the session.
       this.host.route(session);
-      return openEnvelope(this.native[open]!(payload, this.host.trampoline, session.id, 0), session);
+      return openEnvelope(this.native[open]!(payload, this.host.notify, session.id, 0), session);
     } catch (error) {
       this.host.unroute(session);
       this.host.sessions.delete(session.id);
@@ -923,7 +960,11 @@ export function openAgentHost(open: string, closed: string, handlers: Handlers, 
   return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
 }
 
-/** The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close. */
+/** What a call answers: an object with a close, or a plain answer. */
+type Answered = { close?(): void; closeAsync?(): Promise<void> } | undefined;
+
+/** The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close. When only the
+ * close fails, the object `work` made is closed too: nobody gets it. */
 export function withHandle<T>(handle: string, work: () => T): T {
   let result: T;
   try {
@@ -936,8 +977,22 @@ export function withHandle<T>(handle: string, work: () => T): T {
     }
     throw error;
   }
-  core().call("@@CLOSE_OP@@", { handle });
+  try {
+    core().call("@@CLOSE_OP@@", { handle });
+  } catch (error) {
+    discard(result as Answered);
+    throw error;
+  }
   return result;
+}
+
+/** Closes the object of a call whose own error is being raised. */
+function discard(made: Answered): void {
+  try {
+    made?.close?.();
+  } catch {
+    // The error being raised is the call's.
+  }
 }
 
 /** The asynchronous form of `withHandle`. */
@@ -949,7 +1004,12 @@ export async function withHandleAsync<T>(handle: string, work: () => Promise<T>)
     await core().callAsync("@@CLOSE_OP@@", { handle }).catch(() => undefined);
     throw error;
   }
-  await core().callAsync("@@CLOSE_OP@@", { handle });
+  try {
+    await core().callAsync("@@CLOSE_OP@@", { handle });
+  } catch (error) {
+    await (result as Answered)?.closeAsync?.().catch(() => undefined);
+    throw error;
+  }
   return result;
 }
 
@@ -966,16 +1026,17 @@ function spawnFailed(core: Core, session: Session, status: number): never {
 export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   let answer: (text: string) => void = () => undefined;
   const done = new Promise<string>((resolve) => (answer = resolve));
+  // Every call is routed, and before it starts: a blocking operation made while it runs takes its requests, and a wake-up of this thread
+  // tells of its end.
+  core.host.route(call.session);
   core.host.sessions.set(call.session.id, call.session);
-  // A run that serves handlers is routed before it starts: a blocking operation made while it runs takes its requests.
-  call.session.serves() && core.host.route(call.session);
   call.session.done = (text) => {
     core.host.unroute(call.session);
     core.host.sessions.delete(call.session.id);
     core.host.hold(-1);
     answer(text);
   };
-  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
+  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.notify, call.session.id, tokenId, 0, call.mask) as number;
   status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
   return done;
 }
@@ -984,7 +1045,7 @@ interface Item { id?: Id; name?: string; args?: string; event?: string; routed?:
 
 /** The next item of pump `id` or of the process's routed sessions, blocking until there is one. */
 function nextPumpItem(core: Core, id: unknown): Item {
-  const text = core.native.ish_ffi_pump_next(id, core.host.pump()) as string | null;
+  const text = core.native.ish_ffi_pump_next(id, core.host.shared) as string | null;
   return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
 }
 
@@ -1077,16 +1138,16 @@ export class StreamPump {
   }
 
   /** Spawns one operation on the pump and returns its call number. */
-  private spawnCall(operation: string, request: object): number {
+  private spawnCall(operation: string, request: object, cancellation?: Cancellation): number {
     const payload = `{"operation":${JSON.stringify(operation)},"payload":${encode(request)}}`;
-    const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, 0n, 0, 0) as number;
+    const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, tokenIdOf(cancellation), 0, 0) as number;
     if (status !== 0) spawnFailed(this.core, this.call.session, status);
     return ++this.calls;
   }
 
   /** One operation of the stream, answered by its own final notice (matched by its call number). */
-  take(operation: string, request: object): unknown {
-    const call = this.spawnCall(operation, request);
+  take(operation: string, request: object, cancellation?: Cancellation): unknown {
+    const call = this.spawnCall(operation, request, cancellation);
     for (;;) {
       const item = this.next();
       if (ended(item, call)) {
@@ -1108,6 +1169,64 @@ export class StreamPump {
     pumpFinalizer.unregister(this);
     this.core.native.ish_ffi_pump_release(this.id);
   }
+}
+
+/**
+ * The pulls of one stream. Each names in `after` the last event handed out, which is what Rust needs to answer the event behind it (and the same
+ * event again after a pull that was cancelled). Asynchronous pulls run one at a time, in the order they were made.
+ */
+export class Pulls {
+  private after?: number | null;
+  private last: Promise<unknown> = Promise.resolve();
+  /** The asynchronous pulls that are not over. */
+  private open = 0;
+
+  constructor(private readonly operation: string, private readonly stream: () => string) {}
+
+  /** The request of the pull that is made now. */
+  request(): object {
+    return { stream: this.stream(), after: this.after };
+  }
+
+  /** Hands the event of an answer out; undefined at the end. */
+  hand(answer: unknown): unknown {
+    const { event, sequence } = answer as { event?: unknown; sequence?: number | null };
+    this.after = sequence;
+    return event ?? undefined;
+  }
+
+  next(cancellation?: Cancellation): unknown {
+    return this.hand(callOp(this.operation, this.request(), cancellation));
+  }
+
+  /** `next` once the pulls made before it are over (at once when none is open: the caller may block the thread next); a pull whose cancellation
+   * fires while it waits for them is refused by Rust at once. */
+  nextAsync(cancellation?: Cancellation): Promise<unknown> {
+    const before = this.last;
+    const mine = this.open++ === 0 ? this.fresh(cancellation) : turn(before, cancellation).then(() => this.fresh(cancellation));
+    const over = () => void (this.open -= 1);
+    mine.then(over, over);
+    this.last = Promise.allSettled([before, mine]).then(() => undefined);
+    return mine;
+  }
+
+  /** A blocking pull can take the event an asynchronous one waits for: the asynchronous one then goes on to the event behind it. */
+  private async fresh(cancellation?: Cancellation): Promise<unknown> {
+    let asked, answer;
+    do {
+      asked = this.after;
+      answer = await callOpAsync(this.operation, this.request(), cancellation);
+    } while (asked !== this.after);
+    return this.hand(answer);
+  }
+}
+
+/** Settles when `before` has, or when the cancellation fires. */
+async function turn(before: Promise<unknown>, cancellation?: Cancellation): Promise<void> {
+  let unlink: (() => void) | undefined;
+  const fired = new Promise<void>((resolve) => (unlink = cancellation?.onCancel(resolve)));
+  await Promise.race([before, fired]);
+  unlink?.();
 }
 
 /** Runs a generator to its return value. */
@@ -1266,6 +1385,11 @@ export function layer<T extends object>(request: T, base: JsonObject | null, pin
   return layered(base, request, pinned) as T;
 }
 
+/** One layer alone, as Rust answers it (a session, a server, a validation: nothing lies over the agent's own members). */
+export function layerAlone<T extends object>(request: T): T {
+  return layered(request) as T;
+}
+
 /** `request` with the one member the call names itself (the registered handler names, the stream handle). */
 export function withMember<T extends object>(request: T, key: string, value: unknown): T {
   (request as Record<string, unknown>)[key] = value;
@@ -1347,7 +1471,7 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
     const answer = handler ? routeOf(handler)({ name: "", args: null, cancellation: new Cancellation(), id: 0, core }, "") : undefined;
     answer?.later?.().catch(() => undefined);
   } catch {
-    // Best-effort close hook; never unwind into native koffi trampoline
+    // Best-effort close hook
   }
 }
 
@@ -1369,6 +1493,34 @@ export function rejectUnknown(options: object | undefined, allowed: readonly str
   for (const key of Object.keys(options)) {
     if (!allowed.includes(key)) throw hostError("state_unexpected", { subject: `option ${key}`, state: "unknown" });
   }
+}
+
+/** The word Rust has (`host.value.require`) for each kind of value JavaScript names; an object is plain, an array or one with a form of its own. */
+const KIND_NAMES = {
+  string: "string", number: "number", bigint: "number", boolean: "bool", function: "callable", symbol: "other", undefined: "other", object: "other",
+  "[object Object]": "object", "[object Array]": "array",
+};
+
+function kindOf(value: unknown): string {
+  const form = Object.prototype.toString.call(value);
+  return form in KIND_NAMES ? KIND_NAMES[form as keyof typeof KIND_NAMES] : KIND_NAMES[typeof value];
+}
+
+/** The members a value type is made of: Rust refuses a value that is no plain object and a member the type does not have. */
+export function checkMembers(type: string, kind: string, members: unknown): void {
+  if (members == null) return;
+  callOp("host.value.require", { rule: "object", kind: kindOf(members), name: type });
+  callOp("host.options.validate", { kind, options: Object.keys(members) });
+}
+
+/** What `util.inspect` shows of a value type's instances: a secret member by its names only. The hook is on the prototype and not a member of the
+ * type, so a plain object of the members is still a value of it. */
+export function hideSecrets(type: { prototype: object }, secret: readonly string[]): void {
+  Object.defineProperty(type.prototype, INSPECT, {
+    value(this: object): object {
+      return shown(this, secret, []);
+    },
+  });
 }
 
 type MemberRows = readonly (readonly [name: string, key: string, parent?: string])[];
