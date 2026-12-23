@@ -7,9 +7,11 @@
 //! - the log before that point, with the same sequence numbers and times and event ids of its own.
 //!   Then comes `session_forked`, the first event of the copy itself;
 //! - the model's conversation as it was then, with the compaction archives it names;
-//! - the title, with ` (fork)` behind it.
+//! - the title, with ` (fork)` behind it;
+//! - its checkpoints before that point, for the conversation only: the files they kept stay with the
+//!   source.
 //!
-//! Messages that wait, what the source has cost and its checkpoints stay with it.
+//! Messages that wait and what the source has cost stay with it.
 //!
 //! A background job that ended in the copied log goes along as ended, with its log, so that its
 //! output can still be read. Any other job is the source's process and stays out: its start is left
