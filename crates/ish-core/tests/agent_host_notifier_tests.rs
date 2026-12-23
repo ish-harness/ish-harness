@@ -21,6 +21,8 @@ static BEGUN: Mutex<Vec<(usize, ThreadId)>> = Mutex::new(Vec::new());
 static CHANGED: Condvar = Condvar::new();
 /// While set, a notice does not return.
 static HELD: Mutex<bool> = Mutex::new(false);
+/// `HELD` changed. Apart from `CHANGED`: a condition variable may wait on one mutex only.
+static LET_GO: Condvar = Condvar::new();
 static RETURNED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" fn notify(id: u64, name: *const c_char, _: *const c_char, user: *mut c_void) {
@@ -33,7 +35,7 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, _: *const c_char, user
     CHANGED.notify_all();
     let mut held = HELD.lock().unwrap();
     while *held {
-        held = CHANGED.wait(held).unwrap();
+        held = LET_GO.wait(held).unwrap();
     }
     RETURNED.store(true, Ordering::SeqCst);
 }
@@ -140,7 +142,7 @@ fn one_thread_sends_the_closed_notices_and_a_quiesce_ends_it() {
     );
     assert!(!quiesce.is_finished(), "a notice is still running");
     *HELD.lock().unwrap() = false;
-    CHANGED.notify_all();
+    LET_GO.notify_all();
     assert!(
         quiesce.join().unwrap(),
         "the quiesce returned while a notice was running"
