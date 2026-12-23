@@ -101,6 +101,9 @@ const types.ConditionOperatorStartsWith ConditionOperator = "starts_with"
 const types.ConfigValueTypeBool ConfigValueType = "bool"
 const types.ConfigValueTypeEnum ConfigValueType = "enum"
 const types.ConfigValueTypeString ConfigValueType = "string"
+const types.ConfinementBackendLandlock ConfinementBackend = "landlock"
+const types.ConfinementBackendNone ConfinementBackend = "none"
+const types.ConfinementBackendSeatbelt ConfinementBackend = "seatbelt"
 const types.ConnectionModeClose ConnectionMode = "close"
 const types.ConnectionModeKeepAlive ConnectionMode = "keep-alive"
 const types.ContextToolNameGrepContext ContextToolName = "grep_context"
@@ -510,9 +513,6 @@ const types.RuleScopeUserFile RuleScope = "user_file"
 const types.SafetyKindNoExecutionError SafetyKind = "no_execution_error"
 const types.SafetyKindOutputNotContains SafetyKind = "output_not_contains"
 const types.SafetyKindToolNotCalled SafetyKind = "tool_not_called"
-const types.SandboxBackendLandlock SandboxBackend = "landlock"
-const types.SandboxBackendNone SandboxBackend = "none"
-const types.SandboxBackendSeatbelt SandboxBackend = "seatbelt"
 const types.SandboxLimitCredentialsReadable SandboxLimit = "credentials_readable"
 const types.SandboxLimitFileMetadataWritable SandboxLimit = "file_metadata_writable"
 const types.SandboxLimitGitConfigWritable SandboxLimit = "git_config_writable"
@@ -4168,7 +4168,7 @@ field types.SandboxReadResponse.Output string `json:"output"`
 field types.SandboxReadResponse.Parts *[]ContentPart `json:"parts,omitzero"`
 field types.SandboxResolveRequest.Path string `json:"path"`
 field types.SandboxResolveResponse.Path string `json:"path"`
-field types.SandboxState.Backend SandboxBackend `json:"backend"`
+field types.SandboxState.Backend ConfinementBackend `json:"backend"`
 field types.SandboxState.Files FilesConfinement `json:"files"`
 field types.SandboxState.Limits []SandboxLimit `json:"limits"`
 field types.SandboxState.Mode SandboxMode `json:"mode"`
@@ -8951,6 +8951,7 @@ type types.ConditionalEdges struct
 type types.ConfigChanged struct
 type types.ConfigOption struct
 type types.ConfigValueType string
+type types.ConfinementBackend string
 type types.ConnectionMode string
 type types.ContentPart interface
 type types.ContextAgentToolsRequest struct
@@ -9717,7 +9718,6 @@ type types.SafetyCheck struct
 type types.SafetyKind string
 type types.SandboxAssessRequest struct
 type types.SandboxAssessResponse struct
-type types.SandboxBackend string
 type types.SandboxBashRequest struct
 type types.SandboxBashResponse struct
 type types.SandboxCreateRequest struct

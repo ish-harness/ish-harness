@@ -2408,6 +2408,7 @@ ish.types: __all__ ConditionalEdges
 ish.types: __all__ ConfigChanged
 ish.types: __all__ ConfigOption
 ish.types: __all__ ConfigValueType
+ish.types: __all__ ConfinementBackend
 ish.types: __all__ ConnectionMode
 ish.types: __all__ ContentPart
 ish.types: __all__ ContextAgentToolsRequest
@@ -3173,7 +3174,6 @@ ish.types: __all__ SafetyCheck
 ish.types: __all__ SafetyKind
 ish.types: __all__ SandboxAssessRequest
 ish.types: __all__ SandboxAssessResponse
-ish.types: __all__ SandboxBackend
 ish.types: __all__ SandboxBashRequest
 ish.types: __all__ SandboxBashResponse
 ish.types: __all__ SandboxCreateRequest
@@ -7300,7 +7300,7 @@ ish.types: field SandboxReadResponse.output: str
 ish.types: field SandboxReadResponse.parts: list[ContentPart] | None = None
 ish.types: field SandboxResolveRequest.path: Required[str]
 ish.types: field SandboxResolveResponse.path: str
-ish.types: field SandboxState.backend: SandboxBackend
+ish.types: field SandboxState.backend: ConfinementBackend
 ish.types: field SandboxState.files: FilesConfinement
 ish.types: field SandboxState.limits: list[SandboxLimit]
 ish.types: field SandboxState.mode: SandboxMode
@@ -9113,6 +9113,7 @@ ish.types: name CompareOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 
 ish.types: name Condition
 ish.types: name ConditionOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'starts_with', 'exists', 'is_empty', 'all', 'any', 'not']
 ish.types: name ConfigValueType = Literal['enum', 'bool', 'string']
+ish.types: name ConfinementBackend = Literal['seatbelt', 'landlock', 'none']
 ish.types: name ConnectionMode = Literal['close', 'keep-alive']
 ish.types: name ContentPart
 ish.types: name ContextToolName = Literal['write_context', 'read_context', 'list_context', 'grep_context', 'read_context_slice']
@@ -9199,7 +9200,6 @@ ish.types: name RuleEffect = Literal['allow', 'ask', 'reject']
 ish.types: name RuleKind = Literal['command_prefix', 'command_exact', 'edit', 'tool', 'mcp_tool']
 ish.types: name RuleScope = Literal['session', 'project', 'user_file', 'project_file']
 ish.types: name SafetyKind = Literal['output_not_contains', 'tool_not_called', 'no_execution_error']
-ish.types: name SandboxBackend = Literal['seatbelt', 'landlock', 'none']
 ish.types: name SandboxLimit = Literal['hook_programs_writable', 'git_config_writable', 'credentials_readable', 'keys_readable', 'unix_sockets_reachable', 'io_uring_reachable', 'file_metadata_writable', 'processes_reachable']
 ish.types: name SandboxMode = Literal['workspace', 'workspace_network', 'off']
 ish.types: name SandboxReason = Literal['unsupported_platform', 'no_backend', 'network_filter_missing', 'probe_failed']

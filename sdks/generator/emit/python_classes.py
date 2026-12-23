@@ -360,6 +360,8 @@ class ClassesMixin:
             return f"        agent_operation({args}, lambda _answer: None)\n", f"        await agent_operation_async({args}, lambda _answer: None)\n"
         if r["kind"] == "whole":
             take = "lambda answer: answer"
+        elif r["kind"] == "bare":
+            take = f'lambda answer: answer.{ident(r["name"])}'
         else:
             take = f'lambda answer: adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)'
         return f"        return agent_operation({args}, {take})\n", f"        return await agent_operation_async({args}, {take})\n"

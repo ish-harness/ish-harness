@@ -474,11 +474,13 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     message_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     delivery TEXT NOT NULL,
-    parts_json TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     origin_json TEXT,
     state TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
+    -- Last: a row is compared at every write of the state, and a column behind a large value
+    -- is read through all of it.
+    parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
@@ -1370,10 +1372,12 @@ impl SessionStore {
     }
 
     /// The results of the calls that ended in the last turn of `id`, by call id (those of its
-    /// subagents left out).
+    /// subagents left out). With `settled`, only those of the calls that ran to their end or were
+    /// refused, not of the ones the turn's own end stopped.
     pub(crate) fn results_of_last_turn(
         &self,
         id: &str,
+        settled: bool,
     ) -> Result<BTreeMap<String, String>, StoreError> {
         let conn = self.conn.lock();
         let mut ends = conn.prepare(
@@ -1385,6 +1389,9 @@ impl SessionStore {
         let mut results = BTreeMap::new();
         for end in ends {
             let end: Value = serde_json::from_str(&end?)?;
+            if settled && end["status"] != "completed" && end["refused"].is_null() {
+                continue;
+            }
             let result = match &end["result"] {
                 Value::Null => continue,
                 Value::String(text) => text.clone(),

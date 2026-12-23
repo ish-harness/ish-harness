@@ -154,10 +154,25 @@ impl SessionFactory for CodingSessionFactory {
         Ok(cwd.map(str::to_string))
     }
 
-    /// The keys in the variables a key is read from, and the one the last turn used. The credential
-    /// store is not asked here: it may have to ask the person, and only a turn waits for that.
+    /// The keys in the variables a key is read from, and the one the last turn used. Before the
+    /// first turn that is the one it would use, from the credential store when no variable has it:
+    /// a title or a waiting message may hold the key before any turn runs.
     fn secrets(&self) -> Vec<String> {
         let read = |name: String| (self.env)(&name);
+        let asked = self
+            .turn_key
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .is_some();
+        if !asked {
+            // a store that cannot be read is the first turn's error
+            if let Ok(settings) = self.settings(&Default::default()) {
+                *self
+                    .turn_key
+                    .lock()
+                    .unwrap_or_else(|held| held.into_inner()) = Some(settings.api_key);
+            }
+        }
         let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
         let turn_key = self
             .turn_key
@@ -644,6 +659,31 @@ mod tests {
         let stored = crate::credentials::Secret::new("key-from-the-store-3".into());
         *factory.turn_key.lock().unwrap() = Some(stored);
         assert!(factory.secrets().contains(&"key-from-the-store-3".into()));
+    }
+
+    #[test]
+    fn a_session_knows_the_key_of_the_credential_store_before_its_first_turn() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-key-{}", std::process::id()));
+        let store = crate::credentials::Credentials::of(Some(&dir), &|_| None);
+        let arguments = ["serve-acp", "--config-dir", &dir.to_string_lossy()];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[]),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+        };
+        let key = "key-from-the-store-3".to_string();
+        assert!(!factory.secrets().contains(&key));
+        let settings = factory.started().unwrap();
+        store
+            .store(settings.provider_api.provider(), &settings.base_url, &key)
+            .unwrap();
+        let known = factory.secrets();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(known.contains(&key));
     }
 
     #[test]
