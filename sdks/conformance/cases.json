@@ -24933,6 +24933,37 @@
       }
     },
     {
+      "id": "a_sandbox_call_of_a_host_tool_is_masked_with_the_runs_secrets",
+      "kind": "sandbox_call_of_a_host_tool",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A host tool's function calls the sandbox itself (it searches a file whose 100 matching lines hold a secret), so the call comes back into Rust from the host's own thread and names no run. Its output is over the limit and is stored in a file: the file named in the answer holds every line, with the secret that the run's secret_masker knows masked in place.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "agent_definition": {
+        "name": "assistant",
+        "tools": [
+          {
+            "name": "look",
+            "description": "Look.",
+            "parameters": "city: string",
+            "result": "looked"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_call_of_a_host_tool_results": {
+          "content": "ok",
+          "secret_stored": false,
+          "masked_lines": 100
+        }
+      }
+    },
+    {
       "id": "optional_function_is_named_option",
       "kind": "optional_function_option",
       "level": "sdk",
@@ -36612,6 +36643,55 @@
           "record": false
         },
         {
+          "key": "found_first",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra",
+            "limit": 1
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.1.title"
+          ]
+        },
+        {
+          "key": "found_next",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra",
+            "limit": 1,
+            "cursor": "$ref:found_first.next_cursor"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.1.title"
+          ]
+        },
+        {
           "key": "copied_history",
           "operation": "session.history",
           "payload": {
@@ -36802,10 +36882,10 @@
             "results.0.title": "The zebra file",
             "results.0.matches.0.kind": "title",
             "results.0.matches.0.snippet.text": "The zebra file",
-            "results.0.matches.1.kind": "reply",
-            "results.0.matches.1.snippet.text": "the zebra answer",
-            "results.0.matches.2.kind": "prompt",
-            "results.0.matches.2.snippet.text": "Find the zebra",
+            "results.0.matches.1.kind": "prompt",
+            "results.0.matches.1.snippet.text": "Find the zebra",
+            "results.0.matches.2.kind": "reply",
+            "results.0.matches.2.snippet.text": "the zebra answer",
             "indexing": false
           },
           "found_other": {
@@ -36837,6 +36917,14 @@
           "third": {
             "content": "gone on"
           },
+          "found_first": {
+            "results.0.title": "The zebra file (fork)",
+            "results.0.matches.0.kind": "title"
+          },
+          "found_next": {
+            "results.0.title": "The zebra file",
+            "results.0.matches.0.kind": "title"
+          },
           "copied_history": {
             "events.0.kind": "turn_start",
             "events.1.kind": "session_info_changed",
@@ -36854,10 +36942,10 @@
             "results.0.title": "The zebra file",
             "results.0.matches.0.kind": "title",
             "results.0.matches.0.snippet.text": "The zebra file",
-            "results.0.matches.1.kind": "reply",
-            "results.0.matches.1.snippet.text": "the zebra answer",
-            "results.0.matches.2.kind": "prompt",
-            "results.0.matches.2.snippet.text": "Find the zebra",
+            "results.0.matches.1.kind": "prompt",
+            "results.0.matches.1.snippet.text": "Find the zebra",
+            "results.0.matches.2.kind": "reply",
+            "results.0.matches.2.snippet.text": "the zebra answer",
             "indexing": false
           }
         }
@@ -36874,7 +36962,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
-      "description": "session.compact has the model summarise the older messages with the user's instructions, says how many messages there were and are, and logs the start and the end; the session loaded again goes on from the summary. Instructions that are too long are invalid_argument.",
+      "description": "session.compact has the model summarise the older messages with the user's instructions, says how many messages there were and are, and logs the start and the end; the session loaded again goes on from the summary. A second compaction straight after it is unavailable (nothing_to_compact). Instructions that are too long are invalid_argument.",
       "mock_script": [
         {
           "body": {
@@ -37116,6 +37204,17 @@
           ]
         },
         {
+          "key": "compacted_again",
+          "operation": "session.compact",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
           "key": "too_long",
           "operation": "session.compact",
           "payload": {
@@ -37228,6 +37327,12 @@
             "events.2.kind": "compaction",
             "events.2.payload.status": "completed"
           },
+          "compacted_again": {
+            "error": "there is nothing to compact: the conversation is short enough as it is",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "nothing_to_compact"
+          },
           "too_long": {
             "error": "the instructions of a compaction have at most 4000 characters",
             "code": "invalid_argument",
@@ -37247,7 +37352,7 @@
         "B.1",
         "F.events"
       ],
-      "description": "A turn starts a background job that writes two lines. session.job_output reads them from a position while the job runs and after it was ended, says where to go on and whether that was all, and answers job_not_found for a job the session does not have.",
+      "description": "A turn starts a background job that writes two lines. session.job_output reads them from a position while the job runs and after it was ended, from a position counted from the end, and at most as many bytes as asked for (at least 1 KiB), says where to go on and whether that was all, and answers job_not_found for a job the session does not have.",
       "temperature": null,
       "temporary_directory": true,
       "mock_script": [
@@ -37424,7 +37529,9 @@
             "handle": "$ref:session.handle",
             "job_id": "$ref:jobs.jobs.0.job_id"
           },
-          "record": false
+          "fields": [
+            "signal"
+          ]
         },
         {
           "key": "all",
@@ -37458,6 +37565,50 @@
             "end",
             "state"
           ]
+        },
+        {
+          "key": "last_bytes",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "position": -4
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "at_least_a_kibibyte",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "max_bytes": 4
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "read_of_nothing",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "max_bytes": 0
+          },
+          "expect_error": true
         },
         {
           "key": "past_the_end",
@@ -37536,6 +37687,9 @@
             "end": false,
             "state": "running"
           },
+          "ended": {
+            "signal": "SIGKILL"
+          },
           "all": {
             "text": "one\ntwo\n",
             "position": 0,
@@ -37551,6 +37705,27 @@
             "first_available": 0,
             "end": true,
             "state": "exited"
+          },
+          "last_bytes": {
+            "text": "two\n",
+            "position": 4,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "at_least_a_kibibyte": {
+            "text": "one\ntwo\n",
+            "position": 0,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "read_of_nothing": {
+            "error": "max_bytes must be at least 1",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
           },
           "past_the_end": {
             "text": "",

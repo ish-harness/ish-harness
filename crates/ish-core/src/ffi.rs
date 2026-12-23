@@ -432,6 +432,25 @@ mod host_callback_thread_tests {
         drop(outer);
     }
 
+    /// Whatever function of the host a run calls (a tool, a hook, an approval), a sandbox call it makes is
+    /// masked with that run's secrets.
+    #[tokio::test]
+    async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
+        use crate::caps::jobs::{current_run_masker, with_output_masker};
+        let secret = "correct-horse-battery";
+        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
+        let run = async {
+            let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);
+            let tool = run_on_host_callback_thread("test-tool", shown);
+            let approval = run_on_host_callback_thread_sync("test-approval", shown);
+            [hook.await, tool.await, approval]
+        };
+        for shown in with_output_masker(Some(std::sync::Arc::new(masker)), run).await {
+            assert_eq!(shown.unwrap().unwrap(), "*".repeat(secret.len()));
+        }
+    }
+
     #[test]
     fn host_callbacks_run_without_tokio_context_even_when_called_inside_runtime() {
         let runtime = tokio::runtime::Builder::new_current_thread()
