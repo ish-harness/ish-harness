@@ -512,6 +512,14 @@ impl Session {
             Ok(tracker) => {
                 let recovered = tracker.recover();
                 self.tell(tracker.take_notices());
+                // a process that ended between the two commits of a clear left the size there was
+                let bytes = tracker.files_bytes();
+                if self.state.lock().checkpoint_files.bytes != bytes {
+                    let _ = self.commit::<_, UiError>(|state, _| {
+                        state.checkpoint_files.bytes = bytes;
+                        Ok(())
+                    });
+                }
                 if let Err(why) = recovered {
                     self.not_recorded(&why);
                 }
@@ -1363,9 +1371,14 @@ fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
             Some(DiffOmitted::Binary)
         } else {
             omitted.map(|why| match why.word {
-                RecordReason::TooLarge | RecordReason::TooSlow => DiffOmitted::TooLarge,
+                RecordReason::TooLarge | RecordReason::TooSlow | RecordReason::TooManyFiles => {
+                    DiffOmitted::TooLarge
+                }
                 RecordReason::Secret => DiffOmitted::Secret,
-                _ => DiffOmitted::Cleared,
+                RecordReason::DiskFull => DiffOmitted::DiskFull,
+                RecordReason::Damaged => DiffOmitted::Damaged,
+                RecordReason::Cleared | RecordReason::Forked => DiffOmitted::Cleared,
+                _ => DiffOmitted::Unreadable,
             })
         },
         masked: file.masked,

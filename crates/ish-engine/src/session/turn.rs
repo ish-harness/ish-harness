@@ -262,7 +262,15 @@ const NAMED_FILES: usize = 50;
 fn told_of(restored: &[String], message: &ChatMessage) -> ChatMessage {
     let mut message = message.clone();
     if !restored.is_empty() {
-        let mut names = restored[..restored.len().min(NAMED_FILES)].join(", ");
+        // a name cannot end the line, or add one
+        let plain = |name: &String| {
+            name.replace(
+                |c: char| c.is_control() || "]\u{2028}\u{2029}".contains(c),
+                "?",
+            )
+        };
+        let named = restored.iter().take(NAMED_FILES).map(plain);
+        let mut names = named.collect::<Vec<_>>().join(", ");
         if restored.len() > NAMED_FILES {
             names.push_str(&format!(" and {} more", restored.len() - NAMED_FILES));
         }

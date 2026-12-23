@@ -44,7 +44,8 @@ and none of them starts a turn until `resume_queue`. `queue()` names the reason:
 - `cancelled`: the turn was cancelled.
 - `turn_failed`: it ended with an error, a refusal of the model or a context that is too long.
 - `reloaded`: the session was loaded again, or the turn was interrupted.
-- `restored`: the session went back to a checkpoint.
+- `restored`: the session went back to a checkpoint. The prompt that a restore of the conversation gives back is
+  sent again under a new `message_id`: the old one only answers with the turn that is now hidden.
 
 An empty queue is not held.
 

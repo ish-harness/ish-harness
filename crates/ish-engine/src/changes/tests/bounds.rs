@@ -499,3 +499,63 @@ fn a_list_of_changes_stops_when_its_time_is_over() {
         (vec![true; 2], vec![false; 2])
     );
 }
+
+/// What a tracker that was closed lets go of is not what the session, loaded again, has written
+/// down since.
+#[test]
+fn a_closed_tracker_removes_nothing_when_it_is_dropped() {
+    let space = plain();
+    space.write("a.txt", "a\n");
+    let closed = space.tracker("s");
+    closed.turn();
+    closed.close().unwrap();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let rows = || -> i64 {
+        let count = |conn: &rusqlite::Connection| {
+            conn.query_row("SELECT COUNT(*) FROM ui_file_states", [], |row| row.get(0))
+        };
+        space.sessions("s").read(count).unwrap()
+    };
+    let watch = tracker.begin_command(None).unwrap();
+    let before = rows();
+    assert!(before > 0);
+    drop(closed);
+    assert_eq!(rows(), before);
+    watch.finish(false).unwrap();
+}
+
+/// A file that a command moved here was there before the command: the preview says so, and it is
+/// not removed unless it is named.
+#[test]
+fn a_file_moved_in_by_a_command_is_said_to_be_older() {
+    let space = plain();
+    let outside = space.root.with_file_name("kept.txt");
+    std::fs::write(&outside, "mine\n").unwrap();
+    // older than the command by more than the clock's ticks
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let tracker = space.tracker("s");
+    let first = tracker.turn();
+    tracker.command(|| {
+        std::fs::rename(&outside, space.root.join("moved.txt")).unwrap();
+        space.write("made.txt", "made\n");
+    });
+    let selection = Selection {
+        paths: None,
+        include_command_changes: false,
+    };
+    let plan = tracker.preview(first, &selection).unwrap();
+    let why = |name: &str| {
+        let file = plan.files.iter().find(|file| file.path == name).unwrap();
+        match &file.decision {
+            Decision::Leave { reason } => reason.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(why("moved.txt").contains("older than the command"));
+    assert!(!why("made.txt").contains("older than the command"));
+    assert_eq!(
+        tracker.back(first, true),
+        pairs(&[("made.txt", "leave"), ("moved.txt", "leave")])
+    );
+}

@@ -4,6 +4,8 @@
 mod basics;
 mod bounds;
 mod files;
+#[cfg(unix)]
+mod groups;
 mod record;
 mod reviewed;
 mod rules;

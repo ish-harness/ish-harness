@@ -904,6 +904,10 @@ words! {
         Binary = "binary",
         Cleared = "cleared",
         Secret = "secret",
+        DiskFull = "disk_full",
+        /// The copy of its earlier content is not what was written.
+        Damaged = "damaged",
+        Unreadable = "unreadable",
     }
 }
 

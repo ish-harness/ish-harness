@@ -15,6 +15,8 @@ thing in the Rust core; the SDK names are Python's, the other five spell them in
 The members of an ACP extension request are `sessionId` and those of the HTTP body and path. A stored session that is
 not open is opened by such a request; over HTTP and ACP it stays open as after a load.
 
+The `/undo` of the `ish code` terminal is unchanged for now: it does not use these checkpoints yet.
+
 ```python
 for point in session.checkpoints().checkpoints:
     print(point.checkpoint_id, point.prompt_preview, point.changed_files)
@@ -56,7 +58,8 @@ file is one deleted and one added file.
 A restore makes a checkpoint of its own, `undo_checkpoint_id`, that undoes it. What a restore overwrites is kept there
 first; a file whose content cannot be kept is not replaced.
 
-The conversation goes back to before the prompt, which the answer returns to edit or send again. The later events stay in
+The conversation goes back to before the prompt, which the answer returns to edit or send again. Send it as a new
+message: under the `message_id` it had, a queued message is only answered with the turn that is now hidden. The later events stay in
 the log. `hidden` (here and in `info()`) names their sequences, and the history leaves them out. The checkpoints of the
 hidden prompts, the one the conversation went back to included, are not listed and answer `item_not_found` until the
 restore is undone. To bring back its files too, use `both`.
@@ -67,6 +70,11 @@ do not see a restore: it is the user's own act. A server that takes requests let
 When the process ends during a restore, the list shows it as `restore_incomplete`. The same restore finishes it; the next
 prompt or another restore gives it up, with a `checkpoint_restored` event that says what it had done and `left` with the
 reason `interrupted`.
+
+A file that goes back keeps its permissions. On Linux and macOS, when its group is one the user is not in and a new
+file cannot be given it (a folder that does not hand that group on), it has the group a new file gets there: that
+group may do nothing with it, others only what both could before, and no set-id bit is set. A note of the answer names
+each such file.
 
 ## In a copy of a session
 
@@ -93,7 +101,7 @@ working directory; a session without one takes absolute paths only.
 
 `changes` lists at most 2,000 files, by path, each with one diff over all its changes. It reads the files for at most five
 seconds; what it did not get to has `current` false. `diff_omitted` says why a diff is missing: `too_large`, `binary`,
-`cleared` or `secret` (a file whose name says that it holds credentials). A diff with `masked` holds a masked secret and cannot
+`cleared`, `secret` (a file whose name says that it holds credentials), `disk_full`, `damaged` or `unreadable`. A diff with `masked` holds a masked secret and cannot
 be applied.
 
 ## What is recorded
@@ -118,6 +126,8 @@ Limits:
 - Two writes of the same length within one tick of the file system's clock, one just before and one just after ish read
   the file, look like one.
 - On a network share whose clock is more than three seconds off, a file changed at the moment it is read can be taken for unchanged.
+- A record of another session's write that is damaged and has no end keeps its file from going back (`conflict`, or
+  `uncertain`) until that session is deleted: ish cannot tell whether the write still runs.
 
 ## `/undo`
 
