@@ -388,6 +388,9 @@ pub struct SessionStore {
     /// Called at the start of each removal of a session's rows.
     #[cfg(test)]
     pub(crate) on_delete: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called at the start of each read of a session's open turn.
+    #[cfg(test)]
+    pub(crate) on_open_turn: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// `<platform data dir>/ish/sessions.db`.
@@ -818,6 +821,8 @@ impl SessionStore {
             on_save_state: Mutex::new(None),
             #[cfg(test)]
             on_delete: Mutex::new(None),
+            #[cfg(test)]
+            on_open_turn: Mutex::new(None),
         })
     }
 
@@ -1167,12 +1172,22 @@ impl SessionStore {
 
     /// The sequence of the last event of `kind` in the log of `id`.
     pub fn last_sequence_of(&self, id: &str, kind: &str) -> Result<Option<u64>, StoreError> {
+        self.last_sequence_up_to(id, kind, u64::MAX)
+    }
+
+    /// [`Self::last_sequence_of`] among the events up to `last`.
+    pub(crate) fn last_sequence_up_to(
+        &self,
+        id: &str,
+        kind: &str,
+        last: u64,
+    ) -> Result<Option<u64>, StoreError> {
         let value: Option<i64> = self
             .conn
             .lock()
             .query_row(
-                "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2",
-                [id, kind],
+                "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2 AND sequence<=?3",
+                params![id, kind, sql_integer(last)],
                 |r| r.get(0),
             )
             .optional()?

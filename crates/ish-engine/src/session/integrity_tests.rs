@@ -2210,3 +2210,113 @@ async fn a_mode_change_that_meets_a_close_is_stored_only_if_it_is_reported_done(
         "stored {stored}, reported done: {done}"
     );
 }
+
+/// Something a server's notice was told of: the request ids, in the order told.
+fn hearing() -> (Arc<RequestNotice>, Arc<Mutex<Vec<String>>>) {
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let told = heard.clone();
+    let notice = move |event: &CoreEvent| {
+        let id = event.payload_str("request_id").unwrap();
+        told.lock().push(id.to_string());
+    };
+    (Arc::new(notice), heard)
+}
+
+/// A session with an open turn that asked `r1`; the next read of its open turn says that it began
+/// and waits to be let on.
+async fn asked_and_read_held() -> (
+    SessionHost,
+    Arc<Session>,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r0"}));
+    session.emit(kind::QUESTION_RESOLVED, json!({"request_id": "r0"}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    let (began, reading) = std::sync::mpsc::channel();
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    *store.on_open_turn.lock() = Some(Box::new(move || {
+        began.send(()).unwrap();
+        held.recv_timeout(Duration::from_secs(20)).unwrap();
+    }));
+    (host, session, reading, go_on)
+}
+
+const READ_WAIT: Duration = Duration::from_secs(5);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_each_request_once_whenever_it_came() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    assert!(session.tell_requests_to(&notice).is_none(), "known");
+    reading.recv_timeout(READ_WAIT).unwrap();
+    // between the registration and the read: one more is asked, and the first is answered
+    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r2"}));
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r3"}));
+    assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
+}
+
+/// Also when that turn is over and the next one runs by the time the store is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_notice_is_told_of_a_request_whose_turn_ended_before_the_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap();
+    reading.recv_timeout(READ_WAIT).unwrap();
+    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    session.emit(kind::TURN_END, json!({"turn_id": "t1"}));
+    session.emit(kind::TURN_START, json!({"turn_id": "t2", "prompt": []}));
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    go_on.send(()).unwrap();
+    read.await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r2", "r1"]);
+}
+
+/// A long turn is read for a new notice while the turn goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_are_recorded_while_the_open_requests_are_read() {
+    let (_host, session, reading, go_on) = asked_and_read_held().await;
+    let (notice, heard) = hearing();
+    let telling = {
+        let (session, notice) = (session.clone(), notice.clone());
+        std::thread::spawn(move || session.tell_requests_to(&notice))
+    };
+    reading.recv_timeout(READ_WAIT).unwrap();
+    let (done, recorded) = std::sync::mpsc::channel();
+    let writer = session.clone();
+    std::thread::spawn(move || {
+        writer.emit(kind::TOKEN, json!({"text": "on"}));
+        let _ = done.send(());
+    });
+    let during = recorded.recv_timeout(READ_WAIT);
+    go_on.send(()).unwrap();
+    assert!(during.is_ok(), "the event waited for the read");
+    telling.join().unwrap().unwrap().await.unwrap().unwrap();
+    assert_eq!(*heard.lock(), ["r1"]);
+}
+
+#[tokio::test]
+async fn a_notice_whose_first_read_fails_is_told_of_the_later_requests() {
+    let factory = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, factory);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    store.execute_batch("UPDATE ui_events SET payload_json='{' WHERE kind='permission_requested'");
+    let (notice, heard) = hearing();
+    let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
+    assert!(read.is_err(), "the store's error is known");
+    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    assert_eq!(*heard.lock(), ["r2"]);
+    assert!(!session.is_closed());
+}

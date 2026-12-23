@@ -773,6 +773,70 @@ fn activity_clock_ms() -> u64 {
     u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The turn of a session's log that has no end.
+struct OpenTurn {
+    turn_id: Value,
+    /// Its requests for the user that are not resolved.
+    pending: Vec<CoreEvent>,
+    /// Its calls in flight.
+    calls: Vec<CoreEvent>,
+}
+
+/// The turn of session `id` that is open in its log up to `last`. Only the last turn is read, and
+/// only when it has no end; of it only the requests and calls still open are kept, a page of the
+/// store at a time.
+fn open_turn(
+    store: &SessionStore,
+    id: &str,
+    last: u64,
+) -> Result<Option<OpenTurn>, store::StoreError> {
+    #[cfg(test)]
+    if let Some(hook) = store.on_open_turn.lock().as_ref() {
+        hook();
+    }
+    let Some(start) = store.last_sequence_up_to(id, kind::TURN_START, last)? else {
+        return Ok(None);
+    };
+    let end = store.last_sequence_up_to(id, kind::TURN_END, last)?;
+    if end.is_some_and(|end| end > start) {
+        return Ok(None);
+    }
+    let mut turn = OpenTurn {
+        turn_id: Value::Null,
+        pending: Vec::new(),
+        calls: Vec::new(),
+    };
+    let mut after = start - 1;
+    while after < last {
+        let page = store.events_after(id, after, STORED_PAGE)?;
+        let Some(read) = page.last() else {
+            break;
+        };
+        after = read.sequence;
+        for event in page.into_iter().take_while(|event| event.sequence <= last) {
+            match event.kind.as_str() {
+                kind::TURN_START => {
+                    turn.turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
+                }
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED => {
+                    turn.pending.push(event)
+                }
+                kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
+                    let id = event.payload_str("request_id");
+                    turn.pending.retain(|p| p.payload_str("request_id") != id);
+                }
+                kind::TOOL_START => turn.calls.push(event),
+                kind::TOOL_END => {
+                    let id = event.payload_str("id");
+                    turn.calls.retain(|c| c.payload_str("id") != id);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(Some(turn))
+}
+
 /// A line on standard error about a store failure nobody is waiting to be told of. A standard
 /// error that cannot be written to (a closed pipe) is not a reason to stop.
 fn report(line: std::fmt::Arguments<'_>) {
@@ -2257,27 +2321,44 @@ impl Session {
 
     /// Tell `notice` of the requests for the user that are open and of every later one, however its
     /// turn began. Told of each once, also when it is given more than once, and for as long as its
-    /// owner keeps it.
-    pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
+    /// owner keeps it. Those open now are read from the store on a thread of its own, which the
+    /// caller may wait for; `None` when the notice is known already.
+    pub(crate) fn tell_requests_to(
+        &self,
+        notice: &Arc<RequestNotice>,
+    ) -> Option<tokio::task::JoinHandle<Result<(), store::StoreError>>> {
         let given = Arc::downgrade(notice);
         let known = |notices: &[std::sync::Weak<RequestNotice>]| {
             notices.iter().any(|known| known.ptr_eq(&given))
         };
         if known(&self.request_notices.lock()) {
-            return;
+            return None;
         }
-        // Under the log's lock, so no request is recorded between the look and the registration.
-        let _log = self.log.lock();
-        let mut notices = self.request_notices.lock();
-        if known(&notices) {
-            return;
-        }
-        notices.retain(|known| known.strong_count() > 0);
-        notices.push(given.clone());
-        drop(notices);
-        for request in self.open_turn().into_iter().flat_map(|turn| turn.1) {
-            notice(&request);
-        }
+        // Under the log's lock: a request up to `last` is told from the store, a later one as it
+        // is recorded.
+        let last = {
+            let log = self.log.lock();
+            let mut notices = self.request_notices.lock();
+            if known(&notices) {
+                return None;
+            }
+            notices.retain(|known| known.strong_count() > 0);
+            notices.push(given.clone());
+            *log
+        };
+        let (store, id) = (self.host.store.clone(), self.id.clone());
+        Some(self.runtime.spawn_blocking(move || {
+            // as the log stood then: one that is answered by now is told of all the same
+            let turn = open_turn(&store, &id, last).inspect_err(|error| {
+                report(format_args!("{id}: cannot read its open requests: {error}"));
+            })?;
+            for request in turn.into_iter().flat_map(|turn| turn.pending) {
+                if let Some(notice) = given.upgrade() {
+                    notice(&request);
+                }
+            }
+            Ok(())
+        }))
     }
 
     fn tell_requests(&self, events: &[CoreEvent]) {
@@ -3193,8 +3274,21 @@ impl Session {
     /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
     /// requests as `interrupted`, appended as ordinary events (in that order).
     fn apply_interrupted_rules(&self) {
-        let Some((turn_id, pending, calls)) = self.open_turn() else {
-            return;
+        let read = open_turn(&self.host.store, &self.id, self.last_sequence());
+        let OpenTurn {
+            turn_id,
+            pending,
+            calls,
+        } = match read {
+            Ok(Some(turn)) => turn,
+            Ok(None) => return,
+            Err(error) => {
+                report(format_args!(
+                    "{}: cannot read its open turn: {error}",
+                    self.id
+                ));
+                return;
+            }
         };
         for request in &pending {
             let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
@@ -3229,55 +3323,6 @@ impl Session {
             events.push((kind::TURN_END.to_string(), end));
             Ok(())
         });
-    }
-
-    /// The turn without an end in the log: its id, its open requests and its calls in flight.
-    fn open_turn(&self) -> Option<(Value, Vec<CoreEvent>, Vec<CoreEvent>)> {
-        // Only the last turn is read, and only when it has no end; of it only the requests and
-        // calls still open are kept, a page of the store at a time.
-        let store = &self.host.store;
-        let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
-            return None;
-        };
-        match store.last_sequence_of(&self.id, kind::TURN_END) {
-            Ok(Some(end)) if end > open => return None,
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-        let mut turn_id = Value::Null;
-        let mut pending: Vec<CoreEvent> = Vec::new();
-        let mut calls: Vec<CoreEvent> = Vec::new();
-        let mut after = open - 1;
-        loop {
-            let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
-                return None;
-            };
-            let Some(last) = page.last() else {
-                break;
-            };
-            after = last.sequence;
-            for event in page {
-                match event.kind.as_str() {
-                    kind::TURN_START => {
-                        turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
-                    }
-                    kind::PERMISSION_REQUESTED
-                    | kind::QUESTION_REQUESTED
-                    | kind::PLAN_PRESENTED => pending.push(event),
-                    kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
-                        let id = event.payload_str("request_id");
-                        pending.retain(|p| p.payload_str("request_id") != id);
-                    }
-                    kind::TOOL_START => calls.push(event),
-                    kind::TOOL_END => {
-                        let id = event.payload_str("id");
-                        calls.retain(|c| c.payload_str("id") != id);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Some((turn_id, pending, calls))
     }
 
     // ----- MCP -----
