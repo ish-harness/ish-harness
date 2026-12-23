@@ -438,6 +438,8 @@ pub struct Call {
     pub(crate) unconfined: bool,
     /// A secret was found in it.
     pub(crate) secret: bool,
+    /// What the session's gate takes the tool for, where that says more than its name and owner do.
+    pub(crate) changes_nothing: Option<bool>,
 }
 
 impl Call {
@@ -499,12 +501,21 @@ impl Call {
             owner,
             unconfined,
             secret,
+            changes_nothing: None,
         }
+    }
+
+    pub(crate) fn taken_for(mut self, read_only: bool) -> Self {
+        self.changes_nothing = Some(read_only);
+        self
     }
 
     /// Whether the call changes nothing: one of ish's tools by its kind, an app's by its own word and never by its
     /// name, an MCP tool by its server's word only when the user or the host chose the server.
     pub fn read_only(&self) -> bool {
+        if let Some(read_only) = self.changes_nothing {
+            return read_only;
+        }
         match &self.owner {
             ToolOwner::Ish => ToolKind::of_tool(&self.tool).is_read_only(),
             ToolOwner::App { read_only } => *read_only,

@@ -8,12 +8,14 @@
 //! This plan is one text the user decides on. The checklist of `update_plan` is another thing:
 //! the agent's own view of its progress, in every mode, with nothing to approve.
 
+use super::gate::admit_subagent;
+use super::in_force::TurnMark;
 use super::pause::{
     no_answer, within, Answer, Ask, PauseRequest, Pauses, PlanAsk, PlanDecision, Settled,
     StartMode, MAX_PLAN_BYTES,
 };
 use super::Session;
-use crate::access::{reads_only, ToolAccess};
+use crate::access::{reads_only, Admitted, ToolAccess};
 use async_trait::async_trait;
 use ish_data_plane::events::Mode;
 use ish_data_plane::tool_arguments::own_tool_arguments;
@@ -61,19 +63,48 @@ impl Limits {
 }
 
 /// The session's mode, read each time it is asked.
-struct SessionAccess(Weak<Session>);
+struct SessionAccess {
+    session: Weak<Session>,
+    /// Work beside a turn: the turn that started it.
+    turn: Option<TurnMark>,
+}
 
+#[async_trait]
 impl ToolAccess for SessionAccess {
     fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
         // A job that outlived its session keeps to the strictest rule.
-        let session = self.0.upgrade();
+        let session = self.session.upgrade();
         let limits = session.map_or(Limits::ReadOnly, |session| Limits::of(session.mode()));
         limits.refusal(tool)
+    }
+
+    async fn admit(
+        &self,
+        tool: &Arc<dyn ToolBackend>,
+        arguments: &Value,
+    ) -> Result<Option<Box<dyn Admitted>>, String> {
+        let Some(session) = self.session.upgrade() else {
+            return Ok(None);
+        };
+        let turn = self.turn.as_ref();
+        let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
+        admit_subagent(session, can_ask, tool, arguments).await
+    }
+
+    fn detached(&self) -> Option<Arc<dyn ToolAccess>> {
+        let turn = self.session.upgrade().map(|session| session.turn_mark());
+        Some(Arc::new(Self {
+            session: self.session.clone(),
+            turn,
+        }))
     }
 }
 
 pub(crate) fn access(session: &Arc<Session>) -> Arc<dyn ToolAccess> {
-    Arc::new(SessionAccess(Arc::downgrade(session)))
+    Arc::new(SessionAccess {
+        session: Arc::downgrade(session),
+        turn: None,
+    })
 }
 
 // ----- presenting a plan -----

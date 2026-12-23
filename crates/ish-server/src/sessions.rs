@@ -553,6 +553,17 @@ impl SessionFactory for ServerSessionFactory {
         Ok(())
     }
 
+    /// Where the workspace tools of a session read.
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let root = match cwd {
+            None => self.workspace.clone(),
+            Some(cwd) => resolve_cwd(&self.workspace, cwd).map_err(|error| error.message)?,
+        };
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
     /// Inside the workspace, like a session's working directory.
     fn admit_folder(&self, path: &str) -> Result<(), UiError> {
         resolve_cwd(&self.workspace, path).map(drop)

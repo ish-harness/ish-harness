@@ -2,7 +2,7 @@
 //! and body become the members of the operation. A server's rules for its clients are asked here.
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
-use crate::session::{call, call_host};
+use crate::session::{call_from, call_host};
 use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
 
@@ -271,12 +271,6 @@ fn wrong(message: String) -> UiError {
 /// What this server does not let its clients do.
 fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
     let (allowed, option, what) = match operation {
-        // a trusted folder's settings can name programs that then run
-        "session.set_trust" => (
-            limits.allow_trust,
-            "allow_stdio_mcp_servers",
-            "change which folders are trusted",
-        ),
         "session.add_folder" => (
             limits.allow_cwd,
             "allow_session_cwd",
@@ -308,7 +302,8 @@ impl SessionApi {
         members: Map<String, Value>,
     ) -> Result<ApiReply, UiError> {
         refuse(self.limits, operation)?;
-        let mut answer = call(&self.host, operation, id, members).await?;
+        let mut answer =
+            call_from(&self.host, operation, id, members, self.limits.allow_trust).await?;
         if operation == "session.jobs" {
             super::hide_log_paths(&mut answer["jobs"]);
         }

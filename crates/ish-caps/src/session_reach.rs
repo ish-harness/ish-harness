@@ -1,0 +1,190 @@
+//! What a session gives its tools beside their own sandbox: folders added to the working directory, and the names of
+//! variables that hold a secret. It travels with the task, so the tools of a subagent have it too.
+
+use crate::os_sandbox::LocalSandbox;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use parking_lot::RwLock;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reach {
+    /// Canonical paths.
+    pub folders: Vec<PathBuf>,
+    /// Kept out of the environment of commands.
+    pub secret_env: Vec<String>,
+}
+
+impl Reach {
+    /// The added folder that `path` of a call lies in, and the path made absolute; `None`: it is for `sandbox` as it
+    /// is, which also says so when no folder holds the path. A link is followed first, so one that leads out of the
+    /// folder does not count as in it.
+    pub fn folder_of(&self, sandbox: &LocalSandbox, path: &str) -> Option<(PathBuf, String)> {
+        if self.folders.is_empty() || sandbox.isolated || sandbox.read_path(path).is_ok() {
+            return None;
+        }
+        let absolute = sandbox.root_dir.join(path).into_os_string();
+        let absolute = absolute.into_string().ok()?;
+        self.folders.iter().find_map(|folder| {
+            let mut there = sandbox.clone();
+            there.root_dir.clone_from(folder);
+            let holds = there.tool_path(&absolute).is_ok();
+            holds.then(|| (folder.clone(), absolute.clone()))
+        })
+    }
+}
+
+tokio::task_local! {
+    static REACH: Arc<RwLock<Reach>>;
+}
+
+pub async fn within<F: Future>(reach: Arc<RwLock<Reach>>, future: F) -> F::Output {
+    REACH.scope(reach, future).await
+}
+
+/// What the running task has, for one it starts.
+pub fn carried() -> Arc<RwLock<Reach>> {
+    REACH.try_with(Arc::clone).unwrap_or_default()
+}
+
+/// What the session of the running task gives; nothing outside a session.
+pub fn current() -> Reach {
+    REACH
+        .try_with(|reach| reach.read().clone())
+        .unwrap_or_default()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::coding_tools::ToolSelection;
+    use ish_data_plane::tool_backend::ToolBackend;
+    use serde_json::{json, Value};
+
+    struct Work {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        tools: Vec<Arc<dyn ToolBackend>>,
+        reach: Arc<RwLock<Reach>>,
+    }
+
+    fn tools_of(sandbox: &LocalSandbox) -> Vec<Arc<dyn ToolBackend>> {
+        let all = ToolSelection {
+            glob: true,
+            grep: true,
+            ..ToolSelection::default()
+        };
+        sandbox.coding_tools(&all).tools
+    }
+
+    /// `main` (the sandbox), `added` and `other` beside each other, a file in each.
+    fn work() -> Work {
+        let dir = tempfile::tempdir().unwrap();
+        let root = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        for folder in ["main", "added", "other"] {
+            std::fs::create_dir(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("a.txt"), format!("in {folder}\n")).unwrap();
+        }
+        let sandbox = LocalSandbox::new(root.join("main").to_str().unwrap());
+        let reach = Reach {
+            folders: vec![root.join("added")],
+            secret_env: Vec::new(),
+        };
+        Work {
+            _dir: dir,
+            tools: tools_of(&sandbox),
+            reach: Arc::new(RwLock::new(reach)),
+            root,
+        }
+    }
+
+    impl Work {
+        async fn call(&self, tool: &str, arguments: Value) -> Result<String, String> {
+            let tool = self.tools.iter().find(|t| t.name() == tool).unwrap();
+            within(self.reach.clone(), tool.call(arguments)).await
+        }
+        fn path(&self, name: &str) -> String {
+            self.root.join(name).to_string_lossy().into_owned()
+        }
+    }
+
+    #[tokio::test]
+    async fn every_tool_works_in_an_added_folder_and_in_no_other() {
+        let work = work();
+        std::os::unix::fs::symlink(work.root.join("other"), work.root.join("added/out")).unwrap();
+        let calls = |folder: &str| {
+            let file = format!("{folder}/a.txt");
+            [
+                ("read", json!({ "path": file })),
+                ("grep", json!({"path": folder, "pattern": "in "})),
+                ("glob", json!({"path": folder, "pattern": "*.txt"})),
+                (
+                    "edit",
+                    json!({"path": file, "old_string": "in ", "new_string": "In "}),
+                ),
+                (
+                    "write",
+                    json!({"path": format!("{folder}/new.txt"), "content": "n"}),
+                ),
+                ("bash", json!({"command": "cat a.txt", "cwd": folder})),
+            ]
+        };
+        // by its full path, and from the working folder
+        for folder in [work.path("added"), "../added".into()] {
+            std::fs::write(work.root.join("added/a.txt"), "in added\n").unwrap();
+            for (tool, arguments) in calls(&folder) {
+                let done = work.call(tool, arguments).await;
+                assert!(done.is_ok(), "{tool} {folder}: {done:?}");
+            }
+            assert_eq!(
+                std::fs::read(work.root.join("added/a.txt")).unwrap(),
+                b"In added\n"
+            );
+        }
+        let found = work
+            .call("grep", json!({"path": "../added", "pattern": "added"}))
+            .await;
+        assert!(found.unwrap().contains(&work.path("added/a.txt")));
+        for folder in [
+            work.path("other"),
+            "../other".into(),
+            work.path("added/out"),
+        ] {
+            for (tool, arguments) in calls(&folder) {
+                let done = work.call(tool, arguments).await;
+                let text = done.clone().unwrap_or_else(|error| error);
+                assert!(text.contains("denied"), "{tool} {folder}: {done:?}");
+            }
+        }
+        assert_eq!(
+            std::fs::read(work.root.join("other/a.txt")).unwrap(),
+            b"in other\n"
+        );
+        assert!(!work.root.join("other/new.txt").exists());
+        // and the sandbox's own folder as before
+        let read = work.call("read", json!({"path": "a.txt"})).await.unwrap();
+        assert!(read.contains("in main"));
+        // a folder that is taken away is out of reach at once
+        work.reach.write().folders.clear();
+        let gone = json!({"path": work.path("added/a.txt")});
+        assert!(work.call("read", gone).await.is_err());
+    }
+
+    /// In an isolated sandbox a command has ish's environment.
+    #[tokio::test]
+    async fn a_command_does_not_see_the_sessions_secrets() {
+        let mut work = work();
+        let mut sandbox = LocalSandbox::new(&work.path("main"));
+        sandbox.isolated = true;
+        work.tools = tools_of(&sandbox);
+        std::env::set_var("ISH_TEST_REACH_SECRET", "s3cr3t-value-of-the-session");
+        let show = json!({"command": "echo \"[$ISH_TEST_REACH_SECRET]\""});
+        let before = work.call("bash", show.clone()).await.unwrap();
+        work.reach.write().secret_env = vec!["ISH_TEST_REACH_SECRET".into()];
+        let after = work.call("bash", show).await.unwrap();
+        std::env::remove_var("ISH_TEST_REACH_SECRET");
+        assert!(before.contains("[s3cr3t"), "{before}");
+        assert!(after.contains("[]"), "{after}");
+    }
+}

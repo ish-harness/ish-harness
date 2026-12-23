@@ -261,6 +261,13 @@ impl Layers {
         })
     }
 
+    /// The content the user trusts the folder with, as it was when this was read; `None`: it is not trusted.
+    pub(crate) fn trusted_content(&self, folder: &Path) -> Option<&ContentHash> {
+        let project = self.projects.iter().find(|p| p.folder == folder)?;
+        let state = project.state.as_ref().ok()?;
+        (project.trust == TrustStatus::Trusted).then_some(&state.content)
+    }
+
     /// What `session.trust` says about each folder, the working folder first.
     pub fn folders(&self) -> Vec<FolderTrust> {
         let folders = self.projects.iter().enumerate();

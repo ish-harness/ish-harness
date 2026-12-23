@@ -1,0 +1,561 @@
+//! What the settings files, the user's answers and the folders make of a session: read when it opens, before each
+//! turn, and after an operation that changes one of them. A turn keeps what it began with, except that a no about a
+//! folder, and every rule an answer adds or takes away, count at once.
+
+use super::rules::{Effect, Rule, RuleSource};
+use super::store::{SessionState, SessionStore};
+use super::trust::FolderStore;
+use super::user_hooks::{Hook, HookRunner};
+use super::{Session, SessionFactory};
+use crate::session::mcp;
+use crate::settings::file::Sandbox;
+use crate::settings::resolve::{
+    resolve, ClientValues, Confinement, Defaults, Effective, Layers, Server, HOOK_PROGRAMS_WRITABLE,
+};
+use ish_caps::shell::{process_environment, resolve_shell, shell_environment};
+use ish_caps::workspace::{Folder, FolderSet};
+use ish_data_plane::events::{
+    kind, payload, warning_code, ConfigOption, FolderTrust, Mode, SandboxMode, TrustState, UiError,
+    Warning,
+};
+use parking_lot::{Mutex, RwLock};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The options of a session that a settings file has a value for.
+const OF_SETTINGS: [&str; 5] = ["model", "effort", "planner", "subagents", "skills"];
+
+pub(crate) struct InForce {
+    /// `Err`: why no path of the session can be judged.
+    pub folders: Result<FolderSet, String>,
+    /// `None`: the session reads no settings files.
+    pub layers: Option<Layers>,
+    pub effective: Option<Effective>,
+    pub runner: Option<HookRunner>,
+    /// The shell and the `PATH` that `bash` runs with.
+    pub shell: PathBuf,
+    pub path: String,
+}
+
+/// ish's own files, which no tool of a session touches.
+fn own_files(store: &SessionStore, settings: &std::path::Path) -> Vec<PathBuf> {
+    let beside = |end: &str| {
+        store.path().map(|path| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(end);
+            PathBuf::from(name)
+        })
+    };
+    let database = ["", "-wal", "-shm", "-journal", ".open"];
+    let mut files: Vec<PathBuf> = database.iter().filter_map(|end| beside(end)).collect();
+    files.extend([settings.to_path_buf(), hook_copies(settings)]);
+    files
+}
+
+/// The user's settings file: the factory's, else beside the session store.
+fn settings_file(factory: &dyn SessionFactory, store: &SessionStore) -> PathBuf {
+    factory.settings_file().unwrap_or_else(|| {
+        let store = store.path().map(PathBuf::from);
+        let store = store.unwrap_or_else(super::store::default_store_path);
+        store.with_file_name("settings.json")
+    })
+}
+
+fn hook_copies(settings: &std::path::Path) -> PathBuf {
+    settings.with_file_name("hook-files")
+}
+
+/// The folders of a session in `state`, as they are now. `Err`: why no path of it can be judged.
+fn folders_of(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    state: &SessionState,
+) -> Result<FolderSet, String> {
+    let root = factory
+        .tools_root(state.cwd.as_deref())?
+        .or_else(|| std::env::current_dir().ok())
+        .ok_or("the session has no folder")?;
+    let mut folders = FolderSet::new(&root)?;
+    for folder in &state.folders {
+        // One that is not there now holds nothing to work on; it counts again once it is back.
+        let _ = folders.add(std::path::Path::new(folder));
+    }
+    for file in own_files(store, &settings_file(factory, store)) {
+        folders.exclude(&file);
+    }
+    Ok(folders)
+}
+
+impl InForce {
+    /// Reads everything for a session in `state`. `starts_in`: the mode the client chose for a session that starts.
+    /// `earlier`: what was read before in this session. `Err`: the user's own file cannot be used.
+    pub fn read(
+        id: &str,
+        factory: &dyn SessionFactory,
+        store: &Arc<SessionStore>,
+        state: &SessionState,
+        starts_in: Option<Mode>,
+        earlier: Option<&Self>,
+    ) -> Result<Self, UiError> {
+        let settings = settings_file(factory, store);
+        let folders = folders_of(factory, store, state);
+        let provider_keys = factory.auth_env_names();
+        let mut secrets = factory.secret_env_names();
+        secrets.extend(provider_keys.iter().cloned());
+        let (mut layers, mut effective) = (None, None);
+        if let (true, Ok(folders)) = (state.options.settings_files, &folders) {
+            let trust = FolderStore::new(store.clone());
+            let before = earlier.and_then(|earlier| earlier.layers.as_ref());
+            let read = match before {
+                None => Layers::begin(&settings, folders, &trust, &secrets),
+                Some(before) => before.read_again(&settings, folders, &trust, &secrets),
+            };
+            let read = read.map_err(UiError::invalid_request)?;
+            effective = Some(resolve(
+                &ClientValues {
+                    mode: starts_in,
+                    mcp_servers: state.mcp_servers.clone(),
+                    ..ClientValues::default()
+                },
+                &read,
+                defaults(factory, state),
+                // This build has no sandbox for commands.
+                Confinement::Off,
+            ));
+            layers = Some(read);
+        } else if state.options.settings_files {
+            let why = folders.as_ref().err().cloned().unwrap_or_default();
+            return Err(UiError::invalid_request(format!(
+                "the settings files cannot be read: {why}"
+            )));
+        }
+        let named = effective.iter().flat_map(|e| &e.secret_env_names);
+        secrets.extend(named.cloned());
+        let runner = match (&effective, &folders) {
+            (Some(effective), Ok(folders)) if !effective.hooks.is_empty() => Some(HookRunner::new(
+                id.to_string(),
+                folders,
+                HookRunner::environment(&provider_keys, &secrets),
+                hook_copies(&settings),
+            )),
+            _ => None,
+        };
+        let env = shell_environment(&process_environment(), false, &provider_keys, &secrets);
+        Ok(Self {
+            folders,
+            layers,
+            effective,
+            runner,
+            shell: resolve_shell(),
+            path: env.get("PATH").cloned().unwrap_or_default(),
+        })
+    }
+
+    /// Whether commands are compared with the rules, or each is asked about.
+    pub fn reads_commands(&self) -> bool {
+        self.folders.is_ok() && ish_caps::command_rule::reads_lines_of(&self.shell)
+    }
+
+    pub fn trust(&self) -> Vec<FolderTrust> {
+        self.layers.iter().flat_map(Layers::folders).collect()
+    }
+
+    /// The variables the settings files read credentials from.
+    fn secret_env_names(&self) -> Vec<String> {
+        let named = self.effective.iter().flat_map(|e| &e.secret_env_names);
+        named.cloned().collect()
+    }
+
+    /// The folders beside the one the tools work in.
+    pub fn more_folders(&self) -> Vec<PathBuf> {
+        let folders = self.folders.iter().flat_map(FolderSet::iter).skip(1);
+        folders.map(|folder| folder.path().to_path_buf()).collect()
+    }
+
+    fn folder(&self, path: &std::path::Path) -> Option<&Folder> {
+        let mut folders = self.folders.as_ref().ok()?.iter();
+        folders.find(|folder| folder.path() == path)
+    }
+
+    /// Whether the user still trusts the folder with what was read of it. Asked at each use: the answer may have been
+    /// taken back since, in another session too.
+    fn still_trusted(&self, folder: &std::path::Path, store: &FolderStore) -> bool {
+        let content = self.layers.as_ref().and_then(|l| l.trusted_content(folder));
+        content
+            .zip(self.folder(folder))
+            .is_some_and(|(content, folder)| {
+                store.status(folder, content) == Ok(super::trust::TrustStatus::Trusted)
+            })
+    }
+
+    /// The rules of the settings files that hold now.
+    pub fn file_rules(&self, store: &FolderStore) -> Vec<Rule> {
+        let mut trusted: BTreeMap<PathBuf, bool> = BTreeMap::new();
+        let rules = self.effective.iter().flat_map(|e| &e.rules);
+        rules
+            .filter(|rule| match &rule.source {
+                RuleSource::Project(folder) if rule.effect == Effect::Allow => *trusted
+                    .entry(folder.clone())
+                    .or_insert_with(|| self.still_trusted(folder, store)),
+                _ => true,
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The hooks that may run now.
+    pub fn hooks(&self, store: &FolderStore) -> Vec<Hook> {
+        let hooks = self.effective.iter().flat_map(|e| &e.hooks);
+        hooks
+            .filter(|hook| match hook.origin() {
+                crate::settings::file::Origin::User => true,
+                crate::settings::file::Origin::Project(folder) => self.still_trusted(folder, store),
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Puts what the settings say into the session's options, unless the client set them. The keys that changed.
+    pub fn configure(&self, state: &mut SessionState, options: &[ConfigOption]) -> Vec<String> {
+        let Some(effective) = &self.effective else {
+            return Vec::new();
+        };
+        let mut changed = Vec::new();
+        for option in options {
+            let key = option.key.as_str();
+            if !OF_SETTINGS.contains(&key) || state.config_set.contains(key) {
+                continue;
+            }
+            let wanted = match key {
+                "model" => effective.model.as_ref().map(|model| json!(model)),
+                "effort" => effective.effort.as_ref().map(|effort| json!(effort)),
+                "planner" => Some(json!(effective.planner)),
+                "subagents" => Some(json!(effective.subagents)),
+                _ => Some(json!(effective.skills)),
+            };
+            let wanted = wanted.filter(|value| option.validate(value).is_ok());
+            let wanted = wanted.unwrap_or_else(|| option.value.clone());
+            if state.config.get(key) != Some(&wanted) {
+                state.config.insert(key.to_string(), wanted);
+                changed.push(key.to_string());
+            }
+        }
+        changed
+    }
+
+    /// The list of models of the settings files, as the values of the option `model`.
+    pub fn offer_models(&self, options: &mut [ConfigOption]) {
+        let models = self.effective.as_ref().and_then(|e| e.models.as_ref());
+        let option = options.iter_mut().find(|option| option.key == "model");
+        if let (Some(models), Some(option)) = (models, option) {
+            let mut values: Vec<Value> = models.iter().map(|model| json!(model)).collect();
+            if !values.contains(&option.value) && option.value.as_str() != Some("") {
+                values.insert(0, option.value.clone());
+            }
+            option.value_type = "enum".into();
+            option.allowed_values = values;
+        }
+    }
+}
+
+/// What holds where no file says anything: the values of the definition.
+fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
+    let options = factory.config_options(&super::info::context(None, state, None));
+    let on = |key: &str| {
+        let option = options.iter().find(|option| option.key == key);
+        option.is_some_and(|option| option.value == json!(true))
+    };
+    Defaults {
+        mode: factory.default_mode(),
+        sandbox: Sandbox::Workspace,
+        planner: on("planner"),
+        subagents: on("subagents"),
+        skills: on("skills"),
+    }
+}
+
+/// The part of a session that [`InForce`] and what follows from it are kept in.
+#[derive(Default)]
+pub(crate) struct Kept {
+    latest: Mutex<Option<Arc<InForce>>>,
+    /// What the running turn began with; between turns that of the last one.
+    turn: Mutex<Option<Arc<InForce>>>,
+    /// Held while the files are read, so that each reading starts from the one before.
+    reading: Mutex<()>,
+    /// What the client was last told of each folder's trust, and that programs are not started.
+    told: Mutex<(BTreeMap<String, FolderTrust>, bool)>,
+    /// The hooks that ran at the start of this open.
+    pub(super) began: Mutex<HashSet<String>>,
+    /// The MCP servers of the settings files that were started, or could not be.
+    pub(super) servers: tokio::sync::Mutex<(Option<PathBuf>, Vec<Server>)>,
+    reach: Arc<RwLock<ish_caps::session_reach::Reach>>,
+}
+
+/// One turn of a session, told apart from the next.
+pub(super) struct TurnMark(Option<std::sync::Weak<InForce>>);
+
+impl Session {
+    /// What was read when the session was started.
+    pub(super) fn begin_with(&self, read: InForce) {
+        self.learn_secrets(&read);
+        *self.settings.latest.lock() = Some(Arc::new(read));
+    }
+
+    fn learn_secrets(&self, read: &InForce) {
+        let values = read.secret_env_names().into_iter();
+        self.redactor
+            .learn(values.filter_map(|name| std::env::var(name).ok()));
+    }
+
+    /// Reads the settings, the folders and the answers about them anew, and says what is new about them.
+    pub(crate) fn read_settings(&self) -> Result<Arc<InForce>, UiError> {
+        let _reading = self.settings.reading.lock();
+        let earlier = self.settings.latest.lock().clone();
+        let state = self.state.lock().clone();
+        let factory = self.factory();
+        let read = InForce::read(
+            &self.id,
+            &*factory,
+            &self.host.store,
+            &state,
+            None,
+            earlier.as_deref(),
+        )?;
+        self.learn_secrets(&read);
+        let read = Arc::new(read);
+        *self.settings.latest.lock() = Some(read.clone());
+        let options = factory.config_options(&self.context_of(&state));
+        if !read.configure(&mut state.clone(), &options).is_empty() {
+            self.commit::<_, UiError>(|state, events| {
+                for key in read.configure(state, &options) {
+                    let all = self.config_of(state);
+                    let value = state.config.get(&key).cloned();
+                    events.push((
+                        kind::CONFIG_CHANGED.to_string(),
+                        json!({"key": key, "value": value, "options": all}),
+                    ));
+                }
+                Ok(())
+            })?;
+        }
+        self.tell_trust();
+        Ok(read)
+    }
+
+    /// Says what the client has not been told: a folder whose settings wait for an answer, or whose trust is another
+    /// one now, and that programs are not started.
+    pub(super) fn tell_trust(&self) {
+        let Some(read) = self.settings.latest.lock().clone() else {
+            return;
+        };
+        let mut told = self.settings.told.lock();
+        let mut news = Vec::new();
+        let now = read
+            .trust()
+            .into_iter()
+            .map(|view| (view.path.clone(), view));
+        let now: BTreeMap<String, FolderTrust> = now.collect();
+        for view in now.values() {
+            let new = match told.0.get(&view.path) {
+                Some(before) => before != view,
+                None => view.state == TrustState::Untrusted,
+            };
+            if new {
+                news.push((kind::TRUST_CHANGED, payload(view)));
+            }
+        }
+        told.0 = now;
+        let limits = read.effective.as_ref().map(|e| e.limits.as_slice());
+        let limited = limits.is_some_and(|limits| limits.contains(&HOOK_PROGRAMS_WRITABLE));
+        if limited && !told.1 {
+            let warning = Warning::new(
+                warning_code::PROGRAMS_NOT_STARTED,
+                "Hooks and MCP servers that a file in the workspace belongs to are not started: a command could \
+                 change the file, and the sandbox does not protect it here.",
+            );
+            news.push((kind::WARNING, payload(&warning)));
+        }
+        told.1 = limited;
+        drop(told);
+        for (kind, payload) in news {
+            self.emit(kind, payload);
+        }
+    }
+
+    /// The settings a turn that starts now goes by.
+    pub(super) fn settings_of_turn(&self) -> Result<Arc<InForce>, UiError> {
+        let read = self.read_settings()?;
+        *self.settings.turn.lock() = Some(read.clone());
+        *self.settings.reach.write() = ish_caps::session_reach::Reach {
+            folders: read.more_folders(),
+            secret_env: read.secret_env_names(),
+        };
+        Ok(read)
+    }
+
+    /// The running turn.
+    pub(super) fn turn_mark(&self) -> TurnMark {
+        TurnMark(self.settings.turn.lock().as_ref().map(Arc::downgrade))
+    }
+
+    /// Whether that turn still runs.
+    pub(super) fn runs_turn(&self, mark: &TurnMark) -> bool {
+        let turn = self.settings.turn.lock().clone();
+        let started = mark.0.as_ref().and_then(std::sync::Weak::upgrade);
+        self.turn_running()
+            && started.is_some_and(|started| turn.is_some_and(|turn| Arc::ptr_eq(&turn, &started)))
+    }
+
+    /// What the calls of the running turn go by; without one, what was read last.
+    pub(crate) fn in_force(&self) -> Result<Arc<InForce>, UiError> {
+        let known = self.settings.turn.lock().clone();
+        match known.or_else(|| self.settings.latest.lock().clone()) {
+            Some(known) => Ok(known),
+            None => self.read_settings(),
+        }
+    }
+
+    /// What was read last; read now if nothing was.
+    pub(super) fn latest_settings(&self) -> Result<Arc<InForce>, UiError> {
+        self.settings_read()
+            .map_or_else(|| self.read_settings(), Ok)
+    }
+
+    pub(super) fn settings_path(&self) -> PathBuf {
+        settings_file(&*self.factory(), &self.host.store)
+    }
+
+    /// ish's own files and folders that lie in a folder of a session in `state`.
+    pub(super) fn own_files_in(&self, state: &SessionState) -> Vec<String> {
+        let folders = folders_of(&*self.factory(), &self.host.store, state);
+        let own = folders.iter().flat_map(FolderSet::excluded);
+        own.filter(|path| path.exists())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// What was read last, if anything was.
+    pub(crate) fn settings_read(&self) -> Option<Arc<InForce>> {
+        self.settings.latest.lock().clone()
+    }
+
+    pub(crate) fn folder_store(&self) -> FolderStore {
+        FolderStore::new(self.host.store.clone())
+    }
+
+    /// `future` with the session's folders and secret variables known to the tools that run in it.
+    pub(super) async fn reaching<F: std::future::Future>(&self, future: F) -> F::Output {
+        // (Boxed: a turn is several layers of calls, and its future is large.)
+        ish_caps::session_reach::within(self.settings.reach.clone(), Box::pin(future)).await
+    }
+
+    /// The sandbox the settings files want; `None`: they are not read.
+    pub(crate) fn sandbox_of_settings(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
+        let read = self.settings.latest.lock().clone()?;
+        Some(match read.effective.as_ref()?.sandbox {
+            Sandbox::Off if unconfined_allowed => SandboxMode::Off,
+            Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,
+            _ => SandboxMode::Workspace,
+        })
+    }
+
+    /// Starts the MCP servers of the settings files that are not running yet, and stops those the files, or the
+    /// user's trust, no longer give. One that failed is tried again once it is another one.
+    pub(super) async fn sync_file_servers(&self) {
+        let mut known = self.settings.servers.lock().await;
+        let Ok(read) = self.in_force() else {
+            return;
+        };
+        let store = self.folder_store();
+        let servers = read.effective.iter().flat_map(|e| &e.mcp_servers);
+        let wanted: Vec<Server> = servers
+            .filter(|server| match server.origin() {
+                super::rules::ServerOrigin::User => true,
+                super::rules::ServerOrigin::Project(folder) => read.still_trusted(&folder, &store),
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        // A server starts in the working folder, or in its project's: in another one all start anew.
+        let cwd = read
+            .folders
+            .as_ref()
+            .ok()
+            .map(|f| f.cwd().path().to_path_buf());
+        if known.0 != cwd {
+            *known = (cwd, Vec::new());
+        }
+        let mut stopped = Vec::new();
+        {
+            let mut running = self.mcp.lock().await;
+            let (keep, end) = std::mem::take(&mut *running)
+                .into_iter()
+                .partition(|connection| match &connection.file {
+                    Some(server) => wanted.contains(server) && known.1.contains(server),
+                    None => true,
+                });
+            *running = keep;
+            stopped.extend::<Vec<mcp::McpConnection>>(end);
+        }
+        mcp::stop_all(stopped).await;
+        let new: Vec<Server> = wanted
+            .iter()
+            .filter(|s| !known.1.contains(s))
+            .cloned()
+            .collect();
+        known.1 = wanted;
+        if let (false, Ok(folders)) = (new.is_empty(), &read.folders) {
+            let env = |name: &str| std::env::var(name).ok();
+            let starts = new.into_iter().map(|server| {
+                let start = server.start(&env, folders);
+                (server, start)
+            });
+            self.start_file_servers(starts.collect()).await;
+        }
+    }
+
+    /// Starts servers of the settings files, all at once; each that does not start is an error event.
+    async fn start_file_servers(&self, servers: Vec<(Server, Result<mcp::ServerStart, String>)>) {
+        for (_, start) in &servers {
+            let specs = start.iter().map(|start| &start.spec);
+            self.redactor.learn(specs.flat_map(mcp::secrets));
+        }
+        let names: Vec<String> = servers.iter().map(|(s, _)| s.name().to_string()).collect();
+        let mut starting = tokio::spawn(futures::future::join_all(servers.into_iter().map(
+            |(server, start)| async move {
+                // What a server says of its tools is believed where the user chose the server.
+                let chosen = server.origin() == super::rules::ServerOrigin::User;
+                let mut started = mcp::start_server(&start?, chosen, None).await?;
+                started.file = Some(server);
+                Ok::<_, String>(started)
+            },
+        )));
+        let give_up = self.starts.lock().clone();
+        let outcomes = tokio::select! {
+            outcomes = &mut starting => outcomes.unwrap_or_else(|error| {
+                names.iter().map(|_| Err(error.to_string())).collect()
+            }),
+            () = give_up.cancelled() => {
+                tokio::spawn(async move {
+                    if let Ok(outcomes) = starting.await {
+                        mcp::stop_all(outcomes.into_iter().filter_map(Result::ok).collect()).await;
+                    }
+                });
+                return;
+            }
+        };
+        let mut started = Vec::new();
+        for (name, outcome) in names.iter().zip(outcomes) {
+            started.extend(self.told_of_start(name, outcome));
+        }
+        let mut connections = self.mcp.lock().await;
+        if self.is_closed() {
+            drop(connections);
+            mcp::stop_all(started).await;
+        } else {
+            connections.extend(started);
+        }
+    }
+}

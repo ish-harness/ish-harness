@@ -4,8 +4,8 @@ use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionHost};
 use ish_data_plane::events::{
-    rfc3339, CommandRules, FolderPresence, FolderTrust, ListRequest, ListedSession, Mode,
-    OptionsInForce, PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo,
+    rfc3339, CommandRules, FolderPresence, FolderTrust, FoldersView, ListRequest, ListedSession,
+    Mode, OptionsInForce, PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo,
     SessionPage, SessionUsage, UiError, WorkspaceFolder,
 };
 use std::path::Path;
@@ -19,6 +19,11 @@ pub(crate) const LIST_PAGE: u64 = 100;
 struct Live {
     turn_running: bool,
     pending: PendingRequests,
+    trust: Vec<FolderTrust>,
+    /// ish's own files that lie in a workspace folder.
+    excluded: Vec<String>,
+    /// ish reads the commands of the session's shell.
+    reads_commands: bool,
 }
 
 impl Session {
@@ -32,9 +37,13 @@ impl Session {
                 Ask::Plan(_) => pending.plan = Some(payload),
             }
         }
+        let read = self.settings_read();
         Live {
             turn_running: self.turn_running(),
             pending,
+            trust: read.iter().flat_map(|read| read.trust()).collect(),
+            excluded: self.own_files_in(&self.state.lock().clone()),
+            reads_commands: read.is_some_and(|read| read.reads_commands()),
         }
     }
 
@@ -73,6 +82,13 @@ fn folder(path: &str) -> WorkspaceFolder {
     }
 }
 
+pub(super) fn folders_view(state: &SessionState) -> FoldersView {
+    FoldersView {
+        cwd: state.cwd.clone(),
+        folders: state.folders.iter().map(|path| folder(path)).collect(),
+    }
+}
+
 fn sandbox_mode(state: &SessionState) -> SandboxMode {
     state.sandbox.unwrap_or(SandboxMode::Workspace)
 }
@@ -93,11 +109,6 @@ fn usage(state: &SessionState) -> SessionUsage {
     }
 }
 
-/// ish's own folders that lie in a workspace folder.
-fn excluded(_state: &SessionState) -> Vec<String> {
-    Vec::new()
-}
-
 fn files_bytes(files: CheckpointFiles) -> u64 {
     files.bytes
 }
@@ -105,14 +116,6 @@ fn files_bytes(files: CheckpointFiles) -> u64 {
 /// The size of the stored tool output of session `id`.
 fn outputs_bytes(_id: &str) -> u64 {
     0
-}
-
-fn command_rules() -> CommandRules {
-    CommandRules::Asked
-}
-
-fn trust(_state: &SessionState) -> Vec<FolderTrust> {
-    Vec::new()
 }
 
 impl SessionHost {
@@ -202,7 +205,7 @@ fn described(
         config,
         cwd: state.cwd.clone(),
         folders: state.folders.iter().map(|path| folder(path)).collect(),
-        excluded: excluded(state),
+        excluded: live.excluded,
         created_at: rfc3339(summary.created_ms),
         updated_at: rfc3339(summary.updated_ms),
         last_sequence: summary.last_sequence,
@@ -213,9 +216,13 @@ fn described(
         usage: usage(state),
         files_bytes: files_bytes(state.checkpoint_files),
         outputs_bytes: outputs_bytes(&summary.session_id),
-        command_rules: command_rules(),
+        command_rules: if live.reads_commands {
+            CommandRules::Matched
+        } else {
+            CommandRules::Asked
+        },
         sandbox: sandbox(state),
-        trust: trust(state),
+        trust: live.trust,
         options: OptionsInForce {
             settings: state.options.clone(),
             additional_folders: state.folders.clone(),

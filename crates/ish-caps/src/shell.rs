@@ -326,7 +326,7 @@ pub fn child_environment(
 
 /// The process environment as text: a variable whose name or value is not Unicode is left out
 /// (it cannot be passed on as text, and reading it with [`std::env::vars`] would panic).
-pub(crate) fn process_environment() -> BTreeMap<String, String> {
+pub fn process_environment() -> BTreeMap<String, String> {
     unicode_environment(std::env::vars_os())
 }
 

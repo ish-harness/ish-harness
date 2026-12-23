@@ -81,6 +81,17 @@ pub async fn call(
     id: &str,
     members: Map<String, Value>,
 ) -> Result<Value, UiError> {
+    call_from(host, operation, id, members, true).await
+}
+
+/// [`call`] for a caller that may trust folders only when `may_trust`.
+pub(crate) async fn call_from(
+    host: &SessionHost,
+    operation: &str,
+    id: &str,
+    members: Map<String, Value>,
+    may_trust: bool,
+) -> Result<Value, UiError> {
     let mut members = Members::new(members);
     match operation {
         // these work on a session that is not open
@@ -103,7 +114,7 @@ pub async fn call(
             members.end()?;
             answer(host.delete_session(id).await?)
         }
-        _ => call_open(&host.session(id)?, operation, members).await,
+        _ => call_open(&host.session(id)?, operation, members, may_trust).await,
     }
 }
 
@@ -111,6 +122,7 @@ async fn call_open(
     session: &Arc<Session>,
     operation: &str,
     mut members: Members,
+    may_trust: bool,
 ) -> Result<Value, UiError> {
     match operation {
         "session.enqueue" => answer(session.enqueue(members.rest()?).await?),
@@ -156,7 +168,7 @@ async fn call_open(
             members.end()?;
             Ok(json!({ "folders": session.trust().await? }))
         }
-        "session.set_trust" => answer(session.set_trust(members.rest()?).await?),
+        "session.set_trust" => answer(session.set_trust_from(members.rest()?, may_trust).await?),
         "session.add_folder" => {
             let path: String = members.required("path")?;
             members.end()?;

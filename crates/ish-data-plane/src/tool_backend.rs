@@ -371,6 +371,10 @@ pub trait ToolBackend: Send + Sync {
     fn available_to_model(&self) -> bool {
         true
     }
+    /// Whether a call passes the gate of its session by itself (`false`: it is asked for where the call starts).
+    fn gated(&self) -> bool {
+        false
+    }
     /// Why the mode of the session hides the tool now: what the model reads when it calls it
     /// nevertheless. `None`: the mode does not hide it.
     fn hidden_by_mode(&self) -> Option<String> {

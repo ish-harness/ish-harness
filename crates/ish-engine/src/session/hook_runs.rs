@@ -1,0 +1,208 @@
+//! The user's hooks in a live session: when they run, and the events that say so.
+
+use super::turn::Built;
+use super::user_hooks::{HookInput, HookOrigin, HookPhase, HookReport, HookStatus, HookVerdict};
+use super::Session;
+use ish_data_plane::events::{kind, payload, HookOutcome, HookRun, HookSource, HookState};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+
+/// Reports the runs of one event. A run that is cut off (the turn was cancelled, the session closes) ends as cancelled.
+struct Reports<'a> {
+    session: &'a Session,
+    open: Option<HookRun>,
+}
+
+impl Reports<'_> {
+    fn tell(&mut self, report: HookReport) {
+        let started = HookRun {
+            run_id: report.id,
+            hook_id: report.hook_id,
+            source: match report.origin {
+                HookOrigin::User => HookSource::User,
+                HookOrigin::Project { .. } => HookSource::Project,
+            },
+            event: report.hook,
+            tool_call_id: report.tool_call_id.filter(|id| !id.is_empty()),
+            state: HookState::Started,
+            outcome: None,
+            exit_code: None,
+            duration_ms: None,
+            message: None,
+        };
+        let run = match report.phase {
+            HookPhase::Started => {
+                self.open = Some(started.clone());
+                started
+            }
+            HookPhase::Finished(result) => {
+                self.open = None;
+                HookRun {
+                    state: HookState::Finished,
+                    outcome: Some(match result.status {
+                        HookStatus::Passed => HookOutcome::Ok,
+                        HookStatus::Failed | HookStatus::NotStarted => HookOutcome::Failed,
+                        HookStatus::TimedOut => HookOutcome::TimedOut,
+                        HookStatus::Blocked => HookOutcome::Blocked,
+                    }),
+                    exit_code: result.exit_code.map(i64::from),
+                    duration_ms: Some(result.duration_ms),
+                    message: Some(result.message).filter(|text| !text.is_empty()),
+                    ..started
+                }
+            }
+        };
+        self.session.emit(kind::HOOK_RUN, payload(&run));
+    }
+}
+
+impl Drop for Reports<'_> {
+    fn drop(&mut self) {
+        if let Some(run) = self.open.take() {
+            let run = HookRun {
+                state: HookState::Finished,
+                outcome: Some(HookOutcome::Cancelled),
+                ..run
+            };
+            self.session.emit(kind::HOOK_RUN, payload(&run));
+        }
+    }
+}
+
+impl Session {
+    /// Runs the hooks for `input`. A close of the session ends them.
+    pub(super) async fn run_hooks(&self, input: &HookInput<'_>) -> HookVerdict {
+        let Ok(read) = self.in_force() else {
+            return HookVerdict::Pass;
+        };
+        let Some(runner) = &read.runner else {
+            return HookVerdict::Pass;
+        };
+        let hooks = read.hooks(&self.folder_store());
+        self.run_these(runner, &hooks, input).await
+    }
+
+    async fn run_these(
+        &self,
+        runner: &super::user_hooks::HookRunner,
+        hooks: &[super::user_hooks::Hook],
+        input: &HookInput<'_>,
+    ) -> HookVerdict {
+        let mut reports = Reports {
+            session: self,
+            open: None,
+        };
+        let mut tell = |report| reports.tell(report);
+        tokio::select! {
+            biased;
+            () = self.closing.cancelled() => HookVerdict::Blocked {
+                hook_id: String::new(),
+                message: "The session is closing.".into(),
+            },
+            verdict = runner.run(hooks, input, &mut tell) => verdict,
+        }
+    }
+
+    /// Runs the hooks for the start of the session that have not run since it was opened: those of a folder trusted
+    /// meanwhile too.
+    async fn start_hooks(&self) {
+        let Ok(read) = self.in_force() else {
+            return;
+        };
+        let Some(runner) = &read.runner else {
+            return;
+        };
+        let mut hooks = read.hooks(&self.folder_store());
+        {
+            let mut began = self.settings.began.lock();
+            hooks.retain(|hook| {
+                let input = HookInput::SessionStart;
+                hook.event() == input.event() && began.insert(hook.id())
+            });
+        }
+        let _ = self
+            .run_these(runner, &hooks, &HookInput::SessionStart)
+            .await;
+    }
+
+    /// Tells the client what waits for its trust, starts the servers of the settings files and runs the hooks for the
+    /// start: the end of opening a session.
+    pub(super) async fn begin_settings(&self) {
+        self.tell_trust();
+        self.sync_file_servers().await;
+        self.start_hooks().await;
+    }
+
+    /// The agent for a turn that starts now, with the settings and folders of now.
+    pub(super) async fn ready_agent(self: &Arc<Self>, cancel: &CancellationToken) -> Built {
+        let session = self.clone();
+        let read = tokio::task::spawn_blocking(move || session.settings_of_turn()).await;
+        match read {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => return Ok(Err(error)),
+            Err(error) if error.is_panic() => return Err(error.into_panic()),
+            Err(_) => return Ok(Err(super::shutting_down())),
+        }
+        let begin = async {
+            self.sync_file_servers().await;
+            self.start_hooks().await;
+        };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {}
+            () = begin => {}
+        }
+        self.build_agent_caught(cancel).map(|built| {
+            built.map(|mut agent| {
+                self.name_folders(&mut agent);
+                agent
+            })
+        })
+    }
+
+    /// Tells the model of the folders beside the one its tools work in.
+    fn name_folders(&self, agent: &mut super::TurnAgent) {
+        let more = self.in_force().map(|read| read.more_folders());
+        let more: Vec<_> = more.iter().flatten().map(|path| json!(path)).collect();
+        if more.is_empty() {
+            return;
+        }
+        let prompt = agent.system_prompt.get_or_insert_default();
+        if !prompt.is_empty() {
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str("Further workspace folders, reached by absolute paths: ");
+        prompt.push_str(&json!(more).to_string());
+    }
+
+    /// Before the prompt of a turn that has started.
+    pub(super) async fn prompt_hooks(&self, cancel: &CancellationToken) {
+        let prompt = {
+            let state = self.state.lock();
+            let message = state.history.last();
+            message.map(|message| text_of(&message["content"]))
+        };
+        let prompt = prompt.unwrap_or_default();
+        let input = HookInput::PromptSubmit { prompt: &prompt };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {}
+            _ = self.run_hooks(&input) => {}
+        }
+    }
+
+    pub(super) async fn turn_end_hooks(&self, stop_reason: &str) {
+        let _ = self.run_hooks(&HookInput::TurnEnd { stop_reason }).await;
+    }
+}
+
+/// The text of a message.
+fn text_of(content: &Value) -> String {
+    if let Some(text) = content.as_str() {
+        return text.to_string();
+    }
+    let parts = content.as_array().into_iter().flatten();
+    let texts: Vec<&str> = parts.filter_map(|part| part["text"].as_str()).collect();
+    texts.join("\n")
+}

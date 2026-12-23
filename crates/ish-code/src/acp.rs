@@ -41,6 +41,19 @@ fn start_mode(options: &Options) -> Result<Mode, String> {
     })
 }
 
+/// A feature a session has on or off.
+fn feature(key: &str, name: &str, description: &str, on: bool) -> ConfigOption {
+    ConfigOption {
+        key: key.into(),
+        name: name.into(),
+        description: description.into(),
+        value_type: "bool".into(),
+        value: json!(on),
+        allowed_values: Vec::new(),
+        category: None,
+    }
+}
+
 fn invalid(message: impl Into<String>) -> UiError {
     UiError::new(UiErrorCode::InvalidRequest, message.into())
 }
@@ -160,7 +173,35 @@ impl SessionFactory for CodingSessionFactory {
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
+        let (planner, subagents, skills) = (
+            self.options.planner,
+            self.options.subagents,
+            self.options.skills,
+        );
+        options.extend([
+            feature("planner", "Planner", "The agent keeps a task list", planner),
+            feature(
+                "subagents",
+                "Subagents",
+                "The agent can give work to subagents",
+                subagents,
+            ),
+            feature(
+                "skills",
+                "Skills",
+                "The skills of the workspace are offered",
+                skills,
+            ),
+        ]);
         options
+    }
+
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let workspace = || self.options.workspace.clone();
+        let root = cwd.map(PathBuf::from).unwrap_or_else(workspace);
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|e| e.to_string())
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -181,6 +222,10 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
+        let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
+        options.planner = on("planner").unwrap_or(options.planner);
+        options.subagents = on("subagents").unwrap_or(options.subagents);
+        options.skills = on("skills").unwrap_or(options.skills);
         options.session_id = Some(build.session_id.to_string());
         options.job_controller = self.jobs.clone();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));

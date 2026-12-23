@@ -15,6 +15,7 @@ mod output_lock;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod session_reach;
 pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;

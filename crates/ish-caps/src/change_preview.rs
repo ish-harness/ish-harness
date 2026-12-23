@@ -53,6 +53,8 @@ pub struct ChangePreview {
     pub hidden_characters: bool,
     /// What the reader must know besides the difference: the file is binary, too large, or cannot be read.
     pub note: Option<String>,
+    /// The file on the disk is not text.
+    pub binary: bool,
     before: Before,
 }
 
@@ -147,6 +149,7 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
         lines: None,
         texts: None,
         note: Some(note),
+        binary: false,
         before: before.clone(),
     };
     let old = match current {
@@ -203,11 +206,11 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
                 for line in lines_of(content) {
                     out.marked('+', line);
                 }
-                return Ok(undescribed(
-                    format!("the file is not text ({size} bytes); all of it is replaced"),
-                    out.text,
-                    out.cut,
-                ));
+                let note = format!("the file is not text ({size} bytes); all of it is replaced");
+                return Ok(ChangePreview {
+                    binary: true,
+                    ..undescribed(note, out.text, out.cut)
+                });
             }
         },
     };
@@ -237,6 +240,7 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
         hidden_characters: difference.hidden,
         texts: small.then_some((old_text, new_text)),
         note: None,
+        binary: false,
         before,
     })
 }

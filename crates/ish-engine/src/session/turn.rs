@@ -54,7 +54,10 @@ impl SessionScope {
         CURRENT_SESSION
             .scope(
                 self.0.clone(),
-                ish_caps::jobs::with_job_owner(owner, crate::access::within(access, future)),
+                self.0.reaching(ish_caps::jobs::with_job_owner(
+                    owner,
+                    crate::access::within(access, future),
+                )),
             )
             .await
     }
@@ -102,7 +105,7 @@ pub(super) enum Message {
 }
 
 /// What building an agent gave. A factory that panics fails its turn like any panic in it.
-type Built = std::thread::Result<Result<TurnAgent, UiError>>;
+pub(super) type Built = std::thread::Result<Result<TurnAgent, UiError>>;
 
 pub(super) struct StartedTurn {
     turn_id: String,
@@ -743,13 +746,16 @@ impl Session {
                 } else {
                     None
                 };
+                let refused = match &call {
+                    Some(call) => call.refused,
+                    None => self.call_hooks.refused_children.lock().remove(&id),
+                };
                 let status = match data.get("status").and_then(Value::as_str) {
                     Some(status) => status.to_string(),
                     // The loop marks a call whose tool returned an error; a result's text
                     // (a grep hit, a compiler line) never makes a call failed.
-                    None if call
-                        .as_ref()
-                        .is_some_and(|c| c.refused.is_some() || c.unfinished)
+                    None if call.as_ref().is_some_and(|c| c.unfinished)
+                        || refused.is_some()
                         || data.get("failed").and_then(Value::as_bool) == Some(true) =>
                     {
                         "failed".to_string()
@@ -782,7 +788,7 @@ impl Session {
                 // refused by the loop, or by the session, which has said so itself
                 let by_loop = data.get("refused").and_then(Value::as_str);
                 let by_loop = by_loop.and_then(RefusedBy::parse);
-                let refused = by_loop.or(call.as_ref().and_then(|c| c.refused));
+                let refused = by_loop.or(refused);
                 if let Some(refused) = refused {
                     payload.insert("refused".into(), json!(refused));
                 }
@@ -938,7 +944,7 @@ impl Session {
         cancel: &CancellationToken,
         turn_id: String,
     ) -> Result<(Message, u64), UiError> {
-        let agent = self.scoped(async { self.build_agent_caught(cancel) }).await;
+        let agent = self.scoped(Box::pin(self.ready_agent(cancel))).await;
         if let Some(refused) = input_refusal(&agent, &parts) {
             return Err(refused);
         }
@@ -970,7 +976,7 @@ impl Session {
             }
             Message::Waiting => {
                 while let Some(message) = self.next_waiting(slot) {
-                    let agent = self.build_agent_caught(&slot.cancel);
+                    let agent = Box::pin(self.ready_agent(&slot.cancel)).await;
                     let refused = input_refusal(&agent, &message.parts);
                     let masker = self.hider();
                     let opening = Opening::new(&agent, &message.parts, masker).await;
@@ -1066,7 +1072,7 @@ impl Session {
         }
     }
 
-    fn build_agent_caught(&self, cancel: &CancellationToken) -> Built {
+    pub(super) fn build_agent_caught(&self, cancel: &CancellationToken) -> Built {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.build_agent(cancel)))
     }
 
@@ -1093,7 +1099,7 @@ impl Session {
             cwd: cwd.as_deref(),
             folders: &folders,
             settings,
-            sandbox,
+            sandbox: sandbox.or_else(|| self.sandbox_of_settings(unconfined_allowed)),
             unconfined_allowed,
             agent: options.as_ref(),
             client: self.client_backend(),
@@ -1116,17 +1122,19 @@ impl Session {
             stored,
             agent,
         } = started;
+        Box::pin(self.prompt_hooks(&slot.cancel)).await;
         let mut agent = built(agent);
         if let Err(error) = stored {
             let failure = error.event_payload();
             self.emit(kind::ERROR, failure.clone());
-            self.end_turn(
+            self.end_with_hooks(
                 &turn_id,
                 TurnOutcome {
                     failure: Some(failure),
                     ..TurnOutcome::new(StopReason::Error)
                 },
-            );
+            )
+            .await;
             return;
         }
         // The first run gets the message as its prompt, a later one goes on from the conversation.
@@ -1141,13 +1149,14 @@ impl Session {
                     let mut failure = json!(error);
                     failure["code"] = json!(error.code.as_str());
                     self.emit(kind::ERROR, failure.clone());
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             failure: Some(failure),
                             ..TurnOutcome::new(StopReason::Error)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
             };
@@ -1156,14 +1165,15 @@ impl Session {
             if let Some(failure) = leg.host.as_ref().and_then(|host| host.failure()) {
                 self.end_open_calls("failed");
                 self.emit(kind::ERROR, failure.clone());
-                self.end_turn(
+                self.end_with_hooks(
                     &turn_id,
                     TurnOutcome {
                         failure: Some(failure),
                         partial_text: leg.text,
                         ..TurnOutcome::new(StopReason::Error)
                     },
-                );
+                )
+                .await;
                 return;
             }
             match (leg.outcome, leg.rebuild) {
@@ -1197,7 +1207,7 @@ impl Session {
                         .and_then(Value::as_str)
                         .and_then(StopReason::parse)
                         .unwrap_or(StopReason::EndTurn);
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             result: Some(json),
@@ -1205,7 +1215,8 @@ impl Session {
                             conversation: Some((history, leg.points)),
                             ..TurnOutcome::new(reason)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
                 (Err(error), _) => {
@@ -1225,11 +1236,17 @@ impl Session {
                         outcome.failure = Some(failure);
                     }
                     outcome.partial_text = leg.text;
-                    self.end_turn(&turn_id, outcome);
+                    self.end_with_hooks(&turn_id, outcome).await;
                     return;
                 }
             }
         }
+    }
+
+    /// Runs the hooks for the end of a turn, then ends it.
+    async fn end_with_hooks(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+        Box::pin(self.turn_end_hooks(outcome.reason.as_str())).await;
+        self.end_turn(turn_id, outcome);
     }
 
     /// One run of the loop from the stored conversation.
@@ -1255,7 +1272,11 @@ impl Session {
         let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
-        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
+        let servers: BTreeMap<_, _> = {
+            let connections = self.mcp.lock().await;
+            tools.extend(super::mcp::session_tools(&connections, &taken));
+            connections.iter().flat_map(|c| c.calls()).collect()
+        };
         let delegation = if self.factory().wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
@@ -1269,8 +1290,9 @@ impl Session {
         let gated: Vec<Arc<dyn ToolBackend>> = tools
             .into_iter()
             .map(|inner| {
-                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
-                    as Arc<dyn ToolBackend>
+                let server = servers.get(inner.name());
+                let gated = GatedTool::new(inner, self.clone(), delegation.clone());
+                Arc::new(gated.of_server(server)) as Arc<dyn ToolBackend>
             })
             .collect();
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();

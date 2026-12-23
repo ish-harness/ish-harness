@@ -232,6 +232,7 @@ impl LocalSandbox {
             .into_iter()
             .map(|descriptor| {
                 Arc::new(CodingTool {
+                    added: None,
                     sandbox: shared.clone(),
                     descriptor,
                 }) as Arc<dyn ToolBackend>
@@ -257,6 +258,7 @@ impl LocalSandbox {
         let mut descriptor = output_read_descriptor();
         descriptor["name"] = Value::String(name.to_string());
         Arc::new(CodingTool {
+            added: None,
             sandbox: Arc::new(self.clone()),
             descriptor,
         })
@@ -436,6 +438,8 @@ fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
 struct CodingTool {
     sandbox: Arc<LocalSandbox>,
     descriptor: Value,
+    /// The folder a session added that the call works in instead of the sandbox's own.
+    added: Option<std::path::PathBuf>,
 }
 
 impl CodingTool {
@@ -460,6 +464,7 @@ impl CodingTool {
         let arguments =
             own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)?;
         if self.name_str() == "bash" {
+            let (sandbox, arguments) = self.reaching(arguments, CWD_NAMES);
             let (command, cwd) = match mutating_call("bash", &arguments) {
                 Ok(MutatingCall::Bash { command, cwd }) => (command, cwd),
                 Ok(_) => unreachable!("a bash call parses as a bash call"),
@@ -468,8 +473,7 @@ impl CodingTool {
             let timeout = pick_number(&arguments, TIMEOUT_NAMES);
             // Dropping this future (the run was cancelled) cancels the call at its job supervisor, as a
             // timeout would; what survives it is listed as a job (`JobController::run_call`).
-            return self
-                .sandbox
+            return sandbox
                 .tool_bash_output(&command, timeout, cwd.as_deref())
                 .await
                 .map(|(text, record)| (text, Some(record)));
@@ -477,10 +481,12 @@ impl CodingTool {
         // The file work runs on a blocking thread, which dropping this future cannot stop: the
         // call gets its own interrupt flag, raised when the future is dropped (the run was
         // cancelled), and the file tools check it at safe points and return promptly.
-        let (sandbox, _raise_on_drop) = self.call_sandbox();
+        let (sandbox, arguments, _raise_on_drop) = self.call_sandbox(arguments);
+        let added = (sandbox.root_dir != self.sandbox.root_dir).then(|| sandbox.root_dir.clone());
         let tool = CodingTool {
             sandbox,
             descriptor: self.descriptor.clone(),
+            added,
         };
         tokio::task::spawn_blocking(move || {
             if tool.descriptor["operation"].as_str() == Some("sandbox.read") {
@@ -496,13 +502,44 @@ impl CodingTool {
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
     }
 
-    /// A copy of the sandbox with a fresh interrupt flag for one call, and a guard that raises
-    /// the flag when dropped.
-    fn call_sandbox(&self) -> (Arc<LocalSandbox>, RaiseOnDrop) {
+    /// The sandbox a call works in, with what the running session gives it, and the call's arguments for it: a path
+    /// (the first of `names` that is there) in a folder the session added is absolute then.
+    fn reaching(&self, mut arguments: Value, names: &[&str]) -> (LocalSandbox, Value) {
+        let reach = crate::session_reach::current();
         let mut sandbox = (*self.sandbox).clone();
+        sandbox
+            .secret_env_vars
+            .extend(reach.secret_env.iter().cloned());
+        let given = names.iter().find(|name| arguments.get(**name).is_some());
+        if let Some(Value::String(path)) = given.and_then(|name| arguments.get_mut(*name)) {
+            if let Some((folder, absolute)) = reach.folder_of(&self.sandbox, path) {
+                sandbox.root_dir = folder;
+                *path = absolute;
+            }
+        }
+        (sandbox, arguments)
+    }
+
+    /// [`Self::reaching`] with a fresh interrupt flag for one call, and a guard that raises the flag when dropped.
+    fn call_sandbox(&self, arguments: Value) -> (Arc<LocalSandbox>, Value, RaiseOnDrop) {
+        // The reader of stored output has the output folder only.
+        let names: &[&str] = match self.descriptor["operation"].as_str() {
+            Some("sandbox.read_output") => &[],
+            _ => PATH_NAMES,
+        };
+        let (mut sandbox, arguments) = self.reaching(arguments, names);
         sandbox.interrupt = Interrupt::default();
         let guard = RaiseOnDrop(sandbox.interrupt.clone());
-        (Arc::new(sandbox), guard)
+        (Arc::new(sandbox), arguments, guard)
+    }
+
+    /// The results of a search in an added folder name it, as those outside the workspace do.
+    fn search_root(
+        &self,
+        path: &str,
+    ) -> Result<(LocalSandbox, String, Option<std::path::PathBuf>), String> {
+        let (scoped, relative, outside) = self.sandbox.search_root(path)?;
+        Ok((scoped, relative, outside.or_else(|| self.added.clone())))
     }
 
     fn sync_call(&self, arguments: &Value) -> Result<(String, Option<ToolOutputRecord>), String> {
@@ -543,7 +580,7 @@ impl CodingTool {
             }
             ("ls", _) => {
                 let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
-                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let (scoped, relative, outside) = self.search_root(&path)?;
                 let listing = scoped.ls(&relative)?;
                 sandbox.store_and_cap(
                     "ls",
@@ -554,7 +591,7 @@ impl CodingTool {
                 let pattern = pick_string(arguments, PATTERN_NAMES)
                     .ok_or_else(|| self.bad("missing 'pattern'"))?;
                 let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
-                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let (scoped, relative, outside) = self.search_root(&path)?;
                 let found = scoped.glob(&pattern, &relative)?;
                 sandbox.store_and_cap(
                     "glob",
@@ -569,7 +606,7 @@ impl CodingTool {
                     .get("case_sensitive")
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
-                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let (scoped, relative, outside) = self.search_root(&path)?;
                 let found = scoped.grep(&pattern, &relative, case_sensitive)?;
                 sandbox.store_and_cap(
                     "grep",
@@ -664,7 +701,15 @@ impl ToolBackend for CodingTool {
     fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
         match self.descriptor["operation"].as_str() {
             Some("sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash") => {
-                Some(self.sandbox.tool_path(path))
+                let reach = crate::session_reach::current();
+                Some(match reach.folder_of(&self.sandbox, path) {
+                    Some((folder, absolute)) => {
+                        let mut sandbox = (*self.sandbox).clone();
+                        sandbox.root_dir = folder;
+                        sandbox.tool_path(&absolute)
+                    }
+                    None => self.sandbox.tool_path(path),
+                })
             }
             _ => None,
         }
@@ -695,7 +740,8 @@ impl CodingTool {
                 .map_err(ToolCallError::from_legacy)?;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
-                let (sandbox, _raise_on_drop) = self.call_sandbox();
+                let (sandbox, reached, _raise_on_drop) = self.call_sandbox(json!({ "path": path }));
+                let path = argument_path(&reached).unwrap_or(path);
                 let image = tokio::task::spawn_blocking(move || sandbox.tool_read_image(&path))
                     .await
                     .map_err(|e| ToolCallError::from_legacy(e.to_string()))?
