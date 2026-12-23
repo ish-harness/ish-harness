@@ -146,6 +146,10 @@ pub struct SessionState {
     /// The sequences a restore hides, as `(first, last)`.
     #[serde(default)]
     pub undone: Vec<(u64, u64)>,
+    /// The files that went back without the conversation, which the next message to the model
+    /// names. Sorted, with secrets masked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored_files: Vec<String>,
     /// Messages that wait for a turn or for the running one. They have rows of their own
     /// (`ui_queue`); the state holds why they are held.
     #[serde(default, rename = "queue_held", with = "super::queue::held")]
@@ -306,6 +310,7 @@ impl Default for SessionState {
             history: Vec::new(),
             history_epoch: 0,
             undone: Vec::new(),
+            restored_files: Vec::new(),
             queue: super::queue::QueueState::default(),
             context: Default::default(),
             cost: Default::default(),

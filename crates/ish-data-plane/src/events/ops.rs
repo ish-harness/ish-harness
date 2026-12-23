@@ -652,6 +652,7 @@ words! {
         Forked = "forked",
         Cleared = "cleared",
         FolderMissing = "folder_missing",
+        OutsideFolders = "outside_folders",
         Ignored = "ignored",
         Secret = "secret",
         NestedRepository = "nested_repository",
@@ -673,6 +674,7 @@ words! {
         Forked = "forked",
         Cleared = "cleared",
         FolderMissing = "folder_missing",
+        OutsideFolders = "outside_folders",
         Ignored = "ignored",
         Secret = "secret",
         NestedRepository = "nested_repository",
@@ -724,6 +726,8 @@ pub struct Checkpoint {
     pub reason: Option<RecordReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore_incomplete: Option<IncompleteRestore>,
+    /// Of a restore that was cut short and then given up: the files it did not get to.
+    pub interrupted: Vec<String>,
 }
 
 /// `session.checkpoints`.
@@ -788,6 +792,8 @@ pub struct CheckpointPreview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<PreviewedConversation>,
     pub jobs_running: bool,
+    /// What a restore would not cover.
+    pub notes: Vec<String>,
 }
 
 /// `session.restore_checkpoint`.
@@ -827,6 +833,8 @@ pub struct CheckpointRestored {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<RestoredConversation>,
     pub head_moved: bool,
+    /// What the restore did not cover, or gave up.
+    pub notes: Vec<String>,
 }
 
 /// `session.clear_checkpoint_files`.

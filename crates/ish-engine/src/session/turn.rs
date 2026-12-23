@@ -141,6 +141,26 @@ impl Default for TurnOrigin {
     }
 }
 
+/// The most files the line of [`told_of`] names.
+const NAMED_FILES: usize = 50;
+
+/// `message`, with a line before it that names the files the user took back since the last one.
+fn told_of(restored: &[String], message: &ChatMessage) -> ChatMessage {
+    let mut message = message.clone();
+    if !restored.is_empty() {
+        let mut names = restored[..restored.len().min(NAMED_FILES)].join(", ");
+        if restored.len() > NAMED_FILES {
+            names.push_str(&format!(" and {} more", restored.len() - NAMED_FILES));
+        }
+        let line = format!(
+            "[The user took these files back to an earlier state since your last message; read \
+             them again before you rely on what they held: {names}]"
+        );
+        message.content.insert(0, MessagePart::text(line));
+    }
+    message
+}
+
 impl Opening {
     /// `parts` for `agent`: within its model's image limits (those of an unknown model when there
     /// is no agent), with the secrets it knows masked.
@@ -193,6 +213,9 @@ impl Opening {
         checkpoint: Option<&TurnCheckpoint>,
     ) {
         let before = Before::of(state);
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.end_restores(state);
+        }
         if let Ok(message) = &self.message {
             let first = state.history.first();
             let first = first.and_then(|first| serde_json::from_value(first.clone()).ok());
@@ -207,7 +230,8 @@ impl Opening {
                     state.rewrite_history(std::iter::once(system).chain(rest).collect());
                 }
             }
-            state.history.push(json!(message));
+            let restored = std::mem::take(&mut state.restored_files);
+            state.history.push(json!(told_of(&restored, message)));
         }
         events.push((
             kind::TURN_START.to_string(),

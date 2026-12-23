@@ -61,11 +61,13 @@ pub(crate) use journal::{
     checkpoint_id, has_record, workspaces, write_rows, CheckpointWrite, NewCheckpoint,
 };
 pub(crate) use objects::{Notice, NoticeCode};
-pub(crate) use reasons::word;
-pub(crate) use restore::{Action, Decision, Outcome, PlannedFile, Report, Restoring, Selection};
+pub(crate) use reasons::{Fault, Why};
+pub(crate) use restore::{
+    Action, Decision, GivenUp, Outcome, PlannedFile, Report, Restoring, Selection,
+};
 pub(crate) use tracker::{
     recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, CommandWatch,
-    FileWatch, Prepared, Recording,
+    FileWatch, Prepared, Recording, CLOSED,
 };
 
 use serde::{Deserialize, Serialize};
@@ -168,7 +170,7 @@ pub(crate) enum State {
         mode: u32,
         /// Why there is no copy of the bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        uncopied: Option<String>,
+        uncopied: Option<Why>,
     },
     Link {
         target: Vec<u8>,
@@ -176,9 +178,9 @@ pub(crate) enum State {
         folder: bool,
     },
     /// Something that is not recorded: a folder, a socket, a path that cannot be looked at.
-    Other(String),
+    Other(Why),
     /// Nobody looked before the change.
-    Unknown(String),
+    Unknown(Why),
 }
 
 impl State {
@@ -200,9 +202,9 @@ impl State {
     }
 
     /// Why its content cannot be written back, if so.
-    pub(crate) fn uncopied(&self) -> Option<&str> {
+    pub(crate) fn uncopied(&self) -> Option<&Why> {
         match self {
-            State::File { uncopied, .. } => uncopied.as_deref(),
+            State::File { uncopied, .. } => uncopied.as_ref(),
             State::Other(what) => Some(what),
             State::Unknown(why) => Some(why),
             State::Absent | State::Link { .. } => None,

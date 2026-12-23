@@ -5,15 +5,16 @@
 //! them, so `git apply` takes them (but for one of a binary file, which only says that it differs).
 
 use super::objects::Objects;
+use super::reasons::{Fault, Why};
 use super::restore::{chains, place, Chain};
 use super::scan::is_still;
 use super::scan::{look, Keep};
-use super::tracker::ChangeTracker;
+use super::tracker::{no_checkpoint, ChangeTracker};
 use super::{paths, Certainty, ContentId, Limits, State};
-use ish_data_plane::events::Attribution;
+use ish_data_plane::events::{Attribution, RecordReason};
 use ish_data_plane::redact::Redactor;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// How long the comparison of all files together may take.
@@ -51,8 +52,9 @@ pub struct ChangedFile {
     pub diff: Option<String>,
     /// The diff holds `[redacted]` in place of a secret: it cannot be applied.
     pub masked: bool,
-    /// Why there is no diff text, or not all of it.
-    pub omitted: Option<String>,
+    /// Why there is no diff text, or not all of it. `None` without a text: git would print none,
+    /// since only permissions changed that it does not keep.
+    pub omitted: Option<Why>,
     /// The checkpoints whose turns changed it.
     pub checkpoints: Vec<i64>,
 }
@@ -62,10 +64,10 @@ pub struct ChangedFile {
 pub struct SessionChanges {
     pub files: Vec<ChangedFile>,
     /// Commands whose changes are not known, with the reason.
-    pub unknown: Vec<String>,
+    pub unknown: Vec<Why>,
     /// Folders in which something a command changed is not recorded, one entry each, with the
     /// reason: they are not watched, or git ignores some of their files.
-    pub not_recorded: Vec<(String, String)>,
+    pub not_recorded: Vec<(String, Why)>,
 }
 
 /// A file the session changed, before its diff is made.
@@ -87,7 +89,7 @@ impl Pair {
 impl ChangeTracker {
     /// The files the session changed since `since` (a checkpoint; `None`: since it began), by
     /// path.
-    pub fn changes(&self, since: Option<i64>) -> Result<SessionChanges, String> {
+    pub fn changes(&self, since: Option<i64>) -> Result<SessionChanges, Fault> {
         let inner = &self.inner;
         let since = since.unwrap_or(0);
         let (mut pairs, folders, unknown, not_recorded) = {
@@ -100,7 +102,7 @@ impl ChangeTracker {
                     .iter()
                     .any(|row| row.seq == since)
             {
-                return Err(format!("the session has no checkpoint {since}"));
+                return Err(no_checkpoint(since));
             }
             let mut pairs = Vec::new();
             for chain in chains(live.journal.changes(since)?) {
@@ -115,10 +117,10 @@ impl ChangeTracker {
                     chain,
                 });
             }
-            let mut unknown = BTreeSet::new();
+            let mut unknown: Vec<Why> = Vec::new();
             let mut not_recorded = BTreeMap::new();
             for command in live.journal.commands(since, false)? {
-                unknown.extend(command.unknown);
+                unknown.extend(command.unknown.filter(|why| !unknown.contains(why)));
                 let heads: BTreeMap<String, serde_json::Value> =
                     serde_json::from_str(&command.heads).unwrap_or_default();
                 for (path, why) in command.unwatched {
@@ -126,7 +128,10 @@ impl ChangeTracker {
                 }
                 for folder in heads.into_keys() {
                     not_recorded.entry(folder).or_insert_with(|| {
-                        "commands are not watched in the files git ignores".into()
+                        Why::known(
+                            RecordReason::Ignored,
+                            "commands are not watched in the files git ignores",
+                        )
                     });
                 }
             }
@@ -148,7 +153,7 @@ impl ChangeTracker {
         pairs.sort_by_cached_key(|pair| place(&pair.chain.path, &folders));
         Ok(SessionChanges {
             files: pairs.iter().map(|pair| maker.file(pair)).collect(),
-            unknown: unknown.into_iter().collect(),
+            unknown,
             not_recorded,
         })
     }
@@ -178,13 +183,13 @@ struct Made {
     counts: Option<(usize, usize)>,
     binary: bool,
     masked: bool,
-    omitted: Option<String>,
+    omitted: Option<Why>,
 }
 
 impl Made {
-    fn omitted(why: impl Into<String>) -> Self {
+    fn omitted(why: Why) -> Self {
         Self {
-            omitted: Some(why.into()),
+            omitted: Some(why),
             ..Self::default()
         }
     }
@@ -234,8 +239,9 @@ fn on_line(name: &str) -> String {
     }
 }
 
-fn longer(what: &str, limit: usize) -> String {
-    format!("{what} longer than {} KiB", limit.div_ceil(1024))
+fn longer(what: &str, limit: usize) -> Why {
+    let why = format!("{what} longer than {} KiB", limit.div_ceil(1024));
+    Why::new(RecordReason::TooLarge, why)
 }
 
 impl Maker<'_> {
@@ -244,9 +250,9 @@ impl Maker<'_> {
     }
 
     /// What a file held; the error says why it is not compared.
-    fn side(&self, state: &State) -> Result<Side, String> {
+    fn side(&self, state: &State) -> Result<Side, Why> {
         if let Some(why) = state.uncopied() {
-            return Err(why.to_string());
+            return Err(why.clone());
         }
         let bytes = match state {
             State::File {
@@ -255,7 +261,10 @@ impl Maker<'_> {
                 ..
             } => {
                 if *size > (self.limits.diff_file_bytes as u64).saturating_mul(COMPARED) {
-                    return Err("it is too large to be compared".into());
+                    return Err(Why::known(
+                        RecordReason::TooLarge,
+                        "it is too large to be compared",
+                    ));
                 }
                 self.objects.get(name)?
             }
@@ -295,7 +304,10 @@ impl Maker<'_> {
 
     fn diff(&mut self, pair: &Pair) -> Made {
         if self.late() {
-            return Made::omitted("comparing the changed files took too long");
+            return Made::omitted(Why::known(
+                RecordReason::TooSlow,
+                "comparing the changed files took too long",
+            ));
         }
         let mut made = self.compare(pair);
         if let (Some(text), Some(masker)) = (&mut made.text, &self.masker) {
@@ -303,7 +315,10 @@ impl Maker<'_> {
             if shown != *text {
                 *text = shown;
                 made.masked = true;
-                made.omitted = Some("a secret in it is masked: the diff cannot be applied".into());
+                made.omitted = Some(Why::known(
+                    RecordReason::Secret,
+                    "a secret in it is masked: the diff cannot be applied",
+                ));
             }
         }
         if let Some(text) = &made.text {
@@ -376,15 +391,7 @@ impl Maker<'_> {
             };
         }
         let modes = (git_mode(before), git_mode(after));
-        let mut made = section(name, modes, &a, &b, self.limits.diff_file_bytes);
-        if made.text.is_none() && made.omitted.is_none() {
-            if let (State::File { mode, .. }, State::File { mode: now, .. }) = (before, after) {
-                made.omitted = Some(format!(
-                    "only its permissions changed, from {mode:03o} to {now:03o}"
-                ));
-            }
-        }
-        made
+        section(name, modes, &a, &b, self.limits.diff_file_bytes)
     }
 }
 

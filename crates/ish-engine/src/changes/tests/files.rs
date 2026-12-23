@@ -243,11 +243,11 @@ fn a_binary_file_is_listed_without_its_bytes() {
 #[test]
 fn a_file_that_names_credentials_shows_no_content() {
     let space = repo();
-    space.write(".env", "TOKEN=before-secret\n");
+    space.write(".env", "TOKEN=before-hush\n");
     let tracker = space.tracker("s");
     tracker.turn();
-    tracker.tool(&space, ".env", "TOKEN=after-secret, longer\n");
-    tracker.command(|| space.write("deploy.pem", "command-secret\n"));
+    tracker.tool(&space, ".env", "TOKEN=after-hush, longer\n");
+    tracker.command(|| space.write("deploy.pem", "command-hush\n"));
     let changes = tracker.changes(None).unwrap();
     assert_eq!(
         listed(&changes),
@@ -262,7 +262,7 @@ fn a_file_that_names_credentials_shows_no_content() {
         assert!(found.omitted.as_ref().unwrap().contains("credentials"));
     }
     let json = serde_json::to_string(&changes).unwrap();
-    assert!(!json.contains("secret"), "{json}");
+    assert!(!json.contains("hush"), "{json}");
 }
 
 #[test]
@@ -283,7 +283,11 @@ fn diffs_are_bounded_and_say_so() {
     tracker.tool(&space, "4.txt", &"z\n".repeat(600));
     tracker.tool(&space, "5.txt", &"w\n".repeat(16 * 1024));
     let changes = tracker.changes(None).unwrap();
-    let said = |name: &str| file(&changes, name).omitted;
+    let said = |name: &str| {
+        let why = file(&changes, name).omitted;
+        why.inspect(|why| assert_eq!(why.word, RecordReason::TooLarge))
+            .map(|why| why.to_string())
+    };
     assert_eq!(said("1.txt"), None);
     assert_eq!(
         said("2.txt").unwrap(),
@@ -361,11 +365,8 @@ fn modes_and_links_are_in_the_diff() {
     );
     // git has no word for this one
     let private = file(&changes, "sub/b.txt");
-    assert_eq!(private.diff, None);
-    assert_eq!(
-        private.omitted.unwrap(),
-        "only its permissions changed, from 644 to 600"
-    );
+    assert_eq!((private.diff, private.omitted), (None, None));
+    assert_eq!((private.added, private.removed), (Some(0), Some(0)));
     apply(&space.root, &changes.combined_diff(), &["-R"]).unwrap();
     assert_eq!(std::fs::read_link(at("link")).unwrap(), Path::new("a.txt"));
     assert_eq!(space.read("becomes.txt").unwrap(), "file\n");

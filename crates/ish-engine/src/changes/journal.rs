@@ -2,6 +2,7 @@
 //! the session store. The rows of a checkpoint are written with the events that say so
 //! ([`write_rows`]); a change of a file and a command have no event and are written as they come.
 
+use super::reasons::{Fault, Why};
 use super::scan::{Entry, View};
 use super::{paths, Source, State};
 use crate::session::store::SessionStore;
@@ -61,7 +62,7 @@ struct ChangeDetail {
 }
 
 /// Folders and files that are not watched, with the reason.
-pub(crate) type Unwatched = Vec<(Vec<u8>, String)>;
+pub(crate) type Unwatched = Vec<(Vec<u8>, Why)>;
 
 /// A command, or the background jobs it left.
 #[derive(Debug, Clone)]
@@ -73,7 +74,7 @@ pub(crate) struct CommandRow {
     pub(crate) rules: String,
     /// What was not watched when it began, or later when the files were last written down.
     pub(crate) unwatched: Unwatched,
-    pub(crate) unknown: Option<String>,
+    pub(crate) unknown: Option<Why>,
     pub(crate) started_ms: i64,
 }
 
@@ -84,7 +85,7 @@ struct CommandDetail {
     rules: String,
     unwatched: Unwatched,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    unknown: Option<String>,
+    unknown: Option<Why>,
 }
 
 /// What `files_json` of a checkpoint holds.
@@ -96,6 +97,12 @@ pub(crate) struct FilesMark {
     /// The folders the session's tools worked in, where that is not its working directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) workspaces: Vec<Vec<u8>>,
+    /// The files that went back since the model was last told, as [`SessionState::restored_files`]
+    /// holds them.
+    ///
+    /// [`SessionState::restored_files`]: crate::session::store::SessionState::restored_files
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) restored: Vec<String>,
     /// The start of the prompt.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) preview: String,
@@ -224,8 +231,21 @@ pub(crate) fn now_ms() -> i64 {
     ahead + SessionStore::now_ms()
 }
 
-pub(crate) fn failed(error: impl std::fmt::Display) -> String {
-    format!("the change journal: {error}")
+fn failed(error: rusqlite::Error) -> Fault {
+    use rusqlite::ErrorCode;
+    let word = match error.sqlite_error_code() {
+        Some(ErrorCode::DiskFull) => RecordReason::DiskFull,
+        Some(ErrorCode::ReadOnly) => RecordReason::ReadOnly,
+        Some(ErrorCode::PermissionDenied | ErrorCode::CannotOpen) => RecordReason::Permission,
+        _ => RecordReason::Interrupted,
+    };
+    Why::new(word, format!("the change journal: {error}")).into()
+}
+
+/// JSON that could not be made.
+pub(crate) fn unwritable(error: &serde_json::Error) -> Why {
+    let text = format!("the change journal: {error}");
+    Why::new(RecordReason::Interrupted, text)
 }
 
 fn conversion(error: serde_json::Error) -> rusqlite::Error {
@@ -330,7 +350,7 @@ pub(crate) fn has_record(store: &SessionStore, session: &str) -> bool {
 }
 
 /// The folders the tools of a session worked in when it made its last checkpoint.
-pub(crate) fn workspaces(store: &Arc<SessionStore>, session: &str) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn workspaces(store: &Arc<SessionStore>, session: &str) -> Result<Vec<PathBuf>, Fault> {
     let last = Journal::open(store, session).checkpoints()?.pop();
     let folders = last.map_or_else(Vec::new, |last| last.files.workspaces);
     Ok(folders
@@ -448,11 +468,11 @@ impl Journal {
 
     /// Every write goes through here: `work` as a whole, or nothing of it. It may run again when
     /// another process writes.
-    fn write<T>(&self, work: impl FnMut(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    fn write<T>(&self, work: impl FnMut(&Connection) -> rusqlite::Result<T>) -> Result<T, Fault> {
         self.store.write(self.flushed, work).map_err(failed)
     }
 
-    fn read<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+    fn read<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Fault> {
         self.store.read(work).map_err(failed)
     }
 
@@ -477,7 +497,7 @@ impl Journal {
     // ---- checkpoints ---------------------------------------------------------------------
 
     /// Writes checkpoint rows that no event goes with.
-    pub(crate) fn write_checkpoints(&self, writes: &[CheckpointWrite]) -> Result<(), String> {
+    pub(crate) fn write_checkpoints(&self, writes: &[CheckpointWrite]) -> Result<(), Fault> {
         if writes.is_empty() {
             return Ok(());
         }
@@ -490,7 +510,7 @@ impl Journal {
         &self,
         to: i64,
         files: &BTreeSet<Vec<u8>>,
-    ) -> Result<Vec<CheckpointWrite>, String> {
+    ) -> Result<Vec<CheckpointWrite>, Fault> {
         let mut writes = Vec::new();
         for row in self.checkpoints()? {
             let Some(mut mark) = row.restore.filter(|mark| mark.to == to && mark.open()) else {
@@ -504,7 +524,7 @@ impl Journal {
     }
 
     /// The restores that were cut short and can be finished by the same restore.
-    pub(crate) fn open_restores(&self) -> Result<Vec<OpenRestore>, String> {
+    pub(crate) fn open_restores(&self) -> Result<Vec<OpenRestore>, Fault> {
         let mut open = Vec::new();
         for row in self.checkpoints()? {
             let Some(mut mark) = row.restore.filter(RestoreMark::open) else {
@@ -530,7 +550,7 @@ impl Journal {
 
     /// The checkpoint of a restore to checkpoint `to` that got to every file and was cut short
     /// before that was written down, when it is the last one.
-    pub(crate) fn restored_already(&self, to: i64) -> Result<Option<i64>, String> {
+    pub(crate) fn restored_already(&self, to: i64) -> Result<Option<i64>, Fault> {
         let last = self.checkpoints()?.pop();
         Ok(last
             .filter(|row| row.restore_of() == Some(to) && !row.restoring().is_empty())
@@ -543,7 +563,7 @@ impl Journal {
     pub(crate) fn end_restores(
         &self,
         but: Option<i64>,
-    ) -> Result<(Vec<OpenRestore>, Vec<CheckpointWrite>), String> {
+    ) -> Result<(Vec<OpenRestore>, Vec<CheckpointWrite>), Fault> {
         let mut open = self.open_restores()?;
         open.retain(|restore| Some(restore.seq) != but);
         let mut writes = Vec::new();
@@ -565,7 +585,7 @@ impl Journal {
         Ok((open, writes))
     }
 
-    pub(crate) fn checkpoints(&self) -> Result<Vec<CheckpointRow>, String> {
+    pub(crate) fn checkpoints(&self) -> Result<Vec<CheckpointRow>, Fault> {
         self.read(|conn| {
             all(
                 conn,
@@ -594,7 +614,7 @@ impl Journal {
     }
 
     /// The prompt a checkpoint stands before.
-    pub(crate) fn prompt(&self, seq: i64) -> Result<Vec<ContentPart>, String> {
+    pub(crate) fn prompt(&self, seq: i64) -> Result<Vec<ContentPart>, Fault> {
         self.read(|conn| {
             conn.query_row(
                 "SELECT prompt_json FROM ui_checkpoints WHERE session_id=?1 AND checkpoint_id=?2",
@@ -606,12 +626,12 @@ impl Journal {
 
     // ---- changes -------------------------------------------------------------------------
 
-    pub(crate) fn add_change(&self, change: &Change) -> Result<i64, String> {
+    pub(crate) fn add_change(&self, change: &Change) -> Result<i64, Fault> {
         self.write(|conn| self.insert_change(conn, change))
     }
 
     /// Several changes, all or none.
-    pub(crate) fn add_changes(&self, changes: &[Change]) -> Result<(), String> {
+    pub(crate) fn add_changes(&self, changes: &[Change]) -> Result<(), Fault> {
         if changes.is_empty() {
             return Ok(());
         }
@@ -669,7 +689,7 @@ impl Journal {
         source: Source,
         after: &State,
         note: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         self.write(|conn| {
             let mut detail: ChangeDetail = conn.query_row(
                 "SELECT detail_json FROM ui_file_changes WHERE session_id=?1 AND change_id=?2",
@@ -690,7 +710,7 @@ impl Journal {
         })
     }
 
-    pub(crate) fn drop_change(&self, id: i64) -> Result<(), String> {
+    pub(crate) fn drop_change(&self, id: i64) -> Result<(), Fault> {
         self.write(|conn| {
             conn.execute(
                 "DELETE FROM ui_file_changes WHERE session_id=?1 AND change_id=?2",
@@ -700,30 +720,30 @@ impl Journal {
         })
     }
 
-    fn changes_where(&self, what: &str, value: i64) -> Result<Vec<Change>, String> {
+    fn changes_where(&self, what: &str, value: i64) -> Result<Vec<Change>, Fault> {
         let sql = format!("{CHANGE} WHERE session_id=?1 AND {what} ORDER BY change_id");
         self.read(|conn| all(conn, &sql, params![self.session, value], change_of))
     }
 
     /// The session's changes from checkpoint `since` on, oldest first.
-    pub(crate) fn changes(&self, since: i64) -> Result<Vec<Change>, String> {
+    pub(crate) fn changes(&self, since: i64) -> Result<Vec<Change>, Fault> {
         self.changes_where(&format!("{NUMBER}>=?2"), since)
     }
 
     /// The changes that ended since `ms`, in the order in which they were made.
-    pub(crate) fn ended_since(&self, ms: i64) -> Result<Vec<Change>, String> {
+    pub(crate) fn ended_since(&self, ms: i64) -> Result<Vec<Change>, Fault> {
         self.changes_where("ended_ms>=?2", ms)
     }
 
     /// The changes whose end was not recorded.
-    pub(crate) fn unfinished(&self) -> Result<Vec<Change>, String> {
+    pub(crate) fn unfinished(&self) -> Result<Vec<Change>, Fault> {
         self.changes_where("ended_ms IS NULL AND ?2=0", 0)
     }
 
     // ---- other sessions ------------------------------------------------------------------
 
     /// What the file tools (or restores) of other sessions did since `ms`, by path, latest first.
-    pub(crate) fn theirs(&self, ms: i64) -> Result<HashMap<Vec<u8>, Vec<Theirs>>, String> {
+    pub(crate) fn theirs(&self, ms: i64) -> Result<HashMap<Vec<u8>, Vec<Theirs>>, Fault> {
         let sql = format!(
             "SELECT folder, path, detail_json FROM ui_file_changes WHERE {OTHERS} AND attribution IN ('tool','restore') AND (ended_ms IS NULL OR ended_ms>=?2) ORDER BY started_ms DESC, change_id DESC"
         );
@@ -749,7 +769,7 @@ impl Journal {
 
     /// The folders in which another session ran a command, or had a background job, at some time
     /// since `ms`.
-    pub(crate) fn their_commands(&self, ms: i64) -> Result<Vec<Vec<u8>>, String> {
+    pub(crate) fn their_commands(&self, ms: i64) -> Result<Vec<Vec<u8>>, Fault> {
         let sql = format!(
             "SELECT folders_json, pid, start_token, ended_ms>=?2 FROM ui_command_periods WHERE {OTHERS} AND (ended_ms IS NULL OR ended_ms>=?2 OR background=1)"
         );
@@ -788,7 +808,7 @@ impl Journal {
         view: &View,
         dirty: Option<&HashSet<Vec<u8>>>,
         began_ms: i64,
-    ) -> Result<i64, String> {
+    ) -> Result<i64, Fault> {
         if dirty.is_none() {
             // no command is open: without the row of this one they mean nothing
             self.write_all_files(view)?;
@@ -832,20 +852,20 @@ impl Journal {
     pub(crate) fn end_command(
         &self,
         id: i64,
-        unknown: Option<&str>,
+        unknown: Option<&Why>,
         background: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         self.write(|conn| {
             conn.execute(
-                "UPDATE ui_command_periods SET ended_ms=?3, background=?4, detail_json=CASE WHEN ?5 IS NULL THEN json_remove(detail_json,'$.unknown') ELSE json_set(detail_json,'$.unknown',?5) END WHERE session_id=?1 AND period_id=?2",
-                params![self.session, id, now_ms(), background, unknown],
+                "UPDATE ui_command_periods SET ended_ms=?3, background=?4, detail_json=CASE WHEN ?5 IS NULL THEN json_remove(detail_json,'$.unknown') ELSE json_set(detail_json,'$.unknown',json(?5)) END WHERE session_id=?1 AND period_id=?2",
+                params![self.session, id, now_ms(), background, unknown.map(json).transpose()?],
             )
             .map(|_| ())
         })
     }
 
     /// The session's background jobs have ended.
-    pub(crate) fn end_background(&self) -> Result<(), String> {
+    pub(crate) fn end_background(&self) -> Result<(), Fault> {
         self.write(|conn| {
             conn.execute(
                 "UPDATE ui_command_periods SET ended_ms=?2, background=0 WHERE session_id=?1 AND background=1",
@@ -857,18 +877,18 @@ impl Journal {
 
     /// The process ended while background jobs of the session ran: what they changed after their
     /// command is not known, for the reason `why`.
-    pub(crate) fn lose_background(&self, why: &str) -> Result<(), String> {
+    pub(crate) fn lose_background(&self, why: &Why) -> Result<(), Fault> {
         self.write(|conn| {
             conn.execute(
-                "UPDATE ui_command_periods SET background=0, detail_json=json_set(detail_json,'$.unknown',CASE WHEN json_extract(detail_json,'$.unknown') IS NULL THEN ?2 ELSE json_extract(detail_json,'$.unknown') || '; ' || ?2 END) WHERE session_id=?1 AND background=1",
-                params![self.session, why],
+                "UPDATE ui_command_periods SET background=0, detail_json=CASE WHEN json_extract(detail_json,'$.unknown') IS NULL THEN json_set(detail_json,'$.unknown',json(?2)) ELSE json_set(detail_json,'$.unknown.text',json_extract(detail_json,'$.unknown.text') || '; ' || ?3) END WHERE session_id=?1 AND background=1",
+                params![self.session, json(why)?, &*why.text],
             )
             .map(|_| ())
         })
     }
 
     /// The session's commands from checkpoint `since` on; `open`: only those not ended.
-    pub(crate) fn commands(&self, since: i64, open: bool) -> Result<Vec<CommandRow>, String> {
+    pub(crate) fn commands(&self, since: i64, open: bool) -> Result<Vec<CommandRow>, Fault> {
         let sql = format!(
             "SELECT period_id, checkpoint_id, tool_call_id, detail_json, started_ms FROM ui_command_periods WHERE session_id=?1 AND {NUMBER}>=?2 AND (?3=0 OR ended_ms IS NULL) ORDER BY period_id"
         );
@@ -891,7 +911,7 @@ impl Journal {
 
     // ---- the files before a command ------------------------------------------------------
 
-    pub(crate) fn files(&self) -> Result<View, String> {
+    pub(crate) fn files(&self) -> Result<View, Fault> {
         let rows = self.read(|conn| {
             all(
                 conn,
@@ -912,7 +932,7 @@ impl Journal {
         view: &View,
         dirty: &HashSet<Vec<u8>>,
         unwatched: &Unwatched,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         self.write(|conn| {
             self.write_changed_files(conn, view, dirty)?;
             self.note_unwatched(conn, unwatched)
@@ -920,7 +940,7 @@ impl Journal {
     }
 
     /// No command runs any more: what the files were is not needed.
-    pub(crate) fn forget_files(&self) -> Result<(), String> {
+    pub(crate) fn forget_files(&self) -> Result<(), Fault> {
         self.write(|conn| {
             conn.execute(
                 "DELETE FROM ui_file_states WHERE session_id=?1",
@@ -947,7 +967,7 @@ impl Journal {
     }
 
     /// Every file of `view` and no other. Not in one transaction: other sessions write between.
-    fn write_all_files(&self, view: &View) -> Result<(), String> {
+    fn write_all_files(&self, view: &View) -> Result<(), Fault> {
         self.forget_files()?;
         // in the order of the key, which SQLite appends without searching
         let mut paths: Vec<_> = view.keys().collect();

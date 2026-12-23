@@ -1,6 +1,8 @@
 //! What git is asked. Every command here only reads the repository.
 
+use super::reasons::Why;
 use super::scan::Seen;
+use ish_data_plane::events::RecordReason;
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{BufRead, Read, Write};
@@ -12,6 +14,8 @@ use std::time::{Duration, Instant};
 const GIT_LIMIT: Duration = Duration::from_secs(10);
 /// Reading the objects of changed files, all together, takes no longer.
 const OBJECTS_LIMIT: Duration = Duration::from_secs(300);
+
+const NO_PIPE: Why = Why::known(RecordReason::GitFailed, "git cannot be talked to");
 
 /// How long a git command may take when its scan has time until `until`.
 pub(crate) fn limit(until: Option<Instant>) -> Duration {
@@ -78,7 +82,7 @@ impl Drop for Running {
 }
 
 /// Runs git in `dir`; stdout on success, else what it said.
-pub(crate) fn git(dir: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+pub(crate) fn git(dir: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, Why> {
     git_within(limit(None), dir, args, input)
 }
 
@@ -87,10 +91,11 @@ fn git_within(
     dir: &Path,
     args: &[&str],
     input: Option<Vec<u8>>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Why> {
     let set = args.chunks(2).take_while(|pair| pair[0] == "-c").count();
     let name = args.get(set * 2).copied().unwrap_or("");
-    let failed = |error: std::io::Error| format!("could not run git: {error}");
+    let failed =
+        |error: std::io::Error| Why::io("could not run git", &error, RecordReason::GitFailed);
     let mut child = Running(
         command(dir, args)
             .stdin(if input.is_some() {
@@ -104,8 +109,8 @@ fn git_within(
     // git answers while it reads: each pipe has its own thread, or both sides block once one is
     // full
     let stdin = child.0.stdin.take();
-    let mut stdout = child.0.stdout.take().ok_or("git has no output")?;
-    let mut stderr = child.0.stderr.take().ok_or("git has no output")?;
+    let mut stdout = child.0.stdout.take().ok_or(NO_PIPE)?;
+    let mut stderr = child.0.stderr.take().ok_or(NO_PIPE)?;
     if let (Some(input), Some(mut stdin)) = (input, stdin) {
         std::thread::spawn(move || {
             let _ = stdin.write_all(&input);
@@ -124,17 +129,20 @@ fn git_within(
     });
     let output = answer
         .recv_timeout(limit)
-        .map_err(|_| format!("git {name} did not answer within {} s", limit.as_secs()))?
+        .map_err(|_| {
+            let limit = limit.as_secs();
+            let text = format!("git {name} did not answer within {limit} s");
+            Why::new(RecordReason::TooSlow, text)
+        })?
         .map_err(failed)?;
     let status = child.0.wait().map_err(failed)?;
     if status.success() {
         return Ok(output);
     }
     let said = said.join().unwrap_or_default();
-    Err(format!(
-        "git {name} failed: {}",
-        String::from_utf8_lossy(&said).trim()
-    ))
+    let said = String::from_utf8_lossy(&said);
+    let text = format!("git {name} failed: {}", said.trim());
+    Err(Why::new(RecordReason::GitFailed, text))
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -166,7 +174,7 @@ pub(crate) struct Repository {
 }
 
 impl Repository {
-    fn git(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    fn git(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, Why> {
         let limit = limit(self.until);
         #[cfg(test)]
         let limit = self.limit.unwrap_or(limit);
@@ -209,7 +217,7 @@ fn pathspec(repo: &Repository) -> String {
 
 /// The entries of the index below the folder (of an unmerged path, one of its stages), and what
 /// names them all.
-pub(crate) fn staged(repo: &Repository) -> Result<(BTreeMap<Vec<u8>, Staged>, String), String> {
+pub(crate) fn staged(repo: &Repository) -> Result<(BTreeMap<Vec<u8>, Staged>, String), Why> {
     let listing = repo.git(&["ls-files", "-z", "-s", "-v", "--", &pathspec(repo)], None)?;
     let mut entries = BTreeMap::new();
     for field in fields(&listing) {
@@ -235,7 +243,7 @@ pub(crate) fn staged(repo: &Repository) -> Result<(BTreeMap<Vec<u8>, Staged>, St
 }
 
 /// The files git neither tracks nor ignores; a nested repository ends in `/`.
-pub(crate) fn untracked(repo: &Repository) -> Result<Vec<u8>, String> {
+pub(crate) fn untracked(repo: &Repository) -> Result<Vec<u8>, Why> {
     repo.git(
         &[
             "ls-files",
@@ -393,7 +401,7 @@ pub(crate) fn unconverted<'a>(
     repo: &Repository,
     index: &'a BTreeMap<Vec<u8>, Staged>,
     length: &(dyn Fn(&[u8]) -> Option<u64> + Sync),
-) -> Result<HashSet<&'a [u8]>, String> {
+) -> Result<HashSet<&'a [u8]>, Why> {
     let mut clean: HashSet<&[u8]> = index
         .iter()
         .filter(|(_, entry)| entry.tag == b'H' && entry.mode.starts_with("100"))
@@ -482,8 +490,9 @@ pub(crate) fn each_blob(
     top: &Path,
     ids: &[String],
     mut take: impl FnMut(usize, Option<Vec<u8>>),
-) -> Result<(), String> {
-    let failed = |error: std::io::Error| format!("could not read from git: {error}");
+) -> Result<(), Why> {
+    let failed =
+        |error: std::io::Error| Why::io("could not read from git", &error, RecordReason::GitFailed);
     let began = Instant::now();
     let mut child = Running(
         command(top, &["cat-file", "--batch"])
@@ -492,8 +501,8 @@ pub(crate) fn each_blob(
             .spawn()
             .map_err(failed)?,
     );
-    let mut stdin = child.0.stdin.take().ok_or("git has no input")?;
-    let mut stdout = std::io::BufReader::new(child.0.stdout.take().ok_or("git has no output")?);
+    let mut stdin = child.0.stdin.take().ok_or(NO_PIPE)?;
+    let mut stdout = std::io::BufReader::new(child.0.stdout.take().ok_or(NO_PIPE)?);
     let input = ids.join("\n") + "\n";
     std::thread::spawn(move || {
         let _ = stdin.write_all(input.as_bytes());
@@ -502,7 +511,10 @@ pub(crate) fn each_blob(
         // `<id> <type> <size>\n<bytes>\n`, or `<id> missing\n`
         let mut header = String::new();
         if stdout.read_line(&mut header).map_err(failed)? == 0 {
-            return Err("git cat-file ended early".into());
+            return Err(Why::known(
+                RecordReason::GitFailed,
+                "git cat-file ended early",
+            ));
         }
         let size = header
             .trim_end()
@@ -518,7 +530,10 @@ pub(crate) fn each_blob(
         stdout.read_exact(&mut [0]).map_err(failed)?;
         take(position, header.contains(" blob ").then_some(bytes));
         if began.elapsed() > OBJECTS_LIMIT {
-            return Err("reading the changed files from git took too long".into());
+            return Err(Why::known(
+                RecordReason::TooSlow,
+                "reading the changed files from git took too long",
+            ));
         }
     }
     Ok(())

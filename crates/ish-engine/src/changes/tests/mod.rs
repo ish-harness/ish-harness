@@ -115,11 +115,11 @@ fn owner() -> SessionOwner {
 }
 
 /// Deletes a session as its host does; what the user is told.
-pub(super) fn remove_session(space: &Space, session: &str) -> Result<Vec<String>, String> {
+pub(super) fn remove_session(space: &Space, session: &str) -> Result<Vec<String>, Fault> {
     let store = space.sessions(session);
     let notes = recover_session(&store, session)?;
     store.delete_record(session, "test").unwrap();
-    remove_copies(&store, session)?;
+    remove_copies(&store, session).unwrap();
     Ok(notes)
 }
 
@@ -201,12 +201,12 @@ impl ChangeTracker {
         self.begin_turn().unwrap()
     }
 
-    pub(super) fn begin_turn(&self) -> Result<i64, String> {
+    pub(super) fn begin_turn(&self) -> Result<i64, Fault> {
         self.begin_with(|_| {})
     }
 
     /// A prompt whose checkpoint `fill` completes.
-    pub(super) fn begin_with(&self, fill: impl FnOnce(&mut NewCheckpoint)) -> Result<i64, String> {
+    pub(super) fn begin_with(&self, fill: impl FnOnce(&mut NewCheckpoint)) -> Result<i64, Fault> {
         let mut prepared = self.prepare_turn()?;
         fill(&mut prepared.checkpoint);
         let seq = prepared.checkpoint.seq;
@@ -218,23 +218,24 @@ impl ChangeTracker {
     }
 
     /// Writes rows as the session does with its state and events, also while the tracker works.
-    pub(super) fn writer(&self) -> impl Fn(&[CheckpointWrite]) -> Result<(), String> {
+    pub(super) fn writer(&self) -> impl Fn(&[CheckpointWrite]) -> Result<(), Fault> {
         let (store, session) = self.inner.lock().unwrap().journal.place();
         move |writes| {
             store
                 .write(false, |conn| write_rows(conn, &session, writes, 7))
-                .map_err(|error| error.to_string())
+                .map_err(|error| Why::new(RecordReason::Interrupted, error.to_string()).into())
         }
     }
 
     /// A restore of files, and its end written down.
-    pub(super) fn restore(&self, checkpoint: i64, selection: &Selection) -> Result<Report, String> {
+    pub(super) fn restore(&self, checkpoint: i64, selection: &Selection) -> Result<Report, Fault> {
         let write = self.writer();
         let done = self.restore_files(
             checkpoint,
             selection,
             &mut Restoring {
                 scope: RestoreScope::Files,
+                end: &mut |_, writes| write(&writes),
                 add: &mut |new| write(&[CheckpointWrite::Add(Box::new(new))]),
             },
         )?;
@@ -242,12 +243,12 @@ impl ChangeTracker {
         Ok(done.report)
     }
 
-    pub(super) fn clear_checkpoint_files(&self, through: Option<i64>) -> Result<Cleared, String> {
+    pub(super) fn clear_checkpoint_files(&self, through: Option<i64>) -> Result<Cleared, Fault> {
         let write = self.writer();
         self.clear_files(through, &mut |_, row| write(&[row]))
     }
 
-    pub(super) fn unwatched(&self) -> Vec<(Vec<u8>, String)> {
+    pub(super) fn unwatched(&self) -> Vec<(Vec<u8>, Why)> {
         self.recording().unwrap().unwatched
     }
 

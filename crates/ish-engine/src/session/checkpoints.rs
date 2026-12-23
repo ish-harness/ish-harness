@@ -11,9 +11,9 @@ use super::store::SessionState;
 use super::turn::{self, Built};
 use super::{ActiveTurn, HostInner, Session, UiError};
 use crate::changes::{
-    self, checkpoint_id, word, Action, Certainty, ChangeTracker, Checkpoint as Recorded,
-    CheckpointKind, CheckpointWrite, Decision, FileStatus, Limits, NewCheckpoint, Notice,
-    NoticeCode, Outcome, Prepared, Recording, Report, Restoring, Selection,
+    self, checkpoint_id, Action, Certainty, ChangeTracker, Checkpoint as Recorded, CheckpointKind,
+    CheckpointWrite, Decision, Fault, FileStatus, GivenUp, Limits, NewCheckpoint, Notice,
+    NoticeCode, Outcome, Prepared, Recording, Report, Restoring, Selection, Why,
 };
 use ish_data_plane::events::{
     kind, limits, rfc3339, warning_code, Attribution, ChangeStatus, ChangedFile, ChangesRequest,
@@ -24,6 +24,7 @@ use ish_data_plane::events::{
     RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope, RestoredConversation,
     RestoredFiles, SessionChanges, Warning,
 };
+use ish_data_plane::redact::Redactor;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -59,7 +60,7 @@ fn push(events: &mut Events, kind: &str, payload: &impl serde::Serialize) {
 /// dependencies are left out on purpose: they are named, and do not make a record partial.
 fn recorded<'a>(
     unavailable: Option<RecordReason>,
-    gaps: impl IntoIterator<Item = &'a str>,
+    gaps: impl IntoIterator<Item = &'a Why>,
 ) -> (RecordedFiles, Option<RecordReason>) {
     match unavailable {
         // what found no space is missing, and the rest is there
@@ -69,7 +70,7 @@ fn recorded<'a>(
         Some(reason) => return (RecordedFiles::Unavailable, Some(reason)),
         None => {}
     }
-    let mut reasons = gaps.into_iter().map(word);
+    let mut reasons = gaps.into_iter().map(|why| why.word);
     match reasons.find(|reason| *reason != RecordReason::Ignored) {
         Some(reason) => (RecordedFiles::Partial, Some(reason)),
         None => (RecordedFiles::Available, None),
@@ -78,7 +79,7 @@ fn recorded<'a>(
 
 fn recorded_now(now: &Recording) -> (RecordedFiles, Option<RecordReason>) {
     let full = now.disk_full.then_some(RecordReason::DiskFull);
-    let gaps = now.unwatched.iter().map(|(_, why)| why.as_str());
+    let gaps = now.unwatched.iter().map(|(_, why)| why);
     recorded(now.unavailable.or(full), gaps)
 }
 
@@ -133,12 +134,62 @@ fn count(number: i64) -> u64 {
     u64::try_from(number).unwrap_or(0)
 }
 
+/// The record did not do what it was asked for.
+fn broken(fault: Fault) -> UiError {
+    match fault {
+        Fault::Conflict(why) => UiError::conflict(why),
+        Fault::Broken(why) => unreadable(&why),
+        Fault::Session(error) => error,
+    }
+}
+
 /// The record could not be read or written.
-fn broken(error: String) -> UiError {
-    if error == "the session is closed" || error.contains("of this session is running") {
-        UiError::conflict(error)
-    } else {
-        UiError::invalid_request(format!("the record of changed files: {error}"))
+fn unreadable(why: &dyn std::fmt::Display) -> UiError {
+    UiError::invalid_request(format!("the record of changed files: {why}"))
+}
+
+/// Add the files that went back to those the model is still to be told of.
+fn to_tell(told: &mut Vec<String>, paths: impl IntoIterator<Item = String>) {
+    let known: HashSet<String> = told.drain(..).collect();
+    let mut all: Vec<String> = known.into_iter().chain(paths).collect();
+    all.sort();
+    all.dedup();
+    *told = all;
+}
+
+/// End restores that were cut short, in the commit that writes that down: their events, and what
+/// the model is to be told.
+fn end_given_up(given_up: &[GivenUp], masker: &Redactor, state: &mut SessionState) {
+    for restore in given_up {
+        let paths = restore.restored.iter().chain(&restore.deleted);
+        to_tell(
+            &mut state.restored_files,
+            paths.map(|path| masker.mask(path)),
+        );
+    }
+}
+
+fn say_given_up(given_up: &[GivenUp], events: &mut Events) {
+    for restore in given_up {
+        let left = restore.left.iter().map(|path| LeftPath {
+            path: path.clone(),
+            reason: LeftReason::Interrupted,
+        });
+        let event = CheckpointRestored {
+            checkpoint_id: checkpoint_id(restore.to),
+            restore: restore.scope,
+            undo_checkpoint_id: checkpoint_id(restore.seq),
+            files: Some(RestoredFiles {
+                restored: restore.restored.clone(),
+                deleted: restore.deleted.clone(),
+                left: left.collect(),
+                failed: Vec::new(),
+            }),
+            conversation: None,
+            head_moved: restore.head_moved,
+            notes: restore.notes.clone(),
+        };
+        push(events, kind::CHECKPOINT_RESTORED, &event);
     }
 }
 
@@ -156,9 +207,16 @@ pub(super) async fn blocking<T: Send + 'static>(
 /// A checkpoint that goes into the commit that starts its turn.
 pub(super) struct TurnCheckpoint {
     prepared: Prepared,
+    masker: Redactor,
 }
 
 impl TurnCheckpoint {
+    /// A restore that was cut short is given up by this turn, whose message tells the model of the
+    /// files that did go back.
+    pub(super) fn end_restores(&self, state: &mut SessionState) {
+        end_given_up(&self.prepared.given_up, &self.masker, state);
+    }
+
     /// Add it to the start of turn `turn_id`: `before` is the state before the turn's message.
     /// Its event comes after `turn_start`, and so that is the first event it stands before.
     pub(super) fn record(
@@ -174,6 +232,7 @@ impl TurnCheckpoint {
         row.files.preview = preview(prompt);
         row.prompt = prompt.to_vec();
         before.fill(&mut row);
+        say_given_up(&self.prepared.given_up, events);
         let now = &self.prepared.recording;
         let (files, reason) = recorded_now(now);
         let gaps = now.unwatched.iter().take(NAMED_GAPS);
@@ -190,7 +249,7 @@ impl TurnCheckpoint {
                 not_recorded: gaps
                     .map(|(path, why)| PathReason {
                         path: String::from_utf8_lossy(path).into_owned(),
-                        reason: word(why),
+                        reason: why.word,
                     })
                     .collect(),
             },
@@ -215,6 +274,7 @@ pub(crate) enum CallChange {
 pub(super) struct Before {
     history: (i64, usize),
     undone: Vec<(u64, u64)>,
+    restored: Vec<String>,
 }
 
 impl Before {
@@ -222,12 +282,14 @@ impl Before {
         Self {
             history: (state.history_epoch, state.history.len()),
             undone: state.undone.clone(),
+            restored: state.restored_files.clone(),
         }
     }
 
     fn fill(&self, row: &mut NewCheckpoint) {
         row.history = self.history;
         row.undone.clone_from(&self.undone);
+        row.files.restored.clone_from(&self.restored);
     }
 }
 
@@ -249,7 +311,7 @@ impl HostInner {
     /// deleted: without its rows and copies nobody can. What the user should know of it.
     pub(super) fn end_restore(&self, id: &str) -> Result<Vec<String>, UiError> {
         changes::recover_session(&self.store, id)
-            .map_err(|why| UiError::unavailable(warning::RESTORE_INCOMPLETE, why))
+            .map_err(|why| UiError::unavailable(warning::RESTORE_INCOMPLETE, why.to_string()))
     }
 }
 
@@ -271,13 +333,13 @@ impl Session {
     }
 
     /// The session's record. May block.
-    pub(crate) fn tracker(&self) -> Result<ChangeTracker, String> {
+    pub(crate) fn tracker(&self) -> Result<ChangeTracker, Fault> {
         let mut open = self.recorder.tracker.lock();
         if let Some(tracker) = open.as_ref() {
             return Ok(tracker.clone());
         }
         if self.is_closed() {
-            return Err("the session is closed".into());
+            return Err(changes::CLOSED);
         }
         // a session without a working directory works where its last turn did
         let mut workspaces = self.recorder.workspaces.lock().clone();
@@ -341,7 +403,7 @@ impl Session {
             .map(|now| now.unwatched)
             .unwrap_or_default()
         {
-            if word(&why) == RecordReason::Ignored {
+            if why.word == RecordReason::Ignored {
                 continue;
             }
             let path = String::from_utf8_lossy(&path).into_owned();
@@ -425,6 +487,7 @@ impl Session {
                 }
             }
         }
+        let masker = self.redactor.clone();
         let session = self.clone();
         let prepared = blocking(move || {
             session.recorder.workspaces.lock().clone_from(&workspaces);
@@ -446,7 +509,7 @@ impl Session {
         });
         async move {
             let prepared = prepared.await.ok().flatten()?;
-            Some(TurnCheckpoint { prepared })
+            Some(TurnCheckpoint { prepared, masker })
         }
     }
 
@@ -595,6 +658,7 @@ impl Session {
         self.with_tracker(move |session, tracker| {
             let target = Target::find(session, tracker, &id, request.restore, request.paths)?;
             let mut files = Vec::new();
+            let mut notes = Vec::new();
             if request.restore != RestoreScope::Conversation {
                 let selection = Selection {
                     paths: target.paths.clone(),
@@ -602,6 +666,7 @@ impl Session {
                 };
                 let plan = tracker.preview(target.row.id, &selection).map_err(broken)?;
                 files.extend(plan.files.into_iter().map(previewed));
+                notes.extend(plan.notes.iter().map(|note| session.redactor.mask(note)));
             }
             let conversation = if request.restore == RestoreScope::Files {
                 None
@@ -618,6 +683,7 @@ impl Session {
                 files,
                 conversation,
                 jobs_running: session.jobs_run(),
+                notes,
             })
         })
         .await
@@ -666,7 +732,7 @@ impl Session {
                         push(events, kind::CHECKPOINTS_CHANGED, &event);
                         Ok(())
                     });
-                    done.map(drop).map_err(|error| error.message)
+                    done.map(drop).map_err(Fault::Session)
                 })
                 .map_err(broken)?;
             Ok(CheckpointFilesCleared {
@@ -700,12 +766,12 @@ impl Session {
             let mut not_recorded: BTreeMap<String, RecordReason> = found
                 .not_recorded
                 .into_iter()
-                .map(|(path, why)| (path, word(&why)))
+                .map(|(path, why)| (path, why.word))
                 .collect();
             // of a command it is not known in which folder
             let folder = tracker.first_folder().map_err(broken)?.unwrap_or_default();
             for why in &found.unknown {
-                not_recorded.insert(folder.clone(), word(why));
+                not_recorded.insert(folder.clone(), why.word);
             }
             let truncated = found.files.len() > LISTED_FILES;
             Ok(SessionChanges {
@@ -778,7 +844,7 @@ impl Session {
             )?
             .collect::<rusqlite::Result<Vec<i64>>>()
         });
-        let starts = starts.map_err(|error| broken(error.to_string()))?;
+        let starts = starts.map_err(|error| unreadable(&error))?;
         let shown = |sequence: &u64| {
             let hides = |(from, to): &(u64, u64)| (*from..=*to).contains(sequence);
             *sequence < end && !undone.iter().any(hides)
@@ -798,15 +864,15 @@ impl Session {
             )?
             .collect::<rusqlite::Result<Vec<String>>>()
         });
-        let texts = texts.map_err(|error| broken(error.to_string()))?;
+        let texts = texts.map_err(|error| unreadable(&error))?;
         let messages: Result<Vec<Value>, _> = texts
             .iter()
             .map(|text| serde_json::from_str(text))
             .collect();
-        let messages = messages.map_err(|error| broken(error.to_string()))?;
+        let messages = messages.map_err(|error| unreadable(&error))?;
         if messages.len() != length {
-            return Err(broken(
-                "the conversation of the checkpoint is not whole".into(),
+            return Err(unreadable(
+                &"the conversation of the checkpoint is not whole",
             ));
         }
         Ok(messages)
@@ -857,6 +923,7 @@ impl Session {
         let mut undo: Option<(i64, u64)> = None;
         let mut files = None;
         let mut head_moved = false;
+        let mut notes = Vec::new();
         let mut writes = Vec::new();
         if scope != RestoreScope::Conversation {
             let recording = tracker.recording().map_err(broken)?;
@@ -864,11 +931,18 @@ impl Session {
                 paths: target.paths.clone(),
                 include_command_changes: request.include_command_changes,
             };
+            let mut end = |given_up: Vec<GivenUp>, writes: Vec<CheckpointWrite>| {
+                let done = self.commit::<_, UiError>(|state, events| {
+                    end_given_up(&given_up, &self.redactor, state);
+                    say_given_up(&given_up, events);
+                    state.checkpoint_writes.0.extend(writes);
+                    Ok(())
+                });
+                done.map(drop).map_err(Fault::Session)
+            };
             let mut add = |row: NewCheckpoint| {
                 let seq = row.seq;
-                let first = self
-                    .add_restore(row, &recording)
-                    .map_err(|error| error.message)?;
+                let first = self.add_restore(row, &recording).map_err(Fault::Session)?;
                 undo = Some((seq, first));
                 Ok(())
             };
@@ -878,12 +952,19 @@ impl Session {
                     &selection,
                     &mut Restoring {
                         scope,
+                        end: &mut end,
                         add: &mut add,
                     },
                 )
                 .map_err(broken)?;
             writes = done.writes;
             head_moved = done.report.head_moved;
+            notes.extend(
+                done.report
+                    .notes
+                    .iter()
+                    .map(|note| self.redactor.mask(note)),
+            );
             if let (None, Some(seq)) = (undo, done.report.checkpoint) {
                 // of the restore that went on
                 let rows = tracker.checkpoints().map_err(broken)?;
@@ -921,7 +1002,21 @@ impl Session {
             files,
             conversation: conversation.as_ref().map(|(_, said)| said.clone()),
             head_moved,
+            notes,
         };
+        let went_back: HashSet<String> = (answer.files.iter())
+            .flat_map(|files| files.restored.iter().chain(&files.deleted))
+            .map(|path| self.redactor.mask(path))
+            .collect();
+        // a conversation that goes back has not been told of what went back since
+        let mut told = Vec::new();
+        if scope != RestoreScope::Files {
+            for later in tracker.checkpoints().map_err(broken)? {
+                if later.id > row.id && later.id < undo {
+                    told.extend(later.row.files.restored);
+                }
+            }
+        }
         let bytes = tracker.files_bytes();
         let restores_conversation = conversation.is_some();
         self.commit::<_, UiError>(|state, events| {
@@ -939,6 +1034,17 @@ impl Session {
                 if from < end {
                     state.undone.push((from, end - 1));
                 }
+            }
+            to_tell(&mut state.restored_files, told);
+            match scope {
+                RestoreScope::Files => to_tell(&mut state.restored_files, went_back),
+                RestoreScope::Both => state
+                    .restored_files
+                    .retain(|path| !went_back.contains(path)),
+                RestoreScope::Conversation => {}
+            }
+            if scope != RestoreScope::Files {
+                to_tell(&mut state.restored_files, row.row.files.restored.clone());
             }
             state.checkpoint_files.bytes = bytes;
             state.checkpoint_writes.0.extend(writes);
@@ -1034,11 +1140,8 @@ impl Target {
 }
 
 fn listed(row: Recorded) -> Checkpoint {
-    let gaps = row.unwatched.iter().map(|(_, why)| why.as_str());
-    let (files, reason) = recorded(
-        row.unavailable,
-        row.unknown.iter().map(String::as_str).chain(gaps),
-    );
+    let gaps = row.unwatched.iter().map(|(_, why)| why);
+    let (files, reason) = recorded(row.unavailable, row.unknown.iter().chain(gaps));
     Checkpoint {
         checkpoint_id: checkpoint_id(row.id),
         number: count(row.id),
@@ -1058,6 +1161,7 @@ fn listed(row: Recorded) -> Checkpoint {
             include_command_changes: mark.include_command_changes,
             paths: row.incomplete,
         }),
+        interrupted: row.interrupted,
     }
 }
 
@@ -1066,8 +1170,8 @@ fn previewed(file: changes::PlannedFile) -> PreviewedFile {
         Decision::Restore => (RestoreReadiness::Ready, None),
         Decision::Leave { .. } => (RestoreReadiness::Uncertain, None),
         Decision::Conflict { .. } => (RestoreReadiness::Conflict, None),
-        Decision::Unavailable { reason } => (RestoreReadiness::NotRecorded, Some(word(reason))),
-        Decision::Blocked { reason } => (RestoreReadiness::Conflict, Some(word(reason))),
+        Decision::Unavailable { reason } => (RestoreReadiness::NotRecorded, Some(reason.word)),
+        Decision::Blocked { reason } => (RestoreReadiness::Conflict, Some(reason.word)),
     };
     PreviewedFile {
         path: whole(file.folder.as_deref(), &file.path),
@@ -1103,9 +1207,9 @@ fn restored(report: Report) -> RestoredFiles {
             Outcome::NotRestored { why } => match why {
                 Decision::Blocked { reason } => files.failed.push(PathReason {
                     path,
-                    reason: word(&reason),
+                    reason: reason.word,
                 }),
-                Decision::Unavailable { reason } => files.left.push(leave(left(word(&reason)))),
+                Decision::Unavailable { reason } => files.left.push(leave(left(reason.word))),
                 Decision::Conflict { .. } => files.left.push(leave(LeftReason::Conflict)),
                 Decision::Leave { .. } | Decision::Restore => {
                     files.left.push(leave(LeftReason::Uncertain));
@@ -1119,7 +1223,7 @@ fn restored(report: Report) -> RestoredFiles {
 fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
     let omitted = file
         .omitted
-        .as_deref()
+        .as_ref()
         .filter(|_| diff && file.diff.is_none());
     ChangedFile {
         path: whole(file.folder.as_deref(), &file.path),
@@ -1134,7 +1238,7 @@ fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
         diff_omitted: if diff && file.binary {
             Some(DiffOmitted::Binary)
         } else {
-            omitted.map(|why| match word(why) {
+            omitted.map(|why| match why.word {
                 RecordReason::TooLarge | RecordReason::TooSlow => DiffOmitted::TooLarge,
                 _ => DiffOmitted::Cleared,
             })

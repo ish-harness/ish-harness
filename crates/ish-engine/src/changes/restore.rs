@@ -2,13 +2,14 @@
 
 use super::diff::FileStatus;
 use super::journal::{
-    now_ms, Change, CheckpointRow, CheckpointWrite, Journal, NewCheckpoint, OpenRestore,
-    RestoreMark,
+    now_ms, unwritable, Change, CheckpointRow, CheckpointWrite, Journal, NewCheckpoint,
+    OpenRestore, RestoreMark,
 };
-use super::objects::Objects;
-use super::scan::{look, look_in, Keep, TOO_SLOW};
+use super::objects::{Objects, NOT_KEPT};
+use super::reasons::{Fault, Why};
+use super::scan::{look, look_in, Keep, A_FOLDER, TOO_SLOW};
 use super::spot::{Folder, Spot};
-use super::tracker::{ChangeTracker, Inner, Live};
+use super::tracker::{no_checkpoint, ChangeTracker, Inner, Live};
 use super::{flush, git, hooks, paths, Certainty, ContentId, Limits, Source, State};
 use ish_data_plane::events::{Attribution, RecordReason, RestoreScope};
 use serde::Serialize;
@@ -61,11 +62,11 @@ pub enum Decision {
     },
     /// What it was is not known, or what is there now cannot be kept.
     Unavailable {
-        reason: String,
+        reason: Why,
     },
     /// Something stands in the way that can be put right.
     Blocked {
-        reason: String,
+        reason: Why,
     },
 }
 
@@ -131,12 +132,31 @@ pub struct Report {
     pub head_moved: bool,
 }
 
+/// A restore that was cut short and does not go on, because another one or a turn follows it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GivenUp {
+    /// Its own checkpoint, which undoes what it did.
+    pub(crate) seq: i64,
+    /// The checkpoint it went back to.
+    pub(crate) to: i64,
+    pub(crate) scope: RestoreScope,
+    /// What it did before it was cut short.
+    pub(crate) restored: Vec<String>,
+    pub(crate) deleted: Vec<String>,
+    /// The files it did not get to: they are as they were.
+    pub(crate) left: Vec<String>,
+    pub(crate) head_moved: bool,
+    pub(crate) notes: Vec<String>,
+}
+
 /// What a restore of files is part of, and how its checkpoint is written.
 pub(crate) struct Restoring<'a> {
     pub(crate) scope: RestoreScope,
+    /// Writes down that earlier restores are given up, before anything else.
+    pub(crate) end: &'a mut dyn FnMut(Vec<GivenUp>, Vec<CheckpointWrite>) -> Result<(), Fault>,
     /// Writes the checkpoint of the restore, before the first file changes. After an error none
     /// does.
-    pub(crate) add: &'a mut dyn FnMut(NewCheckpoint) -> Result<(), String>,
+    pub(crate) add: &'a mut dyn FnMut(NewCheckpoint) -> Result<(), Fault>,
 }
 
 /// What [`ChangeTracker::restore_files`] did.
@@ -175,7 +195,7 @@ pub(super) fn chains(changes: Vec<Change>) -> Vec<Chain> {
         };
         let certainty = match (&change.before, change.source) {
             (State::Unknown(reason), _) => Certainty::Unclear {
-                reason: reason.clone(),
+                reason: reason.to_string(),
             },
             (_, Source::FileTool | Source::Restore) => Certainty::Certain,
             (_, Source::Command) => Certainty::DuringCommand,
@@ -269,21 +289,22 @@ pub(super) fn place(path: &[u8], folders: &[Vec<u8>]) -> (Option<String>, String
 /// What stands in the way of a file.
 struct Obstacle {
     at: PathBuf,
-    reason: String,
+    reason: Why,
 }
 
 /// What would have to be removed before anything can be written at `path`, if so. `folder` is the
 /// session's folder that holds it.
 fn blocked(path: &Path, folder: &Path) -> Option<Obstacle> {
-    let obstacle = |at: &Path, reason: String| {
+    let obstacle = |at: &Path, word: RecordReason, reason: String| {
         Some(Obstacle {
             at: at.to_path_buf(),
-            reason,
+            reason: Why::new(word, reason),
         })
     };
     if !paths::unlinked(folder) {
         return obstacle(
             folder,
+            RecordReason::FolderMissing,
             format!("the folder {} is not there", folder.display()),
         );
     }
@@ -297,6 +318,7 @@ fn blocked(path: &Path, folder: &Path) -> Option<Obstacle> {
             Ok(found) if !found.is_dir() => {
                 return obstacle(
                     part,
+                    RecordReason::SpecialFile,
                     format!(
                         "{} is no longer a folder; move it away and try again",
                         part.display()
@@ -305,7 +327,8 @@ fn blocked(path: &Path, folder: &Path) -> Option<Obstacle> {
             }
             // a junction
             Ok(_) if !paths::unlinked(part) => {
-                return obstacle(part, format!("{} is a link now", part.display()));
+                let why = format!("{} is a link now", part.display());
+                return obstacle(part, RecordReason::SpecialFile, why);
             }
             _ => {}
         }
@@ -313,6 +336,7 @@ fn blocked(path: &Path, folder: &Path) -> Option<Obstacle> {
     if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_dir()) {
         return obstacle(
             path,
+            RecordReason::SpecialFile,
             "a folder now stands where this file was; move it away and try again".into(),
         );
     }
@@ -368,7 +392,7 @@ struct Item {
 
 impl ChangeTracker {
     /// What [`Self::restore`] would do now. Nothing is changed.
-    pub fn preview(&self, checkpoint: i64, selection: &Selection) -> Result<Plan, String> {
+    pub fn preview(&self, checkpoint: i64, selection: &Selection) -> Result<Plan, Fault> {
         let mut live = self.inner.lock()?;
         self.inner.catch_up(&mut live)?;
         let items = self.inner.plan(&live, checkpoint, selection)?;
@@ -390,10 +414,10 @@ impl ChangeTracker {
         checkpoint: i64,
         selection: &Selection,
         restoring: &mut Restoring<'_>,
-    ) -> Result<Restored, String> {
+    ) -> Result<Restored, Fault> {
         let mut live = self.inner.lock()?;
         if live.command_runs() {
-            return Err("a command of this session is running".into());
+            return Err(Fault::Conflict("a command of this session is running"));
         }
         self.inner.catch_up(&mut live)?;
         let mut items = self.inner.plan(&live, checkpoint, selection)?;
@@ -406,26 +430,17 @@ impl ChangeTracker {
         let mut open = live.journal.open_restores()?;
         open.retain(|restore| restore.mark.to == checkpoint);
         let half = open.pop();
-        let (given_up, ended) = live
-            .journal
-            .end_restores(half.as_ref().map(|half| half.seq))?;
-        // one that got to every file is written down as ended with this restore: until then its
-        // checkpoint may be the one that undoes this restore too
-        let (now, mut writes): (Vec<_>, Vec<_>) = ended.into_iter().partition(|write| {
-            let CheckpointWrite::Restore { seq, .. } = write else {
-                return true;
-            };
-            given_up.iter().any(|restore| restore.seq == *seq)
-        });
-        live.journal.write_checkpoints(&now)?;
-        for restore in given_up {
-            for path in &restore.mark.files {
-                report.notes.push(format!(
-                    "an earlier restore was interrupted before it got to {}: the file is left as it is",
-                    paths::shown(path)
-                ));
-            }
+        let half_seq = half.as_ref().map(|half| half.seq);
+        let ended = give_up(&live, half_seq, Some(checkpoint))?;
+        for path in ended.given_up.iter().flat_map(|restore| &restore.left) {
+            report.notes.push(format!(
+                "an earlier restore was interrupted before it got to {path}: the file is left as it is"
+            ));
         }
+        if !ended.now.is_empty() {
+            (restoring.end)(ended.given_up, ended.now)?;
+        }
+        let mut writes = ended.with_this;
         // what is removed first makes room for what is made again
         items.sort_by_key(|item| item.file.action != Action::Remove);
         let decided = items.iter().map(|item| item.chain.path.clone()).collect();
@@ -456,7 +471,7 @@ impl ChangeTracker {
         &self,
         checkpoint: i64,
         scope: RestoreScope,
-    ) -> Result<NewCheckpoint, String> {
+    ) -> Result<NewCheckpoint, Fault> {
         let live = self.inner.lock()?;
         let mark = RestoreMark {
             to: checkpoint,
@@ -471,8 +486,72 @@ impl ChangeTracker {
     }
 }
 
+/// See [`give_up`].
+pub(super) struct Ended {
+    pub(super) given_up: Vec<GivenUp>,
+    /// What says so in the journal.
+    pub(super) now: Vec<CheckpointWrite>,
+    /// Of a restore to the same checkpoint that got to every file: it is written down as ended
+    /// with the next one, since until then its checkpoint may be the one that undoes that too.
+    pub(super) with_this: Vec<CheckpointWrite>,
+}
+
+/// The restores that were cut short, but for the one of checkpoint `but`, do not go on. `to`: the
+/// checkpoint the restore that follows goes back to.
+pub(super) fn give_up(live: &Live, but: Option<i64>, to: Option<i64>) -> Result<Ended, Fault> {
+    let (open, writes) = live.journal.end_restores(but)?;
+    let mut ended = Ended {
+        given_up: Vec::new(),
+        now: Vec::new(),
+        with_this: Vec::new(),
+    };
+    for write in writes {
+        let CheckpointWrite::Restore { seq, mark } = &write else {
+            continue;
+        };
+        let half = open.iter().find(|restore| restore.seq == *seq);
+        if half.is_none() && to == Some(mark.to) {
+            ended.with_this.push(write);
+            continue;
+        }
+        let mut done: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
+        for change in live.journal.changes(*seq)? {
+            if let (true, Source::Restore, Some(after)) =
+                (change.checkpoint == *seq, change.source, change.after)
+            {
+                done.insert(change.path, matches!(after, State::Absent));
+            }
+        }
+        let shown = |path: &Vec<u8>| paths::from_stored(path).display().to_string();
+        let which = |absent: bool| {
+            let those = done.iter().filter(move |(_, gone)| **gone == absent);
+            those.map(|(path, _)| shown(path)).collect()
+        };
+        let (mut notes, head_moved) = notes(live, mark.to)?;
+        if half.is_some_and(|half| half.mark.conversation) {
+            notes.push("the restore was cut short before the conversation went back".into());
+        }
+        ended.given_up.push(GivenUp {
+            seq: *seq,
+            to: mark.to,
+            scope: mark.scope,
+            restored: which(false),
+            deleted: which(true),
+            left: half
+                .map_or(&[][..], |half| &half.mark.files)
+                .iter()
+                .map(shown)
+                .collect(),
+            head_moved,
+            notes,
+        });
+        ended.now.push(write);
+    }
+    Ok(ended)
+}
+
 /// What going back leaves as it is, and whether a repository's HEAD moved.
-fn notes(live: &Live, checkpoint: i64) -> Result<(Vec<String>, bool), String> {
+fn notes(live: &Live, checkpoint: i64) -> Result<(Vec<String>, bool), Fault> {
     let mut notes = Vec::new();
     let mut moved = false;
     let mut seen = BTreeSet::new();
@@ -485,7 +564,7 @@ fn notes(live: &Live, checkpoint: i64) -> Result<(Vec<String>, bool), String> {
             first.entry(folder).or_insert(head);
         }
         if let Some(why) = &command.unknown {
-            if seen.insert(why.clone()) {
+            if seen.insert(why.to_string()) {
                 notes.push(format!("what a command changed is not known: {why}"));
             }
         }
@@ -523,10 +602,10 @@ impl Inner {
         live: &Live,
         checkpoint: i64,
         selection: &Selection,
-    ) -> Result<Vec<Item>, String> {
+    ) -> Result<Vec<Item>, Fault> {
         let rows = live.journal.checkpoints()?;
         let Some(row) = rows.iter().find(|row| row.seq == checkpoint) else {
-            return Err(format!("the session has no checkpoint {checkpoint}"));
+            return Err(no_checkpoint(checkpoint));
         };
         let named: Option<BTreeSet<Vec<u8>>> = selection.paths.as_ref().map(|named| {
             named
@@ -622,8 +701,8 @@ impl Inner {
         now: &State,
         chosen: &Chosen,
         cleared: bool,
-    ) -> Result<Decision, String> {
-        let unavailable = |reason: String| Ok(Decision::Unavailable { reason });
+    ) -> Result<Decision, Fault> {
+        let unavailable = |reason: Why| Ok(Decision::Unavailable { reason });
         let conflict = |reason: &str| {
             Ok(Decision::Conflict {
                 reason: reason.to_string(),
@@ -639,10 +718,16 @@ impl Inner {
         // not recorded
         match chosen.row.unavailable() {
             Some(RecordReason::Cleared) => {
-                return unavailable("the copies of this checkpoint were cleared".into());
+                return unavailable(Why::known(
+                    RecordReason::Cleared,
+                    "the copies of this checkpoint were cleared",
+                ));
             }
             Some(RecordReason::Forked) => {
-                return unavailable("the checkpoint is from before the session was forked".into());
+                return unavailable(Why::known(
+                    RecordReason::Forked,
+                    "the checkpoint is from before the session was forked",
+                ));
             }
             _ => {}
         }
@@ -650,13 +735,13 @@ impl Inner {
             return unavailable(why);
         }
         if paths::holds_credentials(&chain.path) {
-            return unavailable(paths::CREDENTIALS.into());
+            return unavailable(paths::CREDENTIALS);
         }
         if let State::Unknown(why) = &chain.first {
             return leave(why);
         }
         if let Some(why) = chain.first.uncopied() {
-            return unavailable(format!("what it was is not kept: {why}"));
+            return unavailable(why.of("what it was is not kept"));
         }
         if let State::File {
             id: ContentId::Sha(name),
@@ -664,14 +749,14 @@ impl Inner {
         } = &chain.first
         {
             if !self.objects.has(name) {
-                return unavailable("what it was is not kept: its copy is no longer kept".into());
+                return unavailable(NOT_KEPT.of("what it was is not kept"));
             }
         }
-        if chain.last.uncopied() == Some(TOO_SLOW) {
-            return unavailable(format!("what the session left is not known: {TOO_SLOW}"));
+        if chain.last.uncopied() == Some(&TOO_SLOW) {
+            return unavailable(TOO_SLOW.of("what the session left is not known"));
         }
         if let (State::File { .. }, Some(why)) = (now, now.uncopied()) {
-            return unavailable(format!("what is there now could not be kept: {why}"));
+            return unavailable(why.of("what is there now could not be kept"));
         }
 
         // mixed
@@ -733,12 +818,12 @@ impl Inner {
         live: &mut Live,
         (mark, add): (
             RestoreMark,
-            &mut dyn FnMut(NewCheckpoint) -> Result<(), String>,
+            &mut dyn FnMut(NewCheckpoint) -> Result<(), Fault>,
         ),
         half: Option<OpenRestore>,
         items: Vec<Item>,
         report: &mut Report,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         let mut folders = BTreeSet::new();
         // whose names changed
         let mut touched = BTreeSet::new();
@@ -875,8 +960,8 @@ impl Inner {
         checkpoint: i64,
         notes: &mut Vec<String>,
     ) -> Result<(), Decision> {
-        let unavailable = |reason: String| Err(Decision::Unavailable { reason });
-        let unwritten = |reason: String| Decision::Blocked { reason };
+        let unavailable = |reason: Why| Err(Decision::Unavailable { reason });
+        let unwritten = |reason: Why| Decision::Blocked { reason };
         let parent = path.parent().unwrap_or(path);
         let opened = match chain.first {
             State::Absent => Folder::open(parent),
@@ -889,10 +974,8 @@ impl Inner {
                 return Err(changed_meanwhile());
             }
             Err(error) => {
-                return Err(unwritten(format!(
-                    "the folder {} cannot be used: {error}",
-                    parent.display()
-                )));
+                let what = format!("the folder {} cannot be used", parent.display());
+                return Err(unwritten(Why::io(&what, &error, RecordReason::Permission)));
             }
         };
         let spot = folder.spot(path);
@@ -903,7 +986,7 @@ impl Inner {
             return Err(changed_meanwhile());
         }
         if let Some(why) = now.uncopied() {
-            return unavailable(format!("what is there now could not be kept: {why}"));
+            return unavailable(why.of("what is there now could not be kept"));
         }
         let bytes = match &chain.first {
             State::File {
@@ -911,7 +994,7 @@ impl Inner {
                 ..
             } => match self.objects.get(name) {
                 Ok(bytes) => Some(bytes),
-                Err(why) => return unavailable(format!("what it was is not kept: {why}")),
+                Err(why) => return unavailable(why.of("what it was is not kept")),
             },
             _ => None,
         };
@@ -927,12 +1010,12 @@ impl Inner {
             folders: made.to_vec(),
             note: Some(
                 serde_json::to_string(&chain.first)
-                    .map_err(|error| unwritten(super::journal::failed(error)))?,
+                    .map_err(|error| unwritten(unwritable(&error)))?,
             ),
             temp: Some(unique.clone()),
             started_ms: now_ms(),
         });
-        let id = id.map_err(unwritten)?;
+        let id = id.map_err(|fault| unwritten(fault.why()))?;
         hooks::event("row", path);
         hooks::at("noted", path);
         let swap = Swap::new(
@@ -1078,7 +1161,10 @@ impl<'a> Swap<'a> {
             return Ok(());
         }
         Err(Decision::Blocked {
-            reason: "its folder was moved or replaced at this moment".into(),
+            reason: Why::known(
+                RecordReason::FolderMissing,
+                "its folder was moved or replaced at this moment",
+            ),
         })
     }
 
@@ -1092,11 +1178,11 @@ impl<'a> Swap<'a> {
         }
         if error.kind() == std::io::ErrorKind::Unsupported {
             return Decision::Unavailable {
-                reason: error.to_string(),
+                reason: Why::new(RecordReason::Permission, error.to_string()),
             };
         }
         Decision::Blocked {
-            reason: format!("it could not be written: {error}"),
+            reason: Why::io("it could not be written", &error, RecordReason::Permission),
         }
     }
 
@@ -1140,8 +1226,12 @@ impl<'a> Swap<'a> {
                 let carried = match self.now {
                     State::File { .. } => {
                         let there = self.file.open().map_err(Self::failed)?;
-                        let carried = ish_caps::file_tools::Carried::of(&there)
-                            .map_err(|reason| Decision::Unavailable { reason })?;
+                        let carried =
+                            ish_caps::file_tools::Carried::of(&there).map_err(|reason| {
+                                Decision::Unavailable {
+                                    reason: Why::new(RecordReason::Permission, reason),
+                                }
+                            })?;
                         Some(carried)
                     }
                     _ => None,
@@ -1152,7 +1242,10 @@ impl<'a> Swap<'a> {
                 if let Some(carried) = carried {
                     if !carried.give(&file, &self.new.path) {
                         return Err(Decision::Unavailable {
-                            reason: "its permissions could not be given to a new file".into(),
+                            reason: Why::known(
+                                RecordReason::Permission,
+                                "its permissions could not be given to a new file",
+                            ),
                         });
                     }
                 }
@@ -1177,7 +1270,7 @@ impl<'a> Swap<'a> {
                     .map_err(Self::failed)
             }
             _ => Err(Decision::Unavailable {
-                reason: "what it was is not kept".into(),
+                reason: Why::known(RecordReason::SpecialFile, "what it was is not kept"),
             }),
         }
     }
@@ -1303,7 +1396,7 @@ pub(super) fn recover(
     objects: &Objects,
     journal: &Journal,
     change: &Change,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Fault> {
     let path = paths::from_stored(&change.path);
     let unique = change.temp.as_deref().unwrap_or_default();
     let target: State = change
@@ -1333,7 +1426,7 @@ pub(super) fn recover(
         (&change.before, &target),
     );
     let mut there = swap.look(&swap.file);
-    if matches!(&there, State::Other(why) if why != "a folder") {
+    if matches!(&there, State::Other(why) if *why != A_FOLDER) {
         // it cannot be told now what became of the file: the next opening asks again
         return Ok(None);
     }

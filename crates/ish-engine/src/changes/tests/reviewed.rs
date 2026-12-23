@@ -766,6 +766,7 @@ fn a_file_system_without_safe_renames_is_said() {
             panic!("{file:?}");
         };
         assert!(reason.contains("the file system"), "{reason}");
+        assert_eq!(reason.word, RecordReason::Permission);
     }
     assert_eq!(space.read("a.txt").unwrap(), "agent\n");
     assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
@@ -1037,7 +1038,10 @@ fn a_repository_git_does_not_list_in_time_is_said() {
     tracker.tool(&space, "sub/b.txt", "agent\n");
     hooks::GIT_LIMIT.set(None);
     let folder = space.root.display().to_string();
-    let why = "git ls-files did not answer within 1 s".to_string();
+    let why = Why::known(
+        RecordReason::TooSlow,
+        "git ls-files did not answer within 1 s",
+    );
     assert_eq!(
         tracker.unwatched(),
         [(folder.clone().into_bytes(), why.clone())]

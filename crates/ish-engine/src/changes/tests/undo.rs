@@ -45,12 +45,11 @@ impl Drop for At {
 fn reason(file: &RestoredFile) -> String {
     match &file.outcome {
         Outcome::NotRestored {
-            why:
-                Decision::Leave { reason }
-                | Decision::Conflict { reason }
-                | Decision::Unavailable { reason }
-                | Decision::Blocked { reason },
+            why: Decision::Leave { reason } | Decision::Conflict { reason },
         } => reason.clone(),
+        Outcome::NotRestored {
+            why: Decision::Unavailable { reason } | Decision::Blocked { reason },
+        } => reason.to_string(),
         other => format!("{other:?}"),
     }
 }

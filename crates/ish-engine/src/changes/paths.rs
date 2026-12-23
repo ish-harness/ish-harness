@@ -1,5 +1,7 @@
 //! Paths as the journal stores them, and what their names say.
 
+use super::reasons::Why;
+use ish_data_plane::events::RecordReason;
 use std::path::{Component, Path, PathBuf};
 
 /// The stored form of an absolute path: its bytes on Unix; elsewhere its text with `/` between
@@ -75,8 +77,10 @@ pub(crate) fn in_git_folder(path: &[u8]) -> bool {
 }
 
 /// Why a file with such a name has no copy.
-pub(crate) const CREDENTIALS: &str =
-    "its name says that it holds credentials, which are never copied";
+pub(crate) const CREDENTIALS: Why = Why::known(
+    RecordReason::Secret,
+    "its name says that it holds credentials, which are never copied",
+);
 
 /// Whether the file's name says that it holds credentials: it is never copied nor shown.
 pub(crate) fn holds_credentials(path: &[u8]) -> bool {

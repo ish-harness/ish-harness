@@ -8,8 +8,10 @@
 use super::git::{self, Repository};
 use super::objects::{hash, Objects, DISK_FULL, PIECE};
 use super::paths::Reached;
+use super::reasons::Why;
 use super::spot::{Kind, Spot};
 use super::{paths, ContentId, Limits, State};
+use ish_data_plane::events::RecordReason;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -267,16 +269,21 @@ pub(crate) enum Keep {
     Flushed,
 }
 
+/// What stands at a path that is a folder.
+pub(crate) const A_FOLDER: Why = Why::known(RecordReason::SpecialFile, "a folder");
+
 /// Why a file has no copy when a scan's time or space was used up before it.
-pub(crate) const TOO_SLOW: &str =
-    "copying the workspace before the command took too long, and this file was not reached";
+pub(crate) const TOO_SLOW: Why = Why::known(
+    RecordReason::TooSlow,
+    "copying the workspace before the command took too long, and this file was not reached",
+);
 
 /// What one reading of a file found.
 struct Read {
     seen: Seen,
     name: String,
     size: u64,
-    uncopied: Option<String>,
+    uncopied: Option<Why>,
 }
 
 /// One reading of the file, piece by piece: its bytes are named and copied on the way. `None`
@@ -321,7 +328,7 @@ fn read_once(spot: &Spot, objects: &Objects, keep: Keep) -> std::io::Result<Opti
 }
 
 /// A file whose bytes were not read, for the reason `why`.
-fn unread(seen: Seen, why: String) -> State {
+fn unread(seen: Seen, why: Why) -> State {
     State::File {
         id: ContentId::Stamp(seen.stamp()),
         size: seen.len,
@@ -347,7 +354,8 @@ pub(crate) fn look_in(
     objects: &Objects,
     keep: Keep,
 ) -> (State, Option<Seen>) {
-    let other = |what: String| (State::Other(what), None);
+    let other = |what: Why| (State::Other(what), None);
+    let special = |what| other(Why::known(RecordReason::SpecialFile, what));
     let (kind, seen) = match spot.kind() {
         Ok(found) => found,
         Err(error)
@@ -358,27 +366,38 @@ pub(crate) fn look_in(
         {
             return (State::Absent, None);
         }
-        Err(error) => return other(format!("it cannot be looked at: {error}")),
+        Err(error) => {
+            return other(Why::io(
+                "it cannot be looked at",
+                &error,
+                RecordReason::Permission,
+            ))
+        }
     };
     match kind {
         Kind::File => {}
-        Kind::Folder => return other("a folder".into()),
-        Kind::Other => return other("neither a file, a folder nor a link".into()),
+        Kind::Folder => return other(A_FOLDER),
+        Kind::Other => return special("neither a file, a folder nor a link"),
         Kind::Link(folder) => {
             return match spot.read_link() {
                 Ok(target) => match paths::stored(&target) {
                     Some(target) => (State::Link { target, folder }, None),
-                    None => other("a link whose target is not valid text".into()),
+                    None => special("a link whose target is not valid text"),
                 },
-                Err(error) => other(format!("a link that cannot be read: {error}")),
+                Err(error) => other(Why::io(
+                    "a link that cannot be read",
+                    &error,
+                    RecordReason::Permission,
+                )),
             };
         }
     }
     if paths::stored(&spot.path).is_some_and(|path| paths::holds_credentials(&path)) {
-        return (unread(seen, paths::CREDENTIALS.into()), Some(seen));
+        return (unread(seen, paths::CREDENTIALS), Some(seen));
     }
     if seen.len > limits.file_bytes {
         let why = format!("larger than {} MiB", limits.file_bytes / (1024 * 1024));
+        let why = Why::new(RecordReason::TooLarge, why);
         return (unread(seen, why), Some(seen));
     }
     for _ in 0..3 {
@@ -396,12 +415,12 @@ pub(crate) fn look_in(
             }
             Ok(None) => {}
             Err(error) => {
-                let why = format!("it cannot be read: {error}");
+                let why = Why::io("it cannot be read", &error, RecordReason::Permission);
                 return (unread(seen, why), Some(seen));
             }
         }
     }
-    let why = "it kept changing while it was read".into();
+    let why = Why::known(RecordReason::TooSlow, "it kept changing while it was read");
     (unread(seen, why), Some(seen))
 }
 
@@ -443,7 +462,7 @@ pub(crate) fn is_still(now: &State, seen: Option<Seen>, last: &State) -> bool {
                 ..
             },
             Some(seen),
-        ) => why == TOO_SLOW && *stamp == seen.stamp() && *mode == seen.mode && seen.proves(),
+        ) => *why == TOO_SLOW && *stamp == seen.stamp() && *mode == seen.mode && seen.proves(),
         _ => false,
     }
 }
@@ -476,7 +495,7 @@ pub(crate) struct Scan {
     pub(crate) heads: BTreeMap<String, (String, String)>,
     /// What is not watched, with the reason. The view holds what was known of it before, which
     /// may be old.
-    pub(crate) unwatched: Vec<(Vec<u8>, String)>,
+    pub(crate) unwatched: Vec<(Vec<u8>, Why)>,
     /// The repository tops by folder, to read a file's object from.
     pub(crate) tops: BTreeSet<PathBuf>,
 }
@@ -544,7 +563,10 @@ pub(crate) fn scan(
     };
     for folder in folders {
         if !folder.is_dir() {
-            scanner.leave(folder, "the folder is not there".into());
+            scanner.leave(
+                folder,
+                Why::known(RecordReason::FolderMissing, "the folder is not there"),
+            );
             continue;
         }
         match git::repository(folder) {
@@ -610,12 +632,18 @@ pub(crate) fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync)
 
 impl Scan {
     /// Why what the view says of `path` may be old, if so: nobody looked there at this scan.
-    pub(crate) fn old(&self, path: &[u8]) -> Option<&'static str> {
-        let within = |(folder, _): &(Vec<u8>, String)| paths::relative(path, folder).is_some();
+    pub(crate) fn old(&self, path: &[u8]) -> Option<Why> {
+        let within = |(folder, _): &(Vec<u8>, Why)| paths::relative(path, folder).is_some();
         if self.unwatched.iter().any(within) {
-            Some("the folder was not watched when the command began")
+            Some(Why::known(
+                RecordReason::FolderMissing,
+                "the folder was not watched when the command began",
+            ))
         } else if self.view.get(path).is_some_and(|entry| entry.old) {
-            Some("there was no time to read the file before the command began")
+            Some(Why::known(
+                RecordReason::TooSlow,
+                "there was no time to read the file before the command began",
+            ))
         } else {
             None
         }
@@ -625,7 +653,7 @@ impl Scan {
 impl Scanner<'_> {
     /// `folder` is not watched: what was known of it stays, so that nothing in it is taken for
     /// changed.
-    fn leave(&mut self, folder: &Path, why: String) {
+    fn leave(&mut self, folder: &Path, why: Why) {
         let Some(folder) = paths::stored(folder) else {
             return;
         };
@@ -646,14 +674,15 @@ impl Scanner<'_> {
         }
         self.repositories += 1;
         if self.repositories > MOST_REPOSITORIES {
-            self.leave(
-                folder,
-                format!("more than {MOST_REPOSITORIES} repositories in the workspace"),
-            );
+            let why = format!("more than {MOST_REPOSITORIES} repositories in the workspace");
+            self.leave(folder, Why::new(RecordReason::TooManyFiles, why));
             return;
         }
         let Some(top) = paths::stored(&repo.top) else {
-            self.leave(folder, "its path is not valid text".into());
+            self.leave(
+                folder,
+                Why::known(RecordReason::SpecialFile, "its path is not valid text"),
+            );
             return;
         };
         // four questions that do not depend on each other
@@ -664,7 +693,12 @@ impl Scanner<'_> {
             let index = git::staged(&repo);
             (index, untracked.join(), head.join(), excludes.join())
         });
-        let untracked = untracked.unwrap_or_else(|_| Err("git ls-files could not be run".into()));
+        let untracked = untracked.unwrap_or_else(|_| {
+            Err(Why::known(
+                RecordReason::GitFailed,
+                "git ls-files could not be run",
+            ))
+        });
         let ((index, index_name), untracked) = match (index, untracked) {
             (Ok(index), Ok(untracked)) => (index, untracked),
             (Err(error), _) | (_, Err(error)) => {
@@ -720,7 +754,13 @@ impl Scanner<'_> {
         }
         match git::repository(folder).filter(|repo| repo.prefix.is_empty()) {
             Some(repo) => self.repository(repo, folder),
-            None => self.leave(folder, "git cannot use the repository in it".into()),
+            None => self.leave(
+                folder,
+                Why::known(
+                    RecordReason::NestedRepository,
+                    "git cannot use the repository in it",
+                ),
+            ),
         }
     }
 
@@ -735,7 +775,12 @@ impl Scanner<'_> {
             let entries = match std::fs::read_dir(&next) {
                 Ok(entries) => entries,
                 Err(error) => {
-                    unwatched.push((next, format!("the folder cannot be read: {error}")));
+                    let why = Why::io(
+                        "the folder cannot be read",
+                        &error,
+                        RecordReason::Permission,
+                    );
+                    unwatched.push((next, why));
                     continue;
                 }
             };
@@ -754,7 +799,8 @@ impl Scanner<'_> {
                     if UNWATCHED.iter().any(|skipped| name == *skipped)
                         || path.join("CACHEDIR.TAG").is_file()
                     {
-                        unwatched.push((path, "a dependency or cache folder".into()));
+                        let why = "a dependency or cache folder";
+                        unwatched.push((path, Why::known(RecordReason::Ignored, why)));
                     } else if path.join(".git").exists() {
                         nested.push(path);
                     } else {
@@ -763,7 +809,8 @@ impl Scanner<'_> {
                     continue;
                 }
                 let Some(stored) = paths::stored(&path) else {
-                    unwatched.push((path, "its name is not valid text".into()));
+                    let why = "its name is not valid text";
+                    unwatched.push((path, Why::known(RecordReason::SpecialFile, why)));
                     continue;
                 };
                 bytes += entry
@@ -777,17 +824,21 @@ impl Scanner<'_> {
                     path: stored,
                     tracked: false,
                 });
-                let why = if candidates.len() > self.limits.plain_files {
-                    format!("{} files", self.limits.plain_files)
+                let (word, most) = if candidates.len() > self.limits.plain_files {
+                    (
+                        RecordReason::TooManyFiles,
+                        format!("{} files", self.limits.plain_files),
+                    )
                 } else if bytes > self.limits.plain_bytes {
-                    format!("{} MiB", self.limits.plain_bytes / (1024 * 1024))
+                    (
+                        RecordReason::TooLarge,
+                        format!("{} MiB", self.limits.plain_bytes / (1024 * 1024)),
+                    )
                 } else {
                     continue;
                 };
-                self.leave(
-                    folder,
-                    format!("it is not in a git repository and holds more than {why}"),
-                );
+                let why = format!("it is not in a git repository and holds more than {most}");
+                self.leave(folder, Why::new(word, why));
                 return;
             }
         }
@@ -895,7 +946,7 @@ impl Scanner<'_> {
                     ..entry.clone()
                 }),
                 _ => Some(Entry {
-                    state: unread(*seen, TOO_SLOW.into()),
+                    state: unread(*seen, TOO_SLOW),
                     seen: Some(*seen),
                     again: false,
                     old: false,
@@ -940,10 +991,11 @@ fn rule_of(file: &Path) -> String {
         Ok(seen) => seen,
         Err(_) => return "none".into(),
     };
-    match std::fs::read(file) {
-        Ok(bytes) if seen.len <= PIECE as u64 => hash(&bytes),
-        _ => unlike_any(),
+    // a rule nobody can compare is asked for again: no more of it is read than is compared
+    if seen.len > PIECE as u64 {
+        return unlike_any();
     }
+    std::fs::read(file).map_or_else(|_| unlike_any(), |bytes| hash(&bytes))
 }
 
 /// Stands for rules nobody can compare.
@@ -1007,9 +1059,9 @@ fn first_look(path: &[u8], before: &View, limits: &Limits, objects: &Objects, mo
                     let known = match entry.state.uncopied() {
                         // read by the scan before a command: after it the bytes would have
                         // nothing to be compared with
-                        Some(TOO_SLOW) => !more,
+                        Some(why) if *why == TOO_SLOW => !more,
                         // copied once there is space
-                        Some(DISK_FULL) => false,
+                        Some(why) if *why == DISK_FULL => false,
                         _ => !entry.again,
                     };
                     if known {

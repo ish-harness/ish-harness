@@ -829,6 +829,16 @@ async fn cut_short(then: impl FnOnce(&Path)) -> (Bench, String) {
     let bench = Bench::new([write("sub/a.txt", "one\n")]);
     std::fs::create_dir(bench.root.join("sub")).unwrap();
     bench.put("sub/a.txt", "zero\n");
+    cut_short_at("a.txt", RestoreScope::Files, bench, then).await
+}
+
+/// The process dies when a restore of `bench`'s first turn gets to `file`.
+async fn cut_short_at(
+    file: &'static str,
+    scope: RestoreScope,
+    bench: Bench,
+    then: impl FnOnce(&Path),
+) -> (Bench, String) {
     let session = bench.session().await;
     let id = session.id().to_string();
     turn(&session, "go").await;
@@ -839,19 +849,22 @@ async fn cut_short(then: impl FnOnce(&Path)) -> (Bench, String) {
         let folders = [bench.root.clone()];
         let tracker =
             ChangeTracker::open(&store, &id, &folders, changes::Limits::default()).unwrap();
-        hooks::set(Some(Box::new(|step, _| assert_ne!(step, "noted", "died"))));
+        hooks::set(Some(Box::new(move |step, path| {
+            assert!(step != "noted" || !path.ends_with(file), "died");
+        })));
         let mut add = |row: changes::NewCheckpoint| {
             let write = [CheckpointWrite::Add(Box::new(row))];
             store
                 .write(false, |conn| write_rows(conn, &id, &write, 99))
-                .map_err(|error| error.to_string())
+                .map_err(|error| panic!("{error}"))
         };
         let selection = changes::Selection {
             paths: None,
             include_command_changes: false,
         };
         let mut restoring = changes::Restoring {
-            scope: RestoreScope::Files,
+            scope,
+            end: &mut |_, _| unreachable!(),
             add: &mut add,
         };
         tracker
@@ -924,6 +937,198 @@ async fn a_delete_that_would_lose_a_file_is_refused() {
     assert!(deleted.warnings[0].contains("sub"));
     assert_eq!(bench.copies(), 0);
     assert!(bench.host.summary(&id).is_err());
+}
+
+/// The parts of the last user message the model got.
+fn last_message(session: &Arc<Session>) -> Vec<String> {
+    let history = session.history();
+    let last = history.iter().rfind(|message| message["role"] == "user");
+    let parts = last.unwrap()["content"].as_array().unwrap().clone();
+    let text = |part: Value| part["text"].as_str().unwrap().to_string();
+    parts.into_iter().map(text).collect()
+}
+
+/// The model is told once which files went back, also after a restart, and the log shows the
+/// prompt as it was typed.
+#[tokio::test]
+async fn the_next_message_names_the_files_that_went_back() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("new.txt", "made\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let events = turn(&session, "third").await;
+    assert_eq!(
+        events[0].payload["prompt"],
+        json!([{"type": "text", "text": "third"}])
+    );
+    let told = last_message(&session);
+    assert_eq!(told.len(), 2, "{told:?}");
+    let (a, new) = (bench.path("a.txt"), bench.path("new.txt"));
+    assert!(told[0].ends_with(&format!(": {a}, {new}]")), "{told:?}");
+    assert_eq!(told[1], "third");
+    turn(&session, "fourth").await;
+    assert_eq!(last_message(&session), ["fourth"]);
+    // the message that told it is hidden: the next one tells it again
+    let list = session.checkpoints().await.unwrap();
+    let third = &list.checkpoints[1].checkpoint_id;
+    session
+        .restore_checkpoint(third, restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    turn(&session, "fifth").await;
+    assert_eq!(last_message(&session), told_again(&told, "fifth"));
+}
+
+fn told_again(told: &[String], prompt: &str) -> [String; 2] {
+    [told[0].clone(), prompt.to_string()]
+}
+
+/// Files and conversation go back together: there is nothing to tell. A file that was left is
+/// not named either.
+#[tokio::test]
+async fn a_conversation_that_goes_back_with_its_files_is_told_nothing() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("b.txt", "one\n")]);
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    bench.put("a.txt", "the user's\n");
+    let done = session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(done.files.unwrap().left.len(), 1);
+    turn(&session, "again").await;
+    assert_eq!(last_message(&session), ["again"]);
+}
+
+/// A secret in the name of a file reaches neither the model nor the stored state.
+#[tokio::test]
+async fn the_names_of_files_that_went_back_are_masked() {
+    let name = format!("{KEY}.txt");
+    let bench = Bench::new([write(&name, "one\n")]);
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let state = bench
+        .host
+        .store()
+        .load_state(session.id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.restored_files.len(), 1);
+    assert!(!json!(state).to_string().contains(KEY));
+    turn(&session, "second").await;
+    let told = last_message(&session);
+    assert!(
+        !told[0].contains(KEY) && told[0].contains(".txt"),
+        "{told:?}"
+    );
+}
+
+/// A session with two files a restore was to take back, of which it got to the first.
+async fn half_restored(scope: RestoreScope) -> (Bench, String) {
+    let both = [
+        response(
+            None,
+            vec![
+                call("c1", "write", json!({"path": "a.txt", "content": "one\n"})),
+                call("c2", "write", json!({"path": "b.txt", "content": "one\n"})),
+            ],
+        ),
+        response(Some("done"), vec![]),
+    ];
+    let bench = Bench::new([both, write("c.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    bench.put("b.txt", "zero\n");
+    cut_short_at("b.txt", scope, bench, |_| {}).await
+}
+
+/// A restore that was cut short ends with its event when a turn gives it up, and the model is told
+/// of what it did.
+#[tokio::test]
+async fn a_turn_that_gives_up_a_restore_says_so() {
+    let (bench, id) = half_restored(RestoreScope::Both).await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let (a, b) = (bench.path("a.txt"), bench.path("b.txt"));
+    let events = turn(&session, "go on").await;
+    let kinds: Vec<&str> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(
+        kinds[..3],
+        ["turn_start", "checkpoint_restored", "checkpoint_created"]
+    );
+    let ended = &events[1].payload;
+    assert_eq!(
+        (&ended["checkpoint_id"], &ended["undo_checkpoint_id"]),
+        (&json!("cp-1"), &json!("cp-2"))
+    );
+    assert_eq!(ended["restore"], "both");
+    assert_eq!(
+        ended["files"],
+        json!({"restored": [a], "deleted": [], "failed": [],
+               "left": [{"path": b, "reason": "interrupted"}]})
+    );
+    assert_eq!(ended["conversation"], Value::Null);
+    let notes = ended["notes"].as_array().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.as_str().unwrap().contains("before the conversation")),
+        "{notes:?}"
+    );
+    assert!(last_message(&session)[0].ends_with(&format!(": {a}]")));
+    // it has ended for good, and the list keeps what it left
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(list.checkpoints[1].restore_incomplete, None);
+    assert_eq!(list.checkpoints[1].interrupted, [b]);
+    assert!(list.checkpoints[0].interrupted.is_empty());
+    let again = turn(&session, "and on").await;
+    assert!(again
+        .iter()
+        .all(|event| event.kind != "checkpoint_restored"));
+    // what it did can be undone
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+}
+
+/// So does another restore that gives it up.
+#[tokio::test]
+async fn a_restore_that_gives_up_another_says_so() {
+    let (bench, id) = half_restored(RestoreScope::Files).await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let before = session.last_sequence();
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let ended: Vec<Value> = (bench.events(&id).into_iter())
+        .filter(|event| event.sequence > before && event.kind == "checkpoint_restored")
+        .map(|event| event.payload)
+        .collect();
+    assert_eq!(ended.len(), 2, "{ended:?}");
+    assert_eq!(ended[0]["checkpoint_id"], "cp-1");
+    assert_eq!(ended[0]["files"]["left"][0]["reason"], "interrupted");
+    assert_eq!(ended[1]["checkpoint_id"], "cp-2");
+    let note = ended[1]["notes"][0].as_str().unwrap();
+    assert!(note.contains("b.txt"), "{note}");
 }
 
 /// Without a place for the copies the turn runs, and that nothing is recorded is said once.

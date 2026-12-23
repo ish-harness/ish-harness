@@ -1,113 +1,135 @@
-//! The word for each text that says why a file is not recorded, or did not go back.
+//! Why a file is not recorded, or did not go back: the word an operation answers with and the text
+//! a reader gets. Whoever finds the reason names both; the journal keeps both.
 
-use super::{objects, paths, scan};
-use ish_data_plane::events::RecordReason as Word;
+use ish_data_plane::events::{RecordReason as Word, UiError};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::io::{Error, ErrorKind};
 
-/// The first that a text holds decides: a cause comes before what it kept from happening.
-const WORDS: &[(&str, Word)] = &[
-    (objects::DISK_FULL, Word::DiskFull),
-    (objects::HOLDS_SECRET, Word::Secret),
-    (paths::CREDENTIALS, Word::Secret),
-    (scan::TOO_SLOW, Word::TooSlow),
-    ("did not answer within", Word::TooSlow),
-    ("took too long", Word::TooSlow),
-    ("no time to read", Word::TooSlow),
-    ("kept changing", Word::TooSlow),
-    ("before the session was forked", Word::Forked),
-    ("were cleared", Word::Cleared),
-    ("its copy is no longer kept", Word::Cleared),
-    ("its copy is damaged", Word::Cleared),
-    ("git no longer holds", Word::Cleared),
-    ("larger than", Word::TooLarge),
-    (" MiB", Word::TooLarge),
-    ("more than", Word::TooManyFiles),
-    ("cannot use the repository", Word::NestedRepository),
-    ("cache folder", Word::Ignored),
-    ("git ignores", Word::Ignored),
-    ("git's own files", Word::Ignored),
-    ("ish's own files", Word::Ignored),
-    ("Read-only file system", Word::ReadOnly),
-    ("read-only", Word::ReadOnly),
-    ("outside the session's folders", Word::FolderMissing),
-    ("was not watched", Word::FolderMissing),
-    ("is not there", Word::FolderMissing),
-    ("not valid text", Word::SpecialFile),
-    ("neither a file", Word::SpecialFile),
-    ("a folder", Word::SpecialFile),
-    ("is a link now", Word::SpecialFile),
-    ("cannot be", Word::Permission),
-    ("could not be written", Word::Permission),
-    ("could not be read", Word::Permission),
-    ("git", Word::GitFailed),
-];
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Why {
+    pub word: Word,
+    pub text: Cow<'static, str>,
+}
 
-pub(crate) fn word(why: &str) -> Word {
-    WORDS
-        .iter()
-        .find(|(part, _)| why.contains(part))
-        .map_or(Word::Interrupted, |(_, word)| *word)
+impl Why {
+    pub(crate) const fn known(word: Word, text: &'static str) -> Self {
+        Self {
+            word,
+            text: Cow::Borrowed(text),
+        }
+    }
+
+    pub(crate) fn new(word: Word, text: impl Into<String>) -> Self {
+        Self {
+            word,
+            text: Cow::Owned(text.into()),
+        }
+    }
+
+    /// The system refused something. What it says of the disk is that, on every system; all else
+    /// is `otherwise`.
+    pub(crate) fn io(what: &str, error: &Error, otherwise: Word) -> Self {
+        Self::new(
+            io_word(error).unwrap_or(otherwise),
+            format!("{what}: {error}"),
+        )
+    }
+
+    /// The same reason, for what came of it.
+    pub(crate) fn of(&self, what: &str) -> Self {
+        Self::new(self.word, format!("{what}: {}", self.text))
+    }
+}
+
+/// The word for an error whose kind says enough.
+pub(crate) fn io_word(error: &Error) -> Option<Word> {
+    match error.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Some(Word::DiskFull),
+        ErrorKind::ReadOnlyFilesystem => Some(Word::ReadOnly),
+        _ => None,
+    }
+}
+
+impl std::fmt::Display for Why {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str(&self.text)
+    }
+}
+
+impl std::ops::Deref for Why {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+/// Why something that was asked of the record was not done.
+#[derive(Debug, Clone)]
+pub enum Fault {
+    /// Not now: the session is closed, or a call of it runs.
+    Conflict(&'static str),
+    /// The record could not be read or written, or does not hold what was asked for.
+    Broken(Why),
+    /// The session did not take what was to be written with it.
+    Session(UiError),
+}
+
+impl Fault {
+    /// As the reason something is not recorded.
+    pub(crate) fn why(&self) -> Why {
+        match self {
+            Self::Broken(why) => why.clone(),
+            other => Why::new(Word::Interrupted, other.to_string()),
+        }
+    }
+}
+
+impl From<Why> for Fault {
+    fn from(why: Why) -> Self {
+        Self::Broken(why)
+    }
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str(self)
+    }
+}
+
+impl std::ops::Deref for Fault {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match self {
+            Self::Conflict(text) => text,
+            Self::Broken(why) => why,
+            Self::Session(error) => &error.message,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The same failure has the same word on every system, whatever it calls it.
     #[test]
-    fn every_text_has_its_word() {
-        for (why, expected) in [
-            (
-                "what is there now could not be kept: the disk is full or nearly full",
-                Word::DiskFull,
-            ),
-            (
-                "what it was is not kept: larger than 32 MiB",
-                Word::TooLarge,
-            ),
-            (
-                "it is not in a git repository and holds more than 20000 files",
-                Word::TooManyFiles,
-            ),
-            (
-                "it is not in a git repository and holds more than 256 MiB",
-                Word::TooLarge,
-            ),
-            (
-                "more than 64 repositories in the workspace",
-                Word::TooManyFiles,
-            ),
-            ("git ls-files did not answer within 10 s", Word::TooSlow),
-            ("git ls-files failed: fatal", Word::GitFailed),
-            ("could not run git: not found", Word::GitFailed),
-            (
-                "git cannot use the repository in it",
-                Word::NestedRepository,
-            ),
-            (
-                "commands are not watched in the files git ignores",
-                Word::Ignored,
-            ),
-            ("a dependency or cache folder", Word::Ignored),
-            ("the folder cannot be read: denied", Word::Permission),
-            ("it cannot be looked at: denied", Word::Permission),
-            (
-                "its copy could not be written: Read-only file system",
-                Word::ReadOnly,
-            ),
-            ("the folder is not there", Word::FolderMissing),
-            ("it lies outside the session's folders", Word::FolderMissing),
-            ("neither a file, a folder nor a link", Word::SpecialFile),
-            ("the copies of this checkpoint were cleared", Word::Cleared),
-            (
-                "the checkpoint is from before the session was forked",
-                Word::Forked,
-            ),
-            (
-                "the process ended while a background job ran",
-                Word::Interrupted,
-            ),
-            ("the workspace was not listed before", Word::Interrupted),
-        ] {
-            assert_eq!(word(why), expected, "{why}");
-        }
+    fn a_full_or_read_only_disk_is_known_by_its_kind() {
+        // EROFS and ERROR_WRITE_PROTECT, ENOSPC and ERROR_DISK_FULL
+        let codes = if cfg!(windows) { (19, 112) } else { (30, 28) };
+        let word = |code| {
+            let error = Error::from_raw_os_error(code);
+            Why::io("its copy could not be written", &error, Word::Permission).word
+        };
+        assert_eq!(word(codes.0), Word::ReadOnly);
+        assert_eq!(word(codes.1), Word::DiskFull);
+        let denied = ErrorKind::PermissionDenied.into();
+        let why = Why::io("the folder cannot be read", &denied, Word::Permission);
+        assert_eq!(why.word, Word::Permission);
+        // the text does not decide
+        let odd = Error::other("git ignores more than 5 MiB");
+        assert_eq!(Why::io("x", &odd, Word::Permission).word, Word::Permission);
     }
 }

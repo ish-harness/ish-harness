@@ -17,7 +17,7 @@ fn short(tracker: &ChangeTracker, state: Option<&State>) -> String {
         }) => match tracker.inner.objects.get(name) {
             Ok(bytes) if bytes.len() < 40 => String::from_utf8_lossy(&bytes).trim_end().into(),
             Ok(bytes) => format!("{} bytes", bytes.len()),
-            Err(why) => why,
+            Err(why) => why.to_string(),
         },
         Some(State::File { size, .. }) => format!("uncopied {size}"),
     }
@@ -53,7 +53,8 @@ fn stored_anywhere(space: &Space, needle: &[u8]) -> bool {
 
 fn unknown(tracker: &ChangeTracker) -> Vec<String> {
     let all = tracker.checkpoints().unwrap();
-    all.into_iter().flat_map(|one| one.unknown).collect()
+    let all = all.into_iter().flat_map(|one| one.unknown);
+    all.map(|why| why.to_string()).collect()
 }
 
 #[test]
