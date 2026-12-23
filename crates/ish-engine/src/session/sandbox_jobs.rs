@@ -177,15 +177,9 @@ impl JobHost for SandboxJobs {
         let running = self.running(session_id);
         let mut done = self.machine.end_all(session_id);
         for sandbox in &self.sandboxes {
-            let left = block(async { sandbox.close_session(session_id).await });
-            for message in left {
-                self.machine.tell(JobNotice::Warning {
-                    session_id: session_id.to_string(),
-                    code: "cleanup_incomplete".into(),
-                    message,
-                    pids: Vec::new(),
-                });
-            }
+            // Said by the close itself: a notice could come after the session's last event.
+            done.warnings
+                .extend(block(async { sandbox.close_session(session_id).await }));
         }
         let still = self.running(session_id);
         for (_, job) in running {

@@ -63,6 +63,8 @@ pub struct JobsEnded {
     /// Processes that survived the end (after the grace period and the forced kill): the session reports
     /// them in a `warning {cleanup_incomplete, pids}` event.
     pub left: Vec<u32>,
+    /// What else could not be cleaned up, such as the sandbox of the session: one `cleanup_incomplete` warning each.
+    pub warnings: Vec<String>,
 }
 
 pub trait JobHost: Send + Sync {

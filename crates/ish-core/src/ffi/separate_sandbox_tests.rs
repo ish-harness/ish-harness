@@ -357,12 +357,22 @@ fn a_session_has_a_sandbox_of_its_own_whose_jobs_it_lists_and_ends() {
     let jobs = data("session.jobs", json!({"handle": session}))["jobs"].clone();
     assert_eq!(jobs.as_array().unwrap().len(), 1, "{jobs}");
     assert_eq!(jobs[0]["state"], "running", "{jobs}");
-    let job = jobs[0]["id"].as_str().unwrap();
+    let job = jobs[0]["job_id"].as_str().unwrap();
     data("session.end_job", json!({"handle": session, "job_id": job}));
     let jobs = data("session.jobs", json!({"handle": session}))["jobs"].clone();
     assert_eq!(jobs, json!([]));
+    app.answer("close", Err("it is locked".into()));
+    let (_, entry) = super::sessions::session_handle(&json!({"handle": session})).unwrap();
     close(&[&session]);
     assert_eq!(app.asked("close"), [json!({"session_id": id})]);
+    let log = entry.host.host().stored_events(&id, 0).unwrap();
+    let warnings = log.iter().filter(|event| event.kind == "warning");
+    let warnings: Vec<_> = warnings.map(|event| event.payload.to_string()).collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("was not closed: it is locked"),
+        "{warnings:?}"
+    );
     close(&[&sandbox, &backend, &persistence]);
 }
 
@@ -542,6 +552,7 @@ async fn a_function_that_does_not_answer_is_late_and_too_many_of_them_end_the_ru
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(slow.cancelled.load(Ordering::SeqCst), "no cancel was heard");
+    tokio::time::sleep(Duration::from_millis(400)).await;
     let asked = slow.seen.lock().unwrap().len();
     let error = ask(&sandbox, limit).await;
     assert_eq!(error.code(), Some("sandbox_unavailable"), "{error}");
@@ -560,6 +571,37 @@ async fn a_function_that_does_not_answer_is_late_and_too_many_of_them_end_the_ru
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the functions stayed unusable");
+}
+
+/// Calls that are cancelled together may still be on their way back when the next one comes: nothing hangs.
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_that_were_just_cancelled_do_not_stop_the_next_one() {
+    let (slow, sandbox) = Slow::open();
+    let command = |timeout| crate::caps::backend::BackendCommand {
+        command: "one".into(),
+        timeout,
+    };
+    let calls = (0..9).map(|_| {
+        let backend = sandbox.backend();
+        tokio::spawn(async move { backend.execute(command(Duration::from_secs(60))).await })
+    });
+    let calls: Vec<_> = calls.collect();
+    for _ in 0..500 {
+        if slow.seen.lock().unwrap().len() == 9 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for call in calls {
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+    }
+    let backend = sandbox.backend();
+    let next = tokio::spawn(async move { backend.execute(command(Duration::from_secs(5))).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    slow.free();
+    let answer = next.await.unwrap();
+    assert!(answer.is_ok(), "{:?}", answer.err());
 }
 
 /// Giving up a `bash` call has the application's function end the command: a second `execute` while the first runs.

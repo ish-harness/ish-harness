@@ -2688,6 +2688,12 @@ impl Session {
             for end in done.ended {
                 self.record_job_end(&end.job_id, end.exit_code, end.signal);
             }
+            for message in done.warnings {
+                self.emit(
+                    kind::WARNING,
+                    json!({"code": "cleanup_incomplete", "message": message, "pids": []}),
+                );
+            }
             left = done.left;
             if !left.is_empty() {
                 self.emit(

@@ -41,6 +41,7 @@ impl JobHost for Stubborn {
         JobsEnded {
             ended: Vec::new(),
             left: vec![4_242],
+            ..Default::default()
         }
     }
     fn cancel_calls(&self, _session_id: &str) {

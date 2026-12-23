@@ -13,11 +13,12 @@ use crate::caps::backend::{
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 /// The functions a backend must have.
@@ -30,7 +31,8 @@ const ANSWER_GRACE: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(10)
 };
-/// So many calls that were given up and have not returned end the use of the functions: each holds a thread.
+/// So many calls that have not returned within the grace after they were given up end the use of the functions, beside
+/// those that are under way: each holds a thread.
 const MOST_LOST: usize = 8;
 /// How long the files of one call may take.
 const FILE_WORK: Duration = Duration::from_secs(120);
@@ -45,7 +47,7 @@ struct HostFunctions {
     served: HashSet<String>,
     on_close: parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Calls nobody waits for any more that have not returned.
-    lost: Arc<AtomicUsize>,
+    given_up: Mutex<Vec<Arc<Call>>>,
 }
 
 impl Drop for HostFunctions {
@@ -117,7 +119,7 @@ pub(crate) fn open(
             host,
             served,
             on_close: parking_lot::Mutex::new(Some(on_close)),
-            lost: Arc::default(),
+            given_up: Mutex::default(),
         }),
         working_dir: working_dir.clone(),
         per_session,
@@ -183,6 +185,7 @@ impl HostPlaces {
 
 /// Cancels the request when the call that waits for it is given up.
 struct Asked {
+    functions: Arc<HostFunctions>,
     cancel: CancellationToken,
     call: Arc<Call>,
 }
@@ -190,37 +193,33 @@ struct Asked {
 impl Drop for Asked {
     fn drop(&mut self) {
         self.cancel.cancel();
-        self.call.given_up();
+        if !self.call.returned.load(Ordering::SeqCst) {
+            let _ = self.call.given_up.set(Instant::now());
+            self.functions.given_up.lock().push(self.call.clone());
+        }
     }
 }
 
-const WAITED_FOR: u8 = 0;
-const RETURNED: u8 = 1;
-const GIVEN_UP: u8 = 2;
-
-/// One call of a function, counted while it runs with nobody waiting.
+/// One call of a function whose answer is waited for, or was.
+#[derive(Default)]
 struct Call {
-    lost: Arc<AtomicUsize>,
-    stands: AtomicU8,
-}
-
-impl Call {
-    fn given_up(&self) {
-        // Counted before it is said, so a call that returns now never takes away what was not added.
-        self.lost.fetch_add(1, Ordering::SeqCst);
-        if self.stands.swap(GIVEN_UP, Ordering::SeqCst) == RETURNED {
-            self.lost.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-
-    fn returned(&self) {
-        if self.stands.swap(RETURNED, Ordering::SeqCst) == GIVEN_UP {
-            self.lost.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
+    returned: AtomicBool,
+    given_up: OnceLock<Instant>,
 }
 
 impl HostFunctions {
+    /// Whether so many calls run on, long after they were given up, that the functions are not to be called. A call that
+    /// was just cancelled is none of them: it has the grace to return.
+    fn stuck(&self) -> bool {
+        let mut calls = self.given_up.lock();
+        calls.retain(|call| !call.returned.load(Ordering::SeqCst));
+        let lost = |call: &&Arc<Call>| {
+            let since = call.given_up.get();
+            since.is_some_and(|since| since.elapsed() >= ANSWER_GRACE)
+        };
+        calls.iter().filter(lost).count() >= MOST_LOST
+    }
+
     /// Calls `name` and waits for its answer, `limit` and a grace long.
     async fn ask(
         self: &Arc<Self>,
@@ -228,22 +227,20 @@ impl HostFunctions {
         request: Value,
         limit: Duration,
     ) -> Result<Value, BackendError> {
-        if self.lost.load(Ordering::SeqCst) >= MOST_LOST {
+        if self.stuck() {
             return Err(BackendError::Unavailable(
                 "the sandbox's functions do not return. Nothing was run.".into(),
             ));
         }
         let asked = Asked {
+            functions: self.clone(),
             cancel: CancellationToken::new(),
-            call: Arc::new(Call {
-                lost: self.lost.clone(),
-                stands: AtomicU8::new(WAITED_FOR),
-            }),
+            call: Arc::default(),
         };
         let (functions, cancel, call) = (self.clone(), asked.cancel.clone(), asked.call.clone());
         let answer = tokio::task::spawn_blocking(move || {
             let answer = functions.host.call_cancelable(name, &request, &cancel);
-            call.returned();
+            call.returned.store(true, Ordering::SeqCst);
             answer.map_err(failure)
         });
         match tokio::time::timeout(limit.saturating_add(ANSWER_GRACE), answer).await {

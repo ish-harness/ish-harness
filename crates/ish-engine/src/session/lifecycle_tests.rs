@@ -777,6 +777,7 @@ impl JobHost for Stubborn {
         JobsEnded {
             ended: Vec::new(),
             left: vec![std::process::id()],
+            ..Default::default()
         }
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
