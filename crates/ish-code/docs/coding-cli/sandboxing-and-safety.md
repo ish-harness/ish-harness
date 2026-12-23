@@ -50,7 +50,10 @@ package from the project's `node_modules`, which a command can change. Nor is a 
 (`uv --directory ./mcp run server.py`, `npm --prefix ./tools`), or a file in a comma list or behind `@`.
 
 While the sandbox is on, the `PATH` of a server and of a hook leaves out relative entries and folders that commands write
-in, so that a `#!/usr/bin/env` script does not find its interpreter there.
+in, so that a `#!/usr/bin/env` script does not find its interpreter there. This holds for the servers an ACP client
+names too, and one named by a plain name (`npx`) that `PATH` finds in the workspace is not started. A file the client
+names by its path (`node ./server.js`) is the client's word: it starts as named, and its content is compared with
+nothing, also where a command could have changed it.
 
 A server that names a build product (`node ./dist/server.js`) is held back after each build until trust is answered
 again.

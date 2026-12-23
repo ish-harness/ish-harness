@@ -279,7 +279,8 @@ impl Layers {
 /// An MCP server of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Server {
-    Client(McpServerSpec),
+    /// `Confinement`: whether the session's commands are confined, which decides where its program is looked for.
+    Client(McpServerSpec, Confinement),
     File {
         entry: ServerEntry,
         origin: Origin,
@@ -294,14 +295,14 @@ pub enum Server {
 impl Server {
     pub fn name(&self) -> &str {
         match self {
-            Server::Client(spec) => &spec.name,
+            Server::Client(spec, _) => &spec.name,
             Server::File { entry, .. } => &entry.name,
         }
     }
 
     pub fn origin(&self) -> ServerOrigin {
         match self {
-            Server::Client(_) => ServerOrigin::Client,
+            Server::Client(..) => ServerOrigin::Client,
             Server::File { origin, .. } => match origin {
                 Origin::User => ServerOrigin::User,
                 Origin::Project(folder) => ServerOrigin::Project(folder.clone()),
@@ -326,10 +327,15 @@ impl Server {
             confinement,
         } = self
         else {
-            let Server::Client(spec) = self else {
+            let Server::Client(spec, confinement) = self else {
                 unreachable!("a server is the client's or a file's");
             };
-            return Ok(ServerStart::new(spec.clone(), Some(&cwd)));
+            let mut start = ServerStart::new(spec.clone(), Some(&cwd));
+            if matches!(confinement, Confinement::On { .. }) {
+                client_start_outside(&mut start.spec, env, folders)
+                    .map_err(|why| format!("MCP server '{}': {why}", spec.name))?;
+            }
+            return Ok(start);
         };
         let failed = |why: String| format!("MCP server '{}': {why}", entry.name);
         let files = files.as_ref().map_err(|why| failed((*why).to_string()))?;
@@ -356,10 +362,7 @@ impl Server {
             return Err(failed(why));
         }
         let program = if is_plain_name(command) {
-            let of_the_session: Vec<PathBuf> =
-                folders.iter().map(|f| f.path().to_path_buf()).collect();
-            resolve_program(command, &env("PATH").unwrap_or_default())
-                .and_then(|program| in_no_folder(&program, &of_the_session).map(|()| program))
+            program_outside(command, &env("PATH").unwrap_or_default(), folders)
         } else {
             start.argv0 = Some(command.clone());
             canonicalize(base.join(&*command)).map_err(|error| format!("'{command}': {error}"))
@@ -380,7 +383,7 @@ impl Server {
     /// The name a rule about its tools has for it ([`rule_server`]). Of a server of a file: as the file names it.
     pub fn identity(&self) -> String {
         match self {
-            Server::Client(spec) => rule_server(spec),
+            Server::Client(spec, _) => rule_server(spec),
             Server::File { entry, .. } => rule_server(&McpServerSpec {
                 name: entry.name.clone(),
                 transport: entry.transport.clone(),
@@ -427,6 +430,36 @@ fn writable_start(
             file.name.display()
         )),
     }
+}
+
+/// The program the plain name `command` stands for on `path`, in no folder of the session.
+fn program_outside(command: &str, path: &str, folders: &FolderSet) -> Result<PathBuf, String> {
+    let of_the_session: Vec<PathBuf> = folders.iter().map(|f| f.path().to_path_buf()).collect();
+    let program = resolve_program(command, path)?;
+    in_no_folder(&program, &of_the_session).map(|()| program)
+}
+
+/// Where commands are confined, neither the program a client's server is started by its plain name nor an interpreter
+/// is looked for where they write. A path the client names is its own word, and starts as it is.
+fn client_start_outside(
+    spec: &mut McpServerSpec,
+    env: &dyn Fn(&str) -> Option<String>,
+    folders: &FolderSet,
+) -> Result<(), String> {
+    let Some(command) = &mut spec.command else {
+        return Ok(());
+    };
+    if is_plain_name(command) {
+        let own = spec.env.iter().find(|var| var.name == "PATH");
+        let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
+        let program = program_outside(command, &path.unwrap_or_default(), folders)?;
+        *command = program
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "its path is not Unicode")?;
+    }
+    keep_path_outside(&mut spec.env, env, folders);
+    Ok(())
 }
 
 /// `PATH` without its relative entries and those in folders of the session, where a command could put a program. A
@@ -629,7 +662,7 @@ pub fn resolve(
         .mcp_servers
         .iter()
         .cloned()
-        .map(Server::Client)
+        .map(|spec| Server::Client(spec, confinement))
         .collect();
     let mut rules = user.rules.clone();
     let mut hooks: Vec<Hook> = Vec::new();
@@ -1682,23 +1715,62 @@ mod tests {
         }
     }
 
+    fn client_server(command: &str, variable: &str, value: &str) -> McpServerSpec {
+        McpServerSpec {
+            name: "docs".into(),
+            command: Some(command.into()),
+            env: vec![ish_data_plane::events::NameValue {
+                name: variable.into(),
+                value: value.into(),
+            }],
+            transport: "stdio".into(),
+            args: vec![],
+            url: None,
+            headers: vec![],
+            timeout: None,
+        }
+    }
+
+    /// The same holds for a server the client names, with ish's `PATH` or one of its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_clients_server_is_not_looked_for_where_confined_commands_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let setup = setup();
+        let inside = setup.root.join("main/bin");
+        std::fs::create_dir_all(&inside).unwrap();
+        let planted = inside.join("tool");
+        std::fs::write(&planted, "").unwrap();
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let confined = Confinement::On {
+            protects_files: true,
+        };
+        let path = format!("bin::{}:/usr/bin:/bin", inside.display());
+        let start = |command: &str, own: &str, confinement| {
+            let env = |name: &str| (name == "PATH").then(|| path.clone());
+            let server = Server::Client(client_server(command, own, &path), confinement);
+            let spec = server.start(&env, &setup.folders)?.spec;
+            let found = spec.env.into_iter().find(|var| var.name == "PATH");
+            Ok::<_, String>((spec.command.unwrap(), found.map(|var| var.value)))
+        };
+        for own in ["PATH", "OTHER"] {
+            let (program, found) = start("sh", own, confined).unwrap();
+            assert!(["/usr/bin/sh", "/bin/sh"].contains(&&*program), "{program}");
+            assert_eq!(found.as_deref(), Some("/usr/bin:/bin"));
+            let why = start("tool", own, confined).unwrap_err();
+            assert!(why.contains("in the workspace"), "{why}");
+            // what the client names by its path, and every server where nothing is confined, starts as named
+            assert_eq!(start("./tool", own, confined).unwrap().0, "./tool");
+            assert_eq!(start("tool", own, Confinement::Off).unwrap().0, "tool");
+        }
+        assert_eq!(start("sh", "OTHER", Confinement::Off).unwrap().1, None);
+    }
+
     #[test]
     fn a_servers_identity_is_its_command_and_not_its_values() {
         let server = |command: &str, value: &str| {
-            Server::Client(McpServerSpec {
-                name: "docs".into(),
-                command: Some(command.into()),
-                env: vec![ish_data_plane::events::NameValue {
-                    name: "T".into(),
-                    value: value.into(),
-                }],
-                transport: "stdio".into(),
-                args: vec![],
-                url: None,
-                headers: vec![],
-                timeout: None,
-            })
-            .identity()
+            let spec = client_server(command, "T", value);
+            Server::Client(spec, Confinement::Off).identity()
         };
         assert_eq!(server("a", "1"), server("a", "2"));
         assert_ne!(server("a", "1"), server("b", "1"));
