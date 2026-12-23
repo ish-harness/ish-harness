@@ -263,10 +263,15 @@ pub(super) fn reap_for_test(reg: &UniversalHandleRegistry, handle: &str) {
     REAPED_NOW.with(|reaped| *reaped.borrow_mut() = None);
 }
 
-/// For a test: whether the state of the prepared run `handle` is locked right now.
+/// For a test: whether the state of the prepared run `handle` stays locked while the caller waits.
+/// Another caller's reaper locks every run for an instant, which is not the caller holding it.
 #[cfg(test)]
 pub(super) fn run_is_locked(reg: &UniversalHandleRegistry, handle: &str) -> bool {
-    eval_run_state(reg, handle).is_some_and(|state| state.try_lock().is_none())
+    eval_run_state(reg, handle).is_some_and(|state| {
+        state
+            .try_lock_for(std::time::Duration::from_secs(5))
+            .is_none()
+    })
 }
 
 fn pause_at(point: &'static str, handle: &str) {
