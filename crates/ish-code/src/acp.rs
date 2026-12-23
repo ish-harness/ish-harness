@@ -205,7 +205,7 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
-        options.session_id = Some(build.session_id.to_string());
+        options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
@@ -263,16 +263,6 @@ impl SessionFactory for CodingSessionFactory {
             self.options.flags.isolated,
             Some(crate::config::IsolatedFlag::Force | crate::config::IsolatedFlag::Detect)
         )
-    }
-
-    /// Removes the deleted session's stored tool-output folder. Kept when the session's
-    /// background jobs outlive it (isolated), since their logs live there.
-    fn session_deleted(&self, id: &str) {
-        if self.end_jobs_on_close() {
-            if let Err(error) = ish_caps::LocalSandbox::remove_session_output_dir(id) {
-                eprintln!("ish code: could not remove the output folder of session {id}: {error}");
-            }
-        }
     }
 }
 

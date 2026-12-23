@@ -357,7 +357,7 @@ fn call_share(in_call: bool, left: &mut Option<usize>, read: usize) -> usize {
 }
 
 /// Rotating background log (the one documented exception to "nothing is discarded").
-pub(super) struct BgLog {
+pub(crate) struct BgLog {
     path: PathBuf,
     file: Option<File>,
     written: u64,
@@ -379,6 +379,7 @@ impl BgLog {
                 if let Some(d) = self.path.parent() {
                     let _ = crate::private::create_dir_all(d);
                 }
+                super::output::settle(&self.path);
                 self.file = crate::private::append_file(&self.path).ok();
                 self.written = self
                     .file
@@ -391,12 +392,15 @@ impl BgLog {
                 }
             }
             if self.written >= self.rotate {
-                self.file = None;
-                let mut prev = self.path.clone().into_os_string();
-                prev.push(".1");
-                let _ = std::fs::rename(&self.path, PathBuf::from(prev));
+                // The old file stays open until the new one is: one of the two always says that the log
+                // is still written.
+                let _old = self.file.take();
+                super::output::rotate(&self.path, self.written);
+                self.file = crate::private::append_file(&self.path).ok();
                 self.written = 0;
-                continue;
+                if self.file.is_none() {
+                    return;
+                }
             }
             let room = (self.rotate - self.written) as usize;
             let n = data.len().min(room);

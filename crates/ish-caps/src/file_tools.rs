@@ -567,6 +567,11 @@ impl LocalSandbox {
         let path = folder.join(format!("{tool}-{}.out", short_id()));
         crate::private::write(&path, raw)
             .map_err(|e| format!("could not store the full output: {e}"))?;
+        let masker = self
+            .output_masker
+            .clone()
+            .or_else(crate::jobs::current_output_masker);
+        crate::output_mask::MaskUnlessDone::new(&path, masker.as_ref()).done();
         let capped = cap_view_with_reader(&view, &path, self.marker_reader());
         let record = ToolOutputRecord {
             tool: tool.to_string(),
@@ -831,6 +836,12 @@ impl LocalSandbox {
             output_path: output_path.clone(),
             background_log_path,
         };
+        // What the command printed is masked in its file once the result was made of it, or once the
+        // command has ended when there is no result.
+        let masking = crate::output_mask::MaskUnlessDone::new(
+            &output_path,
+            crate::jobs::current_output_masker().as_ref(),
+        );
         let started = Instant::now();
         // Whoever watches the call reads the same file beside the capture; without one, nothing runs.
         let live = crate::live_output::watch(&output_path);
@@ -843,10 +854,14 @@ impl LocalSandbox {
 
         // Read in pieces off the async workers: the file holds everything the command printed, however much.
         let (path, reader) = (output_path.clone(), self.marker_reader().to_string());
-        let view = tokio::task::spawn_blocking(move || crate::output_cap::cap_file(&path, &reader))
-            .await
-            .ok()
-            .and_then(Result::ok);
+        let view = tokio::task::spawn_blocking(move || {
+            let view = crate::output_cap::cap_file(&path, &reader);
+            masking.done();
+            view
+        })
+        .await
+        .ok()
+        .and_then(Result::ok);
         let (mut result, chars, raw_bytes) =
             view.map_or((String::new(), 0, 0), |v| (v.text, v.chars, v.bytes));
         let mut notes = Vec::new();

@@ -1,65 +1,84 @@
-//! Compacting a session's conversation on request.
+//! Compacting a session's conversation on request, and what the log says of any compaction.
 //!
-//! A compaction and a turn both replace the session's history, so one is refused while the other
-//! runs: the compaction takes the session's turn slot. While it runs a prompt is refused like one
-//! sent during a turn, [`Session::cancel`] ends it, and a close waits for it as it does for a turn.
-//! A client that queues prompts behind a turn queues them behind a compaction the same way.
+//! A compaction and a turn both replace the session's conversation, so one is refused while the
+//! other runs: the compaction takes the session's turn slot. While it runs a prompt is refused like
+//! one sent during a turn, a message waits for its end, [`Session::cancel`] ends it, and a close
+//! waits for it as it does for a turn.
+//!
+//! The log has `compaction_started` when the model is asked, and exactly one `compaction` after it,
+//! however it ends.
 
-use super::{shutting_down, turn_ended, ActiveTurn, Session};
-use crate::turn_loop::{CompactReport, CompactRequest, MAX_COMPACT_INSTRUCTIONS};
+use super::turn::{masked_history, SessionScope};
+use super::{shutting_down, ActiveTurn, Session};
+use crate::turn_loop::{CompactReport, CompactRequest};
 use crate::types::{ChatMessage, StreamEvent};
+use crate::CoreRunner;
 use futures::FutureExt as _;
-use ish_data_plane::events::{kind, UiError, UiErrorCode};
-use serde_json::json;
+use ish_data_plane::events::{
+    kind, limits, payload, CompactStatus, Compacted, CompactionEnded, CompactionStarted,
+    CompactionTrigger, UiError,
+};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+/// A compaction that ran, or had nothing to do.
+#[derive(Debug)]
+pub(super) struct Compaction {
+    pub answer: Compacted,
+    /// What it did, or why it failed.
+    pub report: Result<CompactReport, String>,
+}
+
 impl Session {
     /// Compact the conversation now, with what the user wants of the summary, by the engine's own
     /// compaction and the session's model. The calls it makes are in the log as `usage`, and the
-    /// new history is stored in one commit with the `compaction` event. A failure or a cancel leaves
-    /// the conversation as it was. Once started it goes on without its caller.
+    /// new conversation is stored in one commit with the `compaction` event. A failure or a cancel
+    /// leaves the conversation as it was. Once started it goes on without its caller.
     pub async fn compact(
         self: &Arc<Self>,
-        instructions: Option<String>,
-    ) -> Result<CompactReport, UiError> {
+        instructions: Option<&str>,
+    ) -> Result<Compacted, UiError> {
+        Ok(self.compact_now(instructions).await?.answer)
+    }
+
+    pub(super) async fn compact_now(
+        self: &Arc<Self>,
+        instructions: Option<&str>,
+    ) -> Result<Compaction, UiError> {
         self.refuse_closed()?;
-        if instructions
-            .as_ref()
-            .is_some_and(|text| text.chars().count() > MAX_COMPACT_INSTRUCTIONS)
-        {
-            return Err(UiError::new(
-                UiErrorCode::InvalidArgument,
-                format!(
-                    "the instructions of a compaction have at most {MAX_COMPACT_INSTRUCTIONS} characters"
-                ),
-            ));
+        let most = limits::COMPACT_INSTRUCTIONS_CHARS;
+        if instructions.is_some_and(|text| text.chars().count() > most) {
+            return Err(UiError::invalid_argument(format!(
+                "the instructions of a compaction have at most {most} characters"
+            ))
+            .with_details(json!({ "max_characters": most })));
         }
-        let cancel = CancellationToken::new();
-        let done = Arc::new(CancellationToken::new());
-        {
+        let instructions = instructions.map(str::to_string);
+        let slot = {
             let mut active = self.active.lock();
             // as for a prompt: a close that began meanwhile sees this or is seen here
             self.refuse_closed()?;
             if active.is_some() {
-                return Err(UiError::invalid_request(
-                    "a turn is running in this session: compact it when the turn has ended",
-                ));
+                return Err(UiError::turn_running());
             }
-            *active = Some(ActiveTurn {
-                cancel: cancel.clone(),
-                done: done.clone(),
-            });
-        }
+            let (turn, slot) = ActiveTurn::new(CancellationToken::new());
+            *active = Some(turn);
+            slot
+        };
         let session = self.clone();
         let life = self.host.life.upgrade();
         let work = tokio::spawn(async move {
             let _life = life;
-            let work = session.compact_inner(instructions, cancel);
+            let scope = SessionScope::of(&session);
+            let work = Box::pin(scope.run(session.compact_inner(instructions, &slot.cancel)));
             let outcome = std::panic::AssertUnwindSafe(work).catch_unwind().await;
-            session.finish_turn(&done);
-            debug_assert!(turn_ended(&done).now_or_never().is_some());
+            // (one that ended has ended it)
+            session.end_compaction(CompactStatus::Failed, "an internal error");
+            session.finish_turn(&slot.done);
+            session.run_waiting();
             match outcome {
                 Ok(outcome) => outcome,
                 Err(panic) => std::panic::resume_unwind(panic),
@@ -75,80 +94,179 @@ impl Session {
     async fn compact_inner(
         self: &Arc<Self>,
         instructions: Option<String>,
-        cancel: CancellationToken,
-    ) -> Result<CompactReport, UiError> {
-        let run = self.turn_run().await?;
-        let history: Vec<ChatMessage> = self
-            .history()
+        cancel: &CancellationToken,
+    ) -> Result<Compaction, UiError> {
+        let agent = self.agent_now(cancel)?;
+        let (history, archives) = {
+            let state = self.state.lock();
+            (state.history.clone(), state.context_archives.clone())
+        };
+        let history: Vec<ChatMessage> = history
             .into_iter()
             .filter_map(|value| serde_json::from_value(value).ok())
             .collect();
+        let archives = Arc::new(Mutex::new(archives));
+        let tools = self.run_tools(agent.tools, self.cwd()).await;
+        let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
+        let mut config = agent.config;
+        config.context_archives = Some(archives.clone());
+        config.meter = Some(self.meter.clone());
+        let usage_scope = config.usage_scope.clone();
+        let runner = CoreRunner::with_config(agent.model, tools, config.max_turns, barrier, config);
+        let messages = history.len();
         let request = CompactRequest {
-            system_prompt: run.system_prompt,
+            system_prompt: agent.system_prompt,
             history,
             instructions,
-            reported_tokens: self.reported_tokens(),
+            reported_tokens: self.meter.read().used,
         };
-        // `usage` is logged as it is spent; the compaction with the history it leaves
-        let mut compaction: Option<StreamEvent> = None;
-        let mut on_event = |event: StreamEvent| {
-            if event.event_type == kind::COMPACTION {
-                compaction = Some(event);
-            } else {
-                self.ingest(event);
+        // `usage` is logged as it is spent; the compaction with the conversation it leaves
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut compaction = Value::Null;
+        let mut context_used = 0;
+        let mut on_event = |event: StreamEvent| match event.event_type.as_str() {
+            kind::COMPACTION_STARTED => {
+                context_used = event.data["context_used_before"].as_u64().unwrap_or(0);
+                self.start_compaction(&id, CompactionTrigger::Requested);
             }
+            kind::COMPACTION => compaction = event.data,
+            _ => self.ingest(event),
         };
-        let outcome = run
-            .runner
-            .compact_on_request(request, &mut on_event, Some(&cancel))
-            .await;
+        let run = runner.compact_on_request(request, &mut on_event, Some(cancel));
+        let outcome = Box::pin(self.meter.measure(usage_scope.as_deref(), run)).await;
+        // What the turn's agent asked of its host is over.
+        if let Some(host) = &agent.host {
+            host.finish();
+        }
         // that this usage was streamed says nothing of the next turn's
         self.usage_streamed.store(false, Ordering::SeqCst);
-        let report = outcome.map_err(|error| {
-            if error.is_cancelled() {
-                return UiError::new(UiErrorCode::Interrupted, "the compaction was cancelled");
+        let ended = |status, after: usize, before, used| Compacted {
+            compaction_id: id.clone(),
+            status,
+            messages_before: messages as u64,
+            messages_after: after as u64,
+            context_used_before: before,
+            context_used: used,
+        };
+        let report = match outcome {
+            Ok(report) => report,
+            Err(error) => {
+                let status = if error.is_cancelled() {
+                    CompactStatus::Cancelled
+                } else {
+                    CompactStatus::Failed
+                };
+                let _ = self.commit::<_, UiError>(|state, _| {
+                    // the calls it made were billed
+                    state.set_meter(self.meter.read());
+                    Ok(())
+                });
+                if !self.end_compaction(status, &error.to_string()) {
+                    // refused before the model was asked
+                    return Err(UiError::invalid_argument(error.to_string()));
+                }
+                return Ok(Compaction {
+                    answer: ended(status, messages, context_used, context_used),
+                    report: Err(error.to_string()),
+                });
             }
-            let payload = error.event_payload();
-            let code = match error {
-                crate::CoreRunnerError::ContextOverflow(_) => UiErrorCode::ContextOverflow,
-                _ => UiErrorCode::ModelFailure,
-            };
-            UiError::new(code, error.to_string()).with_details(json!({
-                "code": payload["code"], "details": payload["details"],
-            }))
-        })?;
-        if !report.compacted {
-            return Ok(report);
+        };
+        if report.compacted {
+            self.store_compaction(&id, compaction, &report, archives.lock().clone())?;
         }
-        let event = compaction.ok_or_else(|| UiError::invalid_request("nothing was compacted"))?;
-        for (kind, payload) in self.translate(event, true) {
-            let last = self.last_sequence();
-            let logged = self.emit_change(&kind, payload, |state| {
-                let history = report.history.iter().map(|message| json!(message));
-                state.replace_history(last, history.collect());
-                state.context_archives = run.archives.lock().clone();
-            });
-            if logged.event_id.is_empty() {
-                return Err(self.unstored_error());
-            }
-        }
-        Ok(report)
+        let (before, used) = (report.context_used_before, report.context_used);
+        Ok(Compaction {
+            answer: ended(
+                CompactStatus::Completed,
+                report.messages_after,
+                before,
+                used,
+            ),
+            report: Ok(report),
+        })
     }
 
-    /// What the provider counted for the stored history: the last request of the last turn, with
-    /// its reply. `None` when that turn says nothing of it, or a compaction came after it.
-    fn reported_tokens(&self) -> Option<u64> {
-        let store = &self.host.store;
-        let end = store.last_sequence_of(&self.id, kind::TURN_END).ok()??;
-        let compacted = store.last_sequence_of(&self.id, kind::COMPACTION).ok()?;
-        if compacted.is_some_and(|sequence| sequence > end) {
-            return None;
+    /// The new conversation, what it cost and the event that says so, in one write.
+    fn store_compaction(
+        &self,
+        id: &str,
+        mut compaction: Value,
+        report: &CompactReport,
+        archives: std::collections::BTreeMap<String, String>,
+    ) -> Result<(), UiError> {
+        let ended = payload(&CompactionEnded {
+            compaction_id: id.to_string(),
+            status: CompactStatus::Completed,
+            context_used_before: Some(report.context_used_before),
+            context_used: Some(report.context_used),
+            error: None,
+        });
+        if let (Some(event), Value::Object(ended)) = (compaction.as_object_mut(), ended) {
+            event.extend(ended);
         }
-        let event = store.events_after(&self.id, end - 1, 1).ok()?.pop()?;
-        let last = event.payload["result"]["model_usages"].as_array()?.last()?;
-        let count = |key: &str| last[key].as_u64().unwrap_or(0);
-        let tokens = count("prompt_tokens").saturating_add(count("completion_tokens"));
-        (count("prompt_tokens") > 0).then_some(tokens)
+        let history = masked_history(&report.history, &self.hider());
+        let stored = self.commit::<_, UiError>(|state, events| {
+            state.rewrite_history(history);
+            state.context_archives = archives;
+            state.set_meter(self.meter.read());
+            events.push((kind::COMPACTION.to_string(), compaction));
+            Ok(())
+        });
+        match stored {
+            Ok(_) => {
+                self.compaction.lock().take();
+                Ok(())
+            }
+            Err(error) => {
+                self.end_compaction(CompactStatus::Failed, &error.message);
+                Err(error)
+            }
+        }
+    }
+
+    /// Log that the model is asked for a summary.
+    pub(super) fn start_compaction(&self, id: &str, trigger: CompactionTrigger) {
+        *self.compaction.lock() = Some(id.to_string());
+        let started = CompactionStarted {
+            compaction_id: id.to_string(),
+            trigger,
+        };
+        self.emit(kind::COMPACTION_STARTED, payload(&started));
+    }
+
+    /// Log the end of the compaction that was started and changed nothing. Whether there is one.
+    pub(super) fn end_compaction(&self, status: CompactStatus, why: &str) -> bool {
+        let open = self.compaction.lock().take();
+        if let Some(id) = &open {
+            let ended = CompactionEnded {
+                compaction_id: id.clone(),
+                status,
+                context_used_before: None,
+                context_used: None,
+                error: (status == CompactStatus::Failed).then(|| why.to_string()),
+            };
+            self.emit(kind::COMPACTION, payload(&ended));
+        }
+        open.is_some()
+    }
+
+    /// Whether the log says that a compaction runs which the end of its process cut short: its id is
+    /// then taken for the one that is open.
+    pub(super) fn find_cut_compaction(&self) {
+        let store = &self.host.store;
+        let last = |kind| store.last_sequence_of(&self.id, kind).ok().flatten();
+        let Some(started) = last(kind::COMPACTION_STARTED) else {
+            return;
+        };
+        if last(kind::COMPACTION).is_some_and(|ended| ended > started) {
+            return;
+        }
+        let event = store.events_after(&self.id, started - 1, 1).ok();
+        let event = event.and_then(|mut page| page.pop());
+        *self.compaction.lock() = event
+            .as_ref()
+            .and_then(|event| event.payload_str("compaction_id"))
+            .map(str::to_string);
     }
 }
 

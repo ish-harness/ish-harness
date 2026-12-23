@@ -538,7 +538,8 @@ fn the_cost_of_a_session_stored_without_a_meter_is_known_only_without_turns() {
     store.execute_batch("UPDATE ui_sessions SET state_json=json_remove(state_json, '$.cost')");
     assert_eq!(cost("used"), None);
     assert_eq!(cost("new"), Some(0.0));
-    assert!(store.fork("used", "copy").unwrap());
+    let copied = store.fork("used", "copy", crate::session::fork::ForkPoint::Whole);
+    assert_eq!(copied.unwrap(), crate::session::fork::Copied::Made);
     assert_eq!(cost("copy"), Some(0.0), "a copy has cost nothing yet");
 }
 

@@ -5,6 +5,8 @@ import asyncio
 import gc
 import json
 import math
+import pathlib
+import re
 import threading
 import time
 import weakref
@@ -151,6 +153,30 @@ def test_an_agent_run_serves_host_tools_and_a_host_model():
     assert response.content == "done"
     assert response.tool_calls_count == 1
     assert len(seen) == 1
+
+
+def test_what_a_sandbox_call_of_a_host_tool_stores_is_masked_with_the_runs_secrets(tmp_path):
+    """The call comes back into Rust from the host function's own thread, and stores its output for the run it is part of."""
+    secret = "correct-horse-battery"
+    (tmp_path / "log.txt").write_text(f"found {secret} {'word ' * 30}\n" * 100)
+    sandbox = Sandbox(root_dir=str(tmp_path))
+    shown = []
+
+    def look(arguments, cancellation):
+        shown.append(sandbox.grep("found"))
+        return "looked"
+
+    agent = Agent(
+        tools=[Tool("echo", "Look", "text: string", look)],
+        model_handler=host_model([]),
+        secret_masker=ish.SecretMasker(known_secrets=[secret]),
+    )
+    assert agent.run("look").content == "done"
+    # the marker of what was left out names the file
+    named = [word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out")]
+    stored = pathlib.Path(named[0].rstrip(".")).read_text()
+    assert secret not in stored
+    assert stored.count(f"found {'*' * len(secret)} word") == 100
 
 
 def test_a_per_run_option_overrides_the_agent():

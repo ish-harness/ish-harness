@@ -1441,8 +1441,10 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
     // of a stored session: where the caller says, and private
     let root = tempfile::tempdir().unwrap();
     let results = root.path().join("sessions.db.mcp");
-    let stored = McpOutputStore::for_session_in(results.clone(), &id);
-    assert!(!stored.remove().unwrap());
+    // (a session that is deleted stores nothing again, so this is another)
+    let none = McpOutputStore::for_session(Some(results.clone()), "none");
+    assert!(!none.remove().unwrap());
+    let stored = McpOutputStore::for_session(Some(results.clone()), &id);
     let beside = store_one(Arc::new(stored)).await;
     let folder = ish_data_plane::paths::canonicalize(results.join(&id)).unwrap();
     assert_eq!(beside.parent().unwrap(), folder);
@@ -1453,7 +1455,7 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
         assert_eq!(mode & 0o777, 0o700, "{}", folder.display());
     }
 
-    let session = Arc::new(McpOutputStore::for_session(&id));
+    let session = Arc::new(McpOutputStore::for_session(None, &id));
     let kept = store_one(session.clone()).await;
     drop(session);
     assert!(kept.exists(), "a session's results went with its store");
@@ -1472,11 +1474,11 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
     }
     store_one(Default::default()).await;
     assert!(kept.exists(), "an old session's results were swept");
-    assert!(McpOutputStore::for_session(&id).remove().unwrap());
+    assert!(McpOutputStore::for_session(None, &id).remove().unwrap());
     assert!(!kept.exists(), "{} is left", kept.display());
 
     assert!(beside.exists());
-    let stored = McpOutputStore::for_session_in(results.clone(), &id);
+    let stored = McpOutputStore::for_session(Some(results.clone()), &id);
     assert!(stored.remove().unwrap());
     assert!(!folder.exists() && results.exists());
     // a link in its place is left alone, with what it names

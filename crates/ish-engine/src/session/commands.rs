@@ -454,9 +454,10 @@ impl CommandHost for SessionCommands {
 
     async fn compact(&mut self, instructions: Option<String>) -> Result<CompactReport, String> {
         self.session
-            .compact(instructions)
+            .compact_now(instructions.as_deref())
             .await
-            .map_err(|error| error.message)
+            .map_err(|error| error.message)?
+            .report
     }
 }
 

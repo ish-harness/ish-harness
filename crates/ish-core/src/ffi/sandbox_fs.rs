@@ -121,6 +121,7 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
     let live = crate::caps::live_output::current();
+    let masker = crate::caps::jobs::current_run_masker();
     if tool == "read" {
         let output = super::run_on_shared_ffi_runtime_no_enter(async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
@@ -159,9 +160,12 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         owner,
         crate::caps::jobs::with_job_run(
             run,
-            crate::caps::live_output::with_live_output(live, async move {
-                backend.call(arguments).await
-            }),
+            crate::caps::jobs::with_output_masker(
+                masker,
+                crate::caps::live_output::with_live_output(live, async move {
+                    backend.call(arguments).await
+                }),
+            ),
         ),
     ))??;
     Ok(json!({"output": output}))

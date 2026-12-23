@@ -345,6 +345,28 @@ fn a_link_is_not_followed_and_files_are_the_owners_alone() {
     assert_eq!(mode(&call.dir.path().join(MARKS)), 0o600);
 }
 
+/// A masking that is under way when its log is removed writes its marks after they were looked for.
+#[test]
+fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mine, other) = (dir.path().join("bash-1.log"), dir.path().join("bash-2.log"));
+    let masker = SecretMasker::default();
+    fs::write(&other, "text").unwrap();
+    let of = |log: &Path| CallOutput::of_log(log).unwrap();
+    of(&other).mask(&masker, Reach::Forms).unwrap();
+    // large enough that the removal comes while it is read
+    fs::write(&mine, "a line\n".repeat(400_000)).unwrap();
+    let masking = std::thread::spawn({
+        let call = of(&mine);
+        move || call.mask(&SecretMasker::default(), Reach::Forms).unwrap()
+    });
+    std::thread::sleep(Duration::from_millis(5));
+    crate::jobs::output::remove_log(&mine).unwrap();
+    masking.join().unwrap();
+    let marks = fs::read_to_string(dir.path().join(MARKS)).unwrap();
+    assert_eq!(marks, "f 4 bash-2.log\n");
+}
+
 #[test]
 fn a_removed_log_leaves_no_mark_behind() {
     let call = Call::new("out", "old", "log");
@@ -389,13 +411,9 @@ fn a_result_waits_for_its_file_only_so_long() {
         masker: Arc::new(masker()),
         reach: Reach::Session,
     };
-    let began = Instant::now();
+    // `other` is let go only after the result came: one that waited for it would never come
     MaskUnlessDone::new(&call.path(OUT), Some(&by)).done();
-    let waited = began.elapsed();
-    assert!(
-        waited >= RESULT_WAITS && waited < OTHER_MASKING / 2,
-        "{waited:?}"
-    );
+    assert_eq!(call.text(OUT), KNOWN);
     drop(other);
     let deadline = Instant::now() + OTHER_MASKING;
     while call.text(OUT) != stars(KNOWN.len()) {
@@ -436,4 +454,65 @@ fn the_marks_do_not_grow_with_the_maskings() {
         let read = Marks::read(call.dir.path());
         assert!(call.output().is_marked(Reach::Session, &read).unwrap());
     }
+}
+
+/// A masking that may know less has the file for longer than one look waits: the file is masked with what
+/// this one knows as soon as that one is done.
+#[test]
+fn a_file_another_masking_has_for_long_is_not_given_up() {
+    let call = Call::new(KNOWN, "", "");
+    let Taken::File(other, _) = take(&call.path(OUT), Instant::now()).unwrap() else {
+        panic!("nobody has it");
+    };
+    let by = OutputMasker {
+        masker: Arc::new(masker()),
+        reach: Reach::Session,
+    };
+    let output = call.output();
+    let masking = std::thread::spawn(move || {
+        // no time for a writer, a moment for another masking
+        output.mask_until(&by, Duration::ZERO, Duration::from_millis(1));
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!masking.is_finished());
+    drop(other);
+    masking.join().unwrap();
+    assert_eq!(call.text(OUT), stars(KNOWN.len()));
+}
+
+/// The end of a run waits for the maskings of its files, not for those of another run, and not for ever.
+#[tokio::test]
+async fn the_end_of_a_run_waits_for_its_maskings() {
+    async fn at_once(run: &str) -> bool {
+        tokio::select! {
+            biased;
+            () = run_masked(run) => true,
+            () = std::future::ready(()) => false,
+        }
+    }
+    let pending = Pending::new("one".into());
+    assert!(at_once("two").await);
+    assert!(!at_once("one").await);
+    let began = Instant::now();
+    run_masked("one").await;
+    assert!(began.elapsed() >= RUN_WAITS);
+    drop(pending);
+    assert!(at_once("one").await);
+}
+
+/// A masking that knew only the forms of secrets has starred a part of a known value: the one that knows
+/// the value hides the rest.
+#[test]
+fn a_value_masked_in_part_is_masked_whole_by_the_next_pass() {
+    let key = format!("sk-{}", "a1".repeat(12));
+    let known = format!("https://user:pw@host/?key={key}&more=yes");
+    let text = format!("to {known} now ******** more=yes");
+    let call = Call::new(&text, "", "");
+    let output = call.output();
+    output.mask(&SecretMasker::default(), Reach::Forms).unwrap();
+    assert!(call.text(OUT).contains("user:pw") && !call.text(OUT).contains(&key));
+    let knows = SecretMasker::new(vec![known.clone()]);
+    assert_eq!(output.mask(&knows, Reach::Session).unwrap(), Masked::Done);
+    let whole = format!("to {} now ******** more=yes", stars(known.len()));
+    assert_eq!(call.text(OUT), whole);
 }

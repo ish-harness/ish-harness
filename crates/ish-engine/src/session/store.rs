@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
@@ -53,6 +53,9 @@ pub struct JobRecord {
     /// start time, kept current while it runs, so a restarted ish can tell whether any of them still runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub procs: Vec<(u32, u64)>,
+    /// The log its output goes to, for as long as that is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_path: Option<String>,
 }
 
 impl JobRecord {
@@ -138,6 +141,9 @@ pub struct SessionState {
     /// Which rewriting of the conversation `history` is, counted from 0.
     #[serde(default)]
     pub history_epoch: i64,
+    /// What the conversation held before the prompt of the last turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_mark: Option<super::fork::PromptMark>,
     /// The sequences a restore hides, as `(first, last)`.
     #[serde(default)]
     pub undone: Vec<(u64, u64)>,
@@ -297,6 +303,7 @@ impl Default for SessionState {
             agent: None,
             history: Vec::new(),
             history_epoch: 0,
+            prompt_mark: None,
             undone: Vec::new(),
             queue: super::queue::QueueState::default(),
             context: Default::default(),
@@ -371,13 +378,15 @@ pub struct SessionOwner {
 }
 
 pub struct SessionStore {
-    conn: Mutex<Connection>,
+    pub(super) conn: Mutex<Connection>,
     path: Option<PathBuf>,
     warnings: Vec<ish_data_plane::types::Warning>,
     /// How long one try of a write waits for a lock ([`Self::retry_busy`]).
     busy_step_ms: AtomicU64,
     /// All the tries of one such write together ([`BUSY_LIMIT`]).
     busy_limit_ms: AtomicU64,
+    /// Whether the tables of the search index are there (`search`).
+    pub(super) search_ready: AtomicBool,
     /// Called each time a write found the store locked and is about to try again (tests: the
     /// lock is given up here).
     #[cfg(test)]
@@ -424,22 +433,18 @@ fn platform_data_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBu
     home.unwrap_or_default().join(".local").join("share")
 }
 
-/// Events copied at a time by [`SessionStore::fork`].
-const FORK_PAGE: usize = 512;
-
 /// The version of the store's form (`PRAGMA user_version`). A store of a newer form is not opened:
 /// this build would leave out what it does not know.
 const VERSION: i64 = 1;
 
 /// The tables that hold rows of one session, besides its log, record and owner.
-const SESSION_TABLES: [&str; 7] = [
+const SESSION_TABLES: [&str; 6] = [
     "ui_history",
     "ui_queue",
     "ui_checkpoints",
     "ui_file_changes",
     "ui_command_periods",
     "ui_file_states",
-    "ui_search",
 ];
 
 const SCHEMA: &str = "
@@ -549,10 +554,6 @@ CREATE TABLE IF NOT EXISTS ui_trusted_folders(
     decided_ms INTEGER NOT NULL,
     PRIMARY KEY(project_key, content_hash)
 ) WITHOUT ROWID;
-CREATE VIRTUAL TABLE IF NOT EXISTS ui_search USING fts5(
-    text, session_id UNINDEXED, sequence UNINDEXED, kind UNINDEXED, time_ms UNINDEXED,
-    tokenize='unicode61 remove_diacritics 2'
-);
 CREATE TABLE IF NOT EXISTS ui_session_owners(
     session_id TEXT PRIMARY KEY,
     host TEXT NOT NULL,
@@ -568,6 +569,19 @@ thread_local! {
     pub(crate) static LARGEST_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Why a session is closed whose delete was asked for. Its row is what is left to remove: only the
+/// delete reads it ([`SessionStore::load_deleted`]), and nothing finds or lists it.
+pub(crate) const DELETED: &str = "deleted";
+
+/// Which rows a read of a session's state takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Rows {
+    /// Those of sessions that are there.
+    Kept,
+    /// Also one whose delete was begun, as long as its state is there.
+    Deleted,
+}
+
 /// How long a statement outside [`SessionStore::retry_busy`] waits for another's lock.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
 /// One try of a write of a session's log or state, between which the writer looks again.
@@ -578,7 +592,7 @@ pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
 pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
 
 /// A sequence or count as SQLite holds it: values above its range mean "past every row".
-fn sql_integer(value: u64) -> i64 {
+pub(super) fn sql_integer(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -770,7 +784,7 @@ impl SessionStore {
         Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, StoreError> {
+    pub(super) fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, StoreError> {
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
         conn.busy_timeout(BUSY_WAIT)?;
@@ -795,16 +809,15 @@ impl SessionStore {
             if version(&tx)? < VERSION {
                 existed = exists(&tx)?;
                 tx.execute_batch(SCHEMA)?;
-                tx.execute_batch(
-                    "ALTER TABLE ui_sessions ADD COLUMN indexed_sequence INTEGER NOT NULL DEFAULT 0",
-                )?;
                 tx.pragma_update(None, "user_version", VERSION)?;
             }
             tx.commit()?;
         }
         let warning = super::mcp::saved_specs::erase_from_database(&conn, existed)?
             .map(|message| ish_data_plane::types::Warning::new("mcp_values_not_erased", message));
+        let search_ready = Self::open_search(&conn);
         Ok(Self {
+            search_ready: AtomicBool::new(search_ready),
             conn: Mutex::new(conn),
             path,
             warnings: warning.into_iter().collect(),
@@ -841,13 +854,26 @@ impl SessionStore {
         let now = Self::now_ms();
         let conn = self.conn.lock();
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        self.insert_session(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The rows of a new session, but for its log and its place in the search index.
+    pub(super) fn insert_session(
+        &self,
+        tx: &Connection,
+        id: &str,
+        state: &SessionState,
+        now: i64,
+    ) -> Result<(), StoreError> {
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
             params![id, now, state.title, state.closed_reason, saved_json(state)?],
         )?;
-        write_history(&tx, id, state)?;
-        super::queue::write_rows(&tx, id, &state.queue)?;
-        tx.commit()?;
+        write_history(tx, id, state)?;
+        super::queue::write_rows(tx, id, &state.queue)?;
         Ok(())
     }
 
@@ -861,16 +887,12 @@ impl SessionStore {
         let now = Self::now_ms();
         let conn = self.conn.lock();
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
-            params![id, now, state.title, state.closed_reason, saved_json(state)?],
-        )?;
+        self.insert_session(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now)?;
         tx.execute(
             "INSERT INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) VALUES (?1,?2,?3,?4,?5)",
             params![id, owner.host, owner.pid, owner.start_token, now],
         )?;
-        write_history(&tx, id, state)?;
-        super::queue::write_rows(&tx, id, &state.queue)?;
         tx.commit()?;
         Ok(())
     }
@@ -918,19 +940,24 @@ impl SessionStore {
         let owned = self.retry_busy(hurry, |conn| {
             let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
             if let Some((state, json)) = &state {
+                let now = Self::now_ms();
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
-                    params![id, Self::now_ms(), state.title, state.closed_reason, json, host],
+                    params![id, now, state.title, state.closed_reason, json, host],
                 )?;
                 if changed == 0 {
                     return Ok(false);
                 }
                 write_history(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
+                self.index_row(&tx, id, state, now)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {
                     return Ok(false);
+                }
+                if super::search::is_indexed(&event.kind) {
+                    self.index_event(&tx, event)?;
                 }
             }
             tx.commit()?;
@@ -943,15 +970,34 @@ impl SessionStore {
         }
     }
 
+    /// The state of a session; `None` also for one whose delete was begun.
     pub fn load_state(&self, id: &str) -> Result<Option<SessionState>, StoreError> {
         Self::load_state_on(&self.conn.lock(), id)
     }
 
-    fn load_state_on(conn: &Connection, id: &str) -> Result<Option<SessionState>, StoreError> {
+    /// [`Self::load_state`] for the delete of the session, which may have been begun before;
+    /// `None` when at most a stub is left ([`Self::keep_stub`]).
+    pub(crate) fn load_deleted(&self, id: &str) -> Result<Option<SessionState>, StoreError> {
+        Self::load_row(&self.conn.lock(), id, Rows::Deleted)
+    }
+
+    pub(super) fn load_state_on(
+        conn: &Connection,
+        id: &str,
+    ) -> Result<Option<SessionState>, StoreError> {
+        Self::load_row(conn, id, Rows::Kept)
+    }
+
+    fn load_row(
+        conn: &Connection,
+        id: &str,
+        rows: Rows,
+    ) -> Result<Option<SessionState>, StoreError> {
+        // (a state names its mode, a stub has none)
         let row: Option<(String, i64)> = conn
             .query_row(
-                "SELECT state_json, updated_ms FROM ui_sessions WHERE id=?1",
-                [id],
+                "SELECT state_json, updated_ms FROM ui_sessions WHERE id=?1 AND (closed_reason IS NOT 'deleted' OR (?2 AND json_type(state_json, '$.mode') IS NOT NULL))",
+                params![id, rows == Rows::Deleted],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -995,22 +1041,27 @@ impl SessionStore {
     }
 
     /// Whether session `id` is stored and agent `owner` made it, or an earlier version of ish that
-    /// did not write down whose it was.
+    /// did not write down whose it was. Not one whose delete was begun.
     pub(crate) fn exists_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
         let conn = self.conn.lock();
         let found = conn.query_row(
-            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND closed_reason IS NOT 'deleted' AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
             [id, owner],
             |_| Ok(()),
         );
         Ok(found.optional()?.is_some())
     }
 
+    /// Whether there is a session `id`: not one whose delete was begun.
     pub fn exists(&self, id: &str) -> Result<bool, StoreError> {
         Ok(self
             .conn
             .lock()
-            .query_row("SELECT 1 FROM ui_sessions WHERE id=?1", [id], |_| Ok(()))
+            .query_row(
+                "SELECT 1 FROM ui_sessions WHERE id=?1 AND closed_reason IS NOT 'deleted'",
+                [id],
+                |_| Ok(()),
+            )
             .optional()?
             .is_some())
     }
@@ -1106,6 +1157,11 @@ impl SessionStore {
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
     ) -> Result<(), StoreError> {
+        // most events (a chunk of a reply) are one statement of their own
+        if super::search::is_indexed(&event.kind) {
+            let events = std::slice::from_ref(event);
+            return self.commit_unless(&event.session_id, host, hurry, None, events);
+        }
         let payload = serde_json::to_string(&event.payload)?;
         let changed = self.retry_busy(hurry, |conn| insert_event(conn, event, &payload, host))?;
         Self::written(changed)
@@ -1121,7 +1177,7 @@ impl SessionStore {
         Self::events_after_on(&self.conn.lock(), id, after, limit)
     }
 
-    fn events_after_on(
+    pub(super) fn events_after_on(
         conn: &Connection,
         id: &str,
         after: u64,
@@ -1132,35 +1188,34 @@ impl SessionStore {
         )?;
         // an `after` or `limit` beyond SQLite's integers is past every row, not a negative number
         let (after, limit) = (sql_integer(after), sql_integer(limit as u64));
-        let rows = statement.query_map(params![id, after, limit], |r| {
-            let payload: String = r.get(3)?;
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                payload,
-                r.get::<_, i64>(4)?,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, Option<i64>>(6)?,
-            ))
-        })?;
+        let mut rows = statement.query(params![id, after, limit])?;
         let mut out = Vec::new();
-        for row in rows {
-            let (sequence, event_id, kind, payload, time_ms, parent, child) = row?;
-            out.push(CoreEvent {
-                event_id,
-                session_id: id.to_string(),
-                sequence: u64::try_from(sequence).unwrap_or(0),
-                kind,
-                payload: serde_json::from_str(&payload)?,
-                time_ms,
-                parent_tool_call_id: parent,
-                child_sequence: child.map(|c| c as u64),
-            });
+        while let Some(row) = rows.next()? {
+            out.push(Self::event_of(id, row)?.0);
         }
         #[cfg(test)]
         LARGEST_READ.with(|largest| largest.set(largest.get().max(out.len())));
         Ok(out)
+    }
+
+    /// The event of a row (its columns as [`Self::events_after_on`] selects them), and the bytes
+    /// its payload takes in the store.
+    pub(super) fn event_of(
+        id: &str,
+        row: &rusqlite::Row<'_>,
+    ) -> Result<(CoreEvent, usize), StoreError> {
+        let payload: String = row.get(3)?;
+        let event = CoreEvent {
+            event_id: row.get(1)?,
+            session_id: id.to_string(),
+            sequence: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+            kind: row.get(2)?,
+            payload: serde_json::from_str(&payload)?,
+            time_ms: row.get(4)?,
+            parent_tool_call_id: row.get(5)?,
+            child_sequence: row.get::<_, Option<i64>>(6)?.map(|c| c as u64),
+        };
+        Ok((event, payload.len()))
     }
 
     /// The sequence of the last event of `kind` in the log of `id`.
@@ -1192,10 +1247,84 @@ impl SessionStore {
         Ok(u64::try_from(value.unwrap_or(0)).unwrap_or(0))
     }
 
+    /// The background logs of the jobs of up to `limit` sessions, those whose ids come after `after`;
+    /// with the last of these ids, when there may be more. A row that cannot be read is passed over.
+    pub(crate) fn job_logs(
+        &self,
+        after: &str,
+        limit: usize,
+    ) -> Result<(Vec<PathBuf>, Option<String>), StoreError> {
+        let conn = self.conn.lock();
+        let mut statement = conn.prepare_cached(
+            "SELECT id, CASE WHEN instr(state_json, '\"log_path\"') > 0 AND json_valid(state_json) \
+             THEN json_extract(state_json, '$.jobs') END \
+             FROM ui_sessions WHERE id>?1 ORDER BY id LIMIT ?2",
+        )?;
+        let mut rows = statement.query(params![after, sql_integer(limit as u64)])?;
+        let mut logs = Vec::new();
+        let mut last = None;
+        let mut read = 0;
+        while let Some(row) = rows.next()? {
+            read += 1;
+            last = Some(row.get(0)?);
+            let jobs = (row.get::<_, Option<String>>(1)?)
+                .and_then(|jobs| serde_json::from_str::<Value>(&jobs).ok())
+                .unwrap_or_default();
+            let jobs = jobs.as_array().into_iter().flatten();
+            let of_session: BTreeSet<_> = jobs
+                .filter_map(|job| job["log_path"].as_str().map(PathBuf::from))
+                .collect();
+            logs.extend(of_session);
+        }
+        Ok((logs, last.filter(|_| read == limit)))
+    }
+
+    /// The jobs of a session that was closed as deleted, of which something is left: the whole session, or
+    /// what [`Self::keep_stub`] left.
+    pub(crate) fn deleted_jobs(&self, id: &str) -> Result<Option<Vec<JobRecord>>, StoreError> {
+        let jobs: Option<Option<String>> = (self.conn.lock())
+            .query_row(
+                "SELECT json_extract(state_json, '$.jobs') FROM ui_sessions WHERE id=?1 AND closed_reason=?2",
+                [id, DELETED],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let parsed =
+            jobs.map(|jobs| jobs.map_or(Ok(Vec::new()), |jobs| serde_json::from_str(&jobs)));
+        Ok(parsed.transpose()?)
+    }
+
+    /// Remove a session like [`Self::delete`], or like [`Self::delete_record`] when it is `draining`, but
+    /// for a stub that names `jobs`: what could not be removed yet. The stub is a row closed as deleted
+    /// whose state holds these alone.
+    pub(crate) fn keep_stub(
+        &self,
+        id: &str,
+        host: &str,
+        jobs: &[JobRecord],
+        draining: bool,
+    ) -> Result<(), StoreError> {
+        let stub = serde_json::json!({ "jobs": jobs }).to_string();
+        let conn = self.conn.lock();
+        let tx = Self::removal(&conn, id, host)?;
+        remove_rows(&tx, id)?;
+        self.unindex(&tx, id)?;
+        tx.execute(
+            "UPDATE ui_sessions SET title=NULL, closed_reason=?2, state_json=?3 WHERE id=?1",
+            [id, DELETED, &stub],
+        )?;
+        if !draining {
+            tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+            tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn list(&self) -> Result<Vec<SessionSummary>, StoreError> {
         let conn = self.conn.lock();
         let mut statement = conn.prepare(
-            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0) FROM ui_sessions s ORDER BY s.updated_ms DESC, s.id",
+            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0) FROM ui_sessions s WHERE s.closed_reason IS NOT 'deleted' ORDER BY s.updated_ms DESC, s.id",
         )?;
         let rows = statement.query_map([], summary_of_row)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -1239,64 +1368,11 @@ impl SessionStore {
             .conn
             .lock()
             .query_row(
-                "SELECT id, created_ms, updated_ms, title, closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events WHERE session_id=?1), 0) FROM ui_sessions WHERE id=?1",
+                "SELECT id, created_ms, updated_ms, title, closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events WHERE session_id=?1), 0) FROM ui_sessions WHERE id=?1 AND closed_reason IS NOT 'deleted'",
                 [id],
                 summary_of_row,
             )
             .optional()?)
-    }
-
-    /// Copy a session (state and log) under a new id.
-    pub fn fork(&self, id: &str, new_id: &str) -> Result<bool, StoreError> {
-        let now = Self::now_ms();
-        let conn = self.conn.lock();
-        // State and log are read in the transaction that writes the copy. It takes the write lock first
-        // (waiting up to the busy timeout): a deferred transaction that reads and then writes fails at once
-        // with "database is locked" when another connection commits between the read and the write.
-        let tx =
-            rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
-        let Some(mut state) = Self::load_state_on(&tx, id)? else {
-            return Ok(false);
-        };
-        state.closed_reason = None;
-        state.jobs.clear();
-        // What waits was written for the other session.
-        state.queue = Default::default();
-        // The copy takes as much of the window, and has cost nothing yet.
-        state.cost = Default::default();
-        let state_json = saved_json(&state)?;
-        tx.execute(
-            "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
-            params![new_id, now, state.title, state.closed_reason, state_json],
-        )?;
-        write_history(&tx, new_id, &state)?;
-        // the log is copied a page at a time: it is never held whole
-        let mut after = 0;
-        loop {
-            let events = Self::events_after_on(&tx, id, after, FORK_PAGE)?;
-            let Some(last) = events.last() else {
-                break;
-            };
-            after = last.sequence;
-            for event in events {
-                let new_event_id = CoreEvent::event_id_for(new_id, event.sequence);
-                tx.execute(
-                    "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![
-                        new_id,
-                        event.sequence as i64,
-                        new_event_id,
-                        event.kind,
-                        serde_json::to_string(&event.payload)?,
-                        event.time_ms,
-                        event.parent_tool_call_id,
-                        event.child_sequence.map(|c| c as i64),
-                    ],
-                )?;
-            }
-        }
-        tx.commit()?;
-        Ok(true)
     }
 
     /// The transaction that removes session `id` for `host`, holding the write lock from before
@@ -1329,6 +1405,7 @@ impl SessionStore {
         let tx = Self::removal(&conn, id, host)?;
         tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
         remove_rows(&tx, id)?;
+        self.unindex(&tx, id)?;
         tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
         tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
         tx.commit()?;
@@ -1336,8 +1413,8 @@ impl SessionStore {
     }
 
     /// Remove a session's state: the session is gone (not found, not listed). Its log stays for the
-    /// readers still draining it, until [`Self::delete_events`], and so does its owner, whose row
-    /// says that the delete is not done ([`Self::unfinished_deletes`]) until [`Self::release`].
+    /// readers still draining it, and so does its owner, whose row says that the delete is not done
+    /// ([`Self::unfinished_deletes`]), until [`Self::delete_events`].
     pub fn delete_record(&self, id: &str, host: &str) -> Result<(), StoreError> {
         #[cfg(test)]
         if let Some(hook) = self.on_delete.lock().as_ref() {
@@ -1346,6 +1423,7 @@ impl SessionStore {
         let conn = self.conn.lock();
         let tx = Self::removal(&conn, id, host)?;
         remove_rows(&tx, id)?;
+        self.unindex(&tx, id)?;
         tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -1395,11 +1473,14 @@ impl SessionStore {
         Ok(results)
     }
 
-    /// Remove the log of a session whose record is gone ([`Self::delete_record`]).
+    /// Remove the log and the owner of a session whose record is gone ([`Self::delete_record`]) or
+    /// is a stub.
     pub fn delete_events(&self, id: &str) -> Result<(), StoreError> {
-        self.conn
-            .lock()
-            .execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+        let conn = self.conn.lock();
+        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+        tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1482,6 +1563,7 @@ impl SessionStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fork::{Copied, ForkPoint, FORK_PAGE};
     use super::*;
 
     /// Write as the owner of the session, claiming it first.
@@ -1642,8 +1724,12 @@ mod tests {
         for sequence in 1..=count {
             store.append(&event("s1", sequence, "a")).unwrap();
         }
-        assert!(store.fork("s1", "s2").unwrap());
-        let copy = store.all_events("s2").unwrap();
+        assert_eq!(
+            store.fork("s1", "s2", ForkPoint::Whole).unwrap(),
+            Copied::Made
+        );
+        let mut copy = store.all_events("s2").unwrap();
+        assert_eq!(copy.pop().unwrap().kind, "session_forked");
         let sequences: Vec<u64> = copy.iter().map(|e| e.sequence).collect();
         assert_eq!(sequences, (1..=count).collect::<Vec<_>>());
         assert!(copy
@@ -1766,12 +1852,9 @@ mod tests {
             .create_session("old", &SessionState::default())
             .unwrap();
         let first = Connection::open(&path).unwrap();
-        // as before: neither the version nor its column
+        // as before: neither the version nor a table of it
         first
-            .execute_batch(
-                "ALTER TABLE ui_sessions DROP COLUMN indexed_sequence; PRAGMA user_version=0; \
-                 BEGIN IMMEDIATE",
-            )
+            .execute_batch("DROP TABLE ui_history; PRAGMA user_version=0; BEGIN IMMEDIATE")
             .unwrap();
         let (about, opening) = std::sync::mpsc::channel();
         let others: Vec<_> = (0..4)
@@ -1787,11 +1870,9 @@ mod tests {
         for _ in 0..4 {
             opening.recv().unwrap();
         }
+        first.execute_batch(SCHEMA).unwrap();
         first
-            .execute_batch(
-                "ALTER TABLE ui_sessions ADD COLUMN indexed_sequence INTEGER NOT NULL DEFAULT 0; \
-                 PRAGMA user_version=1; COMMIT",
-            )
+            .execute_batch("PRAGMA user_version=1; COMMIT")
             .unwrap();
         for other in others {
             assert!(other.join().unwrap());
@@ -1940,8 +2021,11 @@ mod tests {
         assert_eq!(tail[0].parent_tool_call_id.as_deref(), Some("p"));
         assert_eq!(tail[0].child_sequence, Some(7));
         assert_eq!(store.list().unwrap()[0].last_sequence, 3);
-        assert!(store.fork("s1", "s2").unwrap());
-        assert_eq!(store.events_after("s2", 0, 100).unwrap().len(), 3);
+        assert_eq!(
+            store.fork("s1", "s2", ForkPoint::Whole).unwrap(),
+            Copied::Made
+        );
+        assert_eq!(store.events_after("s2", 0, 100).unwrap().len(), 4);
         assert_eq!(
             store.events_after("s2", 0, 100).unwrap()[0].event_id,
             CoreEvent::event_id_for("s2", 1)
@@ -1991,10 +2075,15 @@ mod tests {
         let mut forks = 0;
         while !writer.is_finished() || forks < 50 {
             let new_id = format!("copy-{forks}");
-            assert!(store.fork("s1", &new_id).unwrap());
+            assert_eq!(
+                store.fork("s1", &new_id, ForkPoint::Whole).unwrap(),
+                Copied::Made
+            );
             let copy = store.load_state(&new_id).unwrap().unwrap();
             let last = store.last_sequence(&new_id).unwrap();
-            assert_eq!(copy.title.as_deref(), Some(last.to_string().as_str()));
+            // after what was copied, that it is a copy
+            let title = format!("{} (fork)", last - 1);
+            assert_eq!(copy.title, Some(title));
             forks += 1;
         }
         writer.join().unwrap();
@@ -2066,7 +2155,9 @@ mod tests {
         let fork = {
             let store = store.clone();
             std::thread::spawn(move || {
-                let result = store.fork("s1", "s2").map_err(|error| error.to_string());
+                let result = store
+                    .fork("s1", "s2", ForkPoint::Whole)
+                    .map_err(|error| error.to_string());
                 let _ = done.send(format!("done: {result:?}"));
                 result
             })
@@ -2075,10 +2166,10 @@ mod tests {
         assert_eq!(first, "waiting", "the fork waits for the lock");
         other.execute_batch("COMMIT").unwrap();
         release.send(()).unwrap();
-        assert_eq!(fork.join().unwrap(), Ok(true));
+        assert_eq!(fork.join().unwrap(), Ok(Copied::Made));
         let copy = store.load_state("s2").unwrap().unwrap();
-        assert_eq!(copy.title.as_deref(), Some("changed"));
-        assert_eq!(store.all_events("s2").unwrap().len(), 1);
+        assert_eq!(copy.title.as_deref(), Some("changed (fork)"));
+        assert_eq!(store.all_events("s2").unwrap().len(), 2);
     }
 
     /// When removing the state fails, the log is kept too.

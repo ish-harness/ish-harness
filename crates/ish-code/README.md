@@ -207,9 +207,9 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
-The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`, and the full outputs of its commands and tools in `sessions.db.outputs/`. An ACP client deletes a session with
 `session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
-folders `sessions.db.open/` and `sessions.db.mcp/`.
+folders `sessions.db.open/`, `sessions.db.mcp/` and `sessions.db.outputs/`.
 
 ### Benchmarking
 

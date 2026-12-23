@@ -376,6 +376,7 @@ async fn a_recorded_pid_reused_by_an_unrelated_process_is_never_signalled() {
             tracking: None,
             control: Some(serde_json::to_value(&control).unwrap()),
             procs: Vec::new(),
+            log_path: None,
         });
         s.create_session(id, &state).unwrap();
     }
@@ -494,6 +495,7 @@ fn a_restarted_session_checks_process_group_jobs_by_their_recorded_identity() {
         tracking: Some("process_group".into()),
         control: None,
         procs,
+        log_path: None,
     };
     let jobs = SupervisedJobs::new();
     let checked = jobs.adopt(
@@ -1141,6 +1143,7 @@ fn a_job_that_ended_while_ish_was_away_keeps_its_exit_code() {
         tracking: None,
         control: Some(serde_json::to_value(&saved[0]).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let checked = SupervisedJobs::new().adopt("s", &[record]);
     assert_eq!(checked[0].state, "exited", "{checked:?}");
@@ -1200,6 +1203,7 @@ fn a_job_of_this_process_is_running_when_its_session_is_loaded_again() {
         tracking: None,
         control: Some(serde_json::to_value(control).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let states = |host: &SupervisedJobs| {
         let checked = host.adopt("s", std::slice::from_ref(&record));

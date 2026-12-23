@@ -1,9 +1,14 @@
 //! `ish code`: argument parsing and the subcommands (`run`, `settings`, `eval`, `serve-acp`, `serve-mcp`, interactive).
 
 use crate::agent::{create_coding_agent, CodingAgent, CodingAgentOptions};
+use crate::commands::Conversation;
 use crate::config::{IsolatedFlag, RawFlags, RunSettings};
 use crate::headless;
-use ish_data_plane::types::{ChatMessage, StreamEvent};
+use ish_data_plane::types::{AgentResult, ChatMessage, StreamEvent};
+use ish_engine::session::commands::{
+    self, help_text, parse_terminal, terminal_commands, CommandHost, CommandOutcome, Terminal,
+    TerminalCall,
+};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -262,6 +267,7 @@ fn make_agent(
                 false
             }
         });
+    coding_options.one_conversation = options.command == "code";
     let agent = create_coding_agent(model, &options.workspace, coding_options)?;
     Ok((agent, settings))
 }
@@ -274,14 +280,14 @@ fn trace_id() -> String {
     format!("ish-code-{}-{now}", std::process::id())
 }
 
-async fn run_prompt(
+pub(crate) async fn run_prompt(
     agent: &CodingAgent,
     prompt: &str,
     as_json: bool,
     history: Option<Vec<ChatMessage>>,
     expand_mentions: bool,
     cancel: CancellationToken,
-) -> Result<Vec<ChatMessage>, String> {
+) -> Result<AgentResult, String> {
     let prompt = if expand_mentions {
         agent.expand_mentions(prompt)
     } else {
@@ -314,7 +320,7 @@ async fn run_prompt(
     } else if !result.content.is_empty() && !result.content.ends_with('\n') {
         println!();
     }
-    Ok(result.history)
+    Ok(result)
 }
 
 /// What Ctrl-C acts on in the interactive session: the running turn, if any (it is cancelled and
@@ -378,18 +384,18 @@ impl Interrupts {
         }
     }
 
-    fn set_busy(&self, busy: bool) {
+    pub(crate) fn set_busy(&self, busy: bool) {
         self.state.lock().unwrap().busy = busy;
     }
 
     /// Starts a turn: the token Ctrl-C cancels.
-    fn begin_turn(&self) -> CancellationToken {
+    pub(crate) fn begin_turn(&self) -> CancellationToken {
         let token = CancellationToken::new();
         self.state.lock().unwrap().turn = Some(token.clone());
         token
     }
 
-    fn end_turn(&self) {
+    pub(crate) fn end_turn(&self) {
         self.state.lock().unwrap().turn = None;
     }
 
@@ -418,7 +424,7 @@ impl Interrupts {
 
     /// `/undo`: what to print, and whether the turn is undone (the conversation goes back too).
     /// A checkpoint that could not be restored completely is kept, so `/undo` can be run again.
-    fn undo(&self) -> (String, bool) {
+    pub(crate) fn undo(&self) -> (String, bool) {
         let Some(checkpoint) = self.checkpoint() else {
             return ("Nothing to undo.".into(), false);
         };
@@ -535,34 +541,10 @@ fn spawn_interrupt_watcher(interrupts: Interrupts) -> tokio::task::JoinHandle<()
     })
 }
 
-/// `/compact`: keeps the leading system messages and the most recent turns, at most
-/// [`COMPACT_KEEP`] messages after them when the turns allow it. The kept part starts at a user
-/// message, so no tool result is kept without the assistant message that called it; the latest
-/// turn is always kept whole.
-fn compact(history: &mut Vec<ChatMessage>) {
-    let system = history.iter().take_while(|m| m.role == "system").count();
-    if history.len() - system <= COMPACT_KEEP {
-        return;
-    }
-    let earliest = history.len() - COMPACT_KEEP;
-    let start = (earliest..history.len())
-        .find(|&i| history[i].role == "user")
-        .or_else(|| {
-            (system..earliest)
-                .rev()
-                .find(|&i| history[i].role == "user")
-        });
-    if let Some(start) = start {
-        history.drain(system..start);
-    }
-}
-
-const COMPACT_KEEP: usize = 12;
-
 /// `history` up to its first assistant message with a tool call that has no result (a cancelled
 /// turn ends there): a provider refuses a conversation with such a call. The message's text is
 /// kept, its calls and whatever followed them are not.
-fn without_unanswered_calls(mut history: Vec<ChatMessage>) -> Vec<ChatMessage> {
+pub(crate) fn without_unanswered_calls(mut history: Vec<ChatMessage>) -> Vec<ChatMessage> {
     let answered: std::collections::HashSet<&str> = history
         .iter()
         .filter(|m| m.role == "tool")
@@ -611,8 +593,7 @@ pub(crate) async fn interactive_loop(
 ) -> Result<bool, String> {
     println!("ish code · {} · /help for commands", workspace.display());
     let session = trace_id();
-    let mut history = Vec::<ChatMessage>::new();
-    let mut previous: Option<Vec<ChatMessage>> = None;
+    let mut conversation = Conversation::new(agent, model_name, mode, interrupts);
     // The paths already warned about: each is said once in a session.
     let mut warned = std::collections::HashSet::new();
     let mut lines = Lines::of(input);
@@ -630,136 +611,99 @@ pub(crate) async fn interactive_loop(
         if prompt.is_empty() {
             continue;
         }
-        let (cmd, arg) = prompt.split_once(' ').unwrap_or((prompt, ""));
-        match cmd {
-            "/exit" | "/quit" | "/q" => break,
-            "/help" => println!(
-                "/help /status /clear /compact /undo /model /context /skills /plan /history /exit"
-            ),
-            "/status" => println!(
-                "Workspace: {}\nMessages: {}",
-                workspace.display(),
-                history.len()
-            ),
-            "/clear" => {
-                history.clear();
-                println!("Conversation history cleared.");
-            }
-            "/compact" => {
-                compact(&mut history);
-                println!("Retained {} recent messages.", history.len());
-            }
-            "/undo" => {
-                interrupts.set_busy(true);
-                let (message, undone) = interrupts.undo();
-                interrupts.set_busy(false);
-                if undone {
-                    if let Some(old) = previous.take() {
-                        history = old;
-                    }
-                }
-                println!("{message}");
-            }
-            "/model" => {
-                if arg.is_empty() {
-                    println!("Current model: {model_name}");
-                } else {
-                    println!("Model changes apply on restart; use --model {arg}.");
-                }
-            }
-            "/context" => {
-                for item in agent.context.list() {
-                    println!("{}: {}", item.key, item.value);
-                }
-            }
-            "/skills" => {
-                let skills = agent.skills.list();
-                if skills.is_empty() {
-                    println!("No workspace skills found.");
-                } else {
-                    for (name, description) in skills {
-                        println!("{name}: {description}");
+        let prompt = match parse_terminal(prompt, conversation.workspace()) {
+            None => prompt.to_string(),
+            Some(TerminalCall::Command(call)) => {
+                match commands::run(call, &mut conversation).await {
+                    CommandOutcome::Prompt(prompt) => prompt,
+                    CommandOutcome::Said(text) => {
+                        println!("{text}");
+                        continue;
                     }
                 }
             }
-            "/plan" => println!(
-                "{}",
-                agent
-                    .plan
-                    .as_ref()
-                    .map(|plan| plan.to_markdown())
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| "No plan yet.".into())
-            ),
-            "/history" => {
-                for (i, m) in history.iter().enumerate() {
-                    println!(
-                        "{} {}: {}",
-                        i + 1,
-                        m.role,
-                        match m.text() {
-                            text if text.is_empty() => "[tool activity]".to_string(),
-                            text => text,
-                        }
-                    );
-                }
-            }
-            _ => {
-                // From here a Ctrl-C cancels this turn, also while the checkpoint is taken.
-                let cancel = interrupts.begin_turn();
-                // A read-only turn changes no file: no checkpoint then. The checkpoint before
-                // stays the one `/undo` uses until this turn starts.
-                let mut pending = None;
-                if mode != "readonly" {
-                    let began = std::time::Instant::now();
-                    let taken = crate::undo::prepare(workspace, &session, &agent.created, &cancel);
-                    if let Some(notice) = slow_checkpoint(began.elapsed()) {
-                        eprintln!("{notice}");
+            Some(TerminalCall::Terminal { command, arguments }) => {
+                match command {
+                    Terminal::Exit => break,
+                    Terminal::Help => println!(
+                        "{}",
+                        help_text(&terminal_commands(conversation.workspace()))
+                    ),
+                    Terminal::Clear => {
+                        conversation.clear();
+                        println!("Conversation history cleared.");
                     }
-                    pending = after_prepare(interrupts, &cancel, &mut warned, taken);
-                }
-                #[cfg(test)]
-                interrupts.captured();
-                if cancel.is_cancelled() {
-                    interrupts.end_turn();
-                    continue;
-                }
-                match pending.map(crate::undo::Pending::start).transpose() {
-                    Ok(Some(checkpoint)) => {
-                        if let Some(line) = interrupts.set_checkpoint(checkpoint) {
-                            eprintln!("{line}");
+                    Terminal::Model if arguments.is_empty() => {
+                        println!("Current model: {model_name}")
+                    }
+                    Terminal::Model => {
+                        println!("Model changes apply on restart; use --model {arguments}.")
+                    }
+                    Terminal::History => {
+                        for (i, m) in conversation.history.iter().enumerate() {
+                            println!(
+                                "{} {}: {}",
+                                i + 1,
+                                m.role,
+                                match m.text() {
+                                    text if text.is_empty() => "[tool activity]".to_string(),
+                                    text => text,
+                                }
+                            );
                         }
                     }
-                    Ok(None) => {}
-                    Err(error) => {
-                        interrupts.drop_checkpoint();
-                        eprintln!("ish code: warning: no undo checkpoint for this turn: {error}");
-                    }
                 }
-                let outcome = run_prompt(
-                    agent,
-                    prompt,
-                    false,
-                    Some(history.clone()),
-                    true,
-                    cancel.clone(),
-                )
-                .await;
-                interrupts.end_turn();
-                match outcome {
-                    Ok(next) => {
-                        previous = Some(std::mem::replace(
-                            &mut history,
-                            without_unanswered_calls(next),
-                        ));
-                    }
-                    // The session goes on with the conversation as it was before the turn
-                    // (and `/undo` still puts back the files the turn changed).
-                    Err(error) => {
-                        previous = Some(history.clone());
-                        eprintln!("{}", failed_turn(&error, interrupts.checkpoint().is_some()));
-                    }
+                continue;
+            }
+        };
+        // From here a Ctrl-C cancels this turn, also while the checkpoint is taken.
+        let cancel = interrupts.begin_turn();
+        // A read-only turn changes no file: no checkpoint then. The checkpoint before
+        // stays the one `/undo` uses until this turn starts.
+        let mut pending = None;
+        if mode != "readonly" {
+            let began = std::time::Instant::now();
+            let taken = crate::undo::prepare(workspace, &session, &agent.created, &cancel);
+            if let Some(notice) = slow_checkpoint(began.elapsed()) {
+                eprintln!("{notice}");
+            }
+            pending = after_prepare(interrupts, &cancel, &mut warned, taken);
+        }
+        #[cfg(test)]
+        interrupts.captured();
+        if cancel.is_cancelled() {
+            interrupts.end_turn();
+            continue;
+        }
+        match pending.map(crate::undo::Pending::start).transpose() {
+            Ok(Some(checkpoint)) => {
+                if let Some(line) = interrupts.set_checkpoint(checkpoint) {
+                    eprintln!("{line}");
                 }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                interrupts.drop_checkpoint();
+                eprintln!("ish code: warning: no undo checkpoint for this turn: {error}");
+            }
+        }
+        let outcome = run_prompt(
+            agent,
+            &prompt,
+            false,
+            Some(conversation.history.clone()),
+            true,
+            cancel.clone(),
+        )
+        .await;
+        interrupts.end_turn();
+        match outcome {
+            Ok(result) => conversation.turn_done(result),
+            // The session goes on with the conversation as it was before the turn
+            // (and `/undo` still puts back the files the turn changed).
+            Err(error) => {
+                conversation.turn_failed();
+                eprintln!("{}", failed_turn(&error, interrupts.checkpoint().is_some()));
             }
         }
     }
@@ -815,9 +759,7 @@ async fn eval_jsonl(agent: &CodingAgent, path: &str) -> Result<(), String> {
             .get("input")
             .and_then(Value::as_str)
             .ok_or_else(|| format!("line {}: missing string input", i + 1))?;
-        let history =
-            run_prompt(agent, prompt, true, None, false, CancellationToken::new()).await?;
-        let _ = history;
+        run_prompt(agent, prompt, true, None, false, CancellationToken::new()).await?;
     }
     Ok(())
 }
@@ -1187,33 +1129,6 @@ mod tests {
             .contains("unknown command: frobnicate"));
         // There are no `--no-*` spellings: every toggle is off unless named.
         assert!(parse(&["run", "t", "--no-subagents"]).is_err());
-    }
-
-    fn message(role: &str) -> ChatMessage {
-        let mut m = ChatMessage::user("x");
-        m.role = role.into();
-        m
-    }
-
-    #[test]
-    fn compact_keeps_whole_turns_from_a_user_message() {
-        let mut history = vec![message("system")];
-        for _ in 0..5 {
-            // user, assistant calling two tools, their results, the answer: a cut by position
-            // would land inside a turn
-            history.extend(["user", "assistant", "tool", "tool", "assistant"].map(message));
-        }
-        compact(&mut history);
-        let roles: Vec<&str> = history.iter().map(|m| m.role.as_str()).collect();
-        assert_eq!(roles[0], "system");
-        assert_eq!(roles[1], "user", "{roles:?}");
-        assert!(history.len() - 1 <= COMPACT_KEEP, "{roles:?}");
-        // A last turn longer than the limit is kept whole.
-        let mut long = vec![message("user")];
-        long.extend((0..20).flat_map(|_| ["assistant", "tool"].map(message)));
-        let before = long.len();
-        compact(&mut long);
-        assert_eq!(long.len(), before);
     }
 
     #[test]

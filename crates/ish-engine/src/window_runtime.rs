@@ -12,6 +12,9 @@ use crate::window::{
 
 /// Most images a history may hold before a compaction runs.
 pub const MAX_HISTORY_IMAGES: usize = 20;
+/// The least text, in bytes, a compaction a user asks for has to work on: a summary of less is
+/// no shorter.
+const MIN_REQUEST_BYTES: i64 = 2_048;
 /// Most image bytes a history may hold before a compaction runs.
 pub const MAX_HISTORY_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
@@ -52,6 +55,8 @@ pub struct WindowRuntime {
     /// Images the history held right after the last compaction: only more
     /// images than that trigger another image compaction.
     image_floor: usize,
+    /// The user asked for the compaction, with these wishes ([`CompactionInput::request`]).
+    request: Option<String>,
 }
 
 impl WindowRuntime {
@@ -88,7 +93,37 @@ impl WindowRuntime {
             tools_bytes: 0,
             compactions: 0,
             image_floor: 0,
+            request: None,
         }
+    }
+
+    /// Prepare for the one compaction a user asked for, of a conversation no run is working on.
+    /// `false`: there is nothing in it a summary would make shorter.
+    pub(crate) fn begin_request(
+        &mut self,
+        history: &[ChatMessage],
+        reported: Option<u64>,
+        wishes: Option<&str>,
+    ) -> bool {
+        self.start(history, &[]);
+        let Some(layout) = self.layout else {
+            return false;
+        };
+        self.ledger.begin_with(history, layout, reported);
+        self.request = Some(wishes.unwrap_or_default().to_string());
+        let text: i64 = history
+            .iter()
+            .enumerate()
+            .skip(layout.system_len)
+            .filter(|(index, message)| {
+                *index != layout.task_index && !compaction::is_compaction_message(message)
+            })
+            .map(|(_, message)| {
+                crate::counting::message_text_bytes(message)
+                    + crate::counting::message_image_count(message) * MIN_REQUEST_BYTES
+            })
+            .sum();
+        text >= MIN_REQUEST_BYTES
     }
 
     pub fn set_tools_bytes(&mut self, bytes: i64) {
@@ -276,6 +311,7 @@ impl WindowRuntime {
                 tools_bytes: self.tools_bytes,
                 thinking_budget: self.limits.summary_thinking_budget as i64,
                 deterministic_only,
+                request: self.request.as_deref(),
             },
             &self.ledger,
             summarizer,
