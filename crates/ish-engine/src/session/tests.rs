@@ -757,6 +757,108 @@ fn assert_call_answered(history: &[Value], id: &str, result: &str) {
     assert_eq!(answers[0].text(), result);
 }
 
+/// Returns as soon as its run is cancelled, as a function of an application does that listens.
+struct LateTool {
+    started: Arc<tokio::sync::Notify>,
+    /// It may change something: the run waits a while for what it says.
+    changes: bool,
+    answers: bool,
+}
+
+#[async_trait]
+impl ToolBackend for LateTool {
+    fn name(&self) -> &str {
+        "lookup"
+    }
+    fn description(&self) -> &str {
+        "answers late"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        unreachable!("called with its context")
+    }
+    async fn call_parts(
+        &self,
+        _arguments: Value,
+        context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ish_data_plane::tool_backend::ToolCallError>
+    {
+        self.started.notify_one();
+        context.cancellation.unwrap().cancelled().await;
+        if !self.answers {
+            std::future::pending::<()>().await;
+        }
+        Ok(ish_data_plane::tool_backend::ToolOutput::text(
+            "late".to_string(),
+        ))
+    }
+    fn read_only(&self) -> bool {
+        !self.changes
+    }
+    fn cancellation_interrupts_in_flight(&self) -> bool {
+        !self.changes
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// The status its call ended with, and the conversation, after a cancel during a [`LateTool`].
+async fn cancelled_during(changes: bool, answers: bool) -> (Value, Vec<Value>) {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "lookup", json!({}))])]);
+    let tool = Arc::new(LateTool {
+        started: started.clone(),
+        changes,
+        answers,
+    });
+    let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let turn = session.prompt(text("go")).await.unwrap();
+    started.notified().await;
+    session.cancel();
+    let events = collect(turn).await;
+    let end = events.last().unwrap();
+    assert_eq!(end.payload["stop_reason"], "cancelled");
+    let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
+    let history = session.history();
+    assert_eq!(
+        history.len(),
+        4,
+        "system, prompt, call, result: {history:?}"
+    );
+    (end.payload["status"].clone(), history)
+}
+
+/// What the next turn reads does not depend on whether the function or the run was faster.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_result_that_comes_after_the_cancel_is_dropped() {
+    for _ in 0..40 {
+        let (status, history) = cancelled_during(false, true).await;
+        assert_eq!(status, "cancelled");
+        let note = crate::history_shape::UNFINISHED_CALL_RESULT;
+        assert_call_answered(&history, "c1", note);
+    }
+}
+
+/// What a call changed has happened: the model is told what it says within the limit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changing_call_that_answers_after_the_cancel_keeps_its_result() {
+    for _ in 0..40 {
+        let (status, history) = cancelled_during(true, true).await;
+        assert_eq!(status, "completed");
+        assert_call_answered(&history, "c1", "late");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changing_call_that_never_answers_a_cancel_says_so_after_the_limit() {
+    let (status, history) = cancelled_during(true, false).await;
+    assert_eq!(status, "failed");
+    let what = crate::batch::did_not_return_after_cancellation("tool 'lookup'");
+    let note = format!("Error executing tool 'lookup': {what}");
+    assert_call_answered(&history, "c1", &note);
+}
+
 #[tokio::test]
 async fn cancel_during_two_calls_keeps_the_finished_result_and_answers_the_other() {
     let started = Arc::new(tokio::sync::Notify::new());

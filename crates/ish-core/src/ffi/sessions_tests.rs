@@ -1,7 +1,7 @@
 //! `session.*` operations against a loopback stub model: no provider, no network beyond 127.0.0.1.
 
 use super::ish_invoke_json;
-use super::sse_fixtures::chat_reply;
+use super::sse_fixtures::{chat_reply, chat_tool_call_reply};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -2747,4 +2747,69 @@ fn serve_acp_once(agent: &Value) -> String {
         client.await.unwrap()
     })
     .unwrap()
+}
+
+/// An app may call its operation tool `fetch`, which is a name of a read-only kind, and one of
+/// ish's own names over another operation is its tool too.
+#[test]
+fn a_session_goes_by_what_an_operation_tool_declares_not_by_its_name() {
+    let tool = |name: &str, declared: Value| {
+        let mut tool = json!({
+            "name": name, "operation": "crypto.sha256", "description": "hashes",
+            "parameters": {"type": "object", "properties": {"text": {"type": "string"}}},
+        });
+        let members = tool.as_object_mut().unwrap();
+        members.extend(declared.as_object().unwrap().clone());
+        tool
+    };
+    for (name, declared, reads_only) in [
+        ("fetch", json!({"mutates": true}), false),
+        ("fetch", json!({}), false),
+        ("read", json!({}), false),
+        ("fetch", json!({"read_only": true}), true),
+        ("fetch", json!({"mutates": false}), true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let persistence = store(&dir);
+        for mode in ["ask", "readonly"] {
+            let model = Model::scripted(vec![
+                chat_tool_call_reply(name, &json!({"text": "a"})),
+                chat_reply("done", 3, 2),
+            ]);
+            let mut agent = agent(&model, &persistence);
+            agent["tools"] = json!([tool(name, declared.clone())]);
+            let options = json!({"mode": mode, "interactive": true});
+            let started = data("session.start", json!({"agent": agent, "options": options}));
+            let handle = started["handle"].clone();
+            let turn = data("session.prompt", json!({"handle": handle, "text": "go"}))["stream"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut asked = false;
+            loop {
+                let event = data("agent.stream.advance", json!({"stream": turn}))["event"].clone();
+                if event.is_null() || event["event_type"] == "turn_end" {
+                    break;
+                }
+                if event["event_type"] == "permission_requested" {
+                    asked = true;
+                    data("session.cancel", json!({"handle": handle}));
+                }
+            }
+            let what = format!("{name} {declared} in {mode}");
+            assert_eq!(asked, mode == "ask" && !reads_only, "{what}");
+            let request = model.requests.lock().unwrap()[0].clone();
+            let body = request
+                .split_once("\r\n\r\n")
+                .map_or(&*request, |(_, body)| body);
+            let request: Value = serde_json::from_str(body).unwrap();
+            let offered = request["tools"].as_array().is_some_and(|tools| {
+                let mut names = tools.iter().map(|tool| &tool["function"]["name"]);
+                names.any(|offered| offered == name)
+            });
+            assert_eq!(offered, mode == "ask" || reads_only, "{what}: {request}");
+            data("handle.close", json!({"handle": handle}));
+        }
+        data("handle.close", json!({"handle": persistence}));
+    }
 }
