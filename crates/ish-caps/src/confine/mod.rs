@@ -393,7 +393,6 @@ impl Confinement {
         let mut limited = self.clone();
         limited.policy.max_abi = landlock;
         limited.policy.mounts &= mounts;
-        limited.policy.terminals &= mounts;
         limited
     }
 

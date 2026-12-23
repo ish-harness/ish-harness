@@ -652,6 +652,10 @@ fn an_agents_bash_is_confined_as_its_session_says() {
     let check = |handle: &Value, mode: &str| {
         let info = data("session.info", json!({"handle": handle}));
         assert_eq!(info["sandbox"]["mode"], mode, "{info}");
+        let options = data("session.config", json!({"handle": handle}))["options"].clone();
+        let option = options.as_array().unwrap().iter();
+        let option = option.into_iter().find(|option| option["key"] == "sandbox");
+        assert_eq!(option.unwrap()["value"], mode, "{options}");
         let prompt = json!({"handle": handle, "text": "go"});
         let events = drain(data("session.prompt", prompt)["stream"].as_str().unwrap());
         let started = events.iter().find(|e| e["event_type"] == "tool_start");
