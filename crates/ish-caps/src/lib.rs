@@ -19,8 +19,8 @@ pub use coding_tools::{
 };
 pub use file_tools::{EditSpec, ToolOutputRecord};
 pub use os_sandbox::*;
-pub use shell::{
-    ProcessGroupLauncher, ShellCallOutcome, ShellCallRequest, ShellJob, ShellLauncher,
-};
+#[cfg(any(test, ish_test_hooks))]
+pub use shell::ProcessGroupLauncher;
+pub use shell::{ShellCallOutcome, ShellCallRequest, ShellJob, ShellLauncher};
 #[cfg(feature = "wasm")]
 pub use wasm::*;

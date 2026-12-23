@@ -15,9 +15,11 @@ Exit status: 0 nothing found, 1 something found, 2 usage or read error. Matches 
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 
 def strings_of(value):
@@ -104,7 +106,10 @@ def main(argv):
             with open(path, "rb") as handle:
                 scan(handle.read(), path, needles, found)
         if args.ish:
-            done = subprocess.run([args.ish, "code", "settings", "--format", "json"], capture_output=True, check=False)
+            # `settings` looks up where the provider key comes from: never in the store of whoever runs this
+            with tempfile.TemporaryDirectory() as home:
+                env = dict(os.environ, HOME=home, USERPROFILE=home, ISH_CONFIG_DIR=home, ISH_CREDENTIAL_STORE="file")
+                done = subprocess.run([args.ish, "code", "settings", "--format", "json"], env=env, capture_output=True, check=False)
             if done.returncode != 0:
                 print(f"leak_scan: `{args.ish} code settings` failed: {done.stderr.decode(errors='replace')}", file=sys.stderr)
                 return 2

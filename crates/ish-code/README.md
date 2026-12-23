@@ -17,12 +17,50 @@ cargo install ish-cli
 ish code --help
 ```
 
-On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64.
-`scripts/install_ish.sh` in the repository downloads it, checks its sha256 and installs it to `~/.local/bin`:
+### Released binaries
+
+Each `ish-harness` GitHub release also carries the `ish` binary, so no Rust toolchain is needed. Every archive has a
+`.sha256` file beside it. `<arch>` is `x86_64` (also for Intel Macs) or `aarch64` (also for Apple silicon and Windows ARM64).
+
+| System | Archive |
+| --- | --- |
+| Linux x86_64, aarch64 (static) | `ish-<version>-<arch>-unknown-linux-musl.tar.gz` |
+| macOS 11 or newer, Apple silicon and Intel | `ish-<version>-<arch>-apple-darwin.tar.gz` |
+| Windows x86_64, ARM64 | `ish-<version>-<arch>-pc-windows-msvc.zip` |
+
+**Linux and macOS.** `scripts/install_ish.sh` in the repository downloads the archive for the machine, checks its sha256
+and only then installs `ish` to `~/.local/bin` (`ISH_INSTALL_DIR` changes the folder):
 
 ```sh
-ISH_VERSION=<version> sh install_ish.sh
+curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/scripts/install_ish.sh | ISH_VERSION=<version> sh
 ```
+
+If the shell then does not find `ish`, add that folder to your `PATH`; macOS does not have `~/.local/bin` on it by default.
+
+**Windows.** Download the `.zip` and its `.sha256` from the release page, then in PowerShell, in the folder that holds both
+(on ARM64 write `aarch64` for `x86_64`):
+
+```powershell
+$zip = "ish-<version>-x86_64-pc-windows-msvc.zip"
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -eq (-split (Get-Content "$zip.sha256"))[0]) {
+  Expand-Archive $zip -DestinationPath "$env:LOCALAPPDATA\Programs\ish"
+} else { throw "checksum mismatch" }
+```
+
+Add the folder that holds `ish.exe` (`%LOCALAPPDATA%\Programs\ish\ish-<version>-x86_64-pc-windows-msvc`) to your `PATH`.
+The binary needs no Visual C++ redistributable. The `bash` tool needs Git for Windows.
+
+**Signing.** The macOS and Windows binaries are **not signed** with a Developer ID or Authenticode certificate, and the macOS
+ones are not notarized, unless the notes of a release say otherwise; its file listing marks each unsigned archive "not signed".
+The macOS binaries carry an ad-hoc signature, which lets them start but names no publisher. For an unsigned binary:
+
+- macOS marks a file downloaded with a browser and refuses to open it ("Apple could not verify" or "cannot be opened").
+  After checking the sha256, remove the mark with `xattr -d com.apple.quarantine ./ish`, or allow it under System Settings,
+  Privacy & Security. The install script downloads with `curl`, which sets no mark.
+- Windows SmartScreen may show "Windows protected your PC"; after checking the sha256, choose **More info**, then
+  **Run anyway**.
+
+A notarized macOS binary carries no stapled ticket, so its first start needs a network connection for macOS to confirm it.
 
 ## Build from source
 
@@ -46,6 +84,8 @@ cat ./task.md | ./target/release/ish code run --task-file - --workspace . --mode
 | `eval` | Run a JSONL task set |
 | `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` with `--config-dir`, else in `ish/sessions.db` under the platform's per-user data folder |
 | `serve-mcp` | MCP stdio server |
+| `login` / `logout` | Stores or removes the provider's API key ([Sign in](#sign-in)) |
+| `status` | Provider, model and where the API key comes from (never the key) |
 | `settings` | Prints the harness settings record of an invocation (`--format json`, the same options as `run`) |
 
 Interactive commands: `/help`, `/status`, `/clear`, `/compact`, `/undo`,
@@ -141,6 +181,35 @@ exit statuses.
 - `OPENAI_BASE_URL` (or `AZURE_AI_ENDPOINT`) selects an OpenAI-compatible endpoint, including
   Azure-compatible services.
 - `OPENAI_API_KEY` or `AZURE_AI_KEY` holds the key (`--api-key-env NAME` names another variable).
+- `--models ID[,ID]` (repeatable) or `ISH_MODELS` names more models of the same provider that an ACP
+  session can be switched to.
+
+- For HTTPS the `ish` binary trusts its built-in root certificates and the system's. `SSL_CERT_FILE` (a PEM file) or
+  `SSL_CERT_DIR` names other ones to trust in place of the system's, such as a company proxy's.
+
+### Sign in
+
+`ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and
+stores it; nothing is called. `ish code logout` removes the stored key of the configured provider, and `ish code status`
+says which key a run uses and which keys the file holds.
+
+The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
+folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every
+system. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
+that names you alone on Windows. A command that runs as your user without a sandbox can read it too. A Keychain or
+Credential Manager that is locked or refuses is an error, not a reason to use the file.
+
+A stored key belongs to its provider and the address it was entered for (`--base-url`): with another address it is not
+used, and `login` asks for that one's key. The key comes from the flag's variable (`--api-key-env`), else from the
+provider's variable, else from the store. The stored key is kept out of the environment of every command and MCP server
+ish starts.
+
+### Stored sessions
+
+ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+`session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
+folders `sessions.db.open/` and `sessions.db.mcp/`.
 
 ### Benchmarking
 

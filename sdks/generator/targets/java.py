@@ -105,6 +105,8 @@ POM = """\
           <useModulePath>false</useModulePath>
           <useFile>false</useFile>
           <argLine>--enable-native-access=ALL-UNNAMED -XX:ErrorFile=target/hs_err_pid%p.log</argLine>
+          <!-- a bundled copy is extracted here, never to the user's own cache folder -->
+          <environmentVariables><ISH_CACHE_DIR>${project.build.directory}/ish-cache</ISH_CACHE_DIR></environmentVariables>
         </configuration>
       </plugin>
       <plugin>

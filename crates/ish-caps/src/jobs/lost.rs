@@ -135,7 +135,7 @@ pub(super) fn stop_supervisor(pid: u32, start: u64) {
 
 /// Ends the shell's group: `SIGTERM`, then after `grace` `SIGKILL`. Returns the processes left.
 #[cfg(unix)]
-pub(super) fn end(shell: &Shell, grace: Duration) -> Vec<u32> {
+pub(super) fn end(shell: &Shell, _program: &std::path::Path, grace: Duration) -> Vec<u32> {
     let members = || -> Vec<(u32, u64)> {
         let all = procid::group_members(shell.pid);
         // A leader that is not the shell is a later process that took the id and made a group of its own.
@@ -218,12 +218,15 @@ fn end_cgroup(cgroup: &std::path::Path) -> Vec<u32> {
     }
 }
 
-/// Ends every process of the call's Job Object. Returns the processes left.
+/// Ends every process of the call's Job Object. Returns the processes left. The call's shell, `program`, may
+/// still be starting: another one is held meanwhile ([`super::runtime_hold`]).
 #[cfg(windows)]
-pub(super) fn end(shell: &Shell, _grace: Duration) -> Vec<u32> {
+pub(super) fn end(shell: &Shell, program: &std::path::Path, _grace: Duration) -> Vec<u32> {
     use std::os::windows::io::AsRawHandle;
     let job = shell.job.as_raw_handle();
+    let _held = (!win::members(job).is_empty()).then(|| super::runtime_hold::hold(program));
     let until = Instant::now() + Duration::from_secs(2);
+    super::runtime_hold::ending();
     loop {
         unsafe { win::TerminateJobObject(job, 1) };
         let left = win::members(job);

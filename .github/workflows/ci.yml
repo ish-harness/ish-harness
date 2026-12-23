@@ -1014,9 +1014,25 @@ jobs:
           set -euo pipefail
           cache="$RUNNER_TEMP/go-bundled-cache"
           env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 ./ish ./tests
-          # The library the tests loaded is the module's copy, extracted under the cache folder the lookup chose.
-          found="$(find "$cache/ish/native" -name "$(basename "${{ matrix.library }}")" -type f | wc -l)"
-          if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $cache/ish/native, found $found" >&2; exit 1; fi
+          # The lookup says which file it loads: the module's copy, extracted under the cache folder or, where others can write that
+          # folder (RUNNER_TEMP on Windows), under the user's own temporary folder.
+          reported="$(env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 -v -run '^TestTheBundledCopyIsExtractedWhereTheLookupSays$' ./tests | tee /dev/stderr | tr -d '\r' | sed -n 's/^BUNDLED //p')"
+          if [[ -z "$reported" ]]; then echo "the SDK reported no extracted library" >&2; exit 1; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            reported="$(cygpath -u "$reported")"
+          elif [[ "$reported" != "$cache/ish/native/"* ]]; then
+            echo "expected the library under $cache/ish/native, the SDK reported $reported" >&2; exit 1
+          fi
+          cmp "$reported" "../../${{ matrix.library }}"
+          native="$(dirname "$(dirname "$reported")")"
+          found="$(find "$native" -name "$(basename "$reported")" -type f | wc -l)"
+          if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $native, found $found" >&2; exit 1; fi
+
+  ish-binaries:
+    name: ish binaries
+    uses: ./.github/workflows/ish-binaries.yml
+    permissions:
+      contents: read
 
   managed-packages:
     name: Assemble the NuGet package and the Maven jars with every platform's library
@@ -1218,8 +1234,8 @@ jobs:
           set -euo pipefail
           export "CC_${TARGET//-/_}=musl-gcc"
           cargo build -p ish-cli --release --locked --target "$TARGET"
-      - name: Test the tarball packager and the install script
-        run: python3 -m unittest -v scripts/test_package_ish_release.py
+      - name: Test the packager, the install script, the signing script and the release workflows
+        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
       - name: Package the tarball and its sha256
         run: |
           set -euo pipefail
@@ -1246,6 +1262,8 @@ jobs:
           file "$bin" | tee "$RUNNER_TEMP/file.txt"
           grep -q "${{ matrix.file_arch }}" "$RUNNER_TEMP/file.txt"
           grep -Eq 'statically linked|static-pie linked' "$RUNNER_TEMP/file.txt"
+          # The same start every macOS and Windows binary gets (ish-binaries.yml).
+          python3 scripts/smoke_ish_binary.py "$bin" --version "$ISH_VERSION"
           if readelf -d "$bin" | grep -q NEEDED; then
             echo "ish has NEEDED entries; it is not static" >&2
             readelf -d "$bin" >&2

@@ -19,9 +19,11 @@ The system loader is always handed the absolute path of a file the lookup found,
 for (in the current folder too, on Windows and macOS), so a planted library in the folder a program runs in could be loaded. On
 Windows every loader opens the path with the wide (UTF-16) call, so a path any user name or folder can spell loads, and with the safe
 search flags (WINDOWS_SEARCH), so the library's own dependencies are searched for in its folder, the application's folder and the system
-folders only: never in the current folder or on PATH. A loader whose own load call cannot say the flags (Java, TypeScript) first opens the
-library with LoadLibraryExW and the flags, then loads it, which finds it in the process and searches for nothing, then releases the
-first reference; when LoadLibraryExW refuses, the failure is `library_load_failed` and nothing else is tried.
+folders only: never in the current folder or on PATH. A loader whose own load call cannot say the flags opens the library with
+LoadLibraryExW and the flags itself. TypeScript then loads it, which finds it in the process and searches for nothing, and releases the
+first reference. Java keeps that module and looks the entry points up in it (GetProcAddress), because the JVM's own load reads the path in
+the ANSI code page; unloading the library releases the module. When LoadLibraryExW refuses, the failure is `library_load_failed` and
+nothing else is tried.
 
 A path that is not an existing regular file in step 1 is `library_not_found`; so is a lookup where neither step yields a file (details:
 the platform file name, libish_core.so, libish_core.dylib or ish_core.dll). A NUL byte in the configured path (before or after trimming, in any
@@ -74,6 +76,13 @@ EXTRACTION_FOLDER = "native"
 # Windows: the accounts a base the loader shares with the core may allow besides its owner: the operating system's own, which can take
 # any folder anyway (SYSTEM, the Administrators group).
 WINDOWS_SYSTEM_ACCOUNTS = ("S-1-5-18", "S-1-5-32-544")
+# Windows: the accounts that may also be able to swap what is in the folder a base is made in: the system's own, and TrustedInstaller, which
+# owns the drive's root and the Windows folder.
+WINDOWS_ENCLOSING_ACCOUNTS = WINDOWS_SYSTEM_ACCOUNTS + ("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",)
+# The rights over a folder that let an account swap what is in it: FILE_DELETE_CHILD (delete or rename any entry), DELETE (rename the folder
+# itself), WRITE_DAC and WRITE_OWNER (give itself the others), GENERIC_ALL. The rights to add files and folders are not among them: every user has
+# them in C:\Windows\Temp, and in the root of a drive for folders.
+WINDOWS_SWAP_RIGHTS = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000
 CACHE_ROOTS = "`ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`"
 EXTRACTION = (
     f"The bundled copy is extracted to `<base>/{EXTRACTION_FOLDER}/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.",
@@ -83,6 +92,10 @@ EXTRACTION = (
     "When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).",
     "Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) "
     "and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.",
+    "The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` "
+    "has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no "
+    "one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access "
+    "list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
     "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group.",
     f"The folders that are the loader's alone (`{EXTRACTION_FOLDER}`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given "
     "a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",

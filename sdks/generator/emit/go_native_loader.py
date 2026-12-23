@@ -221,8 +221,14 @@ func privateFolders(folders ...string) error {
 	return nil
 }
 
-// privateFolder creates the folder (and any missing parent) owner-only and checks it.
+// privateFolder creates the folder (and any missing parent) owner-only and checks it, after the folder it is in (encloses): in one where
+// another user can swap it, nothing is created.
 func privateFolder(folder string, shared bool) error {
+	parent := filepath.Dir(folder)
+	made := os.MkdirAll(parent, 0o700)
+	if info, err := os.Stat(parent); err != nil || !info.IsDir() || !encloses(parent, info.Sys()) {
+		return hostError("library_load_failed", errors.Join(made, err), map[string]any{"path": parent})
+	}
 	if err := errors.Join(os.MkdirAll(folder, 0o700), ownFolder(folder, shared)); err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": folder})
 	}
@@ -508,6 +514,7 @@ OWNER_UNIX_GO = """%(banner)s
 package native
 
 import (
+	"slices"
 	"strconv"
 	"syscall"
 )
@@ -527,6 +534,13 @@ func mine(_ string, sys any, perm uint32) bool {
 
 // owned is the check of a folder the loader shares with the core. With Unix modes it is mine: neither ever changes a mode.
 func owned(path string, sys any, perm uint32) bool { return mine(path, sys, perm) }
+
+// encloses reports whether no other user can swap what the current user has in a folder, by the folder's system data: it belongs to the
+// current user or root, and has the sticky bit (/tmp) or no group or other write bit. A sticky folder's owner can still rename what is in it.
+func encloses(_ string, sys any) bool {
+	stat, ok := sys.(*syscall.Stat_t)
+	return ok && slices.Contains([]int{syscall.Getuid(), 0}, int(stat.Uid)) && (uint32(stat.Mode)&syscall.S_ISVTX != 0 || stat.Mode&0o022 == 0)
+}
 """
 
 OWNER_WINDOWS_GO = """%(banner)s
@@ -536,6 +550,7 @@ package native
 
 import (
 	"slices"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -547,6 +562,7 @@ var (
 	procSetNamedSecurityInfo = advapi32.NewProc("SetNamedSecurityInfoW")
 	procInitializeAcl        = advapi32.NewProc("InitializeAcl")
 	procAddAccessAllowedAce  = advapi32.NewProc("AddAccessAllowedAceEx")
+	procGetWindowsDirectory  = syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemWindowsDirectoryW")
 )
 
 const (
@@ -559,6 +575,8 @@ const (
 	fileAllAccess          = 0x1F01FF   // FILE_ALL_ACCESS
 	accessAllowedAceType   = 0          // ACCESS_ALLOWED_ACE_TYPE
 	accessDeniedAceType    = 1          // ACCESS_DENIED_ACE_TYPE
+	inheritOnlyAce         = 0x8        // INHERIT_ONLY_ACE: the entry is for what is created inside, not for the folder
+	swapRights             = %(swap)s // FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_ALL
 	ownerOnlyAclBufferSize = 256
 	unknownEntry           = "?" // stands for an access-list entry that is neither a plain allow nor a deny entry: no SID is spelled so
 )
@@ -566,6 +584,10 @@ const (
 // systemAccounts are the accounts a folder the loader shares may allow besides its owner and its user: the operating system's own (SYSTEM and the
 // Administrators group), which can take any folder anyway.
 var systemAccounts = []string{%(system)s}
+
+// enclosingAccounts are the accounts that may be able to swap what is in the folder a base is made in, besides its owner and its user: the
+// system's own and TrustedInstaller.
+var enclosingAccounts = []string{%(enclosing)s}
 
 // UserTag names the user's own folder in the temporary directory: the security identifier that owns this process's new files (the
 // token's default owner), "" when it cannot be read (then no folder passes mine: an unreadable owner never matches, and a lock for ""
@@ -576,7 +598,7 @@ func UserTag() string { return processOwner() }
 // that owner.
 func OwnerOnly(path string) bool {
 	owner := processOwner()
-	found, allowed, listed := security(path)
+	found, allowed, listed, _ := security(path, allowedSid)
 	return listed && found == owner && within(allowed, []string{owner})
 }
 
@@ -602,7 +624,7 @@ func processOwner() string {
 // inherited by what is created inside); one another user owns is refused and left alone.
 func mine(path string, _ any, _ uint32) bool {
 	owner := processOwner()
-	found, allowed, listed := security(path)
+	found, allowed, listed, _ := security(path, allowedSid)
 	return found == owner && ((listed && within(allowed, []string{owner})) || lock(path, owner))
 }
 
@@ -611,8 +633,28 @@ func mine(path string, _ any, _ uint32) bool {
 // list is never rewritten: the core's supervisor cache lives in the same folder.
 func owned(path string, _ any, _ uint32) bool {
 	owner := processOwner()
-	found, allowed, listed := security(path)
+	found, allowed, listed, _ := security(path, allowedSid)
 	return listed && found == owner && within(allowed, append([]string{owner, processUser(owner)}, systemAccounts...))
+}
+
+// encloses reports whether no other user can swap what the current user has in a folder: it belongs to the user or the system's own accounts,
+// and its access list gives no one else a right of swapRights. A junction is followed: what counts is the folder the base is made in. A list
+// that cannot be read refuses the folder, but for the system's temporary folder, whose list an ordinary user may not read.
+func encloses(path string, _ any) bool {
+	owner := processOwner()
+	accounts := append([]string{owner, processUser(owner)}, enclosingAccounts...)
+	found, swappers, listed, status := security(path, swapperSid)
+	if status != 0 {
+		return systemTemporary(path)
+	}
+	return listed && slices.Contains(accounts, found) && within(swappers, accounts)
+}
+
+// systemTemporary reports whether the path is Temp in the Windows folder.
+func systemTemporary(path string) bool {
+	buffer := make([]uint16, syscall.MAX_PATH)
+	length, _, _ := procGetWindowsDirectory.Call(uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)))
+	return length > 0 && int(length) < len(buffer) && strings.EqualFold(path, syscall.UTF16ToString(buffer)+`\\Temp`)
 }
 
 // processUser is the SID string of the account this process runs as (owner when it cannot be read: no further account is allowed then).
@@ -630,13 +672,13 @@ func processUser(owner string) string {
 	return sid
 }
 
-// security is the owner SID of the path, the SID of every entry of its access list that is not a deny entry, and whether it has a list
-// at all (a missing list allows everyone). GetNamedSecurityInfoW opens the path by name and would follow a junction: the callers have
-// already refused every reparse point (ownFolder, verified).
-func security(path string) (string, []string, bool) {
+// security is the owner SID of the path ("" when it cannot be read), the SIDs sids answers for the entries of its access list, whether it has
+// a list at all (a missing list allows everyone), and the error code when it cannot be read (0 when it was). GetNamedSecurityInfoW opens the path by name and would follow a junction: ownFolder and
+// verified have already refused every reparse point, and encloses means the folder behind it.
+func security(path string, sids func(unsafe.Pointer) []string) (string, []string, bool, uintptr) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
-		return "", nil, false
+		return "", nil, false, uintptr(syscall.EINVAL)
 	}
 	var owner *syscall.SID
 	var acl unsafe.Pointer
@@ -644,23 +686,23 @@ func security(path string) (string, []string, bool) {
 	status, _, _ := procGetNamedSecurityInfo.Call(uintptr(unsafe.Pointer(name)), seFileObject, ownerSecurityInfo|daclSecurityInfo,
 		uintptr(unsafe.Pointer(&owner)), 0, uintptr(unsafe.Pointer(&acl)), 0, uintptr(unsafe.Pointer(&descriptor)))
 	if status != 0 {
-		return "", nil, false
+		return "", nil, false, status
 	}
 	defer syscall.LocalFree(syscall.Handle(descriptor))
 	text, _ := owner.String()
 	if acl == nil {
-		return text, nil, false
+		return text, nil, false, status
 	}
-	return text, allowedBy(acl), true
+	return text, allowedBy(acl, sids), true, status
 }
 
-// allowedBy lists who the access list at acl allows: the SID of every entry that is not a deny entry.
-func allowedBy(acl unsafe.Pointer) []string {
+// allowedBy lists the SIDs sids answers for each entry of the access list at acl.
+func allowedBy(acl unsafe.Pointer, sids func(unsafe.Pointer) []string) []string {
 	count := int(*(*uint16)(unsafe.Add(acl, 4)))
 	entry := unsafe.Add(acl, 8)
 	var allowed []string
 	for index := 0; index < count; index++ {
-		allowed = append(allowed, allowedSid(entry)...)
+		allowed = append(allowed, sids(entry)...)
 		entry = unsafe.Add(entry, *(*uint16)(unsafe.Add(entry, 2)))
 	}
 	return allowed
@@ -677,6 +719,14 @@ func allowedSid(entry unsafe.Pointer) []string {
 		return []string{text}
 	}
 	return []string{unknownEntry}
+}
+
+// swapperSid is allowedSid for an entry that applies to the folder itself and gives a right of swapRights, no one for any other.
+func swapperSid(entry unsafe.Pointer) []string {
+	if *(*byte)(unsafe.Add(entry, 1))&inheritOnlyAce != 0 || *(*uint32)(unsafe.Add(entry, 4))&swapRights == 0 {
+		return nil
+	}
+	return allowedSid(entry)
 }
 
 // within reports whether every SID the list allows is one of accounts.
@@ -719,5 +769,6 @@ def bundle_files(banner: str) -> dict[str, str]:
     none = " && ".join(f"!({m['constraint']})" for m in modules)
     out["internal/native/bundled_none.go"] = NONE_GO % {"banner": banner, "constraint": none}
     out["internal/native/owner_unix.go"] = OWNER_UNIX_GO % {"banner": banner}
-    out["internal/native/owner_windows.go"] = OWNER_WINDOWS_GO % {"banner": banner, "system": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_SYSTEM_ACCOUNTS)}
+    out["internal/native/owner_windows.go"] = OWNER_WINDOWS_GO % {"banner": banner, "system": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_SYSTEM_ACCOUNTS),
+                                                                    "enclosing": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_ENCLOSING_ACCOUNTS), "swap": f"{lib.WINDOWS_SWAP_RIGHTS:#x}"}
     return out

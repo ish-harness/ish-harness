@@ -43453,6 +43453,10 @@
                     "x-ish-type": "json"
                   },
                   "description": "The values an `enum` option accepts."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "What the option is about, for a client that places it: `model` or `thought_level`."
                 }
               },
               "additionalProperties": false,
@@ -43537,6 +43541,10 @@
                   "x-ish-type": "json"
                 },
                 "description": "The values an `enum` option accepts."
+              },
+              "category": {
+                "type": "string",
+                "description": "What the option is about, for a client that places it: `model` or `thought_level`."
               }
             },
             "additionalProperties": false,

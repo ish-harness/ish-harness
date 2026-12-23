@@ -123,7 +123,7 @@ public final class Native {
     void notify(long id, String name, String arguments);
   }}
 
-  /** Loads the library at `path` (or a bare library name) and binds the entry points; whatever fails unloads it again. */
+  /** Loads the library at `path` and binds the entry points; whatever fails unloads it again. */
   public static Native open(String path) {{
     Arena arena = Arena.ofShared();
     try {{
@@ -142,7 +142,7 @@ public final class Native {
   private Native(String path, Arena arena) {{
     this.path = path;
     this.arena = arena;
-    symbols = SymbolLookup.libraryLookup(path, arena);
+    symbols = Kernel.symbols(path, arena);
     free = {bind('ish_ffi_free')};
     envelopeNormalize = {bind('ish_ffi_envelope_normalize')};
     errorDetails = {bind('ish_ffi_error_details')};

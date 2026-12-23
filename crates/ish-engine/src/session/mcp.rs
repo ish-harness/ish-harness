@@ -1894,9 +1894,9 @@ for line in sys.stdin:
         assert!(!path.exists(), "{} is left behind", path.display());
     }
 
-    /// A pruned session is loaded to be deleted: its stored results go with it.
+    /// A closed session is loaded to be deleted: its stored results go with it.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_pruned_sessions_stored_results_are_removed() {
+    async fn a_closed_sessions_stored_results_go_when_it_is_deleted() {
         use crate::session::tests::{host_with, ScriptModel, TestFactory};
         let dir = tempfile::tempdir().unwrap();
         let Some(spec) = fake_spec(&dir, "long", None) else {
@@ -1922,14 +1922,7 @@ for line in sys.stdin:
         host.close_session(&id).await.unwrap();
         drop(session);
         assert!(path.exists(), "a close keeps the stored result");
-        let deleted = host
-            .prune_sessions(crate::session::PrunePolicy {
-                max_age: Duration::ZERO,
-                keep: 0,
-            })
-            .await
-            .unwrap();
-        assert_eq!(deleted, [id]);
+        host.delete_session(&id).await.unwrap();
         assert!(!path.exists(), "{} is left behind", path.display());
     }
 

@@ -113,7 +113,14 @@ def lookup(description: dict) -> str:
                '    Path source = Path.of(Kernel.locate(System.getenv("ISH_NATIVE_LIBRARY")));\n'
                f"    Path folder = Files.createDirectory(root.resolve({json.dumps(lib.NON_ASCII_FOLDER)}));\n"
                "    Path copy = Files.copy(source, folder.resolve(source.getFileName()));\n"
-               "    Native.open(copy.toString()).unload();\n  }\n"
+               "    Native.open(copy.toString()).unload();\n"
+               "    Files.delete(copy); // Windows deletes no file of a loaded library: it was unloaded\n  }\n"
+               "\n  /** A file the system loader refuses is library_load_failed with the operating system's own text as the cause. */\n"
+               "  @Test\n  void aFileThatIsNoLibraryFailsWithTheSystemLoadersOwnText(@TempDir Path root) throws Exception {\n"
+               '    Path file = Files.writeString(root.resolve("ish_core.test"), "not a library");\n'
+               '    List<String> lines = loads("CAUSE", "--enable-native-access=ALL-UNNAMED", System.getProperty("java.class.path"), file.toString(), root);\n'
+               "    assertEquals(2, lines.size(), lines.toString());\n"
+               '    for (String line : lines) {\n      assertTrue(!List.of("CAUSE null", "CAUSE ").contains(line), "the cause says why: " + line);\n    }\n  }\n'
                "\n  /** What the JVM itself raises around a native call (here: the library was unloaded) is raised as it is; it is not a failure to load\n"
                "   * the library, and no catalogue error with an empty path is made of it. */\n"
                "  @Test\n  void whatTheJvmRaisesAroundANativeCallIsRaisedAsItIs(@TempDir Path root) throws IOException {\n"
@@ -132,20 +139,41 @@ def lookup(description: dict) -> str:
                "      String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();\n"
                "      assertEquals(0, process.waitFor(), output);\n"
                "      assertEquals(row[0] + \" \" + row[1], output.substring(output.lastIndexOf('\\n') + 1));\n    }\n  }\n\n"
-               "  /** A JVM that refuses native access cannot open the library: that is library_load_failed, naming the file, with the JVM's own\n"
-               "   * refusal as the cause; it is not an exception of the JVM's that escapes the SDK. */\n"
-               "  @Test\n  void aJvmThatRefusesNativeAccessFailsWithLibraryLoadFailed() throws Exception {\n"
-               '    String library = Kernel.locate(System.getenv("ISH_NATIVE_LIBRARY"));\n'
-               '    ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--illegal-native-access=deny", "-cp", System.getProperty("java.class.path"),\n'
+               "  /** What {@link Loads} prints after {@code prefix} (LOAD: the failure; CAUSE: its cause's own text) in a child JVM that is started with the option {@code access}, with {@code library} as ISH_NATIVE_LIBRARY (null: unset) and a\n"
+               "   * temporary directory that does not exist: the refusal is what is reported, not what a fallback runs into after it. */\n"
+               "  private static List<String> loads(String prefix, String access, String classPath, String library, Path cache) throws Exception {\n"
+               '    ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), access, "-Djava.io.tmpdir=" + cache.resolve("missing"), "-cp", classPath,\n'
                '        Loads.class.getName());\n'
+               '    builder.environment().remove("ISH_NATIVE_LIBRARY");\n'
+               '    Optional.ofNullable(library).ifPresent(path -> builder.environment().put("ISH_NATIVE_LIBRARY", path));\n'
+               '    builder.environment().put("ISH_CACHE_DIR", cache.toString());\n'
                "    builder.redirectErrorStream(true);\n    Process process = builder.start();\n"
-               "    String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();\n"
+               "    String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);\n"
                "    assertEquals(0, process.waitFor(), output);\n"
-               "    assertEquals(\"library_load_failed \" + library + \" IllegalCallerException\", output.substring(output.lastIndexOf('\\n') + 1));\n  }\n\n"
-               "  /** The child JVM of the test above: how loading the library failed (its code, the file it names and the class of its cause). */\n"
-               "  static final class Loads {\n    private Loads() {}\n\n    public static void main(String[] args) {\n      try {\n        Kernel.load();\n"
-               '        System.out.println("loaded");\n      } catch (IshError error) {\n'
-               '        System.out.println(error.getCode() + " " + error.getRawDetails().get("path").asText() + " " + error.getCause().getClass().getSimpleName());\n      }\n    }\n  }\n\n'
+               '    return output.lines().filter(line -> line.startsWith(prefix + " ")).toList();\n  }\n\n'
+               "  /** A JVM that refuses native access cannot open the library: that is library_load_failed, naming the file, with the JVM's own\n"
+               "   * refusal as the cause, at the second attempt as at the first; it is not an exception of the JVM's that escapes the SDK. */\n"
+               "  @Test\n  void aJvmThatRefusesNativeAccessFailsWithLibraryLoadFailed(@TempDir Path root) throws Exception {\n"
+               '    String library = Kernel.locate(System.getenv("ISH_NATIVE_LIBRARY"));\n'
+               '    String line = "LOAD library_load_failed IllegalCallerException " + library;\n'
+               '    assertEquals(List.of(line, line), loads("LOAD", "--illegal-native-access=deny", System.getProperty("java.class.path"), library, root));\n  }\n\n'
+               "  /** The same refusal when the library is the bundled copy (here: a folder on the class path that carries it): the first calls\n"
+               "   * refused are the ones that ask who the user is, before anything is extracted. */\n"
+               "  @Test\n  void aJvmThatRefusesNativeAccessFailsWithLibraryLoadFailedForTheBundledCopy(@TempDir Path root) throws Exception {\n"
+               '    Path source = Path.of(Kernel.locate(System.getenv("ISH_NATIVE_LIBRARY")));\n'
+               '    String system = source.toString().endsWith(".dll") ? "windows" : source.toString().endsWith(".dylib") ? "macos" : "linux";\n'
+               '    Path copy = root.resolve("package").resolve(Kernel.bundledRelative(system, System.getProperty("os.arch")).orElseThrow());\n'
+               "    Files.createDirectories(copy.getParent());\n    Files.copy(source, copy);\n"
+               '    List<String> lines = loads("LOAD", "--illegal-native-access=deny", root.resolve("package") + java.io.File.pathSeparator + System.getProperty("java.class.path"), null, root.resolve("cache"));\n'
+               "    assertEquals(2, lines.size(), lines.toString());\n"
+               '    for (String line : lines) {\n      assertTrue(line.startsWith("LOAD library_load_failed IllegalCallerException ") && line.endsWith(source.getFileName().toString()), line);\n    }\n  }\n\n'
+               "  /** The child JVM of the tests above: how loading the library failed, twice (its code, the class of its cause and the file it names). */\n"
+               "  static final class Loads {\n    private Loads() {}\n\n    private static String load() {\n      try {\n        Kernel.load();\n"
+               '        return "loaded";\n      } catch (IshError error) {\n'
+               '        Throwable cause = error.getCause();\n'
+               '        System.out.println("CAUSE " + (cause == null ? null : String.valueOf(cause.getMessage()).strip()));\n'
+               '        return error.getCode() + " " + (cause == null ? null : cause.getClass().getSimpleName()) + " " + error.getRawDetails().get("path").asText();\n      }\n    }\n\n'
+               '    public static void main(String[] args) {\n      System.out.println("LOAD " + load());\n      System.out.println("LOAD " + load());\n    }\n  }\n\n'
                "  /** The child JVM of the test of the codes the SDK words itself: the host error of the code. */\n"
                "  public static void main(String[] args) {\n    IshError error;\n    try {\n      error = HostErrors.raise(args[0], Map.of(), null);\n    } catch (IshError refused) {\n      error = refused;\n    }\n"
                '    System.out.println(error.getCode() + " " + error.getMessage());\n  }\n')
@@ -216,12 +244,44 @@ def extraction() -> str:
             "    Path t = temporary.resolve(\"t\");\n"
             "    String c = temporary.resolve(\"c\").toString(), x = temporary.resolve(\"x\").toString(), h = temporary.resolve(\"h\").toString(), r = temporary.resolve(\"r\").toString();\n"
             "    assertEquals(Path.of(c, \"ish\"), Kernel.cacheBase(Map.of(\"ISH_CACHE_DIR\", c, \"XDG_CACHE_HOME\", x, \"HOME\", h), \"linux\", t.toString(), \"1000\"));\n"
+            "    // a later variable that no path can spell (here a NUL; a non-ASCII name in an ASCII locale) does not decide over ISH_CACHE_DIR\n"
+            "    assertEquals(Path.of(c, \"ish\"), Kernel.cacheBase(Map.of(\"ISH_CACHE_DIR\", c, \"XDG_CACHE_HOME\", \"/a\\0b\", \"HOME\", \"/a\\0b\"), \"linux\", t.toString(), \"1000\"));\n"
             "    assertEquals(Path.of(x, \"ish\"), Kernel.cacheBase(Map.of(\"XDG_CACHE_HOME\", x, \"HOME\", h), \"linux\", t.toString(), \"1000\"));\n"
             "    assertEquals(Path.of(h, \".cache\", \"ish\"), Kernel.cacheBase(Map.of(\"XDG_CACHE_HOME\", \"relative\", \"HOME\", h), \"linux\", t.toString(), \"1000\"));\n"
             "    assertEquals(Path.of(h, \"Library\", \"Caches\", \"ish\"), Kernel.cacheBase(Map.of(\"XDG_CACHE_HOME\", x, \"HOME\", h), \"macos\", t.toString(), \"1000\"));\n"
             "    assertEquals(Path.of(r, \"ish\"), Kernel.cacheBase(Map.of(\"XDG_RUNTIME_DIR\", r), \"linux\", t.toString(), \"1000\"));\n"
             "    assertEquals(t.resolve(\"ish-1000\"), Kernel.cacheBase(Map.of(), \"linux\", t.toString(), \"1000\"));\n"
             "    if (!posix()) {\n      assertEquals(Path.of(x, \"ish\"), Kernel.cacheBase(Map.of(\"LOCALAPPDATA\", x, \"HOME\", h), \"windows\", t.toString(), \"tag\"));\n    }\n  }\n\n"
+            "  /** A cache variable that no path can spell is a cache base that cannot be used: library_load_failed, not the JVM's own exception. */\n"
+            "  @Test\n  void aCacheVariableThatIsNoPathIsLibraryLoadFailed() {\n"
+            "    IshError raised = assertThrows(IshError.class, () -> Kernel.cacheBase(Map.of(\"ISH_CACHE_DIR\", \"/a\\0b\"), \"linux\", temporary.toString(), \"1000\"));\n"
+            "    assertEquals(\"library_load_failed\", raised.getCode());\n    assertEquals(\"/a\\0b\", raised.getRawDetails().get(\"path\").asText());\n  }\n\n"
+            "  /** A folder other users have the rights to (Windows) or the mode (Unix), made for the test. */\n"
+            "  private Path enclosing(int mode, String rights) throws Exception {\n"
+            "    Path made = Files.createDirectory(Files.createTempDirectory(temporary, \"of-\").resolve(\"enclosing\"));\n"
+            "    if (posix()) {\n      Files.setAttribute(made, \"unix:mode\", mode);\n    } else {\n"
+            "      assertTrue(icacls(made.toString(), \"/grant\", \"*S-1-1-0:\" + rights), \"icacls grants \" + rights);\n    }\n    return made;\n  }\n\n"
+            "  /** A folder another user can swap things in holds no base, its own or a shared one: a base there could be replaced after its check. It is\n"
+            "   * refused before anything is created in it. A folder every user can only add to (the sticky bit of /tmp; the access list of\n"
+            "   * C:\\Windows\\Temp) does. */\n"
+            "  @Test\n  void aBaseInAFolderWhereOthersCanSwapItIsRefused() throws Exception {\n"
+            "    byte[] bytes = library(UUID.randomUUID().toString());\n"
+            "    for (boolean shared : new boolean[] {false, true}) {\n"
+            "      for (String rights : new String[] {\"(DC)\", \"(D)\", \"(WDAC)\", \"(WO)\", \"M\", \"F\"}) {\n"
+            "        Path open = enclosing(0777, rights);\n"
+            "        IshError raised = assertThrows(IshError.class, () -> Kernel.extractBytesIn(open.resolve(\"ish\"), shared, \"libprobe.so\", bytes), rights);\n"
+            "        assertEquals(\"library_load_failed\", raised.getCode());\n        assertEquals(open.toString(), raised.getRawDetails().get(\"path\").asText());\n"
+            "        assertEquals(0, entries(open), \"nothing is created in a refused folder\");\n      }\n"
+            "      Kernel.extractBytesIn(enclosing(01777, \"(S,WD,AD,X)\").resolve(\"ish\"), shared, \"libprobe.so\", bytes);\n    }\n"
+            "    // an entry for what is created inside does not apply to the folder; the loader's own base takes it off again\n"
+            "    Kernel.extractBytesIn(enclosing(01777, \"(OI)(CI)(IO)F\").resolve(\"ish\"), false, \"libprobe.so\", bytes);\n  }\n\n"
+            "  /** The usual folders hold a base: this process's temporary directory and the system's shared one. */\n"
+            "  @Test\n  void theUsualTemporaryFoldersHoldABase() throws Exception {\n"
+            "    Path shared = posix() ? Path.of(\"/tmp\") : Path.of(System.getenv(\"SystemRoot\"), \"Temp\");\n"
+            "    for (Path folder : new Path[] {Path.of(System.getProperty(\"java.io.tmpdir\")), shared}) {\n"
+            "      Path base = folder.resolve(\"ish-test-\" + UUID.randomUUID());\n"
+            "      Path library = Path.of(Kernel.extractBytesIn(base, false, \"libprobe.so\", library(UUID.randomUUID().toString())));\n"
+            "      for (Path made = library; !made.equals(folder); made = made.getParent()) {\n        Files.delete(made);\n      }\n    }\n  }\n\n"
             "  @Test\n  void theUserIdComesFromTheCLibraryElseFromAFileTheJvmCreates() throws Exception {\n"
             "    Assumptions.assumeTrue(posix(), \"Unix user ids\");\n"
             "    assertEquals(42L, Kernel.userId(Optional.of(42L), temporary));\n"
@@ -346,23 +406,27 @@ def extraction() -> str:
             "    Process process = builder.start();\n"
             "    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();\n"
             "    assertEquals(0, process.waitFor(), output);\n    return output;\n  }\n\n"
+            "  /** Lets other users write the folder: group-writable on Unix; on Windows an entry of its access list, like the one a folder on a second\n"
+            "   * drive inherits for Authenticated Users. */\n"
+            "  private static Path opened(Path folder) throws Exception {\n    Files.createDirectory(folder);\n    if (posix()) {\n"
+            "      Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(\"rwxrwxr-x\"));\n    } else {\n"
+            "      assertTrue(icacls(folder.toString(), \"/grant\", \"*S-1-5-11:(OI)(CI)M\"), \"icacls grants authenticated users write\");\n    }\n    return folder;\n  }\n\n"
+            "  /** Who may do what with the folder: its mode, on Windows its access list. */\n"
+            "  private static String access(Path folder) throws Exception {\n"
+            "    return posix() ? PosixFilePermissions.toString(Files.getPosixFilePermissions(folder)) : accessList(folder);\n  }\n\n"
             "  /** A cache base others can write (a home whose folders are made group-writable) is not used and not changed: the bytes go under the\n"
-            "   * temporary base, and the cache base keeps its mode and stays empty. */\n"
+            "   * temporary base, and the cache base keeps its mode or access list and stays empty. */\n"
             "  @Test\n  void aCacheBaseOthersCanWriteIsLeftAsItIsAndTheTemporaryBaseIsUsed() throws Exception {\n"
-            "    Assumptions.assumeTrue(posix(), \"Windows folders carry access lists, not Unix modes\");\n"
             "    Path cache = Files.createDirectory(temporary.resolve(\"cache\"));\n    Path scratch = Files.createDirectory(temporary.resolve(\"tmp\"));\n"
-            "    Path base = Files.createDirectory(cache.resolve(\"ish\"));\n"
-            "    Files.setPosixFilePermissions(base, PosixFilePermissions.fromString(\"rwxrwxr-x\"));\n"
+            "    Path base = opened(cache.resolve(\"ish\"));\n    String before = access(base);\n"
             "    String output = extractedBy(cache, scratch);\n"
             "    assertTrue(Path.of(output).startsWith(Kernel.temporaryBase(scratch.toString(), Kernel.userTag())), output);\n"
-            "    assertEquals(\"rwxrwxr-x\", PosixFilePermissions.toString(Files.getPosixFilePermissions(base)), \"the cache base keeps its mode\");\n"
+            "    assertEquals(before, access(base), \"the cache base keeps its mode or access list\");\n"
             "    assertEquals(0, entries(base), \"nothing is created in the cache base\");\n  }\n\n"
             "  /** When neither base can be used the failure is the cache base's: it names that folder. */\n"
             "  @Test\n  void whenNoBaseCanBeUsedTheFailureNamesTheCacheBase() throws Exception {\n"
-            "    Assumptions.assumeTrue(posix(), \"Windows folders carry access lists, not Unix modes\");\n"
             "    Path cache = Files.createDirectory(temporary.resolve(\"cache\"));\n    Path notAFolder = Files.createFile(temporary.resolve(\"file\"));\n"
-            "    Path base = Files.createDirectory(cache.resolve(\"ish\"));\n"
-            "    Files.setPosixFilePermissions(base, PosixFilePermissions.fromString(\"rwxrwxr-x\"));\n"
+            "    Path base = opened(cache.resolve(\"ish\"));\n"
             "    assertEquals(\"refused \" + base, extractedBy(cache, notAFolder));\n  }\n\n"
             "  @Test\n  void anUnwritableCacheFolderFallsBackToTheUsersTemporaryFolder() throws Exception {\n"
             "    Assumptions.assumeTrue(posix() && !\"root\".equals(System.getProperty(\"user.name\")), \"needs Unix modes that bind the current user\");\n"

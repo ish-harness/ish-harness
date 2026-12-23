@@ -16,6 +16,8 @@ default = ["native-tls"]
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
 native-tls = ["ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls"]
 rustls-tls = ["ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-engine/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 
 [dependencies]
 async-trait.workspace = true
@@ -29,6 +31,19 @@ chrono.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+url.workspace = true
+# Reads the key at a terminal without echo (Apache-2.0).
+rpassword = "7"
+
+[dev-dependencies]
+rusqlite.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+# The system credential stores `ish code login` uses (MIT or Apache-2.0).
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

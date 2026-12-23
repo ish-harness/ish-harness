@@ -100,7 +100,7 @@ def _library_lookup(text: str) -> str:
               f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};\n"
               f"  /** The folder below the base that is the loader's alone. */\n"
               f"  private static final String EXTRACTION_FOLDER = {json.dumps(native_library.EXTRACTION_FOLDER)};")
-    return text.replace("%%WINDOWS_SEARCH%%", f"{native_library.WINDOWS_SEARCH:#x}").replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables).replace("%%SYSTEM_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_SYSTEM_ACCOUNTS))
+    return text.replace("%%WINDOWS_SEARCH%%", f"{native_library.WINDOWS_SEARCH:#x}").replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables).replace("%%SYSTEM_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_SYSTEM_ACCOUNTS)).replace("%%ENCLOSING_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_ENCLOSING_ACCOUNTS)).replace("%%SWAP_RIGHTS%%", f"{native_library.WINDOWS_SWAP_RIGHTS:#x}")
 
 
 class Emitter(ClassesMixin):

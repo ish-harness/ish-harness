@@ -1059,7 +1059,11 @@ impl NextSignal for Signals {
 /// `ish code settings --format json`: prints the record for this invocation.
 pub fn print_settings(options: &Options) -> i32 {
     let built = RunSettings::resolve(&options.flags, &process_env, Path::new("/"), false).and_then(
-        |settings| {
+        |mut settings| {
+            // the record says what a run would use, or why it would not
+            if let Err(error) = crate::login::find_key_source(&mut settings, &process_env) {
+                eprintln!("ish code: warning: {error}");
+            }
             let agent = create_coding_agent(
                 build_model(&settings),
                 &options.workspace,

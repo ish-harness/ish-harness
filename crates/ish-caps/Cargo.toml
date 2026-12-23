@@ -15,6 +15,8 @@ default = ["wasm", "native-tls"]
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
 native-tls = ["reqwest/native-tls"]
 rustls-tls = ["reqwest/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
 # Hooks tests use: to watch and fail the steps of a file replace, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
 # release build.
@@ -42,6 +44,22 @@ wasmtime-wasi = { workspace = true, optional = true }
 # Uses the test hooks, which a package without its dev-dependencies (crates.io) does not enable.
 [[test]]
 name = "file_tool_safety"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "coding_tools_tests"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "private_output"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "cancel_starting_bash"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "ending_holds_a_shell"
 required-features = ["test-hooks"]
 
 [dev-dependencies]

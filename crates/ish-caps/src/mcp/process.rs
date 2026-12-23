@@ -320,6 +320,10 @@ pub(crate) struct ServerProcess {
     group: Option<i32>,
     #[cfg(windows)]
     job: Option<windows::Job>,
+    /// The server's program: ending it while it starts holds a shell of its installation
+    /// ([`crate::jobs::runtime_hold`]).
+    #[cfg(windows)]
+    program: std::path::PathBuf,
     ended: bool,
 }
 
@@ -327,7 +331,11 @@ impl ServerProcess {
     /// Spawns `command` in a new process group (Unix) or Job Object (Windows). On Linux the
     /// server is also killed when this process dies, even by SIGKILL (see [`spawn_child`]).
     pub(crate) async fn spawn(mut command: tokio::process::Command) -> std::io::Result<Self> {
-        command.kill_on_drop(true);
+        // On Windows the Job Object ends the server, in `drop` too: ended by the standard drop of its
+        // child, a starting shell would not be held first.
+        command.kill_on_drop(!cfg!(windows));
+        #[cfg(windows)]
+        let program = std::path::PathBuf::from(command.as_std().get_program());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -349,6 +357,8 @@ impl ServerProcess {
             group: child.id().and_then(|pid| i32::try_from(pid).ok()),
             #[cfg(windows)]
             job,
+            #[cfg(windows)]
+            program,
             child,
             ended: false,
         })
@@ -501,7 +511,7 @@ impl ServerProcess {
         if self.ended {
             return;
         }
-        self.wait_leader(STDIN_CLOSE_GRACE).await;
+        let _exited = self.wait_leader(STDIN_CLOSE_GRACE).await;
         #[cfg(unix)]
         if let Some(group) = self.group {
             self.signal_group(group, libc::SIGTERM);
@@ -509,8 +519,20 @@ impl ServerProcess {
             // This ends members that ignored SIGTERM or outlived the grace.
             self.signal_group(group, libc::SIGKILL);
         }
+        // Held until the server has ended. The job stays with `self` meanwhile, so a `terminate` that is
+        // dropped here still ends the server.
+        #[cfg(windows)]
+        let _held = if _exited {
+            None
+        } else {
+            let program = self.program.clone();
+            tokio::task::spawn_blocking(move || crate::jobs::runtime_hold::hold(&program))
+                .await
+                .ok()
+        };
         #[cfg(windows)]
         if let Some(job) = self.job.take() {
+            crate::jobs::runtime_hold::ending();
             job.terminate();
         }
         let _ = self.child.start_kill();
@@ -531,7 +553,30 @@ impl Drop for ServerProcess {
             // `kill_on_drop` and tokio reap the leader after this, unless the system already did.
             self.signal_group(group, libc::SIGKILL);
         }
-        // Dropping the job handle (KILL_ON_JOB_CLOSE) ends its processes on Windows.
+        // Dropping the job handle (KILL_ON_JOB_CLOSE) ends its processes on Windows: here when the server has
+        // exited, else on a thread that first holds a shell, as the server may still be starting. When no
+        // thread can be made, or ish exits before it is done, the handle closes all the same.
+        #[cfg(windows)]
+        match self.job.take() {
+            Some(job) if !self.leader_exited() => {
+                let program = std::mem::take(&mut self.program);
+                let _ = std::thread::Builder::new()
+                    .name("ish-mcp-end".into())
+                    .spawn(move || {
+                        let _held = crate::jobs::runtime_hold::hold(&program);
+                        crate::jobs::runtime_hold::ending();
+                        drop(job);
+                    });
+            }
+            Some(_) => {}
+            // It could not be put in a job (Windows refuses that only for a process that has already exited, or
+            // when no job can be made): its leader is ended at once, without a held shell; `terminate` holds one
+            // for it too.
+            None if !self.ended => {
+                let _ = self.child.start_kill();
+            }
+            None => {}
+        }
     }
 }
 
