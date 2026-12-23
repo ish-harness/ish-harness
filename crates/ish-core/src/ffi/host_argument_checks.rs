@@ -61,6 +61,25 @@ const OPTION_KINDS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The options `kind` takes: a host primitive's ([`OPTION_KINDS`]), or a model configuration's, which are the members of its schema
+/// (`extra` holds a member the schema does not know).
+fn option_names(kind: &str) -> Option<Vec<&'static str>> {
+    if kind == "model_config" {
+        let members = super::abi_operation_schemas()
+            .pointer("/operations/model.config/response_schema/$defs/ModelConfig/properties")?
+            .as_object()?;
+        return Some(
+            members
+                .keys()
+                .map(String::as_str)
+                .chain(["extra"])
+                .collect(),
+        );
+    }
+    let (_, names) = OPTION_KINDS.iter().find(|(name, _)| *name == kind)?;
+    Some(names.to_vec())
+}
+
 /// The model arguments given as wire values (a model name or configuration) and the host provider each is paired with.
 const WIRE_MODEL_FIELDS: &[(&str, &str)] = &[
     ("model", "model_provider"),
@@ -112,6 +131,7 @@ const VALUE_RULES: &[(&str, Judge, &str, &str)] = &[
         "callable",
     ),
     ("string", Judge::Kinds(&["string"]), "{name}", "a string"),
+    ("object", Judge::Kinds(&["object"]), "{name}", "an object"),
     (
         "sandbox_or_path",
         Judge::HostType,
@@ -270,6 +290,12 @@ const STATE_RULES: &[StateRule] = &[
         text: "no host handler for {name}",
     },
     StateRule {
+        subject: "event_loop",
+        state: "stopped",
+        code: "host_callback_failed",
+        text: "the event loop stopped before the async handler it ran had ended",
+    },
+    StateRule {
         subject: "tool",
         state: "not_registered",
         code: "host_callback_not_registered",
@@ -416,13 +442,9 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
         }
         "host.options.validate" => {
             let kind = text(args, op, "kind")?;
-            let allowed = OPTION_KINDS
-                .iter()
-                .find(|(name, _)| *name == kind)
-                .map(|(_, allowed)| *allowed)
-                .ok_or_else(|| {
-                    super::invalid_argument(format!("{op} does not know the options kind {kind}"))
-                })?;
+            let mut names = option_names(kind).ok_or_else(|| {
+                super::invalid_argument(format!("{op} does not know the options kind {kind}"))
+            })?;
             let given = args
                 .get("options")
                 .and_then(Value::as_array)
@@ -431,8 +453,7 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
                 let key = key.as_str().ok_or_else(|| {
                     super::invalid_argument(format!("{op} options must be strings"))
                 })?;
-                if !allowed.contains(&key) && !is_blank(args, key) {
-                    let mut names = allowed.to_vec();
+                if !names.contains(&key) && !is_blank(args, key) {
                     names.sort_unstable();
                     return Err(super::invalid_argument(format!(
                         "unknown option '{key}'; options are [{}]",
@@ -549,6 +570,27 @@ mod tests {
             json!({"kind": "workflow", "options": ["name", "parameters"]})
         )
         .is_ok());
+        let config = |options: Value| {
+            call(
+                "host.options.validate",
+                json!({"kind": "model_config", "options": options}),
+            )
+        };
+        assert!(config(json!(["name", "timeout", "api_key", "extra"])).is_ok());
+        let error = config(json!(["name", "tiemout"])).unwrap_err();
+        assert!(
+            error.contains("unknown option 'tiemout'; options are [") && error.contains("timeout"),
+            "{error}"
+        );
+        let error = call(
+            "host.value.require",
+            json!({"rule": "object", "kind": "string", "name": "ModelConfig"}),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("ModelConfig must be an object, not string"),
+            "{error}"
+        );
         for blank in ["", "   ", "\t\n"] {
             assert!(
                 call(

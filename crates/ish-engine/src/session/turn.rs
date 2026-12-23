@@ -614,7 +614,7 @@ pub(super) struct Hider {
 }
 
 impl Hider {
-    fn mask(&self, text: &str) -> String {
+    pub(super) fn mask(&self, text: &str) -> String {
         match &self.masker {
             Some(masker) => self.redactor.mask(&masker.mask(text)),
             None => self.redactor.mask(text),
@@ -685,6 +685,17 @@ pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Val
         json!(message)
     });
     stored.collect()
+}
+
+pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
+    match value {
+        Value::String(text) => *text = masker.mask(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
+        Value::Object(members) => members
+            .values_mut()
+            .for_each(|member| mask_value(member, masker)),
+        _ => {}
+    }
 }
 
 fn built(agent: Built) -> Result<TurnAgent, UiError> {
@@ -874,6 +885,55 @@ fn read_small(path: &std::path::Path) -> Option<String> {
         return None;
     }
     std::fs::read_to_string(path).ok()
+}
+
+/// The change a finished edit made to `path`: `None` when the file cannot be shown or is as it was.
+fn edit_diff(cwd: Option<&str>, path: &str, old_text: &Option<String>) -> Option<Value> {
+    let new_text = read_small(&resolve(cwd, path))?;
+    (old_text.as_ref() != Some(&new_text))
+        .then(|| json!({"path": path, "old_text": old_text, "new_text": new_text}))
+}
+
+/// The edits one subagent run has in progress: the text of each file before its call, by call id, so
+/// the call's end shows the change as an edit of the session's own does.
+#[derive(Default)]
+pub(crate) struct ChildEdits(std::collections::HashMap<String, (String, Option<String>)>);
+
+impl ChildEdits {
+    /// Notes the start of an edit, and gives its end the `diff`. Nothing outside a session turn.
+    pub(crate) fn note(&mut self, event: &mut StreamEvent) {
+        let (start, end) = (
+            event.event_type == "tool_start",
+            event.event_type == "tool_end",
+        );
+        let text = |key: &str| event.data.get(key).and_then(Value::as_str);
+        let Some(id) = text("id").filter(|_| start || end) else {
+            return;
+        };
+        let Ok(cwd) = CURRENT_SESSION.try_with(|session| session.cwd()) else {
+            return;
+        };
+        if start {
+            if text("name").map(ToolKind::of_tool) != Some(ToolKind::Edit) {
+                return;
+            }
+            let locations = tool_locations(event.data.get("arguments").unwrap_or(&Value::Null));
+            if let Some(path) = locations.first().and_then(|l| l["path"].as_str()) {
+                let old_text = read_small(&resolve(cwd.as_deref(), path));
+                self.0.insert(id.to_string(), (path.to_string(), old_text));
+            }
+            return;
+        }
+        let edit = self.0.remove(id);
+        let completed = event.data.get("failed").and_then(Value::as_bool) != Some(true)
+            && matches!(text("status"), None | Some("completed"));
+        if let Some(diff) = edit
+            .filter(|_| completed)
+            .and_then(|(path, old_text)| edit_diff(cwd.as_deref(), &path, &old_text))
+        {
+            event.data["diff"] = diff;
+        }
+    }
 }
 
 impl Session {
@@ -1110,21 +1170,17 @@ impl Session {
                     payload.insert("signal".into(), json!(signal));
                 }
                 let mut out = Vec::new();
-                if let Some(call) = &call {
-                    if status == "completed" && call.kind == ToolKind::Edit {
-                        if let Some(path) = &call.path {
-                            let cwd = self.cwd();
-                            let new_text = read_small(&resolve(cwd.as_deref(), path));
-                            if let Some(new_text) = new_text {
-                                if call.old_text.as_deref() != Some(new_text.as_str()) {
-                                    payload.insert(
-                                        "diff".into(),
-                                        json!({"path": path, "old_text": call.old_text, "new_text": new_text}),
-                                    );
-                                }
-                            }
-                        }
-                    }
+                let diff = match &call {
+                    Some(call) if status == "completed" && call.kind == ToolKind::Edit => call
+                        .path
+                        .as_ref()
+                        .and_then(|path| edit_diff(self.cwd().as_deref(), path, &call.old_text)),
+                    Some(_) => None,
+                    // a subagent's: its run found the change ([`ChildEdits`])
+                    None => data.get("diff").cloned(),
+                };
+                if let Some(diff) = diff {
+                    payload.insert("diff".into(), diff);
                 }
                 if let Some(outcome) = by_loop.and_then(RefusedBy::outcome) {
                     let resolved = PermissionResolved {
@@ -1172,7 +1228,10 @@ impl Session {
                     self.add_meter(&mut payload);
                 }
                 if other == kind::COMPACTION {
-                    let open = track.then(|| self.compaction.lock().take()).flatten();
+                    if !track {
+                        return Vec::new();
+                    }
+                    let open = self.compaction.lock().take();
                     if let Some(event) = payload.as_object_mut() {
                         let id = open.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                         event.entry("compaction_id").or_insert(json!(id));

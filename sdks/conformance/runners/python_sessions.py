@@ -4,20 +4,23 @@ session is driven; every runner reports the same observation."""
 
 from __future__ import annotations
 
+import gc
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import urllib.request
 from typing import Any
 
-from ish import Agent, Persistence, Subagent, Tool
+from ish import Agent, Persistence, Sandbox, Subagent, Tool
 from ish.errors import IshError
 from ish.types import ModelResponse, ToolCall
 
 WAIT = 30.0  # seconds: the longest any wait takes before the case fails
 ACP_CHILD = "ISH_CONFORMANCE_ACP_CHILD"
+BEHAVIOURS = ("answer", "meet", "wait_for_cancel", "throw", "call_session")  # what a function of the case does; `answer` when it names none
 
 
 class Observed:
@@ -30,11 +33,17 @@ class Observed:
         self.events: list = []
         self.policy: list = []
         self.requests: list = []
+        self.session: Any = None  # the session the function of `call_session` calls
+        self.session_calls: list = []
         self.started = threading.Event()
         self.cancelled = threading.Event()
         self.meeting = threading.Barrier(2)
 
-    def function(self, name: str, behaviour: str | None):
+    def function(self, item: dict):
+        name, behaviour = item["name"], item.get("behaviour", "answer")
+        if behaviour not in BEHAVIOURS:
+            raise ValueError(f"unknown behaviour '{behaviour}' of '{name}'")
+
         def run(arguments: Any, cancellation: Any) -> str:
             given = arguments.get("order", arguments.get("prompt"))
             with self.lock:
@@ -45,6 +54,13 @@ class Observed:
                 self.started.set()
                 if cancellation.wait(WAIT):
                     self.cancelled.set()
+            if behaviour == "throw":
+                raise ValueError(f"{name} failed on {given}")
+            if behaviour == "call_session":
+                for call in item["session_calls"]:
+                    answer = call_session(self.session, call)
+                    with self.lock:
+                        self.session_calls.append(answer)
             return f"{name} handled {given}"
 
         return run
@@ -55,12 +71,16 @@ class Observed:
         with self.lock:
             self.requests.append(request)
         reply = next(entry for entry in self.spec["model"] if entry["match"] in text and entry.get("requires", "") in text)
+        if "throw" in reply:
+            raise ValueError(reply["throw"])
         calls = [ToolCall(id=call["id"], name=call["name"], arguments=call["arguments"]) for call in reply.get("tool_calls", [])]
         return ModelResponse(content=reply.get("content"), tool_calls=calls)
 
     def decide(self, request: Any) -> Any:
         with self.lock:
             self.policy.append({"action": request["action"], "target_tool": request["target_tool"], "payload": request["payload"]})
+        if "policy_throws" in self.spec:
+            raise ValueError(self.spec["policy_throws"])
         return {"allowed": request["payload"] not in self.spec["policy_denies"], "reason": "denied by the policy"}
 
     def event(self, event: Any) -> None:
@@ -78,7 +98,7 @@ class Observed:
         else:
             members["model_config"] = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"],
                                        "api_key": "conformance-test-key"}
-        if "policy_denies" in spec:
+        if "policy_denies" in spec or "policy_throws" in spec:
             members.update(policy_handler=self.decide, sanitize_literal_arguments=True)
         if "on_event" in spec:
             members["on_event"] = self.event
@@ -87,22 +107,30 @@ class Observed:
         return Agent(
             tools=[self.tool(tool) for tool in (spec.get("tools", []) if tools is None else tools)],
             workflows=[self.tool(tool) for tool in spec.get("workflows", [])],
-            subagents=[Subagent(item["name"], item["description"], self.function(item["name"], None)) for item in spec.get("subagents", [])],
+            subagents=[Subagent(item["name"], item["description"], self.function(item)) for item in spec.get("subagents", [])],
             **members)
 
     def tool(self, item: dict) -> Tool:
-        return Tool(item["name"], item["description"], "order: string", self.function(item["name"], item.get("behaviour")),
+        return Tool(item["name"], item["description"], "order: string", self.function(item),
                     read_only=item.get("read_only"), requires_approval=bool(item.get("requires_approval")))
 
+    def results_read(self) -> list:
+        """The tool results of its own turn (after the last user message) each model request carried."""
+        read = []
+        for request in self.requests:
+            last = max(index for index, message in enumerate(request.messages) if message["role"] == "user")
+            read.append([message["content"] for message in request.messages[last:] if message["role"] == "tool"])
+        return read
+
     def report(self) -> dict:
-        """What the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the tool
-        results the last one carried."""
+        """What the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool
+        results the last one carried, and what the session answered a function that called it."""
         with self.lock:
             offered = [tool["function"]["name"] for tool in self.requests[0].tools or []] if self.requests else []
             messages = self.requests[-1].messages if self.requests else []
             results = ["".join(part["text"] for part in message["content"]) for message in messages if message["role"] == "tool"]
             return {"calls": list(self.calls), "policy": list(self.policy), "offered": sorted(offered), "tool_results": results,
-                    "event_types": [event["type"] for event in self.events]}
+                    "event_types": [event["type"] for event in self.events], "session_calls": list(self.session_calls)}
 
 
 def outcome(call: Any) -> dict:
@@ -114,18 +142,34 @@ def outcome(call: Any) -> dict:
     return {"content": answer.content, "stop_reason": answer.stop_reason}
 
 
-def turn(observed: Observed, session: Any, prompt: str, answers: list, permissions: list, cancel: bool = False) -> dict:
-    """One turn of a session read to its end; each permission request is recorded and gets the next of `answers`."""
+def call_session(session: Any, call: dict) -> dict:
+    """What the session answers one call of a function that runs in its turn: a value, or the code of the error."""
+    try:
+        if call["call"] == "config":
+            return {"config": [{"key": option.key, "value": option.value} for option in session.config()]}
+        if call["call"] == "set_mode":
+            return {"mode": session.set_mode(call["mode"])}
+        if call["call"] == "prompt":
+            session.prompt(call["text"])
+            return {"prompt": "started"}
+    except IshError as error:
+        return {"code": error.code}
+    raise ValueError(f"unknown session call '{call['call']}'")
+
+
+def turn(observed: Observed, session: Any, prompt: str, answers: list, permissions: list, stop: Any = None) -> dict:
+    """One turn of a session read to its end; each permission request is recorded and gets the next of `answers`. `stop` is
+    called while the function of the turn runs."""
     stream = session.prompt(prompt)
     for event in stream:
         if event.event_type == "permission_requested":
             permissions.append({"tool": event.data["tool"], "arguments": event.data["arguments"], "calls_before": list(observed.calls),
                                 "options": [option["option_id"] for option in event.data["options"]]})
             session.answer_permission(event.data["request_id"], answers.pop(0))
-        if cancel and event.event_type == "tool_start":
+        if stop is not None and event.event_type == "tool_start":
             if not observed.started.wait(WAIT):
                 raise RuntimeError("the function never started")
-            session.cancel()
+            stop()
     return outcome(stream.result)
 
 
@@ -137,7 +181,11 @@ def session_options(spec: dict) -> dict:
 def drive_session(spec: dict, store: Persistence) -> dict:
     """Every prompt as a turn of one session."""
     observed, permissions, answers = Observed(spec), [], list(spec.get("answers", []))
-    session = observed.agent(store).start_session(**session_options(spec))
+    agent = observed.agent(store)
+    session = observed.session = agent.start_session(**session_options(spec))
+    if spec.get("drop_agent"):  # the session alone keeps the agent's functions
+        del agent
+        gc.collect()
     try:
         turns = [turn(observed, session, prompt, answers, permissions) for prompt in spec["prompts"]]
     finally:
@@ -148,18 +196,22 @@ def drive_session(spec: dict, store: Persistence) -> dict:
         agent = run.agent(None)
         turns_of_run = [outcome(lambda prompt=prompt: agent.run(prompt)) for prompt in spec["prompts"]]
         out["as_in_run"] = {"turns": turns_of_run == turns, "calls": run.calls == observed.calls, "policy": run.policy == observed.policy,
-                            "events": run.events == observed.events}
+                            "events": run.events == observed.events, "tool_results": run.results_read() == observed.results_read()}
     return out
 
 
-def drive_cancel(spec: dict, store: Persistence) -> dict:
-    """The first prompt is cancelled while its function runs; the session then answers the others."""
-    observed = Observed(spec)
+def drive_stopped(spec: dict, store: Persistence) -> dict:
+    """The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts."""
+    observed, closes, turns = Observed(spec), spec["drive"] == "close", []
     session = observed.agent(store).start_session()
-    try:
-        turns = [turn(observed, session, prompt, [], [], index == 0) for index, prompt in enumerate(spec["prompts"])]
-        cancelled = bool(observed.calls) and observed.cancelled.wait(WAIT)
-    finally:
+    stop = session.close if closes else session.cancel
+    for index, prompt in enumerate(spec["prompts"]):
+        try:
+            turns.append(turn(observed, session, prompt, [], [], None if index else stop))
+        except IshError as error:
+            turns.append({"code": error.code})
+    cancelled = bool(observed.calls) and observed.cancelled.wait(WAIT)
+    if not closes:
         session.close()
     out = {"turns": turns, "permissions": [], "function_cancelled": cancelled, **observed.report()}
     del out["tool_results"]  # whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide
@@ -186,14 +238,13 @@ def drive_two_sessions(spec: dict, store: Persistence) -> dict:
     return {"turns": turns, "calls": sorted(observed.calls)}
 
 
-def drive_load(spec: dict, store: Persistence, path: str) -> dict:
-    """A session started by the first of `agents` (each a list of tools) and loaded by every later one from the store reopened on the same
-    file; one prompt per agent."""
+def drive_load(spec: dict, path: str) -> dict:
+    """A session started by the first of `agents` (each a list of tools) and loaded by every later one, each with a store of its own on the
+    same file; one prompt per agent."""
     turns, permissions, answers, ids, observed = [], [], list(spec.get("answers", [])), [], []
     for index, tools in enumerate(spec["agents"]):
         observed.append(Observed(spec))
-        if index:
-            store = Persistence(path=path)
+        store = Persistence(path=path)
         agent = observed[-1].agent(store, tools)
         session = agent.load_session(ids[0]) if index else agent.start_session(**session_options(spec))
         ids.append(session.id())
@@ -203,6 +254,66 @@ def drive_load(spec: dict, store: Persistence, path: str) -> dict:
     reports = [seen.report() for seen in observed]
     return {"turns": turns, "permissions": permissions, "same_session": len(set(ids)) == 1, "calls": [report["calls"] for report in reports],
             "offered": [report["offered"] for report in reports], "tool_results": reports[-1]["tool_results"]}
+
+
+def write_files(spec: dict, folder: str) -> str:
+    """The folder of the case's sandbox, with its `files`."""
+    root = os.path.join(folder, "work")
+    for name, text in spec["files"].items():
+        os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+        with open(os.path.join(root, name), "w", encoding="utf-8") as file:
+            file.write(text)
+    return root
+
+
+def read_files(spec: dict, root: str) -> dict:
+    """The text of each of the case's `files` now, None for one that is gone."""
+    files: dict[str, str | None] = {}
+    for name in spec["files"]:
+        path = os.path.join(root, name)
+        files[name] = None
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as file:
+                files[name] = file.read()
+    return files
+
+
+def drive_moved_folder(spec: dict, folder: str) -> dict:
+    """A session started in the folder `cwd`, which is then removed; each of `loads` loads it, with a `cwd` or none, and prompts it or is refused."""
+    observed, root, loads = Observed(spec), write_files(spec, folder), []
+    with Persistence(path=os.path.join(folder, "sessions.db")) as store, Sandbox(root_dir=root) as sandbox:
+        agent = observed.agent(store)
+        agent.sandbox = sandbox
+        with agent.start_session(cwd=spec["cwd"]) as session:
+            started = session.id()
+        shutil.rmtree(os.path.join(root, spec["cwd"]))
+        for load in spec["loads"]:
+            try:
+                session = agent.load_session(started, **({"cwd": load["cwd"]} if "cwd" in load else {}))
+            except IshError as error:
+                loads.append({"refused": error.code, "says_why": "refusal" in load and load["refusal"] in error.message})
+                continue
+            with session:
+                loads.append({"same_session": session.id() == started, "turn": turn(observed, session, load["prompt"], [], []),
+                              "files": read_files(spec, root)})
+    return {"loads": loads, "folder_came_back": os.path.exists(os.path.join(root, spec["cwd"])), "model_requests": len(observed.requests)}
+
+
+def drive_folders(spec: dict, folder: str) -> dict:
+    """An agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal of its start."""
+    observed, root, sessions = Observed(spec), write_files(spec, folder), []
+    with Persistence(path=os.path.join(folder, "sessions.db")) as store, Sandbox(root_dir=root) as sandbox:
+        agent = observed.agent(store)
+        agent.sandbox = sandbox
+        for cwd in spec["cwds"]:
+            try:
+                session = agent.start_session(cwd=cwd)
+            except IshError as error:
+                sessions.append({"refused": error.code, "names_the_cwd": f"'{cwd}'" in error.message})
+                continue
+            with session:
+                sessions.append(turn(observed, session, spec["prompts"][0], [], []))
+    return {"sessions": sessions, "files": read_files(spec, root), "model_requests": len(observed.requests), "tool_results": observed.report()["tool_results"]}
 
 
 def drive_http(spec: dict, store: Persistence) -> dict:
@@ -286,24 +397,31 @@ def drive_acp(spec: dict, folder: str) -> dict:
             "stop_reason": answered.get("result", {}).get("stopReason"), "error": answered.get("error", {}).get("message"), "exit_code": exit_code}
 
 
-def session_functions(case: dict) -> dict:
-    """The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and the member it names."""
-    spec, folder = case["session"], case["storage_path"]
-    os.makedirs(folder, exist_ok=True)
+DRIVES = {"session": drive_session, "cancel": drive_stopped, "close": drive_stopped, "two_sessions": drive_two_sessions, "http": drive_http}
+
+
+def drive(spec: dict, folder: str) -> dict:
     path = os.path.join(folder, "sessions.db")
     if spec["drive"] == "acp":
         return drive_acp(spec, folder)
+    if spec["drive"] == "load":
+        return drive_load(spec, path)
+    if spec["drive"] == "folders":
+        return drive_folders(spec, folder)
+    if spec["drive"] == "moved_folder":
+        return drive_moved_folder(spec, folder)
+    if spec["drive"] not in DRIVES:
+        raise ValueError(f"unknown drive '{spec['drive']}'")
     with Persistence(path=path) as store:
-        if spec["drive"] == "two_sessions":
-            return drive_two_sessions(spec, store)
-        if spec["drive"] == "load":
-            return drive_load(spec, store, path)
-        if spec["drive"] == "http":
-            return drive_http(spec, store)
-        if spec["drive"] == "cancel":
-            return drive_cancel(spec, store)
-        try:
-            return drive_session(spec, store)
-        except IshError as error:
-            named = [name for name in ("persistence_hooks", "host_persistence") if name in error.message]
-            return {"refused": error.code, "names_the_member": bool(named)}
+        return DRIVES[spec["drive"]](spec, store)
+
+
+def session_functions(case: dict) -> dict:
+    """The observation of a `session_functions` case; an agent the SDK or Rust refuses gives the refusal's code and whether its message begins
+    with the name of the case's `refused_member`."""
+    spec = case["session"]
+    os.makedirs(case["storage_path"], exist_ok=True)
+    try:
+        return drive(spec, case["storage_path"])
+    except IshError as error:
+        return {"refused": error.code, "names_the_member": "refused_member" in spec and error.message.startswith(f"{spec['refused_member']}: ")}

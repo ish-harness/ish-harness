@@ -1,5 +1,6 @@
 //! `session.info` and `session.list`: what a session is now, open or only stored.
 
+use super::open_mark;
 use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionHost};
@@ -103,11 +104,6 @@ fn files_bytes(files: CheckpointFiles) -> u64 {
     files.bytes
 }
 
-/// The size of the stored tool output of session `id`.
-fn outputs_bytes(_id: &str) -> u64 {
-    0
-}
-
 fn command_rules() -> CommandRules {
     CommandRules::Asked
 }
@@ -136,7 +132,12 @@ impl SessionHost {
                 (state, Live::default(), options)
             }
         };
-        Ok(described(summary, &state, live, options))
+        let outputs = open_mark::outputs(self.store(), id).bytes();
+        let stored = Stored {
+            outputs_bytes: outputs + open_mark::mcp_outputs(self.store(), id).bytes(),
+            summary,
+        };
+        Ok(described(stored, &state, live, options))
     }
 
     /// The stored sessions, the most recently used first.
@@ -192,12 +193,20 @@ impl SessionHost {
     }
 }
 
-fn described(
+/// What the store says of a session beside its state.
+struct Stored {
     summary: SessionSummary,
+    /// The size of its stored tool output.
+    outputs_bytes: u64,
+}
+
+fn described(
+    stored: Stored,
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
 ) -> SessionInfo {
+    let summary = stored.summary;
     SessionInfo {
         title: state.title.clone(),
         title_source: state.title_source,
@@ -215,7 +224,7 @@ fn described(
         plan: state.plan.clone(),
         usage: usage(state),
         files_bytes: files_bytes(state.checkpoint_files),
-        outputs_bytes: outputs_bytes(&summary.session_id),
+        outputs_bytes: stored.outputs_bytes,
         command_rules: command_rules(),
         sandbox: sandbox(state),
         trust: trust(state),

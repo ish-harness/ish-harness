@@ -610,9 +610,9 @@ fn a_declared_default_is_what_an_absent_member_does() {
             "max_catalog_pages",
             json!(64),
         ),
-        ("model.decide", "retry_backoff_base", json!(0.5)),
+        ("model.decide", "retry_backoff_base", json!(1)),
         ("model.decide", "retry_backoff_max", json!(60)),
-        ("model.decide", "connect_timeout", json!(15)),
+        ("model.decide", "connect_timeout", json!(30)),
         ("context.search_formatted", "max_matches", json!(20)),
         ("context.offload_output", "preview_chars", json!(500)),
         ("context.offload_output", "max_bytes", json!(10240)),
@@ -1077,6 +1077,99 @@ fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
     let defaults = data("otel.exporter.create", json!({}));
     assert_eq!(defaults["service_name"], "ish-agent");
     assert_eq!(defaults["trace_export_data"], "digest");
+}
+
+/// A misspelled choice is refused with the accepted names; it never becomes the default.
+#[test]
+fn a_misspelled_choice_is_refused_with_the_accepted_names() {
+    let mailbox = data("events.mailbox.create", json!({}))["handle"].clone();
+    let store = data("persistence.create", json!({}))["handle"].clone();
+    let cases = [
+        (
+            "events.mailbox.create",
+            json!({"overflow_policy": "drop-newest"}),
+            "drop_newest",
+        ),
+        (
+            "events.mailbox.create",
+            json!({"overflow_policy": 1}),
+            "drop_newest",
+        ),
+        (
+            "events.mailbox.send",
+            json!({"handle": mailbox, "topic": "t", "payload": 1, "message_class": "durable"}),
+            "durable_mailbox_messages",
+        ),
+        (
+            "events.mailbox.telemetry_tags",
+            json!({"message_class": "durable", "status": "success"}),
+            "durable_mailbox_messages",
+        ),
+        ("events.create", json!({"grammar": "mqqt"}), "mqtt"),
+        (
+            "persistence.intent.update",
+            json!({"handle": store, "intent_id": "i", "status": "complete"}),
+            "completed",
+        ),
+        (
+            "otel.resolve_exporter",
+            json!({"preset": "langfuze"}),
+            "langfuse",
+        ),
+        (
+            "otel.exporter.create",
+            json!({"preset": "langfuze"}),
+            "langfuse",
+        ),
+        (
+            "otel.exporter.create",
+            json!({"trace_export_data": "off"}),
+            "none",
+        ),
+        (
+            "otel.project",
+            json!({"value": "v", "mode": "redact"}),
+            "none",
+        ),
+        (
+            "permissions.create",
+            json!({"default_mode": "denied"}),
+            "deny",
+        ),
+        (
+            "permissions.create",
+            json!({"rules": [{"paths": ["!secret/**"], "mode": "denny"}]}),
+            "deny",
+        ),
+        (
+            "data_policy.create",
+            json!({"default_mode": "denied"}),
+            "deny",
+        ),
+        (
+            "data_policy.create",
+            json!({"rules": [{"agent_pattern": "*", "source_tool_pattern": "*", "mode": "denny"}]}),
+            "deny",
+        ),
+        (
+            "crypto.sha256",
+            json!({"data": "YWJj", "forced_backend": "scalar"}),
+            "software-scalar",
+        ),
+        (
+            "mcp.server.complete_result",
+            json!({"id": 1, "result": {}, "kind": "resourse"}),
+            "resource",
+        ),
+    ];
+    for (op, args, accepted) in cases {
+        let answer: Value =
+            serde_json::from_str(&super::ish_invoke_json(op, &args.to_string())).unwrap();
+        assert_eq!(answer["ok"], false, "{op} {args}: {answer}");
+        assert_eq!(answer["code"], "invalid_argument", "{op}: {answer}");
+        let message = answer["error"].as_str().unwrap();
+        assert!(message.contains(accepted), "{op}: {message}");
+    }
 }
 
 /// A registry handle id carries a whole random UUID (128 bits), so a new handle never takes the id

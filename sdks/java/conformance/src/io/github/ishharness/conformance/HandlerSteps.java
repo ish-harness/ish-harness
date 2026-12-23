@@ -46,6 +46,9 @@ final class HandlerSteps {
     if (step.get("lazy_close") != null) {
       return lazyClose();
     }
+    if (step.get("typed_history") != null) {
+      return typedHistory();
+    }
     if (step.get("failing_model_stream") != null) {
       return failingModelStream();
     }
@@ -82,10 +85,26 @@ final class HandlerSteps {
     return obj().put("first_close_ok", first).put("use_code", code).put("second_close_ok", second);
   }
 
+  /** `typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set. */
+  private static JsonNode typedHistory() {
+    AtomicBoolean asked = new AtomicBoolean();
+    Agent agent = new Agent().withModelHandler((request, chunks) -> {
+      asked.set(true);
+      return new ModelResponse().withContent("answered");
+    });
+    String code = "none";
+    try {
+      agent.run("next", new AgentRunRequest().withHistory(List.of(new ChatMessage().withRole("user"))));
+    } catch (IshError error) {
+      code = error.getCode();
+    }
+    return obj().put("code", code).put("model_asked", asked.get());
+  }
+
   /** `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure. */
   private static JsonNode failingModelStream() {
     ObjectNode out = obj();
-    out.putNull("loop_code");
+    out.put("loop_ended", true).put("loop_code", "none");
     out.putNull("result_code");
     Agent agent = new Agent().withModelHandler((request, chunks) -> {
       throw new IllegalStateException("the model is down");
@@ -96,7 +115,7 @@ final class HandlerSteps {
           event.getEventType();
         }
       } catch (IshError error) {
-        out.put("loop_code", error.getCode());
+        out.put("loop_ended", false).put("loop_code", error.getCode());
       }
       try {
         stream.result();

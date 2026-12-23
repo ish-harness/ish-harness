@@ -286,9 +286,59 @@ async fn a_decision_request_that_runs_out_its_own_deadline_is_not_repeated() {
     let mut request = args("anthropic", "claude-haiku-4-5", &server);
     request["timeout"] = json!(0.3);
     request["retry_attempts"] = json!(3);
-    let error = decide_from_args_async(&request).await.unwrap_err();
-    assert!(error.contains("Decisions API request failed"), "{error}");
+    // The same words every time: no second timer of the same length ends the call.
+    assert_eq!(
+        decide_from_args_async(&request).await.unwrap_err(),
+        "Decisions API request failed: model.decide exceeded its deadline of 0.3 s"
+    );
     assert_eq!(server.request_count(), 1);
+}
+
+/// A limit inside the call that is as long as the deadline never ends the call in its place: whether it is connecting,
+/// waiting for the headers or reading the reply, and with many calls at once, the error is the deadline's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_deadline_of_a_decision_wins_over_every_limit_of_the_same_length() {
+    // Accepts connections and never says a word: a TLS handshake there stays part of connecting.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let connecting = format!("https://{}/v1", silent.local_addr().unwrap());
+    let stalled = || {
+        Reply::sse_slow(vec![
+            (b"{".to_vec(), Duration::ZERO),
+            (b"}".to_vec(), Duration::from_secs(5)),
+        ])
+    };
+    let late = || anthropic_answer().with_delay_headers(Duration::from_secs(5));
+    const CALLS: usize = 60;
+    for (limit, reply) in [
+        ("connect_timeout", None),
+        ("headers_timeout", Some(&late as &dyn Fn() -> Reply)),
+        ("idle_timeout", Some(&stalled)),
+    ] {
+        let server = StubServer::start(
+            (0..CALLS)
+                .filter_map(|_| reply.map(|reply| reply()))
+                .collect(),
+        )
+        .await;
+        let mut request = args("anthropic", "claude-haiku-4-5", &server);
+        if reply.is_none() {
+            request["base_url"] = json!(connecting);
+        }
+        request["timeout"] = json!(0.3);
+        request[limit] = json!(0.3);
+        request["retry_attempts"] = json!(3);
+        let calls = (0..CALLS).map(|_| {
+            let request = request.clone();
+            tokio::spawn(async move { decide_from_args_async(&request).await.unwrap_err() })
+        });
+        for error in futures::future::join_all(calls).await {
+            assert_eq!(
+                error.unwrap(),
+                "Decisions API request failed: model.decide exceeded its deadline of 0.3 s",
+                "{limit}"
+            );
+        }
+    }
 }
 
 /// `timeout` is one deadline for the whole call: retries and the waits between them end with it.

@@ -99,12 +99,155 @@ fn handle<'a>(args: &'a Value, member: &str, operations: &[&str]) -> Option<&'a 
     named.or_else(of_tool).filter(|handle| !handle.is_empty())
 }
 
+/// The handle of the sandbox the agent works in: the one it takes, else the one its first sandbox
+/// tool is bound to.
+pub(super) fn workspace_sandbox(args: &Value) -> Option<&str> {
+    args.get("sandbox_handle")
+        .and_then(Value::as_str)
+        .filter(|handle| !handle.is_empty())
+        .or_else(|| {
+            args.get("tools")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|tool| {
+                    tool.get("operation")
+                        .and_then(Value::as_str)
+                        .is_some_and(|operation| operation.starts_with("sandbox."))
+                })
+                .find_map(|tool| tool.pointer("/base_payload/handle").and_then(Value::as_str))
+        })
+}
+
+/// Whether the sandbox the agent works in ([`workspace_sandbox`]) was created with `read_only: true`.
+pub(super) fn read_only_run(args: &Value, registry: &UniversalHandleRegistry) -> bool {
+    workspace_sandbox(args)
+        .and_then(|handle| registry.sandbox_execution.get(handle))
+        .is_some_and(|execution| execution.read_only)
+}
+
+/// Read-only mode (`read_only`, from [`read_only_run`]) over the planned tools of a run: a tool that is
+/// not the sandbox's own (a host function, a workflow, an MCP tool, the tool of another object) stays
+/// only when its descriptor declares it read-only
+/// ([`declared_read_only`](ish_data_plane::tool_backend::declared_read_only)), and the reader of an MCP
+/// client's stored results only beside a tool of that client. Returns the warnings naming what the run
+/// does not mount, the toggles read-only mode refuses and the toggles that need a sandbox included.
+pub(super) fn mount_rules(request: &mut Value, read_only: bool) -> Vec<crate::types::Warning> {
+    use crate::engine::presets::{read_only_toggle_warnings, ToolToggles, TOOL_NOT_MOUNTED};
+    let toggles = ToolToggles::from_json(request.get("tool_toggles"));
+    if !read_only {
+        if workspace_sandbox(request).is_some() {
+            return Vec::new();
+        }
+        return [
+            ("ls", toggles.ls),
+            ("delete", toggles.delete),
+            ("eval_code", toggles.eval_code),
+            ("grep", toggles.grep),
+            ("glob", toggles.glob),
+            ("subagents", toggles.subagents),
+        ]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| {
+            crate::types::Warning::new(
+                TOOL_NOT_MOUNTED,
+                format!("tool '{name}' is not mounted: the agent has no sandbox"),
+            )
+        })
+        .collect();
+    }
+    let mut warnings = read_only_toggle_warnings(&toggles);
+    let not_declared = |name: &str| {
+        crate::types::Warning::new(
+            TOOL_NOT_MOUNTED,
+            format!("tool '{name}' is not mounted in read-only mode: it is not declared read-only"),
+        )
+    };
+    for child in request
+        .get("host_subagents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        warnings.push(crate::types::Warning::new(
+            TOOL_NOT_MOUNTED,
+            format!(
+                "subagent '{}' is not mounted in read-only mode: the host runs it",
+                name(child)
+            ),
+        ));
+    }
+    if let Some(tools) = request.get_mut("tools").and_then(Value::as_array_mut) {
+        tools.retain(|tool| {
+            let own = tool
+                .get("operation")
+                .and_then(Value::as_str)
+                .is_some_and(|operation| {
+                    matches!(operation, "sandbox.read" | "sandbox.grep" | "sandbox.glob")
+                });
+            let kept = own || ish_data_plane::tool_backend::declared_read_only(tool);
+            if !kept {
+                warnings.push(not_declared(name(tool)));
+            }
+            kept
+        });
+        super::mcp::drop_idle_stored_output_readers(tools);
+    }
+    warnings
+}
+
+/// The agent's own system text: under the `coding` preset the preset's prompt, the caller's
+/// `instructions` and the workspace's instruction files, else the instructions or Rust's default.
+/// A text that already begins with the preset's prompt was composed before and is kept.
+fn base_prompt(args: &Value, registry: &UniversalHandleRegistry) -> Result<String, String> {
+    use crate::engine::presets;
+    let instructions = args
+        .get("instructions")
+        .and_then(Value::as_str)
+        .filter(|prompt| !prompt.trim().is_empty());
+    let preset = presets::Preset::parse(args.get("preset").and_then(Value::as_str))
+        .map_err(super::invalid_argument)?;
+    if preset == presets::Preset::Coding {
+        if let Some(composed) =
+            instructions.filter(|text| text.starts_with(presets::CODING_SYSTEM_PROMPT))
+        {
+            return Ok(composed.to_string());
+        }
+    }
+    let files = if preset == presets::Preset::Coding {
+        presets::read_workspace_instructions(&workspace_root(args, registry))
+    } else {
+        Vec::new()
+    };
+    Ok(presets::assemble_prompt(preset, instructions, &files))
+}
+
+/// The folder the agent works in: its sandbox's, else the current one.
+pub(super) fn workspace_root(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> std::path::PathBuf {
+    workspace_sandbox(args)
+        .and_then(|handle| registry.sandboxes.get(handle))
+        .map_or_else(|| ".".into(), |sandbox| sandbox.root_dir.clone())
+}
+
 /// Computes the canonical request metadata shared by all language SDKs.
 /// Opaque host callback functions remain host-owned; their JSON descriptors are
 /// planned here alongside native subagents and Rust-backed context/skill tools.
 pub(super) fn plan_agent_request(
     args: &Value,
     registry: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    plan_agent_request_in_mode(args, registry, read_only_run(args, registry))
+}
+
+/// [`plan_agent_request`] of a run whose mode is known already.
+pub(super) fn plan_agent_request_in_mode(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+    read_only: bool,
 ) -> Result<Value, String> {
     let agent_name = args
         .get("name")
@@ -166,16 +309,37 @@ pub(super) fn plan_agent_request(
         }
     }
 
-    let native_subagents = args
+    let mut native_subagents = args
         .get("subagents")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // Read-only mode mounts no child agent the host runs: ish cannot see what it does.
     let host_subagents = args
         .get("host_subagents")
         .and_then(Value::as_array)
+        .filter(|_| !read_only)
         .cloned()
         .unwrap_or_default();
+    // `tool_toggles.subagents`: the read-only explorer and verifier beside the caller's own
+    // children (one of the same name wins). Their work is in the workspace, so a sandbox is needed.
+    let toggled = args
+        .pointer("/tool_toggles/subagents")
+        .and_then(Value::as_bool)
+        == Some(true);
+    if toggled && !read_only && workspace_sandbox(args).is_some() {
+        if let Value::Array(children) = crate::engine::presets::workspace_subagents() {
+            for child in children {
+                if !native_subagents
+                    .iter()
+                    .chain(&host_subagents)
+                    .any(|given| name(given) == name(&child))
+                {
+                    native_subagents.push(child);
+                }
+            }
+        }
+    }
     if !native_subagents.is_empty() && user_names.contains("task") && host_subagents.is_empty() {
         return Err(super::invalid_argument(
             "Portable subagents reserve the model-facing tool name 'task'",
@@ -380,12 +544,7 @@ pub(super) fn plan_agent_request(
         super::agent_definition::expand_tool_parameters(tool, "a tool")?;
     }
 
-    let mut prompt = args
-        .get("instructions")
-        .and_then(Value::as_str)
-        .filter(|prompt| !prompt.trim().is_empty())
-        .unwrap_or(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT)
-        .to_string();
+    let mut prompt = base_prompt(args, registry)?;
     let mut prompt_subagents: Vec<(String, String)> = native_subagents
         .iter()
         .chain(host_subagents.iter())
@@ -549,9 +708,8 @@ pub(super) fn plan_agent_request(
             return Err(format!("Duplicate tool name: {tool_name}"));
         }
     }
-    let _ = registry; // Handle lookup is performed by the operation dispatches above.
-                      // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
-                      // names in its own order (the order a host keeps its tool callbacks in).
+    // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
+    // names in its own order (the order a host keeps its tool callbacks in).
     let host_tool_order = (args.get("order_host_tools").and_then(Value::as_bool) == Some(true))
         .then(|| {
             let planned_names: Vec<&str> = tools.iter().map(name).collect();

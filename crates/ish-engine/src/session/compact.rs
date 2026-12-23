@@ -8,15 +8,15 @@
 //! The log has `compaction_started` when the model is asked, and exactly one `compaction` after it,
 //! however it ends.
 
-use super::turn::{masked_history, SessionScope};
+use super::turn::{mask_value, masked_history, SessionScope};
 use super::{shutting_down, ActiveTurn, Session};
 use crate::turn_loop::{CompactReport, CompactRequest};
 use crate::types::{ChatMessage, StreamEvent};
-use crate::CoreRunner;
+use crate::{models::ModelError, CoreRunner, CoreRunnerError};
 use futures::FutureExt as _;
 use ish_data_plane::events::{
     kind, limits, payload, CompactStatus, Compacted, CompactionEnded, CompactionStarted,
-    CompactionTrigger, UiError,
+    CompactionTrigger, UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -24,12 +24,26 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-/// A compaction that ran, or had nothing to do.
+/// A compaction that ran to its end, or was cancelled.
 #[derive(Debug)]
 pub(super) struct Compaction {
     pub answer: Compacted,
-    /// What it did, or why it failed.
-    pub report: Result<CompactReport, String>,
+    /// What it did; `None` when it was cancelled.
+    pub report: Option<CompactReport>,
+}
+
+/// `details.reason` of the refusal to compact a conversation that a summary would not make shorter.
+pub(super) const NOTHING_TO_COMPACT: &str = "nothing_to_compact";
+
+fn refused_key(error: &CoreRunnerError) -> bool {
+    let CoreRunnerError::ModelFailure(error) = error else {
+        return false;
+    };
+    let status = match error.cause() {
+        ModelError::ProviderResponse { status, .. } => *status,
+        _ => None,
+    };
+    status == Some(401)
 }
 
 fn within_limit(instructions: Option<&str>) -> Result<(), UiError> {
@@ -46,8 +60,9 @@ fn within_limit(instructions: Option<&str>) -> Result<(), UiError> {
 impl Session {
     /// Compact the conversation now, with what the user wants of the summary, by the engine's own
     /// compaction and the session's model. The calls it makes are in the log as `usage`, and the
-    /// new conversation is stored in one commit with the `compaction` event. A failure or a cancel
-    /// leaves the conversation as it was. Once started it goes on without its caller.
+    /// new conversation is stored in one commit with the `compaction` event. A failure (the model's
+    /// own error) or a cancel leaves the conversation as it was. Once started it goes on without its
+    /// caller.
     pub async fn compact(
         self: &Arc<Self>,
         instructions: Option<&str>,
@@ -176,19 +191,31 @@ impl Session {
                     state.set_meter(self.meter.read());
                     Ok(())
                 });
-                if !self.end_compaction(status, &error.to_string()) {
-                    // refused before the model was asked
-                    return Err(UiError::invalid_argument(error.to_string()));
+                let started = self.end_compaction(status, &error.to_string());
+                if status == CompactStatus::Failed {
+                    let mut failure = error.event_payload();
+                    if let Some(host) = &agent.host {
+                        failure = host.error_payload(failure);
+                    }
+                    // a key the provider refuses is one to replace, as one that is missing
+                    if refused_key(&error) {
+                        failure["code"] = json!("auth_required");
+                    }
+                    return Err(self.compact_error(failure, started));
                 }
                 return Ok(Compaction {
                     answer: ended(status, messages, context_used, context_used),
-                    report: Err(error.to_string()),
+                    report: None,
                 });
             }
         };
-        if report.compacted {
-            self.store_compaction(&id, compaction, &report, archives.lock().clone())?;
+        if !report.compacted {
+            return Err(UiError::unavailable(
+                NOTHING_TO_COMPACT,
+                "there is nothing to compact: the conversation is short enough as it is",
+            ));
         }
+        self.store_compaction(&id, compaction, &report, archives.lock().clone())?;
         let (before, used) = (report.context_used_before, report.context_used);
         Ok(Compaction {
             answer: ended(
@@ -197,8 +224,22 @@ impl Session {
                 before,
                 used,
             ),
-            report: Ok(report),
+            report: Some(report),
         })
+    }
+
+    /// The error of a compaction that failed as `failure` says, as a run's; `asked`: the model was asked.
+    fn compact_error(&self, mut failure: Value, asked: bool) -> UiError {
+        let hider = self.hider();
+        mask_value(&mut failure, &hider);
+        let code = match failure["code"].as_str() {
+            _ if !asked => UiErrorCode::InvalidArgument,
+            Some("auth_required") => UiErrorCode::AuthRequired,
+            Some("context_overflow") => UiErrorCode::ContextOverflow,
+            _ => UiErrorCode::ModelFailure,
+        };
+        let message = failure["message"].as_str().unwrap_or_default();
+        UiError::new(code, message).with_details(failure["details"].take())
     }
 
     /// The new conversation, what it cost and the event that says so, in one write.

@@ -1,7 +1,7 @@
 //! What a call that comes back from a host tool, and says no run, is masked with. A program of its own: the
 //! tools at work are those of the process.
 
-use ish_caps::jobs::{current_run_masker, with_job_run, with_output_masker, HostToolAtWork};
+use ish_caps::jobs::{current_run_masker, with_job_run, with_output_masker, HostCallbackAtWork};
 use ish_data_plane::masking::SecretMasker;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ async fn a_call_without_a_run_is_masked_with_the_secrets_of_the_host_tools_at_wo
     let shown = || current_run_masker().map(|masker| masker.mask_in_place("alpha-one beta-two"));
     let begin = |secret: &str| {
         let masker = Arc::new(SecretMasker::new(vec![secret.to_string()]));
-        with_output_masker(Some(masker), async { HostToolAtWork::begin() })
+        with_output_masker(Some(masker), async { HostCallbackAtWork::begin() })
     };
     assert_eq!(shown(), None);
     let one = begin("alpha-one").await;
@@ -25,6 +25,6 @@ async fn a_call_without_a_run_is_masked_with_the_secrets_of_the_host_tools_at_wo
     drop(two);
     assert_eq!(shown(), None);
     // the tool of a run without a masker adds none
-    let _none = HostToolAtWork::begin();
+    let _none = HostCallbackAtWork::begin();
     assert_eq!(shown(), None);
 }

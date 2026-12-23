@@ -9,7 +9,12 @@ use std::sync::Arc;
 pub const SENT_TEMPERATURE: Option<f64> = None;
 
 pub fn build_model(settings: &RunSettings) -> Arc<dyn ModelBackend> {
-    let model = ProviderModel::new(
+    Arc::new(provider_model(settings))
+}
+
+/// The model with the run's settings.
+pub fn provider_model(settings: &RunSettings) -> ProviderModel {
+    ProviderModel::new(
         settings.provider_api.provider().to_string(),
         // ish-setting: model
         // Passed as given: no `openai:`/`anthropic:`/`gemini:` prefix is stripped here.
@@ -22,6 +27,5 @@ pub fn build_model(settings: &RunSettings) -> Arc<dyn ModelBackend> {
     // The caller's values only: the model layer applies its table to what the caller left unset.
     .with_max_output_tokens(settings.caller_max_output_tokens)
     .with_context_window_tokens(settings.caller_context_window.map(|w| w as u64))
-    .with_images(settings.caller_images);
-    Arc::new(model)
+    .with_images(settings.caller_images)
 }

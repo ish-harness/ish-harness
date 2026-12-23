@@ -139,15 +139,9 @@ impl Session {
     ) -> Result<SessionChanges, UiError> {
         Err(UiError::not_built("session.changes"))
     }
-
-    // ----- the session itself -----
-
-    // (`compact` is in `compact.rs`, `job_output` in `job_output.rs`.)
 }
 
 impl SessionHost {
-    // (`set_title` is in `title.rs`, `history` in `history.rs`, `search` in `search.rs`.)
-
     /// Copy the stored session `id`, whole or up to a checkpoint. The copy is not open.
     pub async fn fork(&self, id: &str, checkpoint_id: Option<&str>) -> Result<Forked, UiError> {
         let session_id = uuid::Uuid::new_v4().to_string();

@@ -196,6 +196,7 @@ internal static class Definition
                 "agent_skill_paths" => SkillPaths(testCase),
                 "stream_result_early" => StreamResultEarly(testCase),
                 "optional_function_option" => OptionalFunctionOption(testCase),
+                "sandbox_call_of_a_host_tool" => SandboxCallOfAHostTool(testCase),
                 _ => null,
             };
         }
@@ -400,6 +401,30 @@ internal static class Definition
     /// <summary>The agent.run requests Rust received since row `from` of its ABI trace.</summary>
     private static List<string> RunRequestsSince(int from) =>
         TraceRows().Skip(from).Where(row => row.Operation == "agent.run").Select(row => row.Payload).ToList();
+
+    private static JsonNode SandboxCallOfAHostTool(JsonNode? testCase)
+    {
+        const string secret = "correct-horse-battery";
+        var line = "found " + secret + " " + string.Concat(Enumerable.Repeat("word ", 30)) + "\n";
+        using var sandbox = new Sandbox(rootDir: StorageDir());
+        sandbox.WriteFile("log.txt", string.Concat(Enumerable.Repeat(line, 100)));
+        using var masker = new SecretMasker(knownSecrets: [secret]);
+        var shown = "";
+        var look = new Tool("look", "Look.", "city: string", (arguments, cancellation) =>
+        {
+            shown = sandbox.Grep("found");
+            return "looked";
+        });
+        var agent = new Agent(tools: [look], secretMasker: masker) { ModelHandler = new Scripted("look").Call };
+        var content = agent.Run(PromptOf(testCase)).Content;
+        // the answer names the file with all of the output
+        var named = shown.Split([' ', '\t', '\r', '\n', '"', '\'', '`', '[', ']', '(', ')', ',', ';'])
+            .Select(word => word.TrimEnd('.')).First(word => word.EndsWith(".out", StringComparison.Ordinal));
+        var stored = File.ReadAllText(named);
+        var masked = "found " + new string('*', secret.Length) + " word";
+        return Js.Obj(("content", content), ("secret_stored", stored.Contains(secret, StringComparison.Ordinal)),
+            ("masked_lines", stored.Split(masked).Length - 1));
+    }
 
     private static JsonNode OptionalFunctionOption(JsonNode? testCase)
     {

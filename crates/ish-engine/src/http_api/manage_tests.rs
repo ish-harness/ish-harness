@@ -93,7 +93,7 @@ async fn titles_history_copies_and_search_answer_for_open_and_stored_sessions() 
             .iter()
             .map(|found| &found["kind"])
             .collect();
-        assert_eq!(kinds, ["title", "reply", "prompt"]);
+        assert_eq!(kinds, ["title", "prompt", "reply"]);
         assert_eq!(
             find("horse").await["results"][0]["session_id"],
             other.as_str()
@@ -116,6 +116,66 @@ async fn titles_history_copies_and_search_answer_for_open_and_stored_sessions() 
         let refusal = refused(&api, "POST", &format!("{base}/fork"), at).await;
         assert_eq!(refusal, (404, "item_not_found".into()));
     }
+}
+
+/// A store file can be shared: a session that another agent made is not there for this one's clients.
+#[tokio::test]
+async fn a_session_of_another_agent_is_not_found_by_any_route() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let theirs = crate::session::SessionState {
+        agent_name: Some("other".into()),
+        title: Some("zebra".into()),
+        ..Default::default()
+    };
+    let store = api.host().store();
+    store.create_session("theirs", &theirs).unwrap();
+    for (method, path, body) in [
+        ("GET", "", None),
+        ("GET", "/history", None),
+        ("GET", "/jobs", None),
+        ("GET", "/jobs/j1/output", None),
+        ("PUT", "/title", Some(json!({"title": "Mine"}))),
+        ("POST", "/fork", None),
+        ("POST", "/compact", None),
+        ("POST", "/load", None),
+        ("DELETE", "?stored=true", None),
+    ] {
+        let path = format!("/api/sessions/theirs{path}");
+        let refusal = refused(&api, method, &path, body).await;
+        assert_eq!(
+            refusal,
+            (404, "session_not_found".into()),
+            "{method} {path}"
+        );
+    }
+    let found = ok(
+        &api,
+        "POST",
+        "/api/sessions/search",
+        Some(json!({"query": "zebra"})),
+    )
+    .await;
+    assert_eq!(found["results"], json!([]));
+    let listed = ok(&api, "GET", "/api/sessions", None).await;
+    assert_eq!(listed["sessions"], json!([]));
+    assert!(api.host().list_sessions().unwrap().is_empty());
+    let kept = store.load_state("theirs").unwrap().unwrap();
+    assert_eq!(kept.title.as_deref(), Some("zebra"));
+}
+
+/// A row whose state cannot be read is no session of any agent's, and an error of no other.
+#[tokio::test]
+async fn a_session_with_a_broken_state_is_not_found() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let (broken, other) = (create(&api, json!({})).await, create(&api, json!({})).await);
+    for id in [&broken, &other] {
+        ok(&api, "DELETE", &format!("/api/sessions/{id}"), None).await;
+    }
+    let sql = format!("UPDATE ui_sessions SET state_json='{{' WHERE id='{broken}'");
+    api.host().store().execute_batch(&sql);
+    let refusal = refused(&api, "GET", &format!("/api/sessions/{broken}"), None).await;
+    assert_eq!(refusal, (404, "session_not_found".into()));
+    ok(&api, "GET", &format!("/api/sessions/{other}"), None).await;
 }
 
 #[tokio::test]
@@ -151,17 +211,11 @@ async fn a_compaction_is_asked_for_through_the_route() {
     assert_eq!(ended.payload["compaction_id"], done["compaction_id"]);
     // the other session has nothing to compact, and asked nobody
     let calls = model.seen.lock().len();
-    let none = ok(
-        &api,
-        "POST",
-        &format!("/api/sessions/{other}/compact"),
-        None,
-    )
-    .await;
-    assert_eq!(
-        (&none["status"], &none["messages_after"]),
-        (&json!("completed"), &json!(0))
-    );
+    let none = format!("/api/sessions/{other}/compact");
+    let (status, none) = json(&api, request("POST", &none, None)).await;
+    assert_eq!(status, 409, "{none}");
+    assert_eq!(none["code"], "unavailable");
+    assert_eq!(none["details"]["reason"], "nothing_to_compact");
     assert_eq!(model.seen.lock().len(), calls);
     let wrong = Some(json!({"instructions": "x".repeat(4_001)}));
     let refusal = refused(&api, "POST", &path, wrong).await;

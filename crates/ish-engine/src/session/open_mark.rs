@@ -240,7 +240,8 @@ mod tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         loop {
             let ids: Vec<String> = host
-                .list_sessions()
+                .store()
+                .list()
                 .unwrap()
                 .into_iter()
                 .map(|summary| summary.session_id)

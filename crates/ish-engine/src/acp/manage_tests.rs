@@ -84,6 +84,8 @@ async fn titles_history_copies_and_search_answer_over_the_wire() {
         loop {
             let page = ask(client, "_ish/session/history", &id, before.clone()).await;
             let events = page["events"].as_array().unwrap();
+            assert!((1..=3).contains(&events.len()), "{page}");
+            assert_eq!(page["first_sequence"], events[0]["sequence"]);
             seen.splice(0..0, events.iter().map(|e| e["sequence"].as_u64().unwrap()));
             if page["has_more"] == false {
                 break;
@@ -102,7 +104,14 @@ async fn titles_history_copies_and_search_answer_over_the_wire() {
         let copy = copy["session_id"].as_str().unwrap();
         load(client, copy).await;
         client.prompt(copy, "Go on").await.unwrap();
+        let found = || async {
+            let query = json!({"query": "zebra"});
+            let found = client.request("_ish/session/search", query).await.unwrap();
+            found["results"].as_array().unwrap().len()
+        };
+        assert_eq!(found().await, 2);
         ask(client, "session/delete", copy, json!({})).await;
+        assert_eq!(found().await, 1);
     }
     let at = json!({"checkpoint_id": "none"});
     let code = refused(client, "_ish/session/fork", &id, at).await;
@@ -112,6 +121,42 @@ async fn titles_history_copies_and_search_answer_over_the_wire() {
     assert_eq!(named, json!({"title": "Stored"}));
     load(client, &id).await;
     assert_eq!(titles(&id).last().unwrap(), "Stored");
+    client.finish().await;
+}
+
+/// A store file can be shared: a session that another agent made is not there for this one's client.
+#[tokio::test]
+async fn a_session_of_another_agent_is_not_found_over_the_wire() {
+    let s = setup(vec![], vec![], Options::default());
+    let client = &s.client;
+    client.initialize(json!({})).await;
+    let theirs = crate::session::SessionState {
+        agent_name: Some("other".into()),
+        title: Some("zebra".into()),
+        ..Default::default()
+    };
+    s.host.store().create_session("theirs", &theirs).unwrap();
+    let open = json!({"cwd": tmp(), "mcpServers": []});
+    for (method, params) in [
+        ("session/set_title", json!({"title": "Mine"})),
+        ("_ish/session/history", json!({})),
+        ("_ish/session/fork", json!({})),
+        ("_ish/session/compact", json!({})),
+        ("_ish/session/jobs/list", json!({})),
+        ("_ish/session/jobs/output", json!({"job_id": "j1"})),
+        ("session/load", open.clone()),
+        ("session/resume", open),
+    ] {
+        let code = refused(client, method, "theirs", params).await;
+        assert_eq!(code, "session_not_found", "{method}");
+    }
+    // (a delete of what is not there is done)
+    ask(client, "session/delete", "theirs", json!({})).await;
+    let query = json!({"query": "zebra"});
+    let found = client.request("_ish/session/search", query).await.unwrap();
+    assert_eq!(found["results"], json!([]));
+    let kept = s.host.store().load_state("theirs").unwrap().unwrap();
+    assert_eq!(kept.title.as_deref(), Some("zebra"));
     client.finish().await;
 }
 
@@ -171,8 +216,14 @@ async fn jobs_are_listed_read_and_ended_over_the_wire() {
     client.initialize(json!({})).await;
     let id = client.new_session(json!([])).await;
     let other = client.new_session(json!([])).await;
-    let mut child = std::process::Command::new("sleep")
-        .arg("60")
+    // something that waits for a minute on either system
+    let (program, minute): (&str, &[&str]) = match cfg!(windows) {
+        true => ("ping", &["-n", "60", "127.0.0.1"]),
+        false => ("sleep", &["60"]),
+    };
+    let mut child = std::process::Command::new(program)
+        .args(minute)
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
     let job = JobInfo {
@@ -207,6 +258,7 @@ async fn jobs_are_listed_read_and_ended_over_the_wire() {
     assert_eq!(code, "job_not_found");
 
     let reaper = std::thread::spawn(move || child.wait());
+    let asked = std::time::Instant::now();
     let ended = ask(
         client,
         "_ish/session/jobs/end",
@@ -215,7 +267,19 @@ async fn jobs_are_listed_read_and_ended_over_the_wire() {
     )
     .await;
     assert_eq!(ended["job_id"], "j1");
-    reaper.join().unwrap().unwrap();
+    let how = reaper.join().unwrap().unwrap();
+    // it was ended, long before its minute was over
+    assert!(asked.elapsed() < std::time::Duration::from_secs(30));
+    assert!(!how.success(), "{how}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert!(how.signal().is_some(), "{how}");
+        assert!(
+            ended["signal"].as_str().unwrap().starts_with("SIG"),
+            "{ended}"
+        );
+    }
     ask(client, "session/close", &id, json!({})).await;
     load(client, &id).await;
     let from = json!({"job_id": "j1", "position": 4});

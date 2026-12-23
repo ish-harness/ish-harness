@@ -12,7 +12,8 @@ use super::agent_host::{self, AgentHost, TurnHost};
 use super::agent_request::{context_handle, skill_handle};
 use super::handles::UniversalHandleRegistry;
 use super::{
-    agent_definition, coded_error, coded_error_with_details, completion, invalid_argument, stream,
+    agent_definition, coded_error, coded_error_with_details, completion, invalid_argument, loops,
+    stream,
 };
 use crate::engine::session::commands::{SkillInfo, WorkspaceCommands};
 use crate::engine::session::{
@@ -27,8 +28,11 @@ use ish_data_plane::events::{
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
+
+mod trajectory;
 
 /// Prefix of a session handle.
 pub(super) const SESSION_PREFIX: &str = "agent_session_";
@@ -57,8 +61,16 @@ pub(super) struct SessionEntry {
     hold: parking_lot::Mutex<Option<crate::engine::session::SessionHold>>,
 }
 
+/// The log a stream reads, and the event it answered last (a pull that does not name it in `after` gets it again).
+struct EventLog {
+    cursor: EventCursor,
+    last: Option<CoreEvent>,
+    /// The sequence of the event answered before `last`, 0 for none.
+    before: u64,
+}
+
 struct EventsEntry {
-    cursor: tokio::sync::Mutex<EventCursor>,
+    log: tokio::sync::Mutex<EventLog>,
     closed: CancellationToken,
     /// The session handle whose log this stream reads, and the session.
     session_handle: String,
@@ -168,6 +180,11 @@ impl Definition {
         factory.options = self.options.clone();
         factory.auth_env_names = auth_env_names;
         factory.functions = handle;
+        let prepared = self.prepared.clone();
+        factory.folder = Some(Arc::new(move |cwd: &str| {
+            session_folder(&prepared, super::global_registry(), cwd)
+                .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
+        }));
         factory
     }
 }
@@ -223,6 +240,7 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
         "session.set_config" => set_config(args),
         "session.jobs" => with_session(args, |session| Ok(json!({"jobs": session.jobs()}))),
         "session.end_job" => end_job(args),
+        "session.trajectory" => trajectory::export(args),
         "session.serve_acp" => serve_acp(args),
         "session.serve_http" => serve_http(args),
         "session.http.address" => http_address(args),
@@ -263,6 +281,7 @@ fn check_host_members(prepared: &Value, functions: Option<&AgentHost>) -> Result
     let present = |key: &str| match prepared.get(key) {
         None | Some(Value::Null | Value::Bool(false)) => false,
         Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::Object(members)) => !members.is_empty(),
         Some(_) => true,
     };
     if present("host_persistence") {
@@ -390,18 +409,17 @@ pub(super) fn host_of(
     Ok(entry)
 }
 
-/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
-fn sandbox_job_controllers(
-    prepared: &Value,
-    reg: &UniversalHandleRegistry,
-) -> Vec<ish_caps::jobs::JobController> {
+/// The sandbox handles an agent definition names, its own tools' first.
+fn sandbox_handles(prepared: &Value) -> Vec<String> {
     fn walk(value: &Value, handles: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
                 for (key, item) in map {
                     if matches!(key.as_str(), "handle" | "sandbox_handle") {
-                        if let Some(handle) = item.as_str() {
-                            handles.push(handle.to_string());
+                        if let Some(handle) = item.as_str().map(str::to_string) {
+                            if !handles.contains(&handle) {
+                                handles.push(handle);
+                            }
                         }
                     }
                     walk(item, handles);
@@ -412,13 +430,68 @@ fn sandbox_job_controllers(
         }
     }
     let mut handles = Vec::new();
+    walk(&prepared["tools"], &mut handles);
     walk(prepared, &mut handles);
-    handles.sort();
-    handles.dedup();
     handles
+}
+
+/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
+fn sandbox_job_controllers(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Vec<ish_caps::jobs::JobController> {
+    sandbox_handles(prepared)
         .iter()
         .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
         .collect()
+}
+
+/// The folder a session works in when it asks for `cwd`: an absolute path. A relative one starts at
+/// the root of the agent's first sandbox. It must be a folder of every sandbox of the agent; an agent without one takes any
+/// existing folder.
+fn session_folder(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+    cwd: &str,
+) -> Result<String, String> {
+    let mut sandboxes = sandbox_handles(prepared)
+        .into_iter()
+        .filter_map(|handle| reg.sandboxes.get(&handle).map(|sandbox| sandbox.clone()));
+    let folder = match sandboxes.next() {
+        Some(sandbox) => sandbox.with_working_dir(cwd)?.working_dir().to_path_buf(),
+        None => ish_data_plane::paths::canonicalize(cwd)
+            .ok()
+            .filter(|folder| folder.is_dir())
+            .ok_or_else(|| format!("cwd '{cwd}' is not an existing folder"))?,
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    for sandbox in sandboxes {
+        sandbox.with_working_dir(&folder)?;
+    }
+    // An absolute path stays as it was given: a client finds its sessions by it.
+    Ok(if std::path::Path::new(cwd).is_absolute() {
+        cwd.to_string()
+    } else {
+        folder
+    })
+}
+
+/// Has the sandbox tools of a turn, its subagents' included, work in `folder`.
+fn work_in(value: &mut Value, folder: &str) {
+    match value {
+        Value::Object(map) => {
+            let file_tool = map
+                .get("operation")
+                .and_then(Value::as_str)
+                .is_some_and(super::sandbox_fs::works_in_folder);
+            if let Some(Value::Object(base)) = map.get_mut("base_payload").filter(|_| file_tool) {
+                base.insert(super::sandbox_fs::WORKING_DIR.into(), json!(folder));
+            }
+            map.values_mut().for_each(|item| work_in(item, folder));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| work_in(item, folder)),
+        _ => {}
+    }
 }
 
 /// The agent one turn runs: the definition with the session's model and reasoning effort.
@@ -467,7 +540,12 @@ fn build_turn_agent(
     // The output-folder reader's name reaches the sandbox tools before they are built.
     let args = &planned.request;
     let named_reader = super::name_output_reader(args, reg);
-    let args = named_reader.as_ref().unwrap_or(args);
+    let mut args = named_reader.unwrap_or_else(|| args.clone());
+    if let Some(cwd) = build.cwd {
+        // Looked up again: the folder may be gone since the session was opened.
+        work_in(&mut args, &session_folder(prepared, reg, cwd)?);
+    }
+    let args = &args;
     let turn = functions.map(|host| Arc::new(host.turn(build.cancel.clone())));
     let policy = turn
         .as_ref()
@@ -615,6 +693,14 @@ pub(super) fn closing_token_of(handle: &str) -> Option<CancellationToken> {
         .map(|session| session.closing().clone())
 }
 
+/// What `answer` names is served by the functions of `session`, also once the handle it was made with is
+/// closed.
+fn serve_through(session: &Session, answer: &Value) {
+    if let Some(functions) = session.functions() {
+        super::uses::record(&[functions], &answer.to_string());
+    }
+}
+
 pub(super) fn opened(
     host: Arc<HostEntry>,
     session: Arc<Session>,
@@ -624,9 +710,7 @@ pub(super) fn opened(
     let id = session.id().to_string();
     let handle = super::next_handle("agent_session");
     // A session that was already live calls the functions it was opened with, whatever the load named.
-    if let Some(functions) = session.functions() {
-        super::uses::record(&[functions], &json!({ "handle": handle }).to_string());
-    }
+    serve_through(&session, &json!({ "handle": handle }));
     sessions().insert(
         handle.clone(),
         Arc::new(SessionEntry {
@@ -700,6 +784,13 @@ fn load(args: &Value) -> Result<Value, String> {
         .get("agent")
         .ok_or_else(|| invalid_argument("agent is required (the agent definition)"))?;
     let id = string_field(args, "session_id")?.to_string();
+    let cwd: Option<String> = match args.get("cwd") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            serde_json::from_value(value.clone())
+                .map_err(|error| invalid_request(format!("invalid cwd: {error}")))?,
+        ),
+    };
     let servers: Option<Vec<McpServerSpec>> = match args.get("mcp_servers") {
         None | Some(Value::Null) => None,
         Some(value) => Some(
@@ -709,12 +800,12 @@ fn load(args: &Value) -> Result<Value, String> {
     };
     let mut settings = args.as_object().cloned().unwrap_or_default();
     settings.retain(|name, _| {
-        !["agent", "agent_host", "session_id", "mcp_servers"].contains(&name.as_str())
+        !["agent", "agent_host", "session_id", "cwd", "mcp_servers"].contains(&name.as_str())
     });
     let settings = serde_json::from_value(Value::Object(settings))
         .map_err(|error| invalid_request(format!("invalid session options: {error}")))?;
     let options = LoadOptions {
-        cwd: None,
+        cwd,
         mcp_servers: servers,
         settings,
     };
@@ -799,10 +890,22 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
     let turn =
         super::run_on_shared_ffi_runtime_no_enter(async move { session.prompt(content).await })?
             .map_err(ui_error)?;
-    let (handle, agent_stream) = stream::open_attached();
+    // The turn's events reach the stream a moment after they are logged: how far this has come, and
+    // whether there is more.
+    let mut cursor = turn.into_cursor();
+    let delivered = Arc::new(AtomicU64::new(0));
+    let (handle, agent_stream) = {
+        let (session, delivered) = (Arc::downgrade(&entry.session), delivered.clone());
+        stream::open_attached(move || {
+            let logged = session
+                .upgrade()
+                .map_or(0, |session| session.last_sequence());
+            logged > delivered.load(Ordering::SeqCst)
+        })
+    };
+    serve_through(&entry.session, &json!({ "stream": handle }));
     let stream_closed = CancellationToken::new();
     agent_stream.link_cancellation(stream_closed.clone());
-    let mut cursor = turn.into_cursor();
     let _ = work.send(Box::new(move || {
         let runtime = super::shared_ffi_runtime().handle().clone();
         let mut pins = Some(pins);
@@ -831,12 +934,11 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
             }
             if agent_stream.is_closed() {
                 pins = None;
-                if outcome.is_some() {
-                    break;
-                }
-                continue;
+            } else {
+                agent_stream.push(stream_event(&event));
             }
-            agent_stream.push(stream_event(&event));
+            delivered.store(event.sequence, Ordering::SeqCst);
+            agent_stream.delivered();
             if outcome.is_some() {
                 break;
             }
@@ -995,40 +1097,86 @@ fn events(args: &Value) -> Result<Value, String> {
     event_streams().insert(
         handle.clone(),
         Arc::new(EventsEntry {
-            cursor: tokio::sync::Mutex::new(cursor),
+            log: tokio::sync::Mutex::new(EventLog {
+                cursor,
+                last: None,
+                before: 0,
+            }),
             closed: CancellationToken::new(),
             _pins: super::handles::Pins::of(&json!({ "handle": session_handle })),
             session_handle,
             session: entry.session.clone(),
         }),
     );
+    serve_through(&entry.session, &json!({ "stream": handle }));
     Ok(json!({"stream": handle}))
+}
+
+/// The sequence of the event a session event stream answered last.
+#[cfg(test)]
+pub(super) fn answered(handle: &str) -> u64 {
+    let entry = event_streams().get(handle).map(|entry| entry.clone());
+    entry.map_or(0, |entry| {
+        let log = entry.log.try_lock();
+        log.map_or(0, |log| log.last.as_ref().map_or(0, |event| event.sequence))
+    })
 }
 
 fn events_advance(args: &Value) -> Result<Value, String> {
     let handle = string_field(args, "stream")?;
+    let after = super::stream::after_field(args)?;
     let entry = event_streams()
         .get(handle)
         .map(|entry| entry.clone())
         .ok_or_else(|| coded_error("stream_closed", "the stream is closed"))?;
-    // A pull made under a call's token ends when that token fires.
+    // A pull made under a call's token ends when that token fires. The event taken last is kept with the cursor until a pull
+    // names it in `after`, so an answer that reached nobody is given again.
     let cancellation = super::call_cancellation().unwrap_or_default();
-    let event = super::run_on_shared_ffi_runtime_no_enter(async move {
-        let mut cursor = entry.cursor.lock().await;
-        // The events already logged come first: the cursor reads them without waiting.
-        tokio::select! {
-            biased;
-            event = cursor.next() => Ok(event),
-            () = entry.closed.cancelled() => Ok(None),
-            () = orphaned(&entry) => Ok(None),
-            () = cancellation.cancelled() => Err("operation cancelled".to_owned()),
-        }
+    let (blocked, handle) = (loops::current(), handle.to_owned());
+    let event = super::with_call_cancellation(None, || {
+        super::run_on_shared_ffi_runtime_no_enter(async move {
+            // Before the end the events already logged: the cursor reads them without waiting.
+            let pull = async {
+                let mut log = entry.log.lock().await;
+                let last = log.last.as_ref().map_or(0, |event| event.sequence);
+                if after > last {
+                    return Err(super::stream::after_unknown(after));
+                }
+                if after < last {
+                    if after != log.before {
+                        return Err(super::stream::after_passed(after, last));
+                    }
+                    return Ok(log.last.clone());
+                }
+                let (reader, taken) = (entry.clone(), log.cursor.position());
+                let _waiting =
+                    loops::wait(blocked, &[&handle], loops::Until::Answered, move || {
+                        reader.closed.is_cancelled() || reader.session.last_sequence() > taken
+                    });
+                let event = log.cursor.next().await;
+                if event.is_some() {
+                    log.before = last;
+                    log.last.clone_from(&event);
+                }
+                super::test_pause::at("session.events.taken", &handle);
+                Ok(event)
+            };
+            tokio::select! {
+                biased;
+                () = cancellation.cancelled() => Err("operation cancelled".to_owned()),
+                event = pull => event,
+                () = entry.closed.cancelled() => Ok(None),
+                () = orphaned(&entry) => Ok(None),
+            }
+        })
     })??;
     match event {
         Some(event) => {
-            Ok(json!({"event": serde_json::to_value(&event).map_err(|e| e.to_string())?}))
+            let sequence = event.sequence;
+            let event = serde_json::to_value(&event).map_err(|e| e.to_string())?;
+            Ok(json!({"event": event, "sequence": sequence}))
         }
-        None => Ok(json!({"event": null})),
+        None => Ok(json!({"event": null, "sequence": super::stream::named(after)})),
     }
 }
 
@@ -1167,6 +1315,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
     };
     let mut server_options = crate::session_http::SessionHttpOptions::default();
     let mut limits = crate::engine::http_api::ClientLimits::default();
+    let mut webhook = super::webhook::PermissionWebhook::default();
     let flag = |key: &str, value: &Value| {
         value
             .as_bool()
@@ -1256,8 +1405,10 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                 limits.allow_trust = limits.allow_stdio_mcp_servers;
             }
             "allow_unconfined" => limits.allow_unconfined = flag(key, value)?,
+            "allow_session_delete" => limits.allow_session_delete = flag(key, value)?,
             "allow_private_mcp_servers" => limits.allow_private_mcp_servers = flag(key, value)?,
             "allow_session_cwd" => limits.allow_cwd = flag(key, value)?,
+            key if webhook.set(key, value)? => {}
             other => {
                 return Err(invalid_request(format!(
                     "the session HTTP server has no option '{other}'"
@@ -1275,15 +1426,19 @@ fn serve_http(args: &Value) -> Result<Value, String> {
             "binding beyond loopback needs an auth_token",
         ));
     }
+    let notice = webhook.notice()?;
     let functions = agent_host::named(args)?;
     let host = host_of(agent, functions.as_deref())?;
-    let api = crate::engine::http_api::SessionApi::new(
+    let mut api = crate::engine::http_api::SessionApi::new(
         host.serving(functions),
         crate::engine::http_api::ApiPolicy {
             allow_agent_options: false,
         },
         limits,
     );
+    if let Some(notice) = &notice {
+        api = api.with_permission_notice(notice.sender());
+    }
     let server = super::run_on_shared_ffi_runtime_no_enter(async move {
         crate::session_http::start(api, server_options).await
     })?
@@ -1293,6 +1448,9 @@ fn serve_http(args: &Value) -> Result<Value, String> {
     let port = address.port();
     let handle = format!("{HTTP_PREFIX}{}", uuid::Uuid::new_v4().simple());
     let answer = address_answer(&host_text, port, Some(&handle));
+    if let Some(notice) = &notice {
+        notice.serve_at(answer["url"].as_str().unwrap_or_default());
+    }
     http_servers().insert(
         handle,
         Arc::new(HttpEntry {
@@ -1356,13 +1514,23 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
         // The close runs on a task of its own: a call cancelled while it waits (an operation tool of a
         // cancelled turn) stops waiting, and the session still closes.
         let session = entry.session.clone();
+        let session_of_close = session.clone();
         // The entry goes with the task: its host outlives a close this call does not wait for.
         let close = super::shared_ffi_runtime().spawn(async move {
             let closed = session.close_unless_held().await;
             drop(entry);
             closed
         });
+        let (session, name) = (session_of_close, handle.to_owned());
         return Some(Box::new(move || {
+            // Another handle keeps the session open: this close waits for no turn.
+            let blocked = match session.is_held() {
+                true => 0,
+                false => loops::current(),
+            };
+            let _waiting = loops::wait(blocked, &[&name], loops::Until::Cancelled, move || {
+                session.close_finished()
+            });
             super::wait_for_close(close);
         }));
     }
@@ -1377,8 +1545,11 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
         // On a task of its own, as a session's close above.
         let close = server
             .map(|server| super::shared_ffi_runtime().spawn(async move { server.close().await }));
+        let name = handle.to_owned();
         return Some(Box::new(move || {
             if let Some(close) = close {
+                let blocked = loops::current();
+                let _waiting = loops::wait(blocked, &[&name], loops::Until::Cancelled, || false);
                 super::wait_for_close(close);
             }
         }));

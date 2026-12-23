@@ -1,6 +1,5 @@
 # Source files whose lines the settings record cites (workspace-relative). A file added here is embedded in the binary.
 crates/ish-code/src/agent.rs
-crates/ish-code/src/atif.rs
 crates/ish-code/src/cli.rs
 crates/ish-code/src/config.rs
 crates/ish-code/src/headless.rs
@@ -8,3 +7,6 @@ crates/ish-code/src/model.rs
 crates/ish-code/src/settings.rs
 crates/ish-engine/src/presets.rs
 crates/ish-engine/src/agent_presets.rs
+crates/ish-engine/src/atif.rs
+crates/ish-models/src/settings.rs
+crates/ish-models/src/transport.rs

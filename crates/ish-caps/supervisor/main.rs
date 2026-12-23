@@ -717,9 +717,20 @@ mod unix {
 
     // ── pidfd / identity-checked signalling ──────────────────────────────
 
+    /// A pidfd of `pid`, or -1 where there are none or signals through them are refused (a seccomp filter that
+    /// denies `pidfd_send_signal`): the process is then signalled with `kill` after a look at its start time.
     #[cfg(target_os = "linux")]
     fn pidfd_open(pid: i32) -> i32 {
-        unsafe { syscall(SYS_PIDFD_OPEN, pid as c_long, 0 as c_long) as i32 }
+        const ESRCH: i32 = 3;
+        let fd = unsafe { syscall(SYS_PIDFD_OPEN, pid as c_long, 0 as c_long) as i32 };
+        if fd >= 0
+            && unsafe { syscall(SYS_PIDFD_SEND_SIGNAL, fd as c_long, 0 as c_long, 0 as c_long, 0 as c_long) } != 0
+            && errno() != ESRCH
+        {
+            unsafe { close(fd) };
+            return -1;
+        }
+        fd
     }
     #[cfg(not(target_os = "linux"))]
     fn pidfd_open(_pid: i32) -> i32 {
@@ -750,7 +761,7 @@ mod unix {
                     } == 0;
                 }
             }
-            // No pidfd (macOS, old kernels): check start time, then signal.
+            // No pidfd (macOS, old kernels, signals through pidfds denied): check start time, then signal.
             // The window between the check and the signal is documented.
             match stat_of(self.pid) {
                 Some(p) if p.start == self.start => unsafe { kill(self.pid, sig) == 0 },

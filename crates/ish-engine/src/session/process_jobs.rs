@@ -344,9 +344,9 @@ struct TerminateOptions<'a> {
 /// signal to the leader goes to the process that was checked. Members of its group are found by scanning
 /// for the group id and held through pidfds; they are not tied to the start time. That is sound because a
 /// group id is not given to another process while the group has members, and the scan stops at once when
-/// the pid belongs to a different process. Where there are no pidfds (macOS, Linux before 5.3) the start
-/// time is read again right before each signal; the window between that check and the signal remains and
-/// is documented in the plan.
+/// the pid belongs to a different process. Where there are no pidfds (macOS, Linux before 5.3) or they
+/// carry no signals (a seccomp filter that denies `pidfd_send_signal`) the start time is read again right
+/// before each signal; the window between that check and the signal remains and is documented in the plan.
 #[cfg(unix)]
 #[cfg_attr(test, allow(dead_code))]
 fn terminate(pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
@@ -710,12 +710,23 @@ mod pidfd {
         Ok(())
     }
 
-    /// `None` when pidfds are not available (the caller checks the start time instead).
+    /// Whether this process may send signals through pidfds at all: a container's seccomp filter can allow
+    /// `pidfd_open` and deny `pidfd_send_signal`.
+    fn usable() -> bool {
+        // SAFETY: getpid has no preconditions.
+        Pidfd::open(unsafe { libc::getpid() }).is_ok_and(|own| own.send(0).is_ok())
+    }
+
+    /// `None` when pidfds are not available or signals through them are refused (the caller checks the start
+    /// time instead).
     pub fn terminate(
         pid: i32,
         token: Option<&str>,
         options: &TerminateOptions<'_>,
     ) -> Option<Result<Option<String>, String>> {
+        if !usable() {
+            return None;
+        }
         let first = match targets(pid, token) {
             Targets::Unsupported => return None,
             Targets::Found(found) => found,
@@ -1208,6 +1219,68 @@ mod tests {
             assert_eq!(ended, Ok(Some("SIGKILL".into())), "pidfd={use_pidfd}");
             reaper.join().unwrap().unwrap();
         }
+    }
+
+    /// Denies `pidfd_send_signal` to the calling thread, as a container's seccomp filter can.
+    #[cfg(target_os = "linux")]
+    fn deny_pidfd_signals() {
+        // Load the call's number; the next instruction applies when it is `pidfd_send_signal`.
+        let step = |code: u32, jt: u8, jf: u8, k: u32| libc::sock_filter {
+            code: code as u16,
+            jt,
+            jf,
+            k,
+        };
+        let mut steps = [
+            step(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0, 0),
+            step(
+                libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K,
+                0,
+                1,
+                libc::SYS_pidfd_send_signal as u32,
+            ),
+            step(
+                libc::BPF_RET | libc::BPF_K,
+                0,
+                0,
+                libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
+            ),
+            step(libc::BPF_RET | libc::BPF_K, 0, 0, libc::SECCOMP_RET_ALLOW),
+        ];
+        let program = libc::sock_fprog {
+            len: steps.len() as u16,
+            filter: steps.as_mut_ptr(),
+        };
+        // SAFETY: `program` and its steps live through the call, which copies them.
+        unsafe {
+            assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
+            assert_eq!(
+                libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program),
+                0,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_is_ended_where_signals_through_pidfds_are_denied() {
+        let ended = std::thread::spawn(|| {
+            let mut child = spawn_term_ignorer();
+            deny_pidfd_signals();
+            let pid = child.id() as i64;
+            let token = process_start_token(pid);
+            let ended = terminate_with(
+                pid,
+                token.as_deref(),
+                &options(true, &process_start_token, &|| {}),
+            );
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+            child.wait().unwrap();
+            ended
+        });
+        assert_eq!(ended.join().unwrap(), Ok(Some("SIGKILL".into())));
     }
 
     #[cfg(unix)]

@@ -2,9 +2,10 @@ use super::super::fork::ForkPoint;
 use super::super::store::{SessionOwner, SessionState};
 use super::super::tests::{host_with, response, text, ScriptModel, TestFactory};
 use super::*;
-use crate::session::SessionOptions;
+use crate::session::{SessionContext, SessionFactory, SessionOptions, TurnAgent, TurnBuild};
 use ish_data_plane::events::UiErrorCode;
 use serde_json::json;
+use std::sync::Arc;
 
 const AGENT: &str = "agent";
 
@@ -121,11 +122,14 @@ fn query(text: &str) -> SearchQuery {
     }
 }
 
+/// Of texts without a secret.
+const PLAIN: fn(&str) -> String = str::to_string;
+
 fn page(store: &SessionStore, query: &SearchQuery) -> SearchPage {
-    store.search(AGENT, query).unwrap().unwrap()
+    store.search(AGENT, query, &PLAIN).unwrap().unwrap()
 }
 
-/// `(session, source, sequence)` of what a search finds, the newest first.
+/// `(session, source, sequence)` of what a search finds, in its order.
 fn found(store: &SessionStore, text: &str) -> Vec<(String, &'static str, Option<u64>)> {
     let page = page(store, &query(text));
     assert!(!page.truncated, "{text}");
@@ -374,7 +378,12 @@ fn other_scripts_and_code_are_found_by_any_part() {
 #[test]
 fn a_query_without_terms_or_with_too_many_is_refused() {
     let store = memory();
-    let refused = |text: &str| store.search(AGENT, &query(text)).unwrap().unwrap_err();
+    let refused = |text: &str| {
+        store
+            .search(AGENT, &query(text), &PLAIN)
+            .unwrap()
+            .unwrap_err()
+    };
     for text in ["", "  \n", "\"\"", "\0"] {
         assert_eq!(refused(text), QueryError::Empty, "{text:?}");
     }
@@ -527,7 +536,7 @@ fn step_by_step(store: &SessionStore, query: &SearchQuery) -> (Vec<SearchHit>, u
     let mut query = query.clone();
     let mut hits = Vec::new();
     for pages in 1..100 {
-        let page = store.search_while(AGENT, &query, &mut || false);
+        let page = store.search_while(AGENT, &query, &PLAIN, &mut || false);
         let page = page.unwrap().unwrap();
         hits.extend(page.hits);
         assert!(page.next.is_some() || !page.truncated);
@@ -553,7 +562,7 @@ fn a_scan_whose_time_is_up_goes_on_from_its_cursor_without_gaps() {
             ..query(text)
         };
         let first = store
-            .search_while(AGENT, &ask, &mut || false)
+            .search_while(AGENT, &ask, &PLAIN, &mut || false)
             .unwrap()
             .unwrap();
         assert!(first.truncated && first.next.is_some(), "{text}");
@@ -587,7 +596,7 @@ fn a_slice_of_long_texts_is_bounded_by_its_bytes() {
     let store = memory();
     let _log = Log::new(&store, "s", &state("/w"));
     fill(&store, 9, &"x".repeat(DOC_BYTES));
-    let page = store.search_while(AGENT, &query("修"), &mut || false);
+    let page = store.search_while(AGENT, &query("修"), &PLAIN, &mut || false);
     let page = page.unwrap().unwrap();
     assert_eq!(
         (page.scanned, page.truncated),
@@ -603,7 +612,7 @@ fn a_write_gets_through_while_texts_are_read() {
     let at = log.prompt("修复");
     fill(&store, SLICE_TEXTS * 3, "other");
     let mut written = 0;
-    let page = store.search_while(AGENT, &query("修复"), &mut || {
+    let page = store.search_while(AGENT, &query("修复"), &PLAIN, &mut || {
         assert!(!store.conn.is_locked());
         log.prompt("修复 later");
         written += 1;
@@ -684,7 +693,10 @@ fn another_agents_sessions_are_never_found() {
         assert_eq!(found(&store, text), []);
     }
     assert_eq!(page(&store, &query("ne")).scanned, 0, "nor counted");
-    let theirs = store.search("other", &query("needle")).unwrap().unwrap();
+    let theirs = store
+        .search("other", &query("needle"), &PLAIN)
+        .unwrap()
+        .unwrap();
     assert_eq!(theirs.hits.len(), 3);
 }
 
@@ -833,12 +845,12 @@ fn sessions_stored_before_there_was_an_index_are_found() {
         ..query("needle")
     };
     // nothing is told before all are indexed, one at least each time
-    let first = store.search_while(AGENT, &ask, &mut || false);
+    let first = store.search_while(AGENT, &ask, &PLAIN, &mut || false);
     let first = first.unwrap().unwrap();
     assert!(first.truncated && first.indexing && first.hits.is_empty());
     assert_eq!(
         first.next,
-        Some(query("needle").from()),
+        Some(SearchCursor::start(0)),
         "the same place again"
     );
     let (hits, pages) = step_by_step(&store, &ask);
@@ -987,6 +999,41 @@ fn what_a_restore_hides_is_not_found() {
     }
 }
 
+/// A title that a prompt gave is found no more when a restore hides that prompt, in the session and in its
+/// copy; the session keeps the name. One the user gave is not the prompt's.
+#[test]
+fn the_title_of_a_hidden_prompt_is_not_found() {
+    for (source, times) in [("auto", 0), ("user", 1)] {
+        for indexed in [true, false] {
+            let store = memory();
+            let mut session = state("/w");
+            let mut log = Log::new(&store, "s", &session);
+            let first = log.prompt("needle");
+            log.add("session_info_changed", json!({"title": "needle"}));
+            log.end();
+            session.title = Some("needle".into());
+            session.title_source = serde_json::from_value(json!(source)).unwrap();
+            store.save_state("s", &session, "test").unwrap();
+            assert_eq!(found(&store, "needle").len(), 2);
+            session.undone = vec![(first, first + 2)];
+            store.save_state("s", &session, "test").unwrap();
+            store.fork("s", "copy", ForkPoint::Whole).unwrap();
+            if !indexed {
+                store.execute_batch(DROP);
+            }
+            for id in ["s", "copy"] {
+                let hits = found(&store, "needle").into_iter();
+                let hits = hits.filter(|hit| hit.0 == id).count();
+                // (the title of a copy is an automatic one)
+                let times = if id == "copy" { 0 } else { times };
+                assert_eq!(hits, times, "{id} {source} {indexed}");
+                let title = store.summary(id).unwrap().unwrap().title.unwrap();
+                assert!(title.starts_with("needle"));
+            }
+        }
+    }
+}
+
 /// An event that cannot be read is not found; the others of its log and of other sessions are.
 #[test]
 fn an_unreadable_event_keeps_no_other_text_from_being_found() {
@@ -1033,7 +1080,10 @@ fn a_snippet_is_one_short_line_around_the_match() {
     let line = found.text;
     assert!(line.contains("İstanbul needle b"), "{line}");
     assert!(line.starts_with('…') && line.ends_with('…'));
-    assert!(line.chars().count() <= SNIPPET_BEFORE + SNIPPET_AFTER + 2);
+    assert!(line.chars().count() <= 200);
+    let around = "x".repeat(200);
+    let long = snippet(&format!("{around}needle{around}"), &["needle".into()]);
+    assert_eq!(long.text.chars().count(), 200);
     // the two that overlap are one place, counted in characters
     let [start, end] = found.matches[0];
     let marked: String = line
@@ -1273,7 +1323,7 @@ fn a_long_log_is_indexed_in_slices() {
         limit: Some(MAX_HITS),
         ..query("needle")
     };
-    let first = store.search_while(AGENT, &ask, &mut || false);
+    let first = store.search_while(AGENT, &ask, &PLAIN, &mut || false);
     let first = first.unwrap().unwrap();
     assert!(first.hits.is_empty() && first.truncated && first.next.is_some());
     assert_eq!(
@@ -1284,7 +1334,7 @@ fn a_long_log_is_indexed_in_slices() {
     drop(store);
     let store = SessionStore::open(&path).unwrap();
     let mut asked = 0;
-    let page = store.search_while(AGENT, &ask, &mut || {
+    let page = store.search_while(AGENT, &ask, &PLAIN, &mut || {
         assert!(!store.conn.is_locked());
         asked += 1;
         true
@@ -1311,7 +1361,7 @@ fn a_look_up_whose_time_is_up_goes_on_without_gaps() {
     fill(&store, SLICE_LOOK_UP as usize, "other");
     let ask = query("needle");
     let mut asked = 0;
-    let whole = store.search_while(AGENT, &ask, &mut || {
+    let whole = store.search_while(AGENT, &ask, &PLAIN, &mut || {
         assert!(!store.conn.is_locked());
         asked += 1;
         true
@@ -1319,7 +1369,7 @@ fn a_look_up_whose_time_is_up_goes_on_without_gaps() {
     let whole = whole.unwrap().unwrap();
     assert_eq!((whole.hits.len(), whole.scanned, whole.next), (4, 0, None));
     assert_eq!(asked, 3);
-    let first = store.search_while(AGENT, &ask, &mut || false);
+    let first = store.search_while(AGENT, &ask, &PLAIN, &mut || false);
     let first = first.unwrap().unwrap();
     assert!(first.truncated && first.next.is_some());
     assert_eq!(first.scanned, SLICE_TEXTS);
@@ -1437,7 +1487,7 @@ async fn a_relative_folder_is_refused() {
             ..query("needle")
         };
         assert_eq!(
-            memory().search(AGENT, &ask).unwrap(),
+            memory().search(AGENT, &ask, &PLAIN).unwrap(),
             Err(QueryError::RelativeFolder),
             "{folder}"
         );
@@ -1551,7 +1601,7 @@ fn a_session_that_cannot_be_indexed_keeps_no_other_from_being_found() {
         let mut ask = query("needle");
         let mut hits = Vec::new();
         for _ in 0..10 {
-            let page = store.search_while(AGENT, &ask, &mut || time);
+            let page = store.search_while(AGENT, &ask, &PLAIN, &mut || time);
             let page = page.unwrap().unwrap();
             assert!(page.truncated, "what is left out is told");
             hits.extend(page.hits);
@@ -1600,7 +1650,7 @@ fn only_a_missing_object_or_a_damaged_database_is_the_indexs_fault() {
         "TABLE ui_search_index",
         "TABLE ui_search_index_data",
         "INDEX ui_search_docs_session",
-        "INDEX ui_search_docs_time",
+        "INDEX ui_search_docs_order",
         "TRIGGER ui_search_docs_added",
         "TRIGGER ui_search_docs_removed",
     ] {
@@ -1691,7 +1741,7 @@ fn an_index_failure_that_ends_the_transaction_fails_the_write_whole() {
         parent_tool_call_id: None,
         child_sequence: None,
     };
-    let stored = store.commit_unless("s", "test", &|| None, Some(&titled), &[event]);
+    let stored = store.commit_unless("s", "test", &|| None, Some(&titled), &[event], &PLAIN);
     assert!(stored.is_err());
     assert_eq!(store.last_sequence("s").unwrap(), log.next - 1);
     assert_eq!(store.summary("s").unwrap().unwrap().title, None);
@@ -1737,7 +1787,7 @@ fn texts_that_are_filtered_out_count_toward_the_bytes_of_a_slice() {
     };
     let _log = Log::new(&store, "s", &other);
     fill(&store, SLICE_BYTES / DOC_BYTES + 1, &"x".repeat(DOC_BYTES));
-    let page = store.search_while(AGENT, &query("修"), &mut || false);
+    let page = store.search_while(AGENT, &query("修"), &PLAIN, &mut || false);
     let page = page.unwrap().unwrap();
     assert_eq!((page.scanned, page.truncated), (0, true));
     // the last text read: all but the oldest one
@@ -1772,7 +1822,7 @@ fn a_session_deleted_while_it_is_indexed_gets_no_text() {
         let mut session = behind_by_one_turn(&store);
         store.execute_batch(leave);
         store
-            .hold(|conn| session.index_slice(conn, &mut true))
+            .hold(|conn| session.index_slice(conn, &mut true, &PLAIN))
             .unwrap();
         assert!(session.is_done(), "{leave}");
         assert_eq!(count(&store, "SELECT COUNT(*) FROM ui_search_docs"), 0);
@@ -1790,7 +1840,7 @@ fn a_session_that_another_search_indexed_meanwhile_is_not_indexed_twice() {
     let mark = |store: &SessionStore| Mark::of(&store.conn.lock(), "s").unwrap().unwrap();
     let before = mark(&store);
     store
-        .hold(|conn| session.index_slice(conn, &mut true))
+        .hold(|conn| session.index_slice(conn, &mut true, &PLAIN))
         .unwrap();
     assert_eq!(session.mark, before);
     assert_eq!(mark(&store), before, "it does not go back");
@@ -1841,10 +1891,10 @@ fn a_subagents_turn_start_is_not_the_turns() {
     assert_eq!(found(&store, "partial"), [at("s", "reply", said)]);
 }
 
-/// One page has as many sessions as asked for, each with its matches; the next goes on where it
-/// ended, and the pages together have every match once.
+/// One page has as many sessions as asked for, each with its best three matches; the next goes on where
+/// it ended, and no match is told twice.
 #[tokio::test]
-async fn pages_of_sessions_have_every_match_once() {
+async fn pages_of_sessions_have_three_matches_of_each() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let store = host.store();
     let mut logs: Vec<Log<'_>> = ["a", "b", "c"]
@@ -1876,6 +1926,7 @@ async fn pages_of_sessions_have_every_match_once() {
             assert!(page.results.len() as u64 <= limit && !page.indexing);
             for result in page.results {
                 assert_eq!(result.cwd.as_deref(), Some("/w"));
+                assert!(result.matches.len() <= 3);
                 seen.extend(result.matches.into_iter().map(|found| {
                     assert_eq!(found.snippet.matches, [[0, 6]]);
                     found.sequence.unwrap()
@@ -1887,9 +1938,11 @@ async fn pages_of_sessions_have_every_match_once() {
             }
         }
         seen.sort_unstable();
-        assert_eq!(seen, (1..=12).collect::<Vec<u64>>(), "pages of {limit}");
+        // all three on one page: the oldest match of each is one too many
+        let first = if limit == 3 { 4 } else { 1 };
+        assert_eq!(seen, (first..=12).collect::<Vec<u64>>(), "pages of {limit}");
     }
-    for wrong in ["", "x", "1", "1.x"] {
+    for wrong in ["", "x", "1", "1.x", "1.1", "1.1.x", "3.1.1"] {
         let ask = SearchRequest {
             query: "needle".into(),
             cursor: Some(wrong.into()),
@@ -1922,4 +1975,155 @@ fn a_session_in_a_linked_folder_is_found_by_its_real_path() {
         page(&store, &query("needle")).hits[0].cwd.as_deref(),
         Some(linked.as_str())
     );
+}
+
+/// A title is a better match than a prompt, and that one than a reply, whatever their age; of one kind the
+/// newest is first. So it is over all pages, with and without the index.
+#[test]
+fn the_best_match_is_first_then_the_newest() {
+    let store = memory();
+    for (id, first) in [("old", 1), ("new", 100)] {
+        let titled = SessionState {
+            title: Some("needle".into()),
+            ..state("/w")
+        };
+        let mut log = Log::new(&store, id, &titled);
+        log.next = first;
+        log.turn("needle one", "a needle");
+        log.turn("needle two", "a needle");
+    }
+    store.execute_batch(
+        "UPDATE ui_search_docs SET time_ms=IIF(session_id='old', 1, 2) WHERE source='title'",
+    );
+    for text in ["needle", "ee"] {
+        let all = page(&store, &query(text)).hits;
+        let order: Vec<_> = (all.iter())
+            .map(|hit| (hit.source.as_str(), hit.session_id.as_str()))
+            .collect();
+        let of = |kind, times| ["new", "old"].map(|id| vec![(kind, id); times]).concat();
+        let expected = [of("title", 1), of("prompt", 2), of("reply", 2)].concat();
+        assert_eq!(order, expected, "{text}");
+        for limit in 1..4 {
+            let (mut together, mut after) = (Vec::new(), None);
+            loop {
+                let ask = SearchQuery {
+                    limit: Some(limit),
+                    after,
+                    ..query(text)
+                };
+                let part = page(&store, &ask);
+                together.extend(part.hits);
+                after = part.next;
+                if after.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(together, all, "{text}, pages of {limit}");
+        }
+        assert_eq!(step_by_step(&store, &query(text)).0, all, "{text}");
+    }
+}
+
+/// A secret that comes in two chunks of a reply is whole in neither: it is masked in the text that a
+/// search finds, when the reply is written and when a search indexes it later.
+#[tokio::test]
+async fn a_secret_cut_by_two_chunks_is_not_in_the_index() {
+    const SECRET: &str = "sk-abcdef-only-the-host-knows";
+    let (one, two) = SECRET.split_at(6);
+    struct Knows(Arc<TestFactory>);
+    impl SessionFactory for Knows {
+        fn secrets(&self) -> Vec<String> {
+            vec![SECRET.into()]
+        }
+        fn config_options(
+            &self,
+            context: &SessionContext,
+        ) -> Vec<ish_data_plane::events::ConfigOption> {
+            self.0.config_options(context)
+        }
+        fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+            self.0.build_turn(build)
+        }
+    }
+    for later in [false, true] {
+        let factory = Knows(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+        let (host, _) = host_with(Arc::new(factory));
+        let session = host.start_session(Default::default()).await.unwrap();
+        if later {
+            let sql = "UPDATE ui_search_sessions SET sequence=-1";
+            host.store().execute_batch(sql);
+        }
+        session.emit("turn_start", json!({"turn_id": "t", "prompt": []}));
+        for text in ["the key is ", one, two, " and no more"] {
+            session.emit("token", json!({"text": text, "attempt": 1}));
+        }
+        session.emit("turn_end", json!({"turn_id": "t"}));
+        let ask = SearchRequest {
+            query: "the key is".into(),
+            ..Default::default()
+        };
+        let page = host.search(ask).await.unwrap();
+        let snippet = &page.results[0].matches[0].snippet.text;
+        assert!(snippet.ends_with("and no more"), "{snippet}");
+        let docs = "SELECT group_concat(text) FROM ui_search_docs";
+        let docs: String = (host.store().conn.lock().query_row(docs, [], |r| r.get(0))).unwrap();
+        for text in [snippet, &docs] {
+            assert!(
+                !text.contains(SECRET) && !text.contains(two),
+                "{later}: {text}"
+            );
+        }
+    }
+}
+
+/// The file system is asked for the links of a folder only when a session names it or one around it, and
+/// never about another computer.
+#[test]
+fn a_folder_no_session_names_is_not_looked_for() {
+    let store = memory();
+    for (id, folder) in [
+        ("a", "/w/app"),
+        ("b", r"\\server\share"),
+        ("c", "//server/share"),
+    ] {
+        Log::new(&store, id, &state(folder)).turn("needle", "x");
+    }
+    let asked = std::cell::RefCell::new(Vec::new());
+    let resolve = |folder: &str| {
+        asked.borrow_mut().push(folder.to_string());
+        "/w/app".to_string()
+    };
+    for (folder, looked_for, found) in [
+        ("/elsewhere", false, "[]"),
+        ("/w", false, r#"["/w/app"]"#),
+        ("/w/app", true, r#"["/w/app"]"#),
+        ("/w/app/link/..", true, r#"["/w/app"]"#),
+        ("/elsewhere/..", false, "[]"),
+        (r"\\server\share\x", false, "[]"),
+        ("//server/share/x", false, "[]"),
+        (r"\\server\share", false, r#"["\\\\server\\share"]"#),
+    ] {
+        asked.borrow_mut().clear();
+        let folders = store.folders_in(AGENT, folder, &resolve).unwrap();
+        assert_eq!(folders, found, "{folder}");
+        assert_eq!(asked.borrow().len(), usize::from(looked_for), "{folder}");
+    }
+}
+
+/// So many searches run at once and no more: the next waits for one of them.
+#[tokio::test]
+async fn a_search_waits_for_its_turn() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let all = SEARCHES.try_into().unwrap();
+    let running = host.inner.searches.clone().try_acquire_many_owned(all);
+    let ask = SearchRequest {
+        query: "needle".into(),
+        ..Default::default()
+    };
+    let search = host.search(ask);
+    tokio::pin!(search);
+    let early = tokio::time::timeout(Duration::from_millis(50), &mut search).await;
+    assert!(early.is_err());
+    drop(running.unwrap());
+    search.await.unwrap();
 }

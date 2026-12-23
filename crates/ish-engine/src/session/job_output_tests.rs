@@ -85,6 +85,23 @@ async fn a_running_jobs_output_is_read_from_a_position_as_it_grows() {
     assert_eq!(past.skipped, 0);
 }
 
+/// A client that still holds a session which was deleted meanwhile is told so, whatever job it names.
+#[tokio::test]
+async fn the_output_of_a_deleted_sessions_job_is_not_found_with_its_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    append(&log, b"one\n");
+    let (host, jobs, session) = with_job(Some(&log)).await;
+    settle(|| !session.state.lock().jobs.is_empty()).await;
+    jobs.ended("j1", Some(0), None);
+    ended(&session).await;
+    host.delete_session(session.id()).await.unwrap();
+    for job in ["j1", "nope"] {
+        let gone = session.job_output(job, Default::default()).await;
+        assert_eq!(gone.unwrap_err().code, UiErrorCode::SessionNotFound);
+    }
+}
+
 #[tokio::test]
 async fn an_ended_jobs_output_is_read_to_its_last_byte_and_after_a_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -214,9 +231,11 @@ async fn bytes_that_are_not_utf_8_keep_the_positions() {
 #[tokio::test]
 async fn a_job_without_a_log_and_an_unknown_job_are_refused() {
     let (_host, _jobs, session) = with_job(None).await;
-    let error = session.read_job("j1", 0, None).await.unwrap_err();
-    assert_eq!(error.code, UiErrorCode::InvalidRequest);
-    let error = session.read_job("nope", 0, None).await.unwrap_err();
+    let ask = |id| session.job_output(id, Default::default());
+    let error = ask("j1").await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable);
+    assert_eq!(error.details["reason"], "no_log");
+    let error = ask("nope").await.unwrap_err();
     assert_eq!(error.code, UiErrorCode::JobNotFound);
 }
 

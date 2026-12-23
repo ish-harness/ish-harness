@@ -33,11 +33,13 @@ pub fn normalize_tool_execution_metadata(
     })
 }
 
-/// Whether a descriptor says itself that the tool changes nothing: `read_only: true`, or `mutates: false`
-/// without `read_only`. A descriptor that says neither is no such declaration.
+/// Whether a descriptor declares its tool read-only: `read_only: true` and not also `mutates: true`. The one
+/// rule wherever read-only mode decides about a tool. `mutates: false` alone is no such declaration, and
+/// neither is a descriptor that says nothing. The declaration is the host's promise: ish cannot see inside
+/// the tool.
 pub fn declared_read_only(descriptor: &serde_json::Value) -> bool {
     let flag = |key: &str| descriptor.get(key).and_then(serde_json::Value::as_bool);
-    flag("read_only").unwrap_or(flag("mutates") == Some(false))
+    flag("read_only") == Some(true) && flag("mutates") != Some(true)
 }
 
 /// Shared secret-input classification for tool argument paths.
@@ -192,6 +194,18 @@ pub struct ToolOutput {
     /// Warnings the call raised (stable code, message); the run reports each as a `warning` event
     /// and in its result.
     pub warnings: Vec<ToolWarning>,
+}
+
+/// The most characters of a tool's text result the model gets ([`ToolBackend::result_limit`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResultLimit {
+    /// The tool cuts or pages its own results: the run leaves them as they are.
+    #[default]
+    Own,
+    /// The run's setting (`max_tool_result_chars`).
+    Run,
+    /// This many characters; 0 is no limit.
+    Chars(usize),
 }
 
 /// A warning raised by a tool call: a stable `code` and a human-readable `message`.
@@ -407,14 +421,11 @@ pub trait ToolBackend: Send + Sync {
     fn mutates(&self) -> bool {
         !self.read_only()
     }
-    /// Whether host-side work for multiple invocations may overlap. This is
-    /// separate from logical read-only status: adapters with thread-affine or
-    /// otherwise non-parallel-safe callbacks can opt out. Existing backends
-    /// inherit `read_only` behavior.
-    /// Whether who provides the tool says itself that it changes nothing. A session goes by this,
-    /// not by [`Self::read_only`], which holds for a tool that says nothing.
+    /// Whether the tool is declared read-only ([`declared_read_only`]), which is what a session's modes go
+    /// by. A tool built from a descriptor answers for the descriptor: `read_only` is also true for one that
+    /// says nothing.
     fn declared_read_only(&self) -> bool {
-        self.read_only()
+        self.read_only() && !self.mutates()
     }
     /// One of the tools ish builds itself, so its name says what it does.
     fn own_tool(&self) -> bool {
@@ -426,12 +437,21 @@ pub trait ToolBackend: Send + Sync {
     fn takes_every_spelling(&self) -> bool {
         self.own_tool()
     }
+    /// Whether ish gave the tool its name, so that the name tells the tool's kind. An operation an application
+    /// mounts under a name of its choice is one of ish's tools ([`own_tool`](Self::own_tool)) without that.
+    fn named_by_ish(&self) -> bool {
+        self.own_tool()
+    }
     /// Whether this tool runs a function of the host application, and then whether the application
     /// declared it read-only. A session goes by that declaration alone: the name of a host's
     /// function says nothing about what it does. `None`: not a host function.
     fn host_function(&self) -> Option<bool> {
         None
     }
+    /// Whether host-side work for multiple invocations may overlap. This is
+    /// separate from logical read-only status: adapters with thread-affine or
+    /// otherwise non-parallel-safe callbacks can opt out. Existing backends
+    /// inherit `read_only` behavior.
     fn parallel_safe(&self) -> bool {
         self.read_only()
     }
@@ -445,6 +465,16 @@ pub trait ToolBackend: Send + Sync {
     /// when it is called.
     async fn before_policy(&self, _call_id: &str, _arguments: &serde_json::Value) -> bool {
         true
+    }
+    /// The tool that reads what this one stores when its result is cut for the model, under the name the
+    /// omission marker gives. An agent that has this tool needs it, whatever its tool list says. `None`: this
+    /// tool stores nothing, or can read it itself.
+    fn output_reader(&self) -> Option<std::sync::Arc<dyn ToolBackend>> {
+        None
+    }
+    /// How much of a result the model gets at most. The run cuts a longer one and keeps it whole.
+    fn result_limit(&self) -> ResultLimit {
+        ResultLimit::Own
     }
     /// Return the tool result as the agent's final answer without another model call.
     fn return_direct(&self) -> bool {
@@ -591,6 +621,28 @@ mod execution_metadata_tests {
                 parallel_safe: None,
             }
         );
+    }
+
+    #[test]
+    fn only_read_only_without_mutates_declares_a_tool_read_only() {
+        for (descriptor, declared) in [
+            (json!({"read_only": true}), true),
+            (json!({"read_only": true, "mutates": false}), true),
+            (json!({"read_only": true, "mutates": null}), true),
+            (json!({"read_only": true, "mutates": true}), false),
+            (json!({"mutates": false}), false),
+            (json!({"read_only": null, "mutates": false}), false),
+            (json!({"read_only": false, "mutates": false}), false),
+            (json!({"name": "x"}), false),
+            // MCP's annotations are translated where a server's listing is read
+            (json!({"annotations": {"readOnlyHint": true}}), false),
+        ] {
+            assert_eq!(
+                super::declared_read_only(&descriptor),
+                declared,
+                "{descriptor}"
+            );
+        }
     }
 
     #[test]

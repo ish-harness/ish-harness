@@ -486,6 +486,8 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
             format!("{base}/load"),
             r#"{"mcp_servers": [], "x": 1}"#,
         ),
+        ("POST", format!("{base}/load"), r#"{"cwd": 5}"#),
+        ("POST", format!("{base}/load"), r#"{"cwd": "/", "y": 1}"#),
         ("PUT", format!("{base}/mode"), "{}"),
         ("PUT", format!("{base}/mode"), r#"{"mode": 1}"#),
         ("PUT", format!("{base}/mode"), "{oops"),
@@ -786,6 +788,31 @@ async fn trust_folders_and_the_sandbox_need_the_hosts_option() {
         let body = assert_error(&api, request(method, &path, body), 403, "forbidden").await;
         assert_eq!(body["details"]["option"], option, "{path}");
     }
+}
+
+/// A delete cannot be taken back: a server lets its clients only close, unless its host says otherwise.
+#[tokio::test]
+async fn a_stored_session_is_deleted_only_where_the_host_allows_it() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let mut limits = ClientLimits::default();
+    let api = SessionApi::new(host.clone(), serve_policy(), limits);
+    let id = create(&api, json!({})).await;
+    let path = format!("/api/sessions/{id}");
+    // open, then only stored
+    for _ in 0..2 {
+        for id in [id.as_str(), "nope"] {
+            let delete = request("DELETE", &format!("/api/sessions/{id}?stored=true"), None);
+            let body = assert_error(&api, delete, 403, "forbidden").await;
+            assert_eq!(body["details"]["option"], "allow_session_delete");
+        }
+        assert_eq!(json(&api, request("GET", &path, None)).await.0, 200);
+        host.close_session(&id).await.ok();
+    }
+    limits.allow_session_delete = true;
+    let api = SessionApi::new(host, serve_policy(), limits);
+    let delete = request("DELETE", &format!("{path}?stored=true"), None);
+    assert_eq!(json(&api, delete).await.0, 200);
+    assert_error(&api, request("GET", &path, None), 404, "session_not_found").await;
 }
 
 #[tokio::test]
@@ -1596,6 +1623,65 @@ async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_lo
     for id in [&with_server, &own] {
         api.host().close_session(id).await.unwrap();
     }
+}
+
+/// A load may name the folder the session works in from now on. A folder a client chose there is
+/// the client's, as one it named in a create; one the host's own load names is the host's.
+#[tokio::test]
+async fn a_load_moves_a_session_where_the_server_lets_its_clients_choose_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    let (first, second, third) = (folder("a"), folder("b"), folder("c"));
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let (open, _) = restart(&store);
+    let strict = SessionApi::new(open.host().clone(), serve_policy(), ClientLimits::default());
+    let id = create(&open, json!({"cwd": first})).await;
+    let host = open.host().clone();
+    let load = |body: Value| request("POST", &format!("/api/sessions/{id}/load"), Some(body));
+    let stored = || {
+        let state = host.store().load_state(&id).unwrap().unwrap();
+        (state.cwd.unwrap(), state.client_set.cwd)
+    };
+    for (live, to) in [(true, &second), (false, &third)] {
+        if !live {
+            host.close_session(&id).await.unwrap();
+        }
+        let before = stored();
+        let (status, body) = json(&strict, load(json!({"cwd": to}))).await;
+        assert_eq!(status, 403, "{body}");
+        assert_eq!(
+            body["details"],
+            json!({"field": "cwd", "option": "allow_session_cwd", "stored": false})
+        );
+        assert_eq!(stored(), before);
+        let (status, body) = json(&open, load(json!({"cwd": to}))).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(host.session(&id).unwrap().cwd().as_ref(), Some(to));
+        assert_eq!(stored(), (to.clone(), true));
+    }
+    // kept by a load that names none, and refused as the client's where clients choose no folder
+    host.close_session(&id).await.unwrap();
+    let (status, body) = json(&strict, load(json!({}))).await;
+    assert_eq!((status, &body["details"]["stored"]), (403, &json!(true)));
+    let (status, body) = json(&open, load(json!({"cwd": null}))).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(stored(), (third.clone(), true));
+    // the host's own load makes the folder the host's
+    host.close_session(&id).await.unwrap();
+    host.load_session_with(
+        &id,
+        LoadOptions {
+            cwd: Some(first.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored(), (first, false));
+    host.close_session(&id).await.unwrap();
+    let (status, body) = json(&strict, load(json!({}))).await;
+    assert_eq!(status, 200, "{body}");
+    host.close_session(&id).await.unwrap();
 }
 
 #[tokio::test]

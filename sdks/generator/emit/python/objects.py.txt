@@ -51,13 +51,16 @@ class Object:
         await self.close_async()
 
 
-def wire_value(value: Any) -> Any:
+def wire_value(value: Any, depth: int = 0) -> Any:
     """The JSON value of a member: an object is its handle id (created first when it has none), a list of them their ids."""
     if isinstance(value, Object):
         return value._handle()
-    if isinstance(value, list):
-        return [wire_value(item) for item in value]
-    return value
+    return _wire_items(value, depth + 1) if isinstance(value, list) else value
+
+
+def _wire_items(items: list[Any], depth: int) -> list[Any]:
+    """The items of a list as sent; lists nested deeper than `encode` writes stay as they are, and `encode` refuses them."""
+    return items if depth > _ops.MAX_DEPTH else [wire_value(item, depth) for item in items]
 
 
 def wire_members(members: Mapping[str, object], renames: dict[str, str]) -> dict[str, Any]:

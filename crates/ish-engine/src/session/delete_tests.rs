@@ -330,8 +330,16 @@ async fn a_session_of_another_owner_keeps_its_files() {
     let folder = stored_output(&id);
     host.store()
         .execute_batch("UPDATE ui_session_owners SET host='the new owner'");
-    assert!(host.delete_session(&id).await.is_err());
+    let error = host.delete_session(&id).await.unwrap_err();
+    assert!(
+        error.message.contains("taken this session over"),
+        "{error:?}"
+    );
     assert!(folder.exists());
+    let rows: i64 = (host.store().conn.lock())
+        .query_row("SELECT COUNT(*) FROM ui_sessions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
     assert!(LocalSandbox::remove_session_output_dir(&id).unwrap());
 }
 
@@ -433,10 +441,16 @@ async fn a_session_whose_delete_was_cut_short_is_not_loaded_again() {
     assert_eq!(error.code, UiErrorCode::SessionNotFound);
     assert!(!host.store().exists(&id).unwrap());
     assert!(host.list(&Default::default()).unwrap().sessions.is_empty());
-    assert!(host.summary(&id).is_err() && host.info(&id).is_err());
-    assert!(host.history(&id, Default::default()).is_err());
-    assert!(host.fork(&id, None).await.is_err());
-    assert!(host.set_title(&id, "x").await.is_err());
+    let errors = [
+        host.summary(&id).err(),
+        host.info(&id).err(),
+        host.history(&id, Default::default()).err(),
+        host.fork(&id, None).await.err(),
+        host.set_title(&id, "x").await.err(),
+    ];
+    for error in errors {
+        assert_eq!(error.unwrap().code, UiErrorCode::SessionNotFound);
+    }
     // the delete itself opens it, and ends it
     host.delete_session(&id).await.unwrap();
     assert!(host.store().unfinished_deletes().unwrap().is_empty());
@@ -529,23 +543,79 @@ async fn after_a_delete_nothing_is_left_and_nothing_comes_back() {
     }
 }
 
-/// A session whose rows could not be removed stays, and stores its outputs as before.
+/// The store at `db` with short waits, whose lock another process holds from when the delete of a session
+/// comes to its rows; the answer gives it up.
+fn locked_rows(
+    host: &SessionHost,
+    db: &std::path::Path,
+) -> Arc<Mutex<Option<rusqlite::Connection>>> {
+    host.store().set_busy_step(Duration::from_millis(5));
+    host.store().set_busy_limit(Duration::from_millis(40));
+    let lock = Arc::new(Mutex::new(None));
+    *host.store().on_delete.lock() = Some(Box::new({
+        let (lock, db) = (lock.clone(), db.to_path_buf());
+        move || {
+            let mut lock = lock.lock();
+            if lock.is_none() {
+                let other = rusqlite::Connection::open(&db).unwrap();
+                other.execute_batch("BEGIN IMMEDIATE").unwrap();
+                *lock = Some(other);
+            }
+        }
+    }));
+    lock
+}
+
+/// The rows of a session whose files are gone cannot be removed: it is deleted all the same, and its rows
+/// go when a host looks for deletes to finish.
 #[tokio::test]
-async fn a_session_the_store_could_not_delete_stores_outputs_again() {
-    let (host, _) = host_with(agent());
+async fn rows_a_delete_could_not_remove_are_removed_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let host = host_at(&db);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.emit("plan", json!({"entries": []}));
+    let id = session.id().to_string();
+    let folder = stored_beside(&db, &id);
+    let lock = locked_rows(&host, &db);
+    let deleted = host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings.len(), 1, "{:?}", deleted.warnings);
+    assert!(deleted.warnings[0].contains("removed later"));
+    assert!(!folder.exists());
+    let gone = || {
+        assert!(host.list(&Default::default()).unwrap().sessions.is_empty());
+        host.info(&id).unwrap_err().code
+    };
+    assert_eq!(gone(), UiErrorCode::SessionNotFound);
+    let left = host.store().unfinished_deletes().unwrap();
+    assert_eq!(left, std::slice::from_ref(&id));
+    // the other process has let go
+    let _ = lock.lock().as_ref().unwrap().execute_batch("ROLLBACK");
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+    settle(|| host.store().holder(&id).unwrap().is_none()).await;
+    host.inner.finish_deletes(&host.factory, None);
+    settle(|| host.store().unfinished_deletes().unwrap().is_empty()).await;
+    assert!(host.store().all_events(&id).unwrap().is_empty());
+}
+
+/// Nothing goes while the row cannot say that a delete was begun: the session stays, closed.
+#[tokio::test]
+async fn a_delete_the_store_refuses_from_the_start_removes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let host = host_at(&db);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
-    let folder = stored_output(&id);
+    let folder = stored_beside(&db, &id);
     host.store().execute_batch(
-        "CREATE TRIGGER refuse BEFORE DELETE ON ui_sessions BEGIN SELECT RAISE(ABORT, 'no'); END",
+        "CREATE TRIGGER refuse BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
+         BEGIN SELECT RAISE(ABORT, 'no'); END",
     );
     host.delete_session(&id).await.unwrap_err();
-    assert!(!folder.exists());
+    assert!(folder.join("grep-1.out").exists());
+    assert_eq!(host.list(&Default::default()).unwrap().sessions.len(), 1);
     let loaded = host.load_session(&id, None).await.unwrap().session;
-    for name in [id.clone(), format!("mcp/{id}")] {
-        let again = LocalSandbox::new(".").with_session_output_dir(&name);
-        assert!(again.output_folder().unwrap().exists());
-    }
     host.store().execute_batch("DROP TRIGGER refuse");
     drop(loaded);
     host.delete_session(&id).await.unwrap();

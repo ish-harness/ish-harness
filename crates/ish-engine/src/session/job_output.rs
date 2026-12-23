@@ -14,7 +14,7 @@
 //! is, or until the job ends, and so is a value in quotes that are still open.
 
 use super::store::JobRecord;
-use super::{jobs::job_not_found, shutting_down, Session};
+use super::{jobs::job_not_found, shutting_down, ui_store_error, Session};
 use ish_caps::jobs::output::LogRead;
 use ish_caps::output_mask::{CallOutput, Masked, Reach};
 use ish_data_plane::events::{limits, JobOutput, JobOutputRequest, JobState, UiError};
@@ -226,7 +226,12 @@ impl Session {
             .map(|max| usize::try_from(max).unwrap_or(usize::MAX));
         let part = self
             .read_job(job_id, request.position.unwrap_or(0), max)
-            .await?;
+            .await;
+        // A delete takes the jobs and their logs away: that is the reason then, not what it left to read.
+        if !self.host.store.exists(&self.id).map_err(ui_store_error)? {
+            return Err(UiError::session_not_found(&self.id));
+        }
+        let part = part?;
         Ok(JobOutput {
             text: part.text,
             position: part.position,
@@ -262,9 +267,10 @@ impl Session {
             .or_else(listed)
             .ok_or_else(|| job_not_found(job_id))?;
         let Some(log) = log.map(PathBuf::from) else {
-            return Err(UiError::invalid_request(format!(
-                "the output of job '{job_id}' is not kept"
-            )));
+            return Err(UiError::unavailable(
+                "no_log",
+                format!("the output of job '{job_id}' is not kept"),
+            ));
         };
         let masker = self.known_masker().map_err(|error| {
             let why = format!(

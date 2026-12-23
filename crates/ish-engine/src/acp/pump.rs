@@ -8,7 +8,7 @@
 //!   reading. One that was answered elsewhere is taken back with `$/cancel_request`;
 //! * the start of a turn this client did not send → its prompt, as `user_message_chunk`;
 //! * an extension event inside a turn → queued, to ride in `_meta.ish.ext` of the next update or
-//!   of the prompt response;
+//!   of the prompt response (`data.details.ext` when the turn failed);
 //! * an extension event outside a turn → `_ish/session_event` at once;
 //! * a turn's end → handed to the `session/prompt` waiting for it (with the queued extensions); with
 //!   no prompt waiting, sent as `_ish/session_event`.

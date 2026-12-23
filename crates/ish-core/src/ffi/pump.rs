@@ -14,16 +14,18 @@
 //! the host handled its last event, and a handler that fails on it (closing the stream with that
 //! failure) still decides the run's outcome.
 
-use super::c_api::ish_ffi_spawn_completion;
+use super::c_api::spawn_completion;
 use super::IshCompletionCallback;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 /// One queued notification, and the session it was routed from (re-delivered there if the pump is
 /// released before the host took it).
@@ -32,7 +34,7 @@ type Item = (Value, Option<(IshCompletionCallback, usize)>);
 #[derive(Default)]
 struct Queue {
     items: VecDeque<Item>,
-    /// An item was queued that the watcher (`ish_ffi_pump_watch`) has not been told of yet.
+    /// An item was queued that the watcher (`watch`) has not been told of yet.
     unannounced: bool,
     /// The host took a stream event and has not acknowledged it yet (its next `ish_ffi_pump_next`).
     held: bool,
@@ -44,10 +46,14 @@ struct Pump {
     /// Signalled when an item is queued, taken or acknowledged, and on release.
     ready: Condvar,
     released: AtomicBool,
+    /// The thread that created the pump ended without releasing it (`abandon`): nobody will ever take its items.
+    abandoned: AtomicBool,
     /// The calls spawned on the pump so far: each call's notifications carry its number (`"call"`), 1 for the first.
     spawned: AtomicU64,
     /// The threads blocked on another pump that also take from this one.
     takers: AtomicUsize,
+    /// The requests of routed sessions the host took and may not have answered yet.
+    asked: Mutex<Vec<u64>>,
     /// The handles the calls spawned on the pump name: what the thread that takes from it waits on (`uses`).
     names: Mutex<Vec<String>>,
 }
@@ -94,6 +100,11 @@ impl Pump {
         queue.held = item.get("event").is_some();
         self.ready.notify_all();
         drop(queue);
+        if let (Some(id), Some(_)) = (item["id"].as_u64().filter(|id| *id != 0), &source) {
+            let mut asked = self.asked.lock();
+            asked.retain(|id| super::completion::waiting(*id));
+            asked.push(id);
+        }
         // The host takes a stream event: it is the stream's current event (`agent.stream.event`).
         if let (Some(handle), Some(event)) = (item["stream"].as_str(), item["event"].as_str()) {
             super::stream::take_current(handle, serde_json::from_str(event).ok());
@@ -113,6 +124,13 @@ impl Pump {
     /// is refused here: it is never queued behind the drain, where nobody would ever take it.
     fn push_open(&self, item: Item) -> bool {
         let mut queue = self.queue.lock();
+        // The host is gone with its thread: its `notify` is never called again, so a request fails here.
+        if self.abandoned.load(Ordering::Acquire) {
+            drop(queue);
+            unserved(item.0["id"].as_u64().unwrap_or_default());
+            over(&item);
+            return true;
+        }
         if self.released.load(Ordering::Acquire) {
             return false;
         }
@@ -175,15 +193,12 @@ fn forward_stream(pump: Arc<Pump>, handle: String) -> Result<std::sync::mpsc::Se
         }
         // `next` fails only for a handle that is no longer registered (released or closed and dropped):
         // there is no stream left to end, so `reach_end` would find nothing.
-        let Ok(page) = super::stream::next(&json!({"stream": handle, "max_events": 1})) else {
-            return;
-        };
-        for event in page["events"].as_array().into_iter().flatten() {
-            pump.push((json!({"event": event.to_string(), "stream": handle}), None));
-        }
-        if page["done"].as_bool() != Some(false) {
-            super::stream::reach_end(&handle);
-            return;
+        match super::stream::next(&handle) {
+            Ok(Some(event)) => {
+                pump.push((json!({"event": event.to_string(), "stream": handle}), None))
+            }
+            Ok(None) => return super::stream::reach_end(&handle),
+            Err(_) => return,
         }
     };
     super::spawn_thread("ish-pump-stream", move || {
@@ -265,48 +280,159 @@ unsafe extern "C" fn pump_notify(
     args: *const c_char,
     user: *mut c_void,
 ) {
-    let key = user as usize as u64;
-    let name = text(name);
-    // The call's final notice ends it: its entry goes with it.
-    let ended = id == 0 && name == "__ish_done";
-    let found = {
-        let mut calls = registry().calls.lock();
-        if ended {
-            calls.remove(&key)
-        } else {
-            calls.get(&key).copied()
+    guarded((), || {
+        let key = user as usize as u64;
+        let name = text(name);
+        // The call's final notice ends it: its entry goes with it.
+        let ended = id == 0 && name == "__ish_done";
+        let found = {
+            let mut calls = registry().calls.lock();
+            if ended {
+                calls.remove(&key)
+            } else {
+                calls.get(&key).copied()
+            }
+        };
+        let Some((pump_id, call)) = found else {
+            return;
+        };
+        let item = (
+            json!({"id": id, "name": name, "args": text(args), "call": call}),
+            None,
+        );
+        if !pump(pump_id).is_some_and(|pump| pump.push_open(item)) {
+            unserved(id);
         }
-    };
-    let Some((pump_id, call)) = found else {
-        return;
-    };
-    let item = (
-        json!({"id": id, "name": name, "args": text(args), "call": call}),
-        None,
-    );
-    if !pump(pump_id).is_some_and(|pump| pump.push_open(item)) {
-        unserved(id);
-    }
+    })
 }
 
 /// A request of a pumped call whose pump is released: the host thread that served the call's callbacks
 /// is gone and nobody else can answer, so the request fails now and its call does not wait for it.
 fn unserved(id: u64) {
     if id != 0 {
-        super::completion::finish(
-            id,
-            Err("the host stopped serving this call before it took the request".to_owned()),
-        );
+        super::completion::finish(id, Err(UNSERVED.to_owned()));
     }
 }
 
-/// Create a pump and return its id (never 0).
+/// The item is refused because its host is gone. The last notice of a routed session (all but a cancel are) ends its route, and the
+/// abandoned pump goes with its last one.
+fn over((item, source): &Item) {
+    let Some((notify, user)) = source else {
+        return;
+    };
+    if item["id"] != 0 || item["name"] == super::completion::CANCEL_NOTICE {
+        return;
+    }
+    let wait = Duration::from_secs(1);
+    let registry = registry();
+    let target = registry.routes.try_lock_for(wait).and_then(|mut routes| {
+        let target = routes.remove(&(*notify as usize, *user))?;
+        (!routes.values().any(|other| *other == target)).then_some(target)
+    });
+    if let (Some(target), Some(mut pumps)) = (target, registry.pumps.try_lock_for(wait)) {
+        if pumps
+            .get(&target)
+            .is_some_and(|pump| pump.abandoned.load(Ordering::Acquire))
+        {
+            pumps.remove(&target);
+        }
+    }
+}
+
+const UNSERVED: &str = "the host stopped serving this call before it answered the request";
+
+/// The pumps a thread created and has not released: they are abandoned when the thread ends.
+#[derive(Default)]
+struct Owned(HashSet<u64>);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        for id in self.0.drain() {
+            // Nothing may unwind out of a thread's teardown.
+            let _ = catch_unwind(AssertUnwindSafe(|| abandon(id)));
+        }
+    }
+}
+
+thread_local! {
+    static OWNED: RefCell<Owned> = RefCell::default();
+}
+
+/// The thread that created pump `id` has ended (a worker the host terminated, which ran no exit
+/// handler): the watcher's thread ends, the requests the pump holds fail, and so does every later one
+/// of a session routed to it, whose `notify` is not called again. A lock that stays taken is left alone:
+/// at process exit Windows ends the threads that may hold it before this runs.
+fn abandon(id: u64) {
+    let wait = Duration::from_secs(1);
+    let registry = registry();
+    let Some(pump) = registry
+        .pumps
+        .try_lock_for(wait)
+        .and_then(|pumps| pumps.get(&id).cloned())
+    else {
+        return;
+    };
+    let left: Vec<Item> = {
+        let Some(mut queue) = pump.queue.try_lock_for(wait) else {
+            return;
+        };
+        pump.abandoned.store(true, Ordering::Release);
+        pump.released.store(true, Ordering::Release);
+        pump.ready.notify_all();
+        queue.items.drain(..).collect()
+    };
+    left.iter().for_each(over);
+    // A pump that sessions are still routed to stays, to refuse their requests.
+    let routed = registry
+        .routes
+        .try_lock_for(wait)
+        .is_none_or(|routes| routes.values().any(|target| *target == id));
+    if !routed {
+        if let Some(mut pumps) = registry.pumps.try_lock_for(wait) {
+            pumps.remove(&id);
+        }
+    }
+    // What the host took and has not answered fails with what it never took.
+    let taken = pump
+        .asked
+        .try_lock_for(wait)
+        .map(|mut asked| std::mem::take(&mut *asked));
+    let left = left
+        .iter()
+        .map(|(item, _)| item["id"].as_u64().unwrap_or_default());
+    for id in left.chain(taken.unwrap_or_default()) {
+        if id != 0 && super::completion::finish_within(id, Err(UNSERVED.to_owned()), wait).is_none()
+        {
+            return;
+        }
+    }
+}
+
+/// The answer of `body`, or `otherwise` when it panics: nothing unwinds into a host.
+pub(super) fn guarded<T>(otherwise: T, body: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(body)).unwrap_or(otherwise)
+}
+
+/// The id of a new completion session, for a host whose sessions share one `notify` in several environments
+/// of the process: Rust knows a session by `notify` and `user_data`, so no two of them may have the same
+/// one. Never 0 and never given twice.
+#[no_mangle]
+pub extern "C" fn ish_ffi_session_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Create a pump and return its id (never 0, which says that none was made). It lives until `ish_ffi_pump_release`, or until the
+/// calling thread ends: then its watcher's thread ends and its requests fail, without a call into the host.
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_create() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    registry().pumps.lock().insert(id, Arc::default());
-    id
+    guarded(0, || {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        registry().pumps.lock().insert(id, Arc::default());
+        let _ = OWNED.try_with(|owned| owned.borrow_mut().0.insert(id));
+        id
+    })
 }
 
 /// `ish_ffi_spawn_completion` whose notifications queue in pump `pump` instead of reaching a host
@@ -331,57 +457,61 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> i32 {
-    let Some(target) = pump(pump_id) else {
-        return 5;
-    };
-    let stream = if events == 0 {
-        None
-    } else {
-        let payload: Value = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
-        match payload.get("stream_handle").and_then(Value::as_str) {
-            Some(handle) => Some(handle.to_owned()),
-            None => return 3,
+    guarded(super::completion::COMPLETION_INVALID_ARGUMENT, || {
+        let Some(target) = pump(pump_id) else {
+            return 5;
+        };
+        let stream = if events == 0 {
+            None
+        } else {
+            let payload: Value = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
+            match payload.get("stream_handle").and_then(Value::as_str) {
+                Some(handle) => Some(handle.to_owned()),
+                None => return 3,
+            }
+        };
+        // The thread that pulls the stream starts before the call: a call whose events nobody could
+        // pull is never spawned.
+        let forward = match stream {
+            Some(handle) => match forward_stream(target.clone(), handle) {
+                Ok(start) => Some(start),
+                Err(_) => return 4,
+            },
+            None => None,
+        };
+        // Each spawn's notifications are told apart by the call's number on the pump: the host matches the final
+        // `__ish_done` of the call it waits for by that number, never by the shape of the answer.
+        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
+        let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
+        let payload = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
+        target
+            .names
+            .lock()
+            .extend(super::handles::handles_named(&payload));
+        registry().calls.lock().insert(key, (pump_id, call));
+        // The host's thread takes from the pump until the call ends: its event loop is blocked meanwhile.
+        let status = spawn_completion(
+            entry,
+            payload_json,
+            None,
+            Some(pump_notify),
+            key as usize as *mut c_void,
+            token_id,
+            callback_timeout_ms,
+            handlers,
+            super::loops::current(),
+        );
+        if status != 0 {
+            // A call that did not start has no number: the next spawn reuses it.
+            registry().calls.lock().remove(&key);
+            target.spawned.fetch_sub(1, Ordering::AcqRel);
         }
-    };
-    // The thread that pulls the stream starts before the call: a call whose events nobody could
-    // pull is never spawned.
-    let forward = match stream {
-        Some(handle) => match forward_stream(target.clone(), handle) {
-            Ok(start) => Some(start),
-            Err(_) => return 4,
-        },
-        None => None,
-    };
-    // Each spawn's notifications are told apart by the call's number on the pump: the host matches the final
-    // `__ish_done` of the call it waits for by that number, never by the shape of the answer.
-    static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
-    let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
-    let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
-    let payload = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
-    target
-        .names
-        .lock()
-        .extend(super::handles::handles_named(&payload));
-    registry().calls.lock().insert(key, (pump_id, call));
-    let status = ish_ffi_spawn_completion(
-        entry,
-        payload_json,
-        None,
-        Some(pump_notify),
-        key as usize as *mut c_void,
-        token_id,
-        callback_timeout_ms,
-        handlers,
-    );
-    if status != 0 {
-        // A call that did not start has no number: the next spawn reuses it.
-        registry().calls.lock().remove(&key);
-        target.spawned.fetch_sub(1, Ordering::AcqRel);
-    }
-    if let (0, Some(start)) = (status, forward) {
-        let _ = start.send(());
-    }
-    status
+        if let (0, Some(start)) = (status, forward) {
+            let _ = start.send(());
+        }
+        status
+    })
 }
 
 /// Route the completion notifications of the session `(notify, user_data)` (a retained session,
@@ -393,36 +523,31 @@ pub extern "C" fn ish_ffi_pump_route(
     notify: Option<IshCompletionCallback>,
     user_data: *mut c_void,
 ) -> i32 {
-    let Some(notify) = notify.filter(|_| pump_id == 0 || pump(pump_id).is_some()) else {
-        return 5;
-    };
-    let key = (notify as usize, user_data as usize);
-    let mut routes = registry().routes.lock();
-    if pump_id == 0 {
-        routes.remove(&key);
-    } else {
-        routes.insert(key, pump_id);
-    }
-    0
+    guarded(super::completion::COMPLETION_INVALID_ARGUMENT, || {
+        let Some(notify) = notify.filter(|_| pump_id == 0 || pump(pump_id).is_some()) else {
+            return 5;
+        };
+        let key = (notify as usize, user_data as usize);
+        let mut routes = registry().routes.lock();
+        if pump_id == 0 {
+            routes.remove(&key);
+        } else {
+            routes.insert(key, pump_id);
+        }
+        0
+    })
 }
 
-/// Have `notify(0, "__ish_pump", "", user_data)` called after items are queued in pump `pump` (once
-/// for those queued since the last call), on a thread of the pump's own, until the pump is released.
-/// A host whose one thread serves callbacks only while it is free (JavaScript) routes the sessions any
-/// blocking call may need to one such pump: an item reaches either the blocked thread
-/// (`ish_ffi_pump_next`) or, through this notice, the free one, which takes until NULL. The sending
-/// thread never waits for the host here. Call it once. Returns 0, or 5 for an unknown pump or a NULL
-/// `notify`.
-#[no_mangle]
-pub extern "C" fn ish_ffi_pump_watch(
-    pump_id: u64,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-) -> i32 {
-    let (Some(pump), Some(notify)) = (pump(pump_id), notify) else {
-        return 5;
+/// Have `wake` called after items are queued in pump `pump` (once for those queued since the last call),
+/// on a thread of the pump's own, until the pump is released or `wake` answers `false`. A host whose one
+/// thread serves callbacks only while it is free (JavaScript) routes its sessions to one such pump: an
+/// item reaches either the blocked thread (`ish_ffi_pump_next`) or, through `wake`, the free one, which
+/// takes until NULL. Call it once per pump.
+#[cfg(any(feature = "node-api", test))]
+pub(super) fn watch(pump_id: u64, wake: impl Fn() -> bool + Send + 'static) {
+    let Some(pump) = pump(pump_id) else {
+        return;
     };
-    let user = user_data as usize;
     std::thread::spawn(move || loop {
         {
             let mut queue = pump.queue.lock();
@@ -437,13 +562,20 @@ pub extern "C" fn ish_ffi_pump_watch(
             }
             queue.unannounced = false;
         }
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            super::completion::notify_host(|| unsafe {
-                notify(0, c"__ish_pump".as_ptr(), c"".as_ptr(), user as *mut c_void)
-            })
-        }));
+        if super::completion::notify_host(&wake) != Some(true) {
+            return;
+        }
     });
-    0
+}
+
+/// The `notify` of the sessions of a host that only takes from its pump (`node_api`). They are routed to
+/// the pump for as long as they live, so this is called only for one whose pump is released: nobody
+/// answers its requests any more, so they fail. A notice is dropped.
+#[cfg(any(feature = "node-api", test))]
+pub(super) unsafe extern "C" fn ended(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+    guarded((), || {
+        unserved(id);
+    })
 }
 
 /// Block until pump `pump` or the watched pump `shared` (0: none) has a notification and return it as
@@ -460,79 +592,88 @@ pub extern "C" fn ish_ffi_pump_watch(
 /// NULL for an unknown pump, or once `pump` is released.
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_next(pump_id: u64, shared_id: u64) -> *mut c_char {
-    let shared = pump(shared_id);
-    let _taking = shared.as_deref().filter(|_| pump_id != 0).map(Taking::new);
-    let also = || shared.as_ref().and_then(|shared| shared.take_item());
-    if pump_id == 0 {
-        return also().map_or(std::ptr::null_mut(), |(item, _)| raw(item));
-    }
-    let Some(own) = pump(pump_id) else {
-        return std::ptr::null_mut();
-    };
-    own.acknowledge();
-    loop {
-        // Read before the queues: an item queued after this is counted, so the wait below does not miss it.
-        let seen = *changes().count.lock();
-        if let Some(item) = own.take() {
-            return raw(item);
+    guarded(std::ptr::null_mut(), || {
+        let shared = pump(shared_id);
+        let _taking = shared.as_deref().filter(|_| pump_id != 0).map(Taking::new);
+        let also = || shared.as_ref().and_then(|shared| shared.take_item());
+        if pump_id == 0 {
+            return also().map_or(std::ptr::null_mut(), |(item, _)| raw(item));
         }
-        if let Some((mut item, source)) = also() {
-            if let Some((notify, user)) = source {
-                let needed = super::uses::needed(&own.names.lock(), (notify as usize, user));
-                item["needed"] = needed.into();
-            }
-            return raw(item);
-        }
-        if own.released.load(Ordering::Acquire) {
+        let Some(own) = pump(pump_id) else {
             return std::ptr::null_mut();
+        };
+        own.acknowledge();
+        loop {
+            // Read before the queues: an item queued after this is counted, so the wait below does not miss it.
+            let seen = *changes().count.lock();
+            if let Some(item) = own.take() {
+                return raw(item);
+            }
+            if let Some((mut item, source)) = also() {
+                if let Some((notify, user)) = source {
+                    let needed = super::uses::needed(&own.names.lock(), (notify as usize, user));
+                    item["needed"] = needed.into();
+                }
+                return raw(item);
+            }
+            if own.released.load(Ordering::Acquire) {
+                return std::ptr::null_mut();
+            }
+            let mut count = changes().count.lock();
+            while *count == seen {
+                changes().changed.wait(&mut count);
+            }
         }
-        let mut count = changes().count.lock();
-        while *count == seen {
-            changes().changed.wait(&mut count);
-        }
-    }
+    })
 }
 
 /// Release pump `pump` and its routes. Notifications of routed sessions it still holds go to
 /// their own host `notify`, on this thread; a request of a call spawned on the pump that the host never
-/// took fails (nobody can answer it any more). Returns 0, or 5 for an unknown pump.
+/// took fails (nobody can answer it any more), and so does one of a routed session it took and has not
+/// answered. Returns 0, or 5 for an unknown pump.
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_release(pump_id: u64) -> i32 {
-    let registry = registry();
-    let Some(pump) = registry.pumps.lock().remove(&pump_id) else {
-        return 5;
-    };
-    // Under the queue lock, so a waiter cannot miss it between its check and its wait, and so no routed
-    // request is queued after the items are taken (`Pump::push_open` refuses once the flag is set).
-    let left: Vec<Item> = {
-        let mut queue = pump.queue.lock();
-        pump.released.store(true, Ordering::Release);
-        pump.ready.notify_all();
-        queue.items.drain(..).collect()
-    };
-    *changes().count.lock() += 1;
-    changes().changed.notify_all();
-    registry
-        .routes
-        .lock()
-        .retain(|_, target| *target != pump_id);
-    for (item, source) in left {
-        let Some((notify, user)) = source else {
-            unserved(item["id"].as_u64().unwrap_or_default());
-            continue;
+    guarded(super::completion::COMPLETION_INVALID_ARGUMENT, || {
+        let registry = registry();
+        let _ = OWNED.try_with(|owned| owned.borrow_mut().0.remove(&pump_id));
+        let Some(pump) = registry.pumps.lock().remove(&pump_id) else {
+            return 5;
         };
-        let (Ok(name), Ok(args)) = (
-            CString::new(item["name"].as_str().unwrap_or_default()),
-            CString::new(item["args"].as_str().unwrap_or_default()),
-        ) else {
-            continue;
+        // Under the queue lock, so a waiter cannot miss it between its check and its wait, and so no routed
+        // request is queued after the items are taken (`Pump::push_open` refuses once the flag is set).
+        let left: Vec<Item> = {
+            let mut queue = pump.queue.lock();
+            pump.released.store(true, Ordering::Release);
+            pump.ready.notify_all();
+            queue.items.drain(..).collect()
         };
-        let id = item["id"].as_u64().unwrap_or_default();
-        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-            notify(id, name.as_ptr(), args.as_ptr(), user as *mut c_void)
-        }));
-    }
-    0
+        *changes().count.lock() += 1;
+        changes().changed.notify_all();
+        registry
+            .routes
+            .lock()
+            .retain(|_, target| *target != pump_id);
+        for id in std::mem::take(&mut *pump.asked.lock()) {
+            unserved(id);
+        }
+        for (item, source) in left {
+            let Some((notify, user)) = source else {
+                unserved(item["id"].as_u64().unwrap_or_default());
+                continue;
+            };
+            let (Ok(name), Ok(args)) = (
+                CString::new(item["name"].as_str().unwrap_or_default()),
+                CString::new(item["args"].as_str().unwrap_or_default()),
+            ) else {
+                continue;
+            };
+            let id = item["id"].as_u64().unwrap_or_default();
+            let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+                notify(id, name.as_ptr(), args.as_ptr(), user as *mut c_void)
+            }));
+        }
+        0
+    })
 }
 
 #[cfg(test)]
@@ -547,8 +688,27 @@ mod tests {
         value
     }
 
-    unsafe extern "C" fn count(_: u64, _: *const c_char, _: *const c_char, user: *mut c_void) {
-        unsafe { &*(user as *const AtomicUsize) }.fetch_add(1, Ordering::SeqCst);
+    /// No number of pumps made before gives two sessions the same id (past 2^21 of them an id built from the
+    /// pump's own is no exact number in JavaScript), and none leaves what a JavaScript number holds.
+    #[test]
+    fn a_session_id_is_given_once_however_many_pumps_there_were() {
+        let mut ids = HashSet::new();
+        for _ in 0..(1 << 21) + 3 {
+            assert!(ids.insert(ish_ffi_session_id()));
+        }
+        assert!(!ids.contains(&0));
+        let before = ish_ffi_pump_create();
+        assert_eq!(ish_ffi_pump_release(before), 0);
+        let from_threads: Vec<u64> = (0..4)
+            .map(|_| std::thread::spawn(|| (0..1000).map(|_| ish_ffi_session_id()).collect()))
+            .collect::<Vec<std::thread::JoinHandle<Vec<u64>>>>()
+            .into_iter()
+            .flat_map(|thread| thread.join().unwrap())
+            .collect();
+        for id in from_threads {
+            assert!(ids.insert(id));
+            assert!(id < 1 << 53);
+        }
     }
 
     /// The watcher does not call the host for an item that a thread blocked on the pump takes: a call
@@ -557,8 +717,10 @@ mod tests {
     fn the_watcher_is_silent_about_what_a_blocked_thread_takes() {
         static TOLD: AtomicUsize = AtomicUsize::new(0);
         let (own, shared) = (ish_ffi_pump_create(), ish_ffi_pump_create());
-        let user = std::ptr::from_ref(&TOLD).cast_mut().cast::<c_void>();
-        assert_eq!(ish_ffi_pump_watch(shared, Some(count), user), 0);
+        watch(shared, || {
+            TOLD.fetch_add(1, Ordering::SeqCst);
+            true
+        });
         let target = pump(shared).expect("pump");
         let taker = std::thread::spawn(move || {
             let raw = ish_ffi_pump_next(own, shared);
@@ -639,14 +801,85 @@ mod tests {
         registry().calls.lock().remove(&key);
     }
 
-    unsafe extern "C" fn count_wakes(
-        _: u64,
-        name: *const c_char,
-        _: *const c_char,
-        user: *mut c_void,
-    ) {
-        assert_eq!(text(name), "__ish_pump");
-        (*(user as *const AtomicU64)).fetch_add(1, Ordering::SeqCst);
+    /// The host's environment ends (a Node worker that is terminated): a request it took and never
+    /// answered fails, one it never took fails, and so does one made afterwards. An answered one stays answered.
+    #[test]
+    fn the_requests_of_a_routed_session_fail_once_its_host_has_ended() {
+        use crate::ffi::completion::{finish, CompletionHost};
+        let shared = ish_ffi_pump_create();
+        let user = 9_100_001_usize;
+        assert_eq!(
+            ish_ffi_pump_route(shared, Some(ended), user as *mut c_void),
+            0
+        );
+        let ask = move || {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let host = CompletionHost {
+                    notify: ended,
+                    user_data: user,
+                    token: None,
+                    timeout: None,
+                    closed: tokio_util::sync::CancellationToken::new(),
+                    inflight: Default::default(),
+                    answers_failures: false,
+                };
+                let _ = sender.send(host.request_text("tool", &json!({})));
+            });
+            receiver
+        };
+        let target = pump(shared).unwrap();
+        let queued = |count: usize| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while target.queue.lock().items.len() < count {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the request never reached the pump"
+                );
+                std::thread::yield_now();
+            }
+        };
+        let take = || {
+            let raw = ish_ffi_pump_next(0, shared);
+            let item: Value = serde_json::from_str(&text(raw)).unwrap();
+            unsafe { ish_ffi_free(raw) };
+            item["id"].as_u64().unwrap()
+        };
+        let wait = std::time::Duration::from_secs(20);
+        let answered = ask();
+        queued(1);
+        assert_eq!(finish(take(), Ok("1".to_owned())), 0);
+        assert_eq!(answered.recv_timeout(wait).unwrap().unwrap(), "1");
+        let taken = ask();
+        queued(1);
+        take();
+        assert_eq!(target.asked.lock().len(), 1, "an answered request is kept");
+        let left = ask();
+        queued(1);
+        assert_eq!(ish_ffi_pump_release(shared), 0);
+        for request in [taken, left, ask()] {
+            let answer = request
+                .recv_timeout(wait)
+                .expect("a request waits for a host that ended");
+            assert!(answer.unwrap_err().contains("stopped serving"));
+        }
+    }
+
+    /// The watcher ends when the host says that it cannot be woken any more.
+    #[test]
+    fn the_watcher_ends_with_its_host() {
+        let shared = ish_ffi_pump_create();
+        let (told, wakes) = std::sync::mpsc::channel();
+        watch(shared, move || told.send(()).is_err());
+        let target = pump(shared).unwrap();
+        assert!(target.push_open((json!({"name": "a"}), None)));
+        let wait = std::time::Duration::from_secs(20);
+        wakes.recv_timeout(wait).expect("the watcher never called");
+        assert_eq!(
+            wakes.recv_timeout(wait),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        assert_eq!(ish_ffi_pump_release(shared), 0);
     }
 
     /// A thread that waits on its own pump and a shared one takes what either holds: the request of a
@@ -656,9 +889,10 @@ mod tests {
     fn a_thread_takes_from_its_own_pump_and_a_shared_one() {
         let shared = ish_ffi_pump_create();
         let wakes: &'static AtomicU64 = Box::leak(Box::new(AtomicU64::new(0)));
-        let user = wakes as *const AtomicU64 as *mut c_void;
-        assert_eq!(ish_ffi_pump_watch(shared, Some(count_wakes), user), 0);
-        assert_eq!(ish_ffi_pump_watch(shared, None, user), 5);
+        watch(shared, || {
+            wakes.fetch_add(1, Ordering::SeqCst);
+            true
+        });
         assert!(ish_ffi_pump_next(0, shared).is_null());
         assert_eq!(
             ish_ffi_pump_route(shared, Some(never), 5_001 as *mut c_void),
@@ -1039,6 +1273,102 @@ mod tests {
                 "round {round}: a routed request was lost or queued behind a release"
             );
         }
+    }
+
+    /// A pump whose thread ends without releasing it is abandoned: the request it holds fails, so does a
+    /// later one of a session routed to it (the host's `notify` is never called), and one with no route goes.
+    #[test]
+    fn a_pump_ends_with_the_thread_that_created_it() {
+        use crate::ffi::completion::{CompletionHost, CANCEL_NOTICE};
+        static CALLED: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn called(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+            CALLED.fetch_add(1, Ordering::SeqCst);
+        }
+        let user = 8_800_001_usize;
+        let ask = move || {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let host = CompletionHost {
+                    notify: called,
+                    user_data: user,
+                    token: None,
+                    timeout: None,
+                    closed: tokio_util::sync::CancellationToken::new(),
+                    inflight: Default::default(),
+                    answers_failures: false,
+                };
+                let _ = sender.send(host.request_text("tool", &json!({})));
+            });
+            receiver
+        };
+        let (made, pumps) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || {
+            let (routed_to, unrouted) = (ish_ffi_pump_create(), ish_ffi_pump_create());
+            assert_eq!(
+                ish_ffi_pump_route(routed_to, Some(called), user as *mut c_void),
+                0
+            );
+            made.send((routed_to, unrouted)).unwrap();
+            ended.recv().unwrap();
+        });
+        let (routed_to, unrouted) = pumps.recv().unwrap();
+        let queued = ask();
+        let target = pump(routed_to).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while target.queue.lock().items.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the request never reached the pump"
+            );
+            std::thread::yield_now();
+        }
+        end.send(()).unwrap();
+        owner.join().unwrap();
+        let wait = std::time::Duration::from_secs(20);
+        for receiver in [queued, ask()] {
+            let answer = receiver
+                .recv_timeout(wait)
+                .expect("the request still waits");
+            assert!(answer.unwrap_err().contains("stopped serving"));
+        }
+        assert!(pump(unrouted).is_none(), "an abandoned pump stayed");
+        // The session's last notice is dropped with the others: its route goes, and the pump with its last route.
+        assert!(routed(called, user, 0, CANCEL_NOTICE, "{}"));
+        assert!(pump(routed_to).is_some());
+        assert!(routed(called, user, 0, "__ish_done", "{}"));
+        assert!(
+            pump(routed_to).is_none(),
+            "the pump of an ended session stayed"
+        );
+        assert!(!registry()
+            .routes
+            .lock()
+            .contains_key(&(called as *const () as usize, user)));
+        assert_eq!(CALLED.load(Ordering::SeqCst), 0);
+    }
+
+    /// A thread's teardown waits a bounded time for a lock that another thread keeps, the one of every pending request included.
+    #[test]
+    fn an_abandoned_pump_does_not_wait_for_a_lock_that_stays_taken() {
+        let id = ish_ffi_pump_create();
+        let request = crate::ffi::completion::allocate_id();
+        assert!(pump(id)
+            .unwrap()
+            .push_open((json!({"id": request, "name": "tool"}), None)));
+        let (started, ended) = std::sync::mpsc::channel();
+        crate::ffi::completion::while_every_request_is_locked(|| {
+            let teardown = std::thread::spawn(move || {
+                abandon(id);
+                let _ = started.send(());
+            });
+            // Far below a wait without a limit, far above the one second of each lock.
+            let answered = ended.recv_timeout(Duration::from_secs(15));
+            (teardown, answered)
+        })
+        .1
+        .expect("the teardown still waits");
+        assert!(pump(id).is_none());
     }
 
     #[test]

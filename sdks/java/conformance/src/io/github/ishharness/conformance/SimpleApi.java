@@ -126,7 +126,7 @@ final class SimpleApi {
   }
 
   /** Sets one member of the definition (its wire name) through the Agent's own `with<Member>` setter. */
-  private static Agent member(Agent agent, String key, JsonNode value) {
+  static Agent member(Agent agent, String key, JsonNode value) {
     StringBuilder camel = new StringBuilder("with");
     boolean upper = true;
     for (char ch : key.toCharArray()) {
@@ -144,7 +144,8 @@ final class SimpleApi {
     }
     Method chosen = setters.stream().filter(method -> fits(method.getParameterTypes()[0], value)).findFirst().orElse(setters.get(0));
     Class<?> type = chosen.getParameterTypes()[0];
-    Object argument = type == Object.class ? Host.MAPPER.convertValue(value, Object.class) : Host.MAPPER.convertValue(value, type);
+    // a type of the SDK is read by its own codec (its wire names); a plain value by Jackson
+    Object argument = type.getPackageName().startsWith("io.github.ishharness") ? Host.typed(type, value) : Host.MAPPER.convertValue(value, type);
     try {
       return (Agent) chosen.invoke(agent, argument);
     } catch (ReflectiveOperationException error) {
@@ -772,6 +773,34 @@ final class SimpleApi {
   private static final List<String> HOST_MEMBERS = List.of("cancellation", "engine", "fallback", "status_lookup", "model_handler",
       "async_model_handler", "draft_model_handler", "on_event", "on_lifecycle", "on_tool_stage", "policy_handler", "persistence_hooks");
 
+  private static JsonNode sandboxCallOfAHostTool(JsonNode testCase) {
+    String secret = "correct-horse-battery";
+    String line = "found " + secret + " " + "word ".repeat(30) + "\n";
+    List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());
+    try (Sandbox sandbox = sandboxOf(testCase);
+        SecretMasker masker = new SecretMasker(new SecretMaskerOptions().withKnownSecrets(List.of(secret)))) {
+      sandbox.writeFile("log.txt", line.repeat(100));
+      Tool look = new Tool("look", "Look.", "city: string", (arguments, cancellation) -> {
+        shown.add(sandbox.grep("found"));
+        return "looked";
+      });
+      Agent agent = new Agent().withTools(List.of(look)).withModelHandler(new Scripted("look")).withSecretMasker(masker);
+      String content = agent.run(promptOf(testCase)).getContent();
+      // the answer names the file with all of the output
+      String named = Arrays.stream(shown.get(0).split("[\\s\"'`\\[\\](),;]+")).map(word -> word.replaceAll("\\.+$", ""))
+          .filter(word -> word.endsWith(".out")).findFirst().orElseThrow();
+      String stored = Files.readString(Path.of(named), StandardCharsets.UTF_8);
+      String masked = "found " + "*".repeat(secret.length()) + " word";
+      ObjectNode out = obj();
+      out.put("content", content);
+      out.put("secret_stored", stored.contains(secret));
+      out.put("masked_lines", stored.split(java.util.regex.Pattern.quote(masked), -1).length - 1);
+      return out;
+    } catch (IOException error) {
+      throw new IllegalStateException(error);
+    }
+  }
+
   private static JsonNode optionalFunctionOption(JsonNode testCase) {
     int before = traceRows().size();
     Agent agent = agentOf(testCase, null, new AtomicInteger(), new ArrayList<>(), hosted(new Scripted(null)));
@@ -948,9 +977,12 @@ final class SimpleApi {
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),
       Map.entry("store_warnings", SimpleApi::storeWarnings),
+      Map.entry("public_surface", PublicSurface::run),
+      Map.entry("public_runs", PublicRuns::run),
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),
+      Map.entry("sandbox_call_of_a_host_tool", SimpleApi::sandboxCallOfAHostTool),
       Map.entry("first_use_error", SimpleApi::firstUseError),
       Map.entry("filled_members", SimpleApi::filledMembers));
 

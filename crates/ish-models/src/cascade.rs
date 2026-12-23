@@ -240,6 +240,13 @@ impl ModelBackend for ModelCascade {
         limits
     }
 
+    fn settings(&self) -> Vec<crate::settings::ModelSettings> {
+        self.providers
+            .iter()
+            .flat_map(|provider| provider.settings())
+            .collect()
+    }
+
     async fn call(
         &self,
         history: &[ChatMessage],

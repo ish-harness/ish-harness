@@ -355,19 +355,21 @@ impl CoreRunnerError {
     pub fn abi_error_details(&self) -> (Option<&'static str>, serde_json::Value) {
         use serde_json::json;
         match self {
-            Self::ApprovalRequired(details) => (
-                Some("approval_required"),
-                json!({
+            Self::ApprovalRequired(details) => {
+                let mut members = json!({
                     "kind": "approval_required",
                     "reason": details.reason,
                     "snapshot_id": details.snapshot_id,
                     "action": details.action,
-                    "history": details.paused_state.get("history"),
-                    "source_data": details.paused_state.get("source_data"),
-                    "inherited_source_data": details.paused_state.get("inherited_source_data"),
-                    "spent": details.paused_state.get("spent"),
-                }),
-            ),
+                });
+                // A member the paused run did not report is left out, not null.
+                for name in ["history", "source_data", "inherited_source_data", "spent"] {
+                    if let Some(value) = details.paused_state.get(name) {
+                        members[name] = value.clone();
+                    }
+                }
+                (Some("approval_required"), members)
+            }
             Self::SourceRegisterResolution(error) => {
                 let (code, mut details) = match error {
                     SourceRegisterResolutionError::Missing {
@@ -476,15 +478,17 @@ impl CoreRunnerError {
                     }),
                 ),
             },
-            Self::SecurityPolicyViolation(details) => (
-                Some("security_policy_violation"),
-                json!({
+            Self::SecurityPolicyViolation(details) => {
+                let mut members = json!({
                     "kind": "security_policy_violation",
                     "target_tool": details.target_tool,
                     "argument_path": details.argument_path,
-                    "marker": details.marker,
-                }),
-            ),
+                });
+                if let Some(marker) = &details.marker {
+                    members["marker"] = json!(marker);
+                }
+                (Some("security_policy_violation"), members)
+            }
             Self::GuardrailConfiguration(message) => (
                 Some("guardrail_configuration"),
                 json!({"kind": "guardrail_configuration", "message": message}),

@@ -4,7 +4,8 @@
 
 use crate::compaction::{self, CompactionError, CompactionInput, CompactionOutcome, Summarizer};
 use crate::config::{ModelLimits, RunnerConfig};
-use crate::counting::{Count, Layout, TokenLedger};
+use crate::counting::{Count, CountKind, Layout, TokenLedger};
+use crate::errors::CoreRunnerError;
 use crate::types::{ChatMessage, Warning};
 use crate::window::{
     self, CeilingState, ProviderFacts, ReplyLimitDecision, RequestKind, WindowParams,
@@ -245,6 +246,36 @@ impl WindowRuntime {
         }
     }
 
+    /// The `context_overflow` error of a request with `history`, naming the sizes it was decided
+    /// on: the request, its part that no compaction can remove, and the window.
+    pub(crate) fn overflow(&self, history: &[ChatMessage], reason: &str) -> CoreRunnerError {
+        let count = self.count(history);
+        // The counts are bounds, or estimates where the provider's framing is not known.
+        let word = match count.kind {
+            CountKind::UpperBound => "at most",
+            CountKind::Estimate => "about",
+        };
+        let mandatory = self.layout.map_or(String::new(), |layout| {
+            let mandatory = self
+                .ledger
+                .mandatory_or_bound(history, layout)
+                .min(count.tokens);
+            format!(", of which the system prompt, tools and task are {word} {mandatory} tokens")
+        });
+        let window = match self.params.window {
+            Some(window) => format!("the context window is {window} tokens"),
+            None => "the context window of this model is not known".to_string(),
+        };
+        let reply = match self.params.reply_limit {
+            Some(limit) => format!(", the reply limit {limit} tokens"),
+            None => String::new(),
+        };
+        CoreRunnerError::ContextOverflow(format!(
+            "{reason} (the request is {word} {} tokens{mandatory}; {window}{reply})",
+            count.tokens
+        ))
+    }
+
     pub fn request_kind(&self) -> RequestKind {
         if self.after_compaction {
             RequestKind::AfterCompaction
@@ -318,42 +349,20 @@ impl WindowRuntime {
         )
         .await?;
         let mut warnings = outcome.warnings.clone();
-        // The new prefix's ledger.
-        let kept: Vec<crate::counting::Entry> = {
-            let all = self.ledger.ranges(layout);
-            let kept_messages = outcome.kept_messages;
-            let first_kept_index = history.len() - kept_messages;
-            let mut entries: Vec<crate::counting::Entry> = all
-                .iter()
-                .filter(|(s, _, _)| *s >= first_kept_index && *s > layout.task_index)
-                .map(|(s, e, t)| crate::counting::Entry {
-                    messages: e - s,
-                    tokens: *t,
-                    bounded: false,
-                })
-                .collect();
-            let covered: usize = entries.iter().map(|e| e.messages).sum();
-            if covered < kept_messages {
-                // an unrecorded tail (reply and results of the triggering turn)
-                let tail = &history[history.len() - (kept_messages - covered)..];
-                entries.push(crate::counting::Entry {
-                    messages: tail.len(),
-                    tokens: crate::counting::messages_upper_bound(tail, self.ledger.framing()),
-                    bounded: true,
-                });
-            }
-            entries
-        };
         let summary_bytes = outcome
             .history
             .get(outcome.layout.task_index + 1)
             .map_or(0, crate::counting::message_text_bytes);
+        // The new prefix's ledger.
         let p = self
             .ledger
             .mandatory_or_bound(&outcome.history, outcome.layout);
-        let c = self
-            .ledger
-            .rebuild_after_compaction(outcome.history.len(), p, kept, summary_bytes);
+        let c = self.ledger.rebuild_after_compaction(
+            outcome.history.len(),
+            p,
+            outcome.kept_entries.clone(),
+            summary_bytes,
+        );
         self.layout = Some(outcome.layout);
         self.after_compaction = true;
         self.compactions += 1;

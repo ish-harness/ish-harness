@@ -478,7 +478,7 @@ class ClassesMixin:
         if kind == "operation" and any(p.get("stored") for p in m["params"]):
             return "", self.keep_node(c, m, sigs, layered)
         if self.sends_agent(c, m):
-            return "", f"crate::runtime::closing(&host, || crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?))?"
+            return "", f"crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?)?"
         if kind in ("operation", "self_request"):
             if cancellable:
                 return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
@@ -583,8 +583,12 @@ class ClassesMixin:
                     held.append(f"        request.{ident(field['name'])} = {sig['name']}.clone();\n")
         if held:
             start = "        let mut request = request;\n" + "".join(held) + start
-        run = (f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}"
-               f"        let response: {resp} = decode({answer})?;\n        {extract}\n    }}\n\n")
+        end = f"        let response: {resp} = decode({answer})?;\n        {extract}\n"
+        if self.sends_agent(c, m):
+            # the answer becomes its class before the handle is closed: when only the close fails, that object is closed too
+            discard = "|_| ()" if rt == "()" or m["result"]["kind"] == "whole" else "|made| drop(made.close())"
+            end = f"        crate::runtime::closing(&host, || {{\n{end}        }}, {discard})\n"
+        run = f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}{end}    }}\n\n"
         take = "".join(f"        let {o} = request.{o}.clone();\n" for o in opt_names)
         cancel_get = "        let cancel = request.cancellation.clone();\n" if (cancellable and has_cancel) else ("        let cancel: Option<Cancellation> = None;\n" if cancellable else "")
         call_args = ", ".join([x for x in [args] if x] + (["request"] if request else []) + opt_names + (["cancel.as_ref()", "false"] if cancellable else []))

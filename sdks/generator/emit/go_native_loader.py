@@ -224,13 +224,20 @@ func privateFolders(folders ...string) error {
 // privateFolder creates the folder (and any missing parent) owner-only and checks it, after the folder it is in (encloses): in one where
 // another user can swap it, nothing is created.
 func privateFolder(folder string, shared bool) error {
-	parent := filepath.Dir(folder)
-	made := os.MkdirAll(parent, 0o700)
-	if info, err := os.Stat(parent); err != nil || !info.IsDir() || !encloses(parent, info.Sys()) {
-		return hostError("library_load_failed", errors.Join(made, err), map[string]any{"path": parent})
+	if err := enclosingFolder(filepath.Dir(folder)); err != nil {
+		return err
 	}
 	if err := errors.Join(os.MkdirAll(folder, 0o700), ownFolder(folder, shared)); err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": folder})
+	}
+	return nil
+}
+
+// enclosingFolder creates the folder another one is made in and checks it (encloses).
+func enclosingFolder(parent string) error {
+	made := os.MkdirAll(parent, 0o700)
+	if info, err := os.Stat(parent); err != nil || !info.IsDir() || !encloses(parent, info.Sys()) {
+		return hostError("library_load_failed", errors.Join(made, err), map[string]any{"path": parent})
 	}
 	return nil
 }

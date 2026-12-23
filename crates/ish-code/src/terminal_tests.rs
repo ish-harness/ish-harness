@@ -82,12 +82,9 @@ impl Folder {
     async fn stored(&self) -> Vec<String> {
         let options = self.options(&[]);
         let store = open_store(&options).unwrap();
-        store
-            .list()
-            .unwrap()
-            .into_iter()
-            .map(|row| row.session_id)
-            .collect()
+        let host = host(&options, env(), store, None, None).unwrap();
+        let rows = host.list_sessions().unwrap().into_iter();
+        rows.map(|row| row.session_id).collect()
     }
 
     /// Runs a terminal session with these flags, over the folder's store.
@@ -542,6 +539,13 @@ async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
     assert!(!folder.workspace().join("made.txt").exists());
     assert_eq!(model.texts().len(), 2);
     assert!(model.last().ends_with("\ny"), "{}", model.last());
+    // The request was withdrawn, not answered with a no.
+    let store = open_store(&folder.options(&[])).unwrap();
+    let id = folder.stored().await.remove(0);
+    let events = store.events_after(&id, 0, 1_000).unwrap();
+    let mut events = events.iter();
+    let resolved = events.find(|event| event.kind == kind::PERMISSION_RESOLVED);
+    assert_eq!(resolved.unwrap().payload["outcome"], "cancelled");
 }
 
 #[tokio::test]

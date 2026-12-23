@@ -600,12 +600,8 @@ async fn a_starting_server_keeps_every_stored_session_until_it_is_deleted() {
     assert_eq!(answer["result"], json!({}), "{answer}");
     client.disconnect().await;
     assert!(!folder.exists(), "{} is left", folder.display());
-    let mut left: Vec<String> = store
-        .list()
-        .unwrap()
-        .into_iter()
-        .map(|summary| summary.session_id)
-        .collect();
+    let mut left = all.clone();
+    left.retain(|id| store.summary(id).unwrap().is_some());
     left.sort();
     expected.retain(|id| *id != old);
     assert_eq!(left, expected);

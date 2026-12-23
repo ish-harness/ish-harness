@@ -1258,7 +1258,10 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
             )
             .await;
         assert_eq!(status, 400, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("workspace"));
+        assert!(
+            body["error"].as_str().unwrap().contains("outside"),
+            "{body}"
+        );
         env.stop();
     }
 }
@@ -1534,6 +1537,67 @@ fn the_two_policies_are_read_from_the_environment() {
     );
 }
 
+/// The audit log says who made or removed a session: a copy with its source, a delete as a delete (a plain
+/// `DELETE` closes), each in the caller's tenant. What was refused or failed is no entry.
+#[tokio::test]
+async fn a_copy_and_a_delete_are_in_the_audit_log_with_their_session_and_tenant() {
+    for allowed in [false, true] {
+        let root = policy_root("audit");
+        let env = |name: &str| (allowed && name == "ISH_ALLOW_SESSION_DELETE").then(|| "1".into());
+        let settings = ControlPlaneSettings::default().resolve_with(env);
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let ask = |method: &'static str, path: String| {
+            let env = &env;
+            async move { env.json(method, &path, Some(json!({}))).await }
+        };
+        let (_, made) = ask("POST", "/api/sessions".into()).await;
+        let id = made["session_id"].as_str().unwrap().to_string();
+        let path = format!("/api/sessions/{id}");
+        let (status, copy) = ask("POST", format!("{path}/fork")).await;
+        assert_eq!(status, 200, "{copy}");
+        let copy = copy["session_id"].as_str().unwrap();
+        assert_eq!(ask("POST", "/api/sessions/nope/fork".into()).await.0, 404);
+        assert_eq!(ask("DELETE", path.clone()).await.0, 200);
+        let (status, answer) = ask("DELETE", format!("{path}?stored=true")).await;
+        assert_eq!(status, if allowed { 200 } else { 403 }, "{answer}");
+        let mut expected = vec![
+            (
+                "SESSION_CREATED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_FORKED",
+                json!({"session_id": copy, "source_session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_CLOSED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+        ];
+        if allowed {
+            let deleted = json!({"session_id": id, "tenant": "default"});
+            expected.push(("SESSION_DELETED", deleted));
+        } else {
+            assert_eq!(answer["details"]["option"], "allow_session_delete");
+        }
+        let conn = crate::get_db_conn(&env.state).unwrap();
+        let mut log = conn
+            .prepare("SELECT event_type, payload_json FROM audit_merkle_chain WHERE event_type LIKE 'SESSION_%' ORDER BY sequence")
+            .unwrap();
+        let log: Vec<(String, String)> = log
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(log.len(), expected.len(), "{log:?}");
+        for ((event, details), (name, entry)) in log.iter().zip(&expected) {
+            let details: Value = serde_json::from_str(details).unwrap();
+            assert_eq!((event.as_str(), &details), (*name, entry));
+        }
+        env.stop();
+    }
+}
+
 /// One raw HTTP/1.1 request to `env` with the admin key; the status and body of the reply.
 async fn raw_request(env: &Env, method: &str, target: &str, body: &Value) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1687,4 +1751,87 @@ fn a_request_to_the_user_stays_open_for_a_day() {
     let (_, factory) = crate::sessions::in_memory_api();
     let day = std::time::Duration::from_secs(24 * 60 * 60);
     assert_eq!(factory.longest_answer_wait(), Some(day));
+}
+
+#[tokio::test]
+async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_workspace() {
+    let root = policy_root("load-cwd");
+    for folder in ["old", "new"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let api = engine_api(&root);
+    let post = |path: String, body: Value| {
+        let request = ApiRequest {
+            method: "POST".into(),
+            path,
+            query: None,
+            headers: vec![],
+            body: body.to_string().into_bytes(),
+            origin: None,
+        };
+        async {
+            let ApiReply::Json { status, body } = api.handle(request).await else {
+                panic!("not a JSON answer")
+            };
+            (status, body)
+        }
+    };
+    let options = json!({"cwd": "old", "agent": {"provider": "mock"}});
+    let (status, body) = post("/api/sessions".into(), json!({ "options": options })).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["session_id"].as_str().unwrap().to_string();
+    let load = format!("/api/sessions/{id}/load");
+    api.host().close_session(&id).await.unwrap();
+    std::fs::remove_dir(root.join("old")).unwrap();
+    let kept = || api.host().store().load_state(&id).unwrap().unwrap().cwd;
+    let before = kept();
+    for (cwd, says) in [
+        (json!({}), "load the session with a cwd"),
+        (json!({"cwd": "missing"}), "missing"),
+        (json!({"cwd": ".."}), "outside"),
+    ] {
+        let (status, body) = post(load.clone(), cwd).await;
+        assert_eq!((status, &body["code"]), (400, &json!("invalid_argument")));
+        assert!(body["error"].as_str().unwrap().contains(says), "{body}");
+        assert_eq!(kept(), before);
+    }
+    let (status, body) = post(load.clone(), json!({"cwd": "new"})).await;
+    assert_eq!(status, 200, "{body}");
+    api.host().close_session(&id).await.unwrap();
+    let (status, body) = post(load, json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    let folder = std::path::PathBuf::from(kept().unwrap());
+    assert!(
+        folder.is_absolute() && folder.ends_with("new"),
+        "{folder:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created() {
+    let root = policy_root("cwd");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("file"), "x").unwrap();
+    let api = engine_api(&root);
+    let create = |cwd: &str| ApiRequest {
+        method: "POST".into(),
+        path: "/api/sessions".into(),
+        query: None,
+        headers: vec![],
+        body: json!({"options": {"cwd": cwd, "agent": {"provider": "mock"}}})
+            .to_string()
+            .into_bytes(),
+        origin: None,
+    };
+    for cwd in ["..", "missing", "file"] {
+        let ApiReply::Json { status, body } = api.handle(create(cwd)).await else {
+            panic!("not a JSON answer")
+        };
+        assert_eq!(status, 400, "{cwd}: {body}");
+        assert_eq!(body["code"], "invalid_argument", "{cwd}: {body}");
+    }
+    let ApiReply::Json { status, body } = api.handle(create("sub")).await else {
+        panic!("not a JSON answer")
+    };
+    assert_eq!(status, 200, "{body}");
 }

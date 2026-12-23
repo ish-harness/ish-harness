@@ -1200,10 +1200,8 @@ async fn session_load_of_a_session_stored_mid_turn_shows_it_interrupted() {
         .find(|u| u["sessionUpdate"] == "tool_call_update" && u["status"] == "failed")
         .expect("the call in flight ended failed");
     assert_eq!(failed["toolCallId"], "c1");
-    assert_eq!(
-        failed["_meta"]["ish"]["event"]["extra"]["status"],
-        "interrupted"
-    );
+    assert_eq!(failed["_meta"]["ish"]["outcome"], "interrupted");
+    assert!(failed["_meta"]["ish"]["event"]["extra"]["status"].is_null());
     // the pending permission shows as its tool call's update with the interrupted outcome
     let permission_update = updates
         .iter()
@@ -1362,6 +1360,24 @@ async fn a_failing_model_is_a_model_failure_error_and_the_session_survives() {
     let id = client.new_session(json!([])).await;
     let error = client.prompt(&id, "x").await.unwrap_err();
     assert_eq!(error_code(&error), (-32603, "model_failure".to_string()));
+    // the turn's start comes with the update that names the session (event 3; 1 lists the commands), and those of its events that no
+    // update carried come with the error
+    let ext = |of: &Value| -> Vec<(String, u64)> {
+        let events = of["ext"].as_array().unwrap().iter();
+        let events = events.map(|event| {
+            let kind = event["kind"].as_str().unwrap().to_string();
+            (kind, event["sequence"].as_u64().unwrap())
+        });
+        events.collect()
+    };
+    let updates = client.updates(&id);
+    let named = updates
+        .iter()
+        .find(|update| update["sessionUpdate"] == "session_info_update")
+        .unwrap();
+    assert_eq!(ext(&named["_meta"]["ish"]), [("turn_start".to_string(), 2)]);
+    let details = &error["data"]["details"];
+    assert_eq!(ext(details), [("error".to_string(), 4)]);
     // the next prompt runs (and fails the same way): the session and the server are alive
     let again = client.prompt(&id, "y").await.unwrap_err();
     assert_eq!(error_code(&again), (-32603, "model_failure".to_string()));
@@ -5063,4 +5079,54 @@ async fn a_session_two_clients_follow_is_closed_when_the_last_one_leaves() {
         last.finish().await;
         assert!(s.host.session(&id).is_err(), "opener first: {opener_first}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_the_agent_refuses_is_invalid_params_for_a_new_and_a_loaded_session() {
+    let allowed = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let mut factory = crate::session::FnSessionFactory::new(|_| {
+        Err(UiError::invalid_request("no turns in this test"))
+    });
+    let root = allowed.path().to_path_buf();
+    factory.folder = Some(Arc::new(move |cwd: &str| {
+        if std::path::Path::new(cwd).starts_with(&root) {
+            Ok(cwd.to_string())
+        } else {
+            Err(UiError::new(UiErrorCode::InvalidArgument, "outside"))
+        }
+    }));
+    let (host, _) = host_with(Arc::new(factory));
+    let client = MockClient::start(AcpServerConfig::new(host.clone()));
+    client.initialize(no_caps()).await;
+    let ask = |cwd: &std::path::Path| json!({"cwd": cwd.to_string_lossy(), "mcpServers": []});
+    let refused = client
+        .request("session/new", ask(outside.path()))
+        .await
+        .unwrap_err();
+    assert_eq!(error_code(&refused), (-32602, "invalid_argument".into()));
+    let opened = client
+        .request("session/new", ask(allowed.path()))
+        .await
+        .unwrap();
+    let id = opened["sessionId"].as_str().unwrap().to_string();
+    let kept = || host.store().load_state(&id).unwrap().unwrap().cwd;
+    // live, then stored
+    for stored in [false, true] {
+        if stored {
+            host.close_session(&id).await.unwrap();
+        }
+        let mut load = ask(outside.path());
+        load["sessionId"] = json!(id);
+        let refused = client.request("session/load", load).await.unwrap_err();
+        assert_eq!(error_code(&refused), (-32602, "invalid_argument".into()));
+        assert_eq!(kept().as_deref(), allowed.path().to_str());
+    }
+    let other = allowed.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    let mut load = ask(&other);
+    load["sessionId"] = json!(id);
+    client.request("session/load", load).await.unwrap();
+    assert_eq!(kept().as_deref(), other.to_str());
+    client.finish().await;
 }

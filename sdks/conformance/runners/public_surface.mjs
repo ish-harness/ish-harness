@@ -1,0 +1,74 @@
+// The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes.
+import { join } from "node:path";
+import * as ish from "../../typescript/dist/index.js";
+
+function refused_with_a_wait() {
+  const model_config = {
+    provider: "openai_chat", name: "gpt-4.1", base_url: `${process.env.ISH_CONFORMANCE_MOCK_URL}/refusing`, api_key: "conformance-test-key", retry_attempts: 1,
+  };
+  try {
+    new ish.Agent({ model_config }).run("x");
+  } catch (error) {
+    if (!(error instanceof ish.errors.ModelFailureError)) throw error;
+    return { code: error.code, retry_after_seconds: error.details.retry_after_seconds };
+  }
+  return { code: null };
+}
+
+function fleet_store_warnings(test_case) {
+  const folder = test_case.storage_path || process.env.ISH_CONFORMANCE_STORAGE_DIR;
+  const codes = (name) => {
+    const fleet = new ish.Fleet([], { db_path: join(folder, name) });
+    const found = (fleet.warnings() ?? []).map((warning) => warning.code);
+    fleet.close();
+    return found;
+  };
+  return { private: codes("private.db"), linked: codes("fleet.db") };
+}
+
+function run_claim() {
+  const persistence = new ish.Persistence();
+  const prepare = () => ish.Evaluation.prepareRun([{ id: "a", input: "x" }], { persistence, run_id: "run-1" });
+  const abandoned = prepare();
+  let claimed = false;
+  try {
+    prepare().close();
+  } catch (error) {
+    if (!(error instanceof ish.errors.IshError)) throw error;
+    claimed = true;
+  }
+  const released = ish.Evaluation.releaseRunClaim("run-1", { persistence });
+  const again = ish.Evaluation.releaseRunClaim("run-1", { persistence });
+  prepare().close();
+  abandoned.close();
+  persistence.close();
+  return { claimed, released: released.released, run_id: released.run_id, released_again: again.released, prepared_again: true };
+}
+
+async function pulls() {
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const async_model_handler = async (_request, chunks) => {
+    chunks.send("a");
+    await gate;
+    for (const text of "bcd") chunks.send(text);
+    return { content: "abcd" };
+  };
+  const stream = await new ish.Agent({ async_model_handler }).streamAsync("x");
+  while ((await stream.nextAsync()).event_type !== "token");
+  const cancellation = new ish.Cancellation();
+  const waiting = stream.nextAsync({ cancellation }).then((event) => event.data, (error) => error.code);
+  cancellation.cancel();
+  const cancelled = await waiting;
+  const atOnce = Promise.all([stream.nextAsync(), stream.nextAsync()]);
+  open();
+  const events = [...(await atOnce), await stream.nextAsync()];
+  while ((await stream.nextAsync()) !== undefined);
+  const content = stream.result().content;
+  stream.close();
+  return { cancelled, texts: events.map((event) => event.data), content };
+}
+
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls };
+
+export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

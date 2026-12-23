@@ -317,10 +317,15 @@ impl JobHost for SupervisedJobs {
         let mut done = JobsEnded::default();
         let listed = self.list(session_id);
         // Every process of every call of the session ends through its supervisor's end-all, a call that has not
-        // returned (its turn was just cancelled, or it still runs) and a process not listed as a job included.
+        // returned (its turn was just cancelled, or it still runs) and a process not listed as a job included. The
+        // jobs of an isolated sandbox outlive the session: only its calls that have not returned are ended.
         for controller in self.controllers() {
-            done.left
-                .extend(block(async { controller.end_owned(session_id).await }));
+            if controller.isolated() {
+                block(async { controller.cancel_calls(Some(session_id)).await });
+            } else {
+                done.left
+                    .extend(block(async { controller.end_owned(session_id).await }));
+            }
         }
         let now: HashMap<String, CapsJob> = self
             .controllers()

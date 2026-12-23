@@ -32,6 +32,8 @@ struct Host {
     cancel_on_model: usize,
     /// The arguments of the scripted model's `echo` call (`{"x": 1}` when unset).
     call_arguments: Option<Value>,
+    /// The scripted model's answer enters behind the check of a host's answers, as a provider's or a classic callback's does.
+    unchecked_model: bool,
     /// The tool the scripted model calls (`echo` when unset).
     call_name: Option<&'static str>,
     /// How long the scripted model takes to answer after the tool call (none when unset).
@@ -142,7 +144,12 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, d
     match result {
         Ok(text) => {
             let text = CString::new(text).unwrap();
-            assert_eq!(ish_ffi_callback_complete(id, text.as_ptr()), COMPLETION_OK);
+            let status = if host.unchecked_model && name == "__ish_model" {
+                finish(id, Ok(text.into_string().unwrap()))
+            } else {
+                ish_ffi_callback_complete(id, text.as_ptr())
+            };
+            assert_eq!(status, COMPLETION_OK);
         }
         Err(text) => {
             let text = CString::new(text).unwrap();
@@ -1087,6 +1094,118 @@ fn a_run_lists_the_background_jobs_its_sandbox_started_and_ends_them() {
     let _ = crate::ffi::ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
 }
 
+/// Tool arguments with a number no 64-bit float can hold.
+fn huge_arguments() -> Value {
+    serde_json::from_str(r#"{"x": 1e400}"#).unwrap()
+}
+
+fn assert_rusts_refusal(out: &Value) {
+    assert_eq!(out["code"], "decode_failed", "{out}");
+    assert_eq!(
+        out["error"], "a JSON value does not have the expected type",
+        "{out}"
+    );
+    assert!(!out.to_string().contains("ISH_"), "{out}");
+}
+
+/// The same number in a request to another kind of handler (a lifecycle hook that would see the tool call, a model that would
+/// see it in the conversation): the run ends with Rust's own code and the handler is not called with it.
+#[test]
+fn a_lifecycle_or_model_request_with_a_number_no_float_can_hold_is_decode_failed() {
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        unchecked_model: true,
+        ..Host::default()
+    };
+    let mut payload = staged_payload();
+    payload["tools"][0]["parameters"] = json!({"type": "object"});
+    let out = run(
+        payload,
+        &host,
+        HANDLER_MODEL | HANDLER_TOOL_STAGES | HANDLER_LIFECYCLE,
+    );
+    assert_rusts_refusal(&out);
+    let hooks = host.requests("__ish_lifecycle");
+    assert!(!hooks.is_empty(), "the hooks before the number are called");
+    assert!(!json!(hooks).to_string().contains("1e400"), "{hooks:?}");
+    assert!(host.stages().is_empty(), "the tool was asked");
+
+    // The tool's schema refuses the argument, so the model would be asked again, with its own call in the conversation.
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        unchecked_model: true,
+        ..Host::default()
+    };
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_rusts_refusal(&out);
+    assert_eq!(host.requests("__ish_model").len(), 1);
+}
+
+/// A host's own answer with such a number is refused where it comes in.
+#[test]
+fn an_answer_with_a_number_no_float_can_hold_is_decode_failed() {
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        ..Host::default()
+    };
+    let out = run(
+        staged_payload(),
+        &host,
+        HANDLER_MODEL | HANDLER_TOOL_STAGES | HANDLER_LIFECYCLE,
+    );
+    assert_rusts_refusal(&out);
+    assert!(!json!(host.requests("__ish_lifecycle"))
+        .to_string()
+        .contains("1e400"));
+}
+
+/// A model's tool argument no 64-bit float can hold reaches no host function; the model wrote it, so `tool_errors` decides as for
+/// any failed tool: `report` tells the model, which can correct it, and only `raise` ends the run.
+#[test]
+fn a_tool_argument_no_float_can_hold_follows_tool_errors() {
+    use super::sessions_tests::Model;
+    use super::sse_fixtures::{chat_reply, chat_tool_call_reply};
+    for errors in ["report", "raise"] {
+        let model = Model::scripted(vec![
+            chat_tool_call_reply("echo", &huge_arguments()),
+            chat_reply("corrected", 1, 1),
+        ]);
+        let mut payload = staged_payload();
+        payload["tool_errors"] = json!(errors);
+        payload["model_config"] =
+            json!({"provider": "openai_chat", "name": "m", "api_key": "k", "base_url": model.url});
+        // No declared argument type: the number passes the schema check and reaches the tool.
+        payload["tools"][0]["parameters"] = json!({"type": "object"});
+        let host = Host::default();
+        let out = run(payload, &host, HANDLER_TOOL_STAGES);
+        let asked = json!(host.requests("__ish_tool_stage")).to_string();
+        assert!(!asked.contains("1e400"), "{errors}: {asked}");
+        assert!(!host.stages().contains(&"execute".to_string()), "{asked}");
+        assert!(!out.to_string().contains("ISH_"), "{out}");
+        let told = "Error executing tool 'echo': a number is too large for any 64-bit float";
+        let requests = model.requests.lock().unwrap().clone();
+        if errors == "raise" {
+            assert_eq!(out["code"], "host_callback_failed", "{out}");
+            assert_eq!(out["error"], told, "{out}");
+            assert_eq!(requests.len(), 1);
+        } else {
+            assert_eq!(out["data"]["content"], "corrected", "{out}");
+            assert!(out.to_string().contains(r#""x":"1e+400""#), "{out}");
+            assert!(requests[1].contains(told), "{}", requests[1]);
+        }
+    }
+}
+
+/// An answer of the host with such a number ends the run whatever `tool_errors` says.
+#[test]
+fn a_tool_answer_no_float_can_hold_is_decode_failed() {
+    for errors in ["report", "raise"] {
+        let answer = super::out_of_range_answer();
+        let failed = super::classify_host_tool_failure("echo", &answer, None, errors == "raise");
+        assert!(matches!(failed, super::ToolCallError::Fatal(_)), "{errors}");
+    }
+}
+
 /// A run's tools can work in another sandbox than the run's own (a subagent's do): a job started there is
 /// listed and ends with the run as well.
 #[cfg(unix)]
@@ -1282,4 +1401,394 @@ fn processes_that_survive_a_runs_end_are_a_warning_of_its_result() {
                 "message": "processes could not be ended: [41, 42]"}])
     );
     assert_eq!(result(Vec::new())["warnings"], json!([]));
+}
+
+/// What an SDK does for one run: `agent.request.compose`, then the run of the composed request.
+/// Returns the run's envelope and the model requests it made.
+fn composed_run(request: Value, host: &Host) -> (Value, Vec<Value>) {
+    let composed = invoke("agent.request.compose", json!({ "request": request })).unwrap();
+    let out = run(composed["request"].clone(), host, HANDLER_MODEL);
+    assert_eq!(out["ok"], true, "{out}");
+    (out, host.requests("__ish_model"))
+}
+
+fn model_tools(request: &Value) -> Vec<String> {
+    let mut names: Vec<String> = request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| {
+            tool.pointer("/function/name")
+                .or_else(|| tool.get("name"))
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+fn system_text(request: &Value) -> String {
+    let content = &request["messages"][0]["content"];
+    match content.as_str() {
+        Some(text) => text.to_string(),
+        None => content[0]["text"].as_str().unwrap().to_string(),
+    }
+}
+
+fn not_mounted(out: &Value) -> Vec<String> {
+    out["data"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|warning| warning["code"] == "tool_not_mounted")
+        .map(|warning| warning["message"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `preset: "coding"` gives a run what `ish code` gives its agent: the preset's prompt, then the
+/// caller's instructions, then the workspace's instruction files, each once, and the four tools.
+#[test]
+fn the_coding_preset_brings_its_prompt_the_workspace_files_and_the_tools() {
+    use crate::engine::presets::CODING_SYSTEM_PROMPT;
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join(".agents")).unwrap();
+    std::fs::write(root.path().join("AGENTS.md"), "first file").unwrap();
+    std::fs::write(root.path().join("CLAUDE.md"), "second file").unwrap();
+    std::fs::write(root.path().join(".agents/AGENTS.md"), "third file").unwrap();
+    let sandbox = invoke("sandbox.create", json!({"root_dir": root.path()})).unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let host = Host {
+        call_name: Some("bash"),
+        call_arguments: Some(json!({"command": "pwd"})),
+        ..Host::default()
+    };
+    let (_, requests) = composed_run(
+        json!({"name": "coder", "preset": "coding", "instructions": "Caller words.",
+               "user_prompt": "p", "sandbox_handle": sandbox,
+               "model_config": {"provider": "openai_chat", "name": "m"}}),
+        &host,
+    );
+    invoke("handle.close", json!({"handle": sandbox})).unwrap();
+    assert_eq!(model_tools(&requests[0]), ["bash", "edit", "read", "write"]);
+    let text = system_text(&requests[0]);
+    assert!(text.starts_with(CODING_SYSTEM_PROMPT), "{text}");
+    let mut last = 0;
+    for part in ["Caller words.", "first file", "second file", "third file"] {
+        assert_eq!(text.matches(part).count(), 1, "{part}: {text}");
+        let at = text.find(part).unwrap();
+        assert!(at > last, "{part} is out of order: {text}");
+        last = at;
+    }
+    assert_eq!(text.matches(CODING_SYSTEM_PROMPT).count(), 1);
+    assert!(!text.contains(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT));
+}
+
+/// Without a sandbox the preset works in the current folder, and what it made for the run is
+/// released with it.
+#[test]
+fn the_coding_preset_without_a_sandbox_works_in_the_current_folder() {
+    let host = Host {
+        call_name: Some("bash"),
+        call_arguments: Some(json!({"command": "pwd"})),
+        ..Host::default()
+    };
+    let (_, requests) = composed_run(
+        json!({"name": "coder", "preset": "coding", "user_prompt": "p",
+               "model_config": {"provider": "openai_chat", "name": "m"}}),
+        &host,
+    );
+    assert_eq!(model_tools(&requests[0]), ["bash", "edit", "read", "write"]);
+    #[cfg(unix)]
+    {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let last = requests.last().unwrap().to_string();
+        assert!(last.contains(&*here.to_string_lossy()), "{last}");
+    }
+    let mut request = json!({"preset": "coding"});
+    let resources = super::agent_definition::RunResources::acquire(&mut request).unwrap();
+    let handle = request["sandbox_handle"].as_str().unwrap().to_string();
+    assert!(super::global_registry().sandboxes.contains_key(&handle));
+    drop(resources);
+    assert!(!super::global_registry().sandboxes.contains_key(&handle));
+}
+
+#[test]
+fn a_preset_ish_does_not_have_is_refused() {
+    let out = run(
+        json!({"name": "a", "preset": "codign", "user_prompt": "p",
+               "model_config": {"provider": "openai_chat", "name": "m"}}),
+        &Host::default(),
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["code"], "invalid_argument", "{out}");
+    assert!(out["error"].as_str().unwrap().contains("codign"), "{out}");
+    let early = invoke(
+        "agent.options.validate",
+        json!({"options": {"preset": "codign"}}),
+    )
+    .unwrap_err();
+    assert!(early.to_string().contains("codign"), "{early}");
+}
+
+/// An MCP client of a stdio server that lists `tools`; `None` without Python 3 (never in CI).
+fn mcp_client_listing(dir: &std::path::Path, tools: Value, test: &str) -> Option<String> {
+    let python = crate::ffi::test_python::python_for(test)?;
+    let server = dir.join(format!("{}.py", uuid::Uuid::new_v4()));
+    std::fs::write(
+        &server,
+        r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    answer = {"jsonrpc": "2.0", "id": message["id"]}
+    if message.get("method") == "initialize":
+        answer["result"] = {"protocolVersion": message["params"]["protocolVersion"],
+                            "capabilities": {"tools": {}}, "serverInfo": {"name": "listing", "version": "1"}}
+    elif message.get("method") == "tools/list":
+        answer["result"] = {"tools": json.loads(sys.argv[1])}
+    else:
+        answer["error"] = {"code": -32601, "message": "Method not found"}
+    print(json.dumps(answer), flush=True)
+"#,
+    )
+    .unwrap();
+    let command: Vec<String> = python
+        .into_iter()
+        .chain([server.to_string_lossy().into_owned(), tools.to_string()])
+        .collect();
+    let started = invoke(
+        "mcp.transport.start_stdio",
+        json!({"command": command, "timeout": 10}),
+    )
+    .unwrap();
+    Some(started["handle"].as_str().unwrap().to_string())
+}
+
+fn new_handle(op: &str, args: Value) -> String {
+    invoke(op, args).unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Beside a read-only sandbox only tools declared read-only are mounted, whoever serves them, and
+/// the run names what it left out.
+#[test]
+fn a_read_only_sandbox_mounts_only_tools_declared_read_only() {
+    let root = tempfile::tempdir().unwrap();
+    let servers = tempfile::tempdir().unwrap();
+    let test = "a_read_only_sandbox_mounts_only_tools_declared_read_only";
+    let Some(mcp) = mcp_client_listing(
+        servers.path(),
+        json!([{"name": "mcp_look", "annotations": {"readOnlyHint": true}},
+               {"name": "mcp_wipe", "annotations": {"readOnlyHint": true, "destructiveHint": true}},
+               {"name": "mcp_change"}]),
+        test,
+    ) else {
+        return;
+    };
+    // Nothing of this client is mounted, so neither is the reader of its stored results.
+    let unhinted =
+        mcp_client_listing(servers.path(), json!([{"name": "mcp_other"}]), test).unwrap();
+    let sandbox = new_handle(
+        "sandbox.create",
+        json!({"root_dir": root.path(), "read_only": true}),
+    );
+    let plan = new_handle("plan.create", json!({}));
+    let host = Host {
+        call_name: Some("save"),
+        ..Host::default()
+    };
+    let (out, requests) = composed_run(
+        json!({"name": "a", "user_prompt": "p", "sandbox_handle": sandbox, "plan_handle": plan,
+               "mcp_client_handles": [mcp, unhinted],
+               "tools": [{"name": "lookup", "description": "d", "read_only": true},
+                         {"name": "save", "description": "d"},
+                         {"name": "shy", "description": "d", "mutates": false},
+                         {"name": "torn", "description": "d", "read_only": true, "mutates": true}],
+               "host_subagents": [{"name": "helper", "description": "d"}],
+               "tool_toggles": {"delete": true, "skills": true, "context": true,
+                                "subagents": true, "planner": true, "grep": true},
+               "model_config": {"provider": "openai_chat", "name": "m"}}),
+        &host,
+    );
+    for handle in [sandbox, plan, mcp, unhinted] {
+        invoke("handle.close", json!({"handle": handle})).unwrap();
+    }
+    assert_eq!(
+        model_tools(&requests[0]),
+        [
+            "glob",
+            "grep",
+            "lookup",
+            "mcp_look",
+            "read",
+            "read_mcp_output"
+        ]
+    );
+    // The model called `save` all the same: the host was never asked.
+    assert!(host.requests("save").is_empty());
+    let told = not_mounted(&out).join("\n");
+    for name in [
+        "save",
+        "shy",
+        "torn",
+        "mcp_change",
+        "mcp_wipe",
+        "mcp_other",
+        "update_plan",
+        "helper",
+        "delete",
+        "skills",
+        "context",
+        "subagents",
+        "planner",
+    ] {
+        assert!(told.contains(&format!("'{name}'")), "{name}: {told}");
+    }
+    for name in ["lookup", "mcp_look", "grep"] {
+        assert!(!told.contains(&format!("'{name}'")), "{name}: {told}");
+    }
+}
+
+/// An agent that takes the tools of a read-only sandbox and not the sandbox itself works in that
+/// sandbox all the same, so its run is in read-only mode. The sandbox it takes itself comes first.
+#[test]
+fn the_tools_of_a_read_only_sandbox_make_the_run_read_only() {
+    let root = tempfile::tempdir().unwrap();
+    let read_only = new_handle(
+        "sandbox.create",
+        json!({"root_dir": root.path(), "read_only": true}),
+    );
+    let writable = new_handle("sandbox.create", json!({"root_dir": root.path()}));
+    let mut tools = invoke("sandbox.tools", json!({"handle": read_only})).unwrap()["tools"]
+        .as_array()
+        .unwrap()
+        .clone();
+    tools.push(json!({"name": "save", "description": "d"}));
+    let mut request = json!({"name": "a", "user_prompt": "p", "tools": tools,
+        "host_subagents": [{"name": "helper", "description": "d"}],
+        "tool_toggles": {"planner": true, "context": true, "subagents": true},
+        "model_config": {"provider": "openai_chat", "name": "m"}});
+    // Rust runs the sandbox's tools itself, or (what composing without the host's facts says) the
+    // host serves every tool it sent.
+    for host_served in [false, true] {
+        let host = Host {
+            call_name: Some("save"),
+            ..Host::default()
+        };
+        let (out, requests) = if host_served {
+            composed_run(request.clone(), &host)
+        } else {
+            let out = run(request.clone(), &host, HANDLER_MODEL);
+            assert_eq!(out["ok"], true, "{out}");
+            (out, host.requests("__ish_model"))
+        };
+        assert_eq!(
+            model_tools(&requests[0]),
+            ["glob", "grep", "read"],
+            "host served: {host_served}"
+        );
+        assert!(host.requests("save").is_empty());
+        let told = not_mounted(&out).join("\n");
+        for name in ["save", "helper", "planner", "context", "subagents"] {
+            assert!(told.contains(&format!("'{name}'")), "{name}: {told}");
+        }
+    }
+
+    request["sandbox_handle"] = json!(writable);
+    request["tool_toggles"]["subagents"] = json!(false);
+    let host = Host {
+        call_name: Some("save"),
+        ..Host::default()
+    };
+    let (out, requests) = composed_run(request.clone(), &host);
+    let names = model_tools(&requests[0]);
+    for name in ["bash", "save", "task", "update_plan", "write_context"] {
+        assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+    }
+    assert_eq!(host.requests("save").len(), 1);
+    assert!(not_mounted(&out).is_empty(), "{out}");
+    // `agent.configuration` says what the run goes by.
+    let resolved = |request: &Value| {
+        invoke("agent.configuration", json!({"agent": request})).unwrap()["read_only"].clone()
+    };
+    request.as_object_mut().unwrap().remove("user_prompt");
+    assert_eq!(resolved(&request), false);
+    request.as_object_mut().unwrap().remove("sandbox_handle");
+    assert_eq!(resolved(&request), true);
+    for handle in [read_only, writable] {
+        invoke("handle.close", json!({"handle": handle})).unwrap();
+    }
+}
+
+/// `planner`, `subagents`, `skills` and `context` mount their tools without an object of the
+/// caller's; the toggled children read the workspace with tools the run itself does not mount.
+#[test]
+fn the_tool_group_toggles_mount_their_tools() {
+    let root = tempfile::tempdir().unwrap();
+    let skill = root.path().join(".agents/skills/tidy");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: tidy\ndescription: Tidies the folder.\n---\nTidy it.\n",
+    )
+    .unwrap();
+    let sandbox = invoke("sandbox.create", json!({"root_dir": root.path()})).unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let host = Host {
+        call_name: Some("task"),
+        call_arguments: Some(json!({"subagent_name": "explorer", "task": "look"})),
+        ..Host::default()
+    };
+    let request = |toggles: Value| {
+        json!({"name": "a", "user_prompt": "p", "sandbox_handle": sandbox, "max_turns": 3,
+               "tool_toggles": toggles,
+               "model_config": {"provider": "openai_chat", "name": "m"}})
+    };
+    let (_, requests) = composed_run(
+        request(json!({"planner": true, "subagents": true, "skills": true, "context": true})),
+        &host,
+    );
+    let names = model_tools(&requests[0]);
+    for name in [
+        "bash",
+        "update_plan",
+        "task",
+        "activate_skill",
+        "write_context",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+    }
+    assert!(!names.iter().any(|n| n == "grep"), "{names:?}");
+    let text = system_text(&requests[0]);
+    assert!(
+        text.contains("tidy") && text.contains("`explorer`"),
+        "{text}"
+    );
+    let child = requests
+        .iter()
+        .find(|request| system_text(request).contains("read-only explorer subagent"))
+        .expect("the explorer ran");
+    assert_eq!(model_tools(child), ["glob", "grep", "read"]);
+    let plain = Host::default();
+    let (_, requests) = composed_run(request(json!({"planner": false})), &plain);
+    assert_eq!(model_tools(&requests[0]), ["bash", "edit", "read", "write"]);
+    invoke("handle.close", json!({"handle": sandbox})).unwrap();
+    // A toggle whose tool needs a workspace the agent does not have is named.
+    let (out, _) = composed_run(
+        json!({"name": "a", "user_prompt": "p", "tool_toggles": {"grep": true, "subagents": true},
+               "model_config": {"provider": "openai_chat", "name": "m"}}),
+        &Host::default(),
+    );
+    assert_eq!(not_mounted(&out).len(), 2, "{out}");
 }

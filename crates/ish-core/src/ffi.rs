@@ -24,9 +24,7 @@ use std::ffi::{CStr, CString};
 use std::future::Future;
 use std::os::raw::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const DEFAULT_HTTP_MAX_BODY_BYTES: usize = 1_048_576;
@@ -250,9 +248,11 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
+            let _at_work = at_work;
             let _ = result_tx.send(callback());
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
@@ -381,9 +381,13 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
-        .spawn(callback)
+        .spawn(move || {
+            let _at_work = at_work;
+            callback()
+        })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?
         .join()
         .map_err(|_| format!("{name} thread panicked"))
@@ -424,6 +428,25 @@ mod host_callback_thread_tests {
         assert!(started.elapsed() >= Duration::from_millis(150));
         releaser.join().unwrap();
         drop(outer);
+    }
+
+    /// Whatever function of the host a run calls (a tool, a hook, an approval), a sandbox call it makes is
+    /// masked with that run's secrets.
+    #[tokio::test]
+    async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
+        use crate::caps::jobs::{current_run_masker, with_output_masker};
+        let secret = "correct-horse-battery";
+        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
+        let run = async {
+            let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);
+            let tool = run_on_host_callback_thread("test-tool", shown);
+            let approval = run_on_host_callback_thread_sync("test-approval", shown);
+            [hook.await, tool.await, approval]
+        };
+        for shown in with_output_masker(Some(std::sync::Arc::new(masker)), run).await {
+            assert_eq!(shown.unwrap().unwrap(), "*".repeat(secret.len()));
+        }
     }
 
     #[test]
@@ -509,13 +532,6 @@ pub fn validate_unique_tool_names(tools: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_webhook_timeout_seconds(timeout_seconds: Option<f64>) -> Result<f64, String> {
-    let timeout_seconds = timeout_seconds.unwrap_or(5.0);
-    if !timeout_seconds.is_finite() {
-        return Err("server.notify_webhook timeout_seconds must be a finite number".into());
-    }
-    Ok(timeout_seconds.clamp(0.1, 30.0))
-}
 use uuid::Uuid;
 
 mod abi_hooks;
@@ -540,6 +556,7 @@ mod completion;
 mod completion_abi_tests;
 #[cfg(test)]
 mod completion_v2_tests;
+mod configuration;
 #[cfg(test)]
 mod conformance_moved_tests;
 mod context_memory;
@@ -556,9 +573,13 @@ mod host_persistence;
 mod host_runner;
 mod http_listener;
 mod lifecycle;
+mod loops;
 #[cfg(test)]
 mod max_connections_tests;
 mod mcp;
+#[cfg(feature = "node-api")]
+mod node_api;
+mod notifier;
 mod overrides;
 mod own_tools;
 mod permissions;
@@ -576,7 +597,7 @@ mod test_python;
 mod uses;
 pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
-    ish_ffi_pump_spawn,
+    ish_ffi_pump_spawn, ish_ffi_session_id,
 };
 #[cfg(test)]
 mod portable_helpers_tests;
@@ -596,9 +617,11 @@ mod ssrf;
 mod storage_rules;
 mod stream;
 mod test_pause;
+mod trajectory;
 mod unset_members;
 #[cfg(test)]
 mod usage_scope_tests;
+mod webhook;
 mod workflow;
 mod workflow_graph;
 pub use handles::{global_registry, EventSubscription, UniversalHandleRegistry};
@@ -722,7 +745,7 @@ pub fn normalize_agent_request(args: &Value) -> Result<Value, String> {
     if let Some(warning) = on_budget_exceeded_warning(&normalized) {
         tracing::warn!("{warning}");
     }
-    crate::engine::agent_presets::apply_agent_preset(&mut normalized)?;
+    crate::engine::agent_presets::apply_agent_preset(&mut normalized).map_err(invalid_argument)?;
     apply_agent_reasoning_effort(&mut normalized)?;
     // The output limit is provider configuration, so derive the compaction
     // reply reserve here for every binding that enters through the shared
@@ -765,6 +788,7 @@ pub(crate) fn resolved_max_depth(options: &Value) -> i64 {
 }
 
 pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
+    crate::engine::agent_presets::check_preset(args).map_err(invalid_argument)?;
     if let Some(value) = args
         .get("context_window_tokens")
         .filter(|value| !value.is_null())
@@ -789,6 +813,7 @@ pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
     }
     overrides::positive_usize(args, "circuit_breaker_threshold")?;
     overrides::positive_usize(args, "compaction_ceiling")?;
+    overrides::nonnegative_u64(args, "max_tool_result_chars")?;
     for flag in ["compaction", "finish_gate", "enable_circuit_breaker"] {
         if args
             .get(flag)
@@ -1352,8 +1377,8 @@ pub fn json_operation_tool_with_skill_gate(
             .get("raw_handles")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        declared_read_only: ish_data_plane::tool_backend::declared_read_only(spec),
         read_only: metadata.read_only,
+        declared_read_only: ish_data_plane::tool_backend::declared_read_only(spec),
         return_direct: spec
             .get("return_direct")
             .and_then(Value::as_bool)
@@ -1432,6 +1457,8 @@ struct HostCallbackTool {
     workflow: bool,
     /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
     _keep: HostShare,
+    /// The descriptor's `max_result_chars`, else the run's `max_tool_result_chars`.
+    result_limit: ish_data_plane::tool_backend::ResultLimit,
 }
 
 /// Reserved host tool callback / completion handler name of one stage of a staged host tool.
@@ -1472,6 +1499,36 @@ pub(crate) fn classify_host_tool_failure(
     raise: bool,
 ) -> ToolCallError {
     use ish_data_plane::host_error::{classify_tool_failure, HostError, ToolFailure};
+    // The arguments the model wrote are the model's to correct: the host was not asked, and `tool_errors` decides as for any failed tool.
+    if failure.is_none() && output == out_of_range_request() {
+        return match classify_tool_failure(tool, &HostError::parse(OUT_OF_RANGE_NUMBER), raise) {
+            ToolFailure::Recoverable(_) => ToolCallError::Recoverable(OUT_OF_RANGE_NUMBER.into()),
+            ToolFailure::Fatal {
+                code,
+                error,
+                details,
+            } => ToolCallError::Fatal(host_failure::fatal(
+                None,
+                "tool",
+                Some(tool),
+                code,
+                error,
+                details,
+            )),
+        };
+    }
+    // An answer of the host Rust refused to take ends the run with that code.
+    if failure.is_none() && output == out_of_range_answer() {
+        let refusal = host_failure::host_code_envelope("decode_failed", json!({}));
+        return ToolCallError::Fatal(host_failure::fatal(
+            None,
+            "tool",
+            Some(tool),
+            refusal["code"].as_str().unwrap_or_default().to_owned(),
+            refusal["error"].as_str().unwrap_or_default().to_owned(),
+            Default::default(),
+        ));
+    }
     let mut parsed = HostError::parse(output);
     if failure.is_none() && parsed.code.is_none() && parsed.message == completion::CANCELLED {
         parsed.code = Some(ish_data_plane::host_error::STREAM_CANCELLED.into());
@@ -1723,9 +1780,7 @@ async fn call_host_tool_callback(
     // Keep foreign host callbacks off Tokio workers. A dedicated native
     // thread also avoids leaving Tokio runtime TLS attached to threads that
     // a host runtime (notably Go's cgo bridge on Windows) temporarily adopts.
-    let at_work = crate::caps::jobs::HostToolAtWork::begin();
     run_on_host_callback_thread_for("ish-host-tool-callback", user_data, move || {
-        let _at_work = at_work;
         // A completion-mode host keeps waiting for this request after the run's token fires.
         completion::AWAITED_THROUGH_CANCEL.with(|flag| flag.set(awaited_through_cancel));
         let mut result = std::ptr::null();
@@ -1837,6 +1892,8 @@ pub struct PlannedAgentRun {
     /// The request with `tools`, `subagents` and `system_prompt` replaced by
     /// the planned values.
     pub request: Value,
+    /// Whether the run is in read-only mode: the sandbox the agent works in was created read-only.
+    pub(crate) read_only: bool,
     /// The `host_subagents` descriptors when the request declares any. Its
     /// presence selects Rust-owned host subagent dispatch for the `task` tool.
     pub host_subagents: Option<Value>,
@@ -2044,6 +2101,37 @@ pub(crate) fn mount_output_readers(
     }
 }
 
+/// The tools a run's native children choose from: the run's own and, with `tool_toggles.subagents`,
+/// the sandbox's read-only ones the run itself does not mount (the explorer's and verifier's).
+pub(crate) fn subagent_tools(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    tools: &[Arc<dyn ToolBackend>],
+) -> Vec<Arc<dyn ToolBackend>> {
+    let mut available = tools.to_vec();
+    if args
+        .pointer("/tool_toggles/subagents")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return available;
+    }
+    let sandbox =
+        agent_request::workspace_sandbox(args).and_then(|handle| reg.sandboxes.get(handle));
+    if let Some(sandbox) = sandbox {
+        let read_only = crate::caps::ToolSelection {
+            read_only_mode: true,
+            ..Default::default()
+        };
+        for tool in sandbox.coding_tools(&read_only).tools {
+            if !available.iter().any(|given| given.name() == tool.name()) {
+                available.push(tool);
+            }
+        }
+    }
+    available
+}
+
 /// Plan a normalised `agent.run` request and apply the checks that precede the
 /// first model call: `registered_tools` and `delegation`. Shared by the C ABI,
 /// the Node addon and the Python extension.
@@ -2054,20 +2142,32 @@ pub fn plan_agent_run(
     // A tool the host lists in `registered_tools` is served by the host even when its
     // descriptor also names a Rust `operation`: the operation is dropped, so a host may forward
     // descriptors untouched.
+    // The run's mode is read before that: a tool the host serves still names the sandbox it is of.
+    let read_only = agent_request::read_only_run(normalized_args, reg);
     let host_served = host_served_operation_tools(normalized_args);
     let normalized_args = host_served.as_ref().unwrap_or(normalized_args);
-    let planned = agent_request::plan_agent_request(normalized_args, reg)?;
+    let planned = agent_request::plan_agent_request_in_mode(normalized_args, reg, read_only)?;
     let mut request = normalized_args.clone();
+    let mut startup_warnings = Vec::new();
     if let Some(object) = request.as_object_mut() {
         object.insert("tools".into(), planned["tools"].clone());
         object.insert("subagents".into(), planned["subagents"].clone());
         object.insert("instructions".into(), planned["instructions"].clone());
         // The planned tools already carry the workflows (entity type `workflow`).
         object.remove("workflows");
+        object.remove("startup_warnings");
+    }
+    if request.is_object() {
+        startup_warnings = agent_request::mount_rules(&mut request, read_only);
+    }
+    // Rust's own words to the run (`RunnerConfig::startup_warnings`), never the caller's.
+    if !startup_warnings.is_empty() {
+        request["startup_warnings"] = json!(startup_warnings);
     }
     let host_subagents = request
         .get("host_subagents")
         .filter(|value| value.as_array().is_some_and(|items| !items.is_empty()))
+        .filter(|_| !read_only)
         .cloned();
     if let Some(registered) = request
         .get("registered_tools")
@@ -2106,6 +2206,7 @@ pub fn plan_agent_run(
     .map_err(|refusal| delegation_refusal_error(&refusal))?;
     Ok(PlannedAgentRun {
         request,
+        read_only,
         host_subagents,
         delegation,
     })
@@ -2127,6 +2228,9 @@ impl ToolBackend for HostCallbackTool {
     }
     fn host_function(&self) -> Option<bool> {
         Some(self.declared_read_only)
+    }
+    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
+        self.result_limit
     }
     fn return_direct(&self) -> bool {
         self.return_direct
@@ -2758,6 +2862,7 @@ mod host_tool_callback_tests {
             raise_errors: false,
             workflow: false,
             _keep: None,
+            result_limit: Default::default(),
         };
 
         assert!(tool.is_unfoldable());
@@ -2799,6 +2904,7 @@ mod host_tool_callback_tests {
             raise_errors: false,
             workflow: false,
             _keep: None,
+            result_limit: Default::default(),
         };
         let first = make_tool("first");
         let second = make_tool("second");
@@ -2880,6 +2986,7 @@ mod host_tool_callback_tests {
             raise_errors: false,
             workflow: false,
             _keep: None,
+            result_limit: Default::default(),
         };
         assert!(make(true, false).cancellation_interrupts_in_flight());
         assert!(!make(true, true).cancellation_interrupts_in_flight());
@@ -2944,6 +3051,46 @@ mod host_tool_callback_tests {
         let _ = ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
     }
 
+    /// The tools an SDK mounts name the reader of their stored outputs, under the run's name for it.
+    #[test]
+    fn a_tool_that_stores_cut_output_offers_its_reader() {
+        let created: Value =
+            serde_json::from_str(&ish_invoke_json("sandbox.create", "{}")).unwrap();
+        let handle = created["data"]["handle"].as_str().unwrap();
+        let reader = |operation: &str, base: Value| {
+            let tool = json!({"name": "t", "operation": operation, "base_payload": base});
+            let tool = json_operation_tool(&tool, &[]).unwrap();
+            tool.output_reader().map(|tool| tool.name().to_string())
+        };
+        assert_eq!(
+            reader("sandbox.grep", json!({"handle": handle})).as_deref(),
+            Some("read")
+        );
+        assert_eq!(
+            reader(
+                "sandbox.ls",
+                json!({"handle": handle, "output_reader": "read_output"})
+            )
+            .unwrap(),
+            "read_output"
+        );
+        assert_eq!(reader("sandbox.bash", json!({"handle": handle})), None);
+        let mcp =
+            |params: Value| json!({"handle": "mcp_1", "action": "call_tool", "params": params});
+        assert_eq!(
+            reader("mcp.transport.call", mcp(json!({"name": "x"}))).unwrap(),
+            "read_mcp_output"
+        );
+        assert_eq!(
+            reader(
+                "mcp.transport.call",
+                mcp(json!({"name": "r", "stored_output": true}))
+            ),
+            None
+        );
+        let _ = ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+    }
+
     #[tokio::test]
     async fn rust_operation_tool_returns_configured_text_field_verbatim() {
         let created: Value = serde_json::from_str(&ish_invoke_json("memory.create", "{}"))
@@ -2997,18 +3144,43 @@ impl ToolBackend for JsonOperationTool {
         self.read_only
     }
 
+    fn declared_read_only(&self) -> bool {
+        self.declared_read_only
+    }
+
     fn return_direct(&self) -> bool {
         self.return_direct
     }
 
-    fn declared_read_only(&self) -> bool {
-        self.declared_read_only
-    }
     fn own_tool(&self) -> bool {
         self.arguments_field.is_none() && own_tools::is_own(&self.name, &self.operation)
     }
     fn takes_every_spelling(&self) -> bool {
         self.arguments_field.is_none()
+    }
+
+    /// The descriptor's own word counts, not the name an application chose; the plan's tool declares a change,
+    /// of the plan alone.
+    fn named_by_ish(&self) -> bool {
+        self.operation == "plan.update"
+    }
+
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        let handle = self.base_payload.get("handle").and_then(Value::as_str)?;
+        let named = |path: &str| self.base_payload.pointer(path).and_then(Value::as_str);
+        match self.operation.as_str() {
+            "sandbox.grep" | "sandbox.glob" | "sandbox.ls" => {
+                let sandbox = handles::global_registry().sandboxes.get(handle)?;
+                Some(sandbox.output_reader(named("/output_reader").unwrap_or("read")))
+            }
+            "mcp.transport.call"
+                if self.base_payload.pointer("/params/stored_output") != Some(&json!(true)) =>
+            {
+                let name = named("/params/output_reader").unwrap_or(crate::mcp::MCP_OUTPUT_READER);
+                json_operation_tool(&mcp::stored_output_reader(handle, name), &[]).ok()
+            }
+            _ => None,
+        }
     }
 
     fn parallel_safe(&self) -> bool {
@@ -3343,33 +3515,29 @@ fn model_config(args: &Value) -> Result<Value, String> {
     Ok(json!({ "config": config }))
 }
 
-/// Default of the process-level approval webhook in-flight limit (`server.configure_webhooks`).
-const DEFAULT_WEBHOOK_MAX_IN_FLIGHT: usize = 16;
-/// The approval webhooks `server.notify_webhook` may have in flight at once (process-level).
-static WEBHOOK_MAX_IN_FLIGHT: AtomicUsize = AtomicUsize::new(DEFAULT_WEBHOOK_MAX_IN_FLIGHT);
-/// The approval webhooks in flight now.
-static WEBHOOK_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+/// The accepted `message_class` names of a mailbox message.
+const MESSAGE_CLASSES: [&str; 4] = [
+    "best_effort_telemetry",
+    "ordinary_notifications",
+    "workflow_state_transitions",
+    "durable_mailbox_messages",
+];
 
-/// One in-flight approval webhook; dropping it frees its slot.
-struct WebhookPermit;
-
-impl WebhookPermit {
-    /// A slot under the current limit, or None when the limit is reached (the webhook is refused).
-    fn acquire() -> Option<Self> {
-        WEBHOOK_IN_FLIGHT
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
-                (current < WEBHOOK_MAX_IN_FLIGHT.load(Ordering::SeqCst)).then_some(current + 1)
-            })
-            .ok()
-            .map(|_| Self)
+/// The class one of [`MESSAGE_CLASSES`] names; unset is best-effort telemetry.
+fn message_class(name: Option<&str>) -> MessageClass {
+    match name.unwrap_or_default() {
+        "ordinary_notifications" => MessageClass::OrdinaryNotifications,
+        "workflow_state_transitions" => MessageClass::WorkflowStateTransitions,
+        "durable_mailbox_messages" => MessageClass::DurableMailboxMessages,
+        _ => MessageClass::BestEffortTelemetry,
     }
 }
 
-impl Drop for WebhookPermit {
-    fn drop(&mut self) {
-        WEBHOOK_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-    }
-}
+/// The accepted `preset` names of an OpenTelemetry exporter.
+const OTEL_PRESETS: [&str; 4] = ["generic", "langfuse", "langtrace", "phoenix"];
+
+/// How much of a value an exported span carries (`trace_export_data`, `mode`).
+const OTEL_MODES: [&str; 3] = ["digest", "full", "none"];
 
 /// Tags `message` so the error envelope carries `code: "invalid_argument"` (once: a tagged
 /// message is returned as it is).
@@ -3571,14 +3739,34 @@ const OUT_OF_RANGE_NUMBER: &str = "a number is too large for any 64-bit float";
 /// Rust refuses it, coming in and going out.
 fn has_out_of_range_number(value: &Value) -> bool {
     match value {
-        Value::Number(number) => number
-            .to_string()
-            .parse::<f64>()
-            .is_ok_and(f64::is_infinite),
+        // No text of the number is built: `as_f64` answers from the literal itself.
+        Value::Number(number) => number.as_f64().is_none_or(f64::is_infinite),
         Value::Array(items) => items.iter().any(has_out_of_range_number),
         Value::Object(members) => members.values().any(has_out_of_range_number),
         _ => false,
     }
+}
+
+/// Whether `text` can hold a number no 64-bit float can: one with an exponent or a run of 309 digits, outside its strings.
+fn may_have_out_of_range_number(text: &str) -> bool {
+    let (mut digits, mut in_string, mut escaped) = (0, false, false);
+    text.bytes().any(|byte| {
+        if in_string {
+            in_string = escaped || byte != b'"';
+            escaped = !escaped && byte == b'\\';
+            return false;
+        }
+        in_string = byte == b'"';
+        let exponent = digits > 0 && matches!(byte, b'e' | b'E');
+        digits = if byte.is_ascii_digit() { digits + 1 } else { 0 };
+        exponent || digits > 308
+    })
+}
+
+/// [`has_out_of_range_number`] for the text of a host's answer; a text that cannot hold such a number is not parsed here.
+fn answer_has_out_of_range_number(text: &str) -> bool {
+    may_have_out_of_range_number(text)
+        && parse_host_json(text).is_ok_and(|value| has_out_of_range_number(&value))
 }
 
 /// Decode a request payload: invalid JSON is code `invalid_argument` (a bare non-finite number
@@ -3597,12 +3785,55 @@ pub(crate) fn parse_request_json(text: &str) -> Result<Value, String> {
     Ok(value)
 }
 
-/// The envelope of an operation's data; data with a number no 64-bit float can hold is `decode_failed` in every host.
+/// Writes a number no 64-bit float can hold as its text where a model wrote it, in the `arguments` of a tool call: the run told the model,
+/// and its events and its answer still show what the model sent.
+pub(crate) fn readable_arguments(mut data: Value) -> Value {
+    fn walk(value: &mut Value, written_by_model: bool) {
+        match value {
+            Value::Number(_) if written_by_model && has_out_of_range_number(value) => {
+                *value = Value::String(value.to_string());
+            }
+            Value::Array(items) => items
+                .iter_mut()
+                .for_each(|item| walk(item, written_by_model)),
+            Value::Object(members) => members
+                .iter_mut()
+                .for_each(|(key, member)| walk(member, written_by_model || key == "arguments")),
+            _ => {}
+        }
+    }
+    if has_out_of_range_number(&data) {
+        walk(&mut data, false);
+    }
+    data
+}
+
+/// The envelope of an operation's data; data with a number no 64-bit float can hold is `decode_failed` in every host, except in the
+/// arguments a model wrote ([`readable_arguments`]).
 fn success_envelope(data: Value) -> Value {
+    let data = readable_arguments(data);
     if has_out_of_range_number(&data) {
         return host_failure::host_code_envelope("decode_failed", json!({}));
     }
     json!({"ok": true, "data": data})
+}
+
+/// The same refusal as the failure report of a host request: whatever the request was for (a tool, a model, a lifecycle or
+/// storage handler), its caller reads the code and the message as it reads a host's own report. `side` says whose number it was
+/// (`classify_host_tool_failure`).
+fn out_of_range_refusal(side: &str) -> String {
+    let refusal = host_failure::host_code_envelope("decode_failed", json!({}));
+    json!({"type": side, "message": refusal["error"], "code": refusal["code"]}).to_string()
+}
+
+/// The refusal of a request Rust did not send to the host.
+fn out_of_range_request() -> String {
+    out_of_range_refusal("RequestError")
+}
+
+/// The refusal of an answer the host gave.
+fn out_of_range_answer() -> String {
+    out_of_range_refusal("AnswerError")
 }
 
 fn coded_error_envelope(error: String) -> Value {
@@ -4813,6 +5044,12 @@ fn agent_parts(
                     staged,
                     raise_errors,
                     _keep: calls.keep.clone(),
+                    result_limit: overrides::nonnegative_u64(tool, "max_result_chars")?.map_or(
+                        ish_data_plane::tool_backend::ResultLimit::Run,
+                        |limit| ish_data_plane::tool_backend::ResultLimit::Chars(
+                            usize::try_from(limit).unwrap_or(0),
+                        ),
+                    ),
                 }) as Arc<dyn ToolBackend>);
             }
             json_operation_tool_with_skill_gate(
@@ -4900,15 +5137,16 @@ fn agent_parts(
             .get("pass_by_reference")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let available = subagent_tools(args, reg, &tools);
         // A subagent of a session asks for the host's functions as the session itself does.
         let gated = calls
             .keep
             .is_some()
-            .then(|| crate::engine::session::gate::host_functions_gated(&tools));
+            .then(|| crate::engine::session::gate::host_functions_gated(&available));
         if let Some(dispatch) = crate::engine::subagents::build_dispatch_tool(
             definitions,
             &model,
-            gated.as_ref().unwrap_or(&tools),
+            gated.as_ref().unwrap_or(&available),
             &config,
             0,
             Vec::new(),
@@ -4989,6 +5227,22 @@ fn run_agent(
     // The output-folder reader's name reaches the sandbox tools before they are built.
     let named_reader = name_output_reader(args, reg);
     let args = named_reader.as_ref().unwrap_or(args);
+    persistence_snapshots::spent_member(args)?;
+    // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256. Absent or null keeps
+    // Rust's default: 20 turns, no cap under the `coding` preset (A.11), at most 10 under `nano`.
+    let max_turns = match args.get("max_turns").filter(|value| !value.is_null()) {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or_else(|| {
+                    invalid_argument(format!(
+                        "max_turns must be a non-negative integer, got {value}"
+                    ))
+                })?
+                .min(256) as usize,
+        ),
+    };
     let AgentParts {
         model,
         tools,
@@ -5008,22 +5262,6 @@ fn run_agent(
     )?;
     let agent_name = config.agent_name.clone();
 
-    persistence_snapshots::spent_member(args)?;
-    // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256. Absent or null keeps
-    // Rust's default: 20 turns, no cap under the `coding` preset (A.11), at most 10 under `nano`.
-    let max_turns = match args.get("max_turns").filter(|value| !value.is_null()) {
-        None => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .ok_or_else(|| {
-                    invalid_argument(format!(
-                        "max_turns must be a non-negative integer, got {value}"
-                    ))
-                })?
-                .min(256) as usize,
-        ),
-    };
     let artifact_barrier = config.artifact_barrier.clone().unwrap_or_default();
     let max_turns = max_turns.unwrap_or(config.max_turns);
     let runner = CoreRunner::with_config(model, tools, max_turns, artifact_barrier, config);
@@ -5438,6 +5676,13 @@ pub fn trace_abi_response(op: &str, response_json: &str) {
     append_trace_line(path, op, response_json);
 }
 
+/// [`trace_abi_response`] for the data of a call that answers outside `ish_invoke_json` (one with host handlers, a run).
+fn trace_abi_data(op: &str, data: &Value) {
+    if std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").is_some() {
+        trace_abi_response(op, &success_envelope(data.clone()).to_string());
+    }
+}
+
 /// JSON-in / JSON-out entry point for language bindings.
 /// Operations are added here when they can be expressed across language boundaries;
 /// host callbacks and language-specific transports belong in the binding layer.
@@ -5451,7 +5696,7 @@ fn ish_invoke_json_as_tool(op: &str, payload_json: &str) -> String {
     invoke_json(op, payload_json, false)
 }
 
-/// Keep `uses` current: what the handles of a successful operation use, and what a closed handle no longer does.
+/// Keep `uses` current: what the handles of a successful operation use.
 fn relate_handles(op: &str, payload_json: &str, response: &str) {
     if !payload_json.contains("handle") && !payload_json.contains("\"stream\"") {
         return;
@@ -5460,13 +5705,7 @@ fn relate_handles(op: &str, payload_json: &str, response: &str) {
         return;
     };
     if matches!(op, "handle.close" | "handle.release") {
-        if let (true, Some(id)) = (
-            response.contains("\"closed\":true"),
-            payload["handle"].as_str(),
-        ) {
-            uses::forget(id);
-        }
-        return;
+        return; // The close itself forgets the handle (`uses::forget`).
     }
     uses::record(&handles::handles_named(&payload), response);
 }
@@ -5589,6 +5828,8 @@ fn ish_invoke_json_unmutated(
         .or_else(|| control_plane::dispatch(op, &args))
         .or_else(|| stream::dispatch(op, &args))
         .or_else(|| sessions::dispatch(op, &args))
+        .or_else(|| trajectory::dispatch(op, &args))
+        .or_else(|| configuration::dispatch(op, &args, reg))
         .or_else(|| http_listener::dispatch(op, &args))
     {
         Some(result) => result,
@@ -5659,150 +5900,8 @@ fn ish_invoke_json_unmutated(
                 };
                 Ok(json!({"spans": plan_run_spans(&field("history"), &field("model_usages"))}))
             }
-            "server.configure_webhooks" => {
-                // A process-level setting: how many approval webhooks may be in flight at once.
-                match args.get("max_in_flight") {
-                    None | Some(Value::Null) => {}
-                    Some(value) => {
-                        let max = value
-                            .as_u64()
-                            .filter(|max| (1..=4096).contains(max))
-                            .ok_or_else(|| {
-                                invalid_argument(
-                                    "max_in_flight must be an integer between 1 and 4096",
-                                )
-                            })?;
-                        WEBHOOK_MAX_IN_FLIGHT.store(max as usize, Ordering::SeqCst);
-                    }
-                }
-                Ok(json!({
-                    "max_in_flight": WEBHOOK_MAX_IN_FLIGHT.load(Ordering::SeqCst),
-                    "in_flight": WEBHOOK_IN_FLIGHT.load(Ordering::SeqCst),
-                }))
-            }
-            "server.notify_webhook" => {
-                const MAX_WEBHOOK_REDIRECTS: usize = 5;
-                let url = args
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| invalid_argument("server.notify_webhook requires url"))?;
-                let url = reqwest::Url::parse(url).map_err(|error| {
-                    invalid_argument(format!("server.notify_webhook URL is invalid: {error}"))
-                })?;
-                let allow_private_hosts = match args.get("allow_private_hosts") {
-                    None | Some(Value::Null) => false,
-                    Some(Value::Bool(value)) => *value,
-                    Some(_) => {
-                        return Err(invalid_argument("allow_private_hosts must be a boolean"))
-                    }
-                };
-                let target = ssrf::validate_target(url, allow_private_hosts).map_err(|error| {
-                    invalid_argument(format!("server.notify_webhook target rejected: {error}"))
-                })?;
-                let timeout = normalize_webhook_timeout_seconds(
-                    args.get("timeout_seconds").and_then(Value::as_f64),
-                )?;
-                let max_redirects = args
-                    .get("max_redirects")
-                    .and_then(Value::as_u64)
-                    .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
-                    .unwrap_or(MAX_WEBHOOK_REDIRECTS);
-                if max_redirects > MAX_WEBHOOK_REDIRECTS {
-                    return Err(invalid_argument(format!(
-                        "server.notify_webhook max_redirects must be between 0 and {MAX_WEBHOOK_REDIRECTS}"
-                    )));
-                }
-                let initial_client = ssrf::pin_builder(
-                    reqwest::Client::builder()
-                        .timeout(Duration::from_secs_f64(timeout))
-                        .redirect(reqwest::redirect::Policy::none()),
-                    &target,
-                )
-                .build()
-                .map_err(|error| {
-                    format!(
-                        "server.notify_webhook client error: {}",
-                        ish_data_plane::http_wire::error_chain_text(&error)
-                    )
-                })?;
-                let Some(permit) = WebhookPermit::acquire() else {
-                    return Ok(json!({"accepted":false,"reason":"saturated"}));
-                };
-                let base = crate::http_server::webhook_approval_base(&args);
-                let plan_args = json!({
-                    "snapshot_id": args.get("snapshot_id"), "reason": args.get("reason"),
-                    "action": args.get("action"), "public_base_url": base,
-                });
-                let planned = crate::http_server::response_plan("approval_required", &plan_args)?;
-                let body = &planned["data"];
-                let payload = json!({
-                    "event": "approval_required",
-                    "snapshot_id": body.get("snapshot_id"),
-                    "reason": body.get("reason"),
-                    "action": body.get("action"),
-                    "resume_url": body.get("resume_url"),
-                });
-                shared_ffi_runtime().spawn(async move {
-                    let _permit = permit;
-                    let mut target = target;
-                    let mut client = initial_client;
-                    for redirect_count in 0..=max_redirects {
-                        let Ok(response) = client
-                            .post(target.url.clone())
-                            .timeout(Duration::from_secs_f64(timeout))
-                            .json(&payload)
-                            .send()
-                            .await
-                        else {
-                            break;
-                        };
-                        if !response.status().is_redirection() {
-                            break;
-                        }
-                        let Some(location) = response
-                            .headers()
-                            .get(reqwest::header::LOCATION)
-                            .and_then(|value| value.to_str().ok())
-                        else {
-                            break;
-                        };
-                        if redirect_count == max_redirects {
-                            break;
-                        }
-                        let source = target.url.clone();
-                        let status = response.status();
-                        let location = location.to_owned();
-                        let allow_private_hosts = allow_private_hosts;
-                        let Ok(next_target) = tokio::task::spawn_blocking(move || {
-                            ssrf::validate_redirect(
-                                &source,
-                                status,
-                                &location,
-                                allow_private_hosts,
-                            )
-                        })
-                        .await
-                        .unwrap_or_else(|_| Err("redirect DNS validation worker failed".into()))
-                        else {
-                            break;
-                        };
-                        let Ok(next_client) = ssrf::pin_builder(
-                            reqwest::Client::builder()
-                                .timeout(Duration::from_secs_f64(timeout))
-                                .redirect(reqwest::redirect::Policy::none()),
-                            &next_target,
-                        )
-                        .build()
-                        else {
-                            break;
-                        };
-                        target = next_target;
-                        client = next_client;
-                    }
-                });
-                Ok(json!({"accepted":true,"resume_url":body.get("resume_url")}))
-            }
+            "server.configure_webhooks" => webhook::configure(&args),
+            "server.notify_webhook" => webhook::notify(&args),
             "tool.accepts_secret_path" => {
                 let paths: Vec<String> = serde_json::from_value(
                     args.get("secret_input_paths")
@@ -6301,10 +6400,12 @@ fn ish_invoke_json_unmutated(
                                 "sqlite_synchronous needs a durable mailbox (set path)",
                             ));
                         }
-                        let policy = match args
-                            .get("overflow_policy")
-                            .and_then(Value::as_str)
-                            .unwrap_or("drop_oldest")
+                        let policy = match overrides::choice(
+                            &args,
+                            "overflow_policy",
+                            &["drop_oldest", "drop_newest", "reject", "block"],
+                        )?
+                        .unwrap_or_default()
                         {
                             "drop_newest" => EventOverflowPolicy::DropNewest,
                             "reject" => EventOverflowPolicy::Reject,
@@ -6362,19 +6463,11 @@ fn ish_invoke_json_unmutated(
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let topic = args.get("topic").and_then(Value::as_str).unwrap_or("");
                 let payload = encode_mailbox_payload(args.get("payload").unwrap_or(&Value::Null));
-                let class = args.get("message_class").and_then(Value::as_str);
+                let class = overrides::choice(&args, "message_class", &MESSAGE_CLASSES)?;
                 let sequence = match mailbox_ref(reg, handle)? {
-                    MailboxRef::Bounded(mailbox) => {
-                        let class = match class.unwrap_or("best_effort_telemetry") {
-                            "ordinary_notifications" => MessageClass::OrdinaryNotifications,
-                            "workflow_state_transitions" => MessageClass::WorkflowStateTransitions,
-                            "durable_mailbox_messages" => MessageClass::DurableMailboxMessages,
-                            _ => MessageClass::BestEffortTelemetry,
-                        };
-                        mailbox
-                            .send(class, topic, &payload)
-                            .map_err(|e| e.to_string())?
-                    }
+                    MailboxRef::Bounded(mailbox) => mailbox
+                        .send(message_class(class), topic, &payload)
+                        .map_err(|e| e.to_string())?,
                     MailboxRef::Durable(mailbox) => {
                         if class.is_some_and(|class| class != "durable_mailbox_messages") {
                             return Err(invalid_argument(
@@ -6431,16 +6524,8 @@ fn ish_invoke_json_unmutated(
                 Ok(json!({"delivery_gaps": gaps}))
             }
             "events.mailbox.telemetry_tags" => {
-                let class = match args
-                    .get("message_class")
-                    .and_then(Value::as_str)
-                    .unwrap_or("best_effort_telemetry")
-                {
-                    "ordinary_notifications" => MessageClass::OrdinaryNotifications,
-                    "workflow_state_transitions" => MessageClass::WorkflowStateTransitions,
-                    "durable_mailbox_messages" => MessageClass::DurableMailboxMessages,
-                    _ => MessageClass::BestEffortTelemetry,
-                };
+                let class =
+                    message_class(overrides::choice(&args, "message_class", &MESSAGE_CLASSES)?);
                 let status = match args
                     .get("status")
                     .and_then(Value::as_str)
@@ -7144,7 +7229,8 @@ fn ish_invoke_json_unmutated(
                 Ok(json!({"drift": verify_environment_integrity(&expected, dir)}))
             }
             "otel.resolve_exporter" => {
-                let preset = args.get("preset").and_then(Value::as_str).unwrap_or("");
+                let preset =
+                    overrides::choice(&args, "preset", &OTEL_PRESETS)?.unwrap_or("generic");
                 let mut endpoint = args
                     .get("endpoint")
                     .and_then(Value::as_str)
@@ -7224,6 +7310,9 @@ fn ish_invoke_json_unmutated(
                 }))
             }
             "otel.exporter.create" => {
+                overrides::choice(&args, "preset", &OTEL_PRESETS)?;
+                let mode = overrides::choice_any_case(&args, "trace_export_data", &OTEL_MODES)?
+                    .unwrap_or_else(|| "digest".to_owned());
                 let resolution = args.clone();
                 let resolved_text =
                     ish_invoke_json("otel.resolve_exporter", &resolution.to_string());
@@ -7263,11 +7352,6 @@ fn ish_invoke_json_unmutated(
                     .and_then(Value::as_str)
                     .unwrap_or("ish-agent")
                     .to_owned();
-                let mode = args
-                    .get("trace_export_data")
-                    .and_then(Value::as_str)
-                    .unwrap_or("digest")
-                    .to_lowercase();
                 reg.otel_exporters.insert(
                     handle.clone(),
                     Arc::new(ParkingMutex::new(handles::OTelExporter {
@@ -7342,10 +7426,7 @@ fn ish_invoke_json_unmutated(
             }
             "otel.project" => {
                 let val = args.get("value").cloned().unwrap_or(Value::Null);
-                let mode = args
-                    .get("mode")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("digest");
+                let mode = overrides::choice(&args, "mode", &OTEL_MODES)?.unwrap_or("digest");
                 Ok(json!({"projected": project_otel_value(&val, mode)}))
             }
             "otel.build_span" => {
@@ -7353,10 +7434,7 @@ fn ish_invoke_json_unmutated(
                     .get("service_name")
                     .and_then(|v| v.as_str())
                     .unwrap_or("ish-agent");
-                let mode = args
-                    .get("mode")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("digest");
+                let mode = overrides::choice(&args, "mode", &OTEL_MODES)?.unwrap_or("digest");
                 let tid = args
                     .get("trace_id")
                     .and_then(|v| v.as_str())
@@ -7399,7 +7477,7 @@ fn ish_invoke_json_unmutated(
                     .get("service_name")
                     .and_then(Value::as_str)
                     .unwrap_or("ish-agent");
-                let mode = args.get("mode").and_then(Value::as_str).unwrap_or("digest");
+                let mode = overrides::choice(&args, "mode", &OTEL_MODES)?.unwrap_or("digest");
                 let trace_id = context
                     .get("trace_id")
                     .and_then(Value::as_str)
@@ -7925,7 +8003,14 @@ fn ish_invoke_json_unmutated(
                 };
                 match crate::subagents::delegation_refusal(&decision, max_depth, target_agent) {
                     Some(refusal) if enforce => {
-                        let details = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                        let mut details = json!({
+                            "depth": refusal.depth,
+                            "max_depth": refusal.max_depth,
+                            "chain": refusal.chain,
+                        });
+                        if let Some(target_agent) = &refusal.target_agent {
+                            details["target_agent"] = json!(target_agent);
+                        }
                         Err(coded_error_with_details(
                             &refusal.code,
                             &refusal.message,
@@ -8183,11 +8268,74 @@ mod error_details_tests {
             let refused = parse_request_json(&format!(r#"{{"k": [{text}]}}"#)).unwrap_err();
             assert!(refused.contains(OUT_OF_RANGE_NUMBER), "{refused}");
             let data: Value = serde_json::from_str(&format!("[{text}]")).unwrap();
-            assert_eq!(success_envelope(data)["code"], "decode_failed", "{text}");
+            let answered = success_envelope(data);
+            assert_eq!(answered["code"], "decode_failed", "{text}");
+            assert_eq!(
+                answered["error"], "a JSON value does not have the expected type",
+                "the catalogue's message (error-codes.json)"
+            );
         }
         for text in ["1e308", "18446744073709551616", "-0.0"] {
             assert!(parse_request_json(text).is_ok(), "{text}");
         }
+    }
+
+    /// The text scan that spares most answers a parse lets every number no float can hold through to it.
+    #[test]
+    fn an_answer_with_a_number_no_float_can_hold_is_found() {
+        let huge = format!("1{}", "0".repeat(400));
+        for number in ["1e400", "-1E+400", "1.5e999", huge.as_str()] {
+            for text in [
+                number.to_string(),
+                format!(r#"{{"a": [{number}]}}"#),
+                format!(r#"{{"a": NaN, "b": {number}}}"#),
+            ] {
+                assert!(answer_has_out_of_range_number(&text), "{text}");
+            }
+        }
+        let digits = "1".repeat(308);
+        for text in [
+            "1e308",
+            r#""1e400""#,
+            r#"{"id": "3e400"}"#,
+            "",
+            "1e400 words",
+            "null",
+            digits.as_str(),
+        ] {
+            assert!(!answer_has_out_of_range_number(text), "{text}");
+        }
+    }
+
+    /// An identifier or a hash in a string is no number: such an answer is not parsed a second time.
+    #[test]
+    fn the_scan_for_a_huge_number_skips_the_strings() {
+        let digits = "7".repeat(400);
+        for text in [
+            r#"{"id": "3e8a"}"#.to_string(),
+            r#""a \" 1e400""#.to_string(),
+            r#"["\\", "2E9", 1.5]"#.to_string(),
+            format!(r#"{{"hash": "{digits}"}}"#),
+        ] {
+            assert!(!may_have_out_of_range_number(&text), "{text}");
+        }
+        for text in [r#"{"a": "\\", "b": 1e400}"#, r#"["\"", 3e8]"#] {
+            assert!(may_have_out_of_range_number(text), "{text}");
+        }
+    }
+
+    /// `json_depth.read` of the catalogue is the depth the reader takes, and no deeper one.
+    #[test]
+    fn a_request_is_read_as_deep_as_the_catalogue_says() {
+        let read = abi_operation_schemas()["json_depth"]["read"]
+            .as_u64()
+            .unwrap() as usize;
+        let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        assert!(parse_request_json(&nested(read)).is_ok());
+        let refused = parse_request_json(&nested(read + 1)).unwrap_err();
+        assert!(refused.contains("INVALID_ARGUMENT"), "{refused}");
+        let written = abi_operation_schemas()["json_depth"]["written"].as_u64();
+        assert!(written.unwrap() as usize > read);
     }
 
     /// Every failed envelope has `details`, always a JSON object.
@@ -8664,7 +8812,8 @@ mod subagent_task_schema_format_tests {
 
 #[cfg(test)]
 mod webhook_url_validation_tests {
-    use super::{ish_invoke_json, normalize_webhook_timeout_seconds};
+    use super::ish_invoke_json;
+    use super::webhook::timeout_seconds as normalize_webhook_timeout_seconds;
     use serde_json::{json, Value};
 
     #[test]
@@ -9519,7 +9668,10 @@ mod host_subagent_run_tests {
         {
             let stream = stream.clone();
             std::thread::spawn(move || {
-                let _ = pulled_tx.send(invoke("agent.stream.advance", json!({"stream": stream})));
+                let _ = pulled_tx.send(invoke(
+                    "agent.stream.advance",
+                    crate::ffi::stream::behind(stream.clone()),
+                ));
             });
         }
         let pulled = pulled_rx
@@ -9587,14 +9739,20 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("handle.close", json!({"handle": stream}));
         let outcome = runner.join().unwrap();
         // The stream's run ends with a result of stop reason `cancelled`; it does not raise (D.6).
         assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         assert_eq!(
-            invoke("agent.stream.advance", json!({"stream": stream}))["ok"],
+            invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone())
+            )["ok"],
             false,
             "the released handle is gone"
         );
@@ -9849,7 +10007,10 @@ mod host_subagent_run_tests {
                     std::thread::spawn(move || run_v3(&request, &harness, None))
                 };
                 loop {
-                    let page = invoke("agent.stream.advance", json!({"stream": stream}));
+                    let page = invoke(
+                        "agent.stream.advance",
+                        crate::ffi::stream::behind(stream.clone()),
+                    );
                     if page["ok"] != true || page["data"]["event"].is_null() {
                         break;
                     }
@@ -9908,8 +10069,11 @@ mod host_subagent_run_tests {
         // The consumer that comes back later reads what was buffered, then the end and the result.
         let mut last = Value::Null;
         loop {
-            let event =
-                invoke("agent.stream.advance", json!({"stream": stream}))["data"]["event"].clone();
+            let event = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            )["data"]["event"]
+                .clone();
             if event.is_null() {
                 break;
             }
@@ -9941,7 +10105,10 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         // The Context object is collected mid-run: its release waits for the run.
         assert_eq!(
@@ -9950,7 +10117,10 @@ mod host_subagent_run_tests {
         );
         assert!(global_registry().contexts.contains_key(&context));
         loop {
-            let page = invoke("agent.stream.advance", json!({"stream": stream}));
+            let page = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            );
             if page["data"]["event"].is_null() {
                 break;
             }
@@ -9985,7 +10155,10 @@ mod host_subagent_run_tests {
         );
         let mut types = Vec::new();
         loop {
-            let page = invoke("agent.stream.advance", json!({"stream": stream}));
+            let page = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            );
             assert_eq!(page["ok"], true, "{page}");
             let event = &page["data"]["event"];
             if event.is_null() {
@@ -10019,11 +10192,17 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("agent.stream.close", json!({"stream": stream}));
-        let last = invoke("agent.stream.advance", json!({"stream": stream}));
-        assert_eq!(last["data"], json!({}));
+        let last = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
+        assert_eq!(last["data"], json!({"sequence": first["data"]["sequence"]}));
         let outcome = runner.join().unwrap();
         assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         invoke("handle.close", json!({"handle": stream}));
@@ -10327,6 +10506,25 @@ mod host_subagent_run_tests {
         }
         assert!(!messages[7].contains("[continue with"), "{}", messages[7]);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The run's own members are checked before the model, the tools and the handles it needs are built.
+    #[test]
+    fn a_wrong_member_of_the_run_is_reported_before_a_wrong_tool() {
+        let request = |member: &str, value: Value| {
+            let mut request = json!({"user_prompt": "x", "model_config": {"provider": "openai_chat", "name": "m"},
+                "tools": [{"name": "host_only", "description": "d"}]});
+            request[member] = value;
+            serde_json::from_str::<Value>(&ish_invoke_json("agent.run", &request.to_string()))
+                .unwrap()["error"]
+                .to_string()
+        };
+        for (member, value) in [("spent", json!("no object")), ("max_turns", json!(-1))] {
+            let error = request(member, value);
+            assert!(error.contains(member), "{error}");
+        }
+        let error = request("max_turns", json!(1));
+        assert!(error.contains("host_only"), "{error}");
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 use super::store::{sql_integer, SessionStore, StoreError};
 use super::{is_undone, ui_store_error, SessionHost, STORED_PAGE};
-use ish_data_plane::events::{limits, CoreEvent, HistoryPage, HistoryRequest, UiError};
+use ish_data_plane::events::{
+    limits, CoreEvent, HistoryPage, HistoryRequest, HistoryView, UiError,
+};
 use rusqlite::params;
 
 /// The most payload bytes of one page read backwards; one larger event is a page of its own.
@@ -10,6 +12,9 @@ const PAGE_BYTES: usize = 4 * 1024 * 1024;
 /// [`SessionStore::events_before`]. The key bounds it on both sides, so that a page reads its own
 /// rows and none of the newer ones.
 const EVENTS_BEFORE: &str = "SELECT sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence FROM ui_events WHERE session_id=?1 AND sequence<?2 ORDER BY sequence DESC";
+/// Events read at a time past a page, to see whether a retry supersedes chunks in it.
+const AHEAD: usize = 64;
+
 /// Events of a log, in order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct EventPage {
@@ -64,24 +69,60 @@ impl SessionStore {
 
 impl SessionHost {
     /// `session.history`: the newest events of session `id`, open or only stored, before a sequence
-    /// (the last ones of its log when `None`), in order. They are the events as they were logged,
-    /// with those a `stream_retry` superseded and without those a restore hides. A page can hold fewer than asked for.
+    /// (the last ones of its log when `None`), in order: without the chunks a `stream_retry` superseded,
+    /// whether that retry lies in the page or after it, and without what a restore hides. A page can hold
+    /// fewer than asked for, but is empty only when there are none.
     pub fn history(&self, id: &str, request: HistoryRequest) -> Result<HistoryPage, UiError> {
-        let limit = request.limit.unwrap_or(limits::HISTORY_PAGE);
-        if limit == 0 {
-            return Err(UiError::invalid_argument("limit must be at least 1"));
+        let limit = request.limit.unwrap_or(limits::HISTORY_PAGE_DEFAULT);
+        for (name, value) in [("limit", Some(limit)), ("before", request.before)] {
+            if value == Some(0) {
+                return Err(UiError::invalid_argument(format!(
+                    "{name} must be at least 1"
+                )));
+            }
         }
         let limit = limit.min(limits::HISTORY_PAGE) as usize;
         self.known(id)?;
-        let store = self.store();
-        let page = store
-            .events_before(id, request.before, limit, &self.undone(id)?)
-            .map_err(ui_store_error)?;
-        Ok(HistoryPage {
-            first_sequence: page.events.first().map(|event| event.sequence),
-            has_more: page.next_before.is_some(),
-            events: page.events,
-        })
+        let undone = self.undone(id)?;
+        let mut before = request.before;
+        loop {
+            let page = self.store().events_before(id, before, limit, &undone);
+            let page = page.map_err(ui_store_error)?;
+            let events = self.without_retried(id, page.events)?;
+            before = page.next_before;
+            if !events.is_empty() || before.is_none() {
+                return Ok(HistoryPage {
+                    first_sequence: events.first().map(|event| event.sequence),
+                    has_more: before.is_some(),
+                    events,
+                });
+            }
+        }
+    }
+
+    /// `events`, a part of the log of session `id`, without the chunks a retry superseded.
+    fn without_retried(&self, id: &str, events: Vec<CoreEvent>) -> Result<Vec<CoreEvent>, UiError> {
+        let Some(last) = events.last().map(|event| event.sequence) else {
+            return Ok(events);
+        };
+        let mut view = HistoryView::default();
+        events.into_iter().for_each(|event| view.push(event));
+        let mut kept = view.take_settled();
+        let mut after = last;
+        // read on while a run of chunks that began in the page has not ended
+        while view.oldest_open().is_some_and(|open| open <= last) {
+            let ahead = self.store().events_after(id, after, AHEAD);
+            let ahead = ahead.map_err(ui_store_error)?;
+            let Some(end) = ahead.last() else {
+                break;
+            };
+            after = end.sequence;
+            ahead.into_iter().for_each(|event| view.push(event));
+            kept.append(&mut view.take_settled());
+        }
+        kept.append(&mut view.finish());
+        kept.retain(|event| event.sequence <= last);
+        Ok(kept)
     }
 }
 

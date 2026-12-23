@@ -332,9 +332,18 @@ pub(super) fn dispatch(
                 .get("result")
                 .ok_or("mcp.client.tools requires result")?;
             let tools = crate::mcp::client_tools(result)?;
-            Ok(
-                json!({"tools": tools.into_iter().map(super::complete_tool_descriptor).collect::<Vec<_>>()}),
-            )
+            let tools: Vec<Value> = tools
+                .into_iter()
+                .map(|listed| {
+                    let read_only = ish_engine::session::mcp::listed_read_only(&listed);
+                    let mut tool = super::complete_tool_descriptor(listed);
+                    if let Some(tool) = tool.as_object_mut() {
+                        tool.insert("read_only".into(), json!(read_only));
+                    }
+                    tool
+                })
+                .collect();
+            Ok(json!({ "tools": tools }))
         }
         "mcp.client.catalog" => {
             let result = args
@@ -559,9 +568,12 @@ pub(super) fn dispatch(
             crate::mcp::complete_server_result(
                 id,
                 result,
-                args.get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("generic"),
+                super::overrides::choice(
+                    args,
+                    "kind",
+                    &["generic", "resource", "prompt", "completion"],
+                )?
+                .unwrap_or("generic"),
                 args.get("resource_uri").and_then(Value::as_str),
                 args.get("prompt_description").and_then(Value::as_str),
                 args.get("modern").and_then(Value::as_bool).unwrap_or(false),
@@ -1007,6 +1019,9 @@ fn mcp_timeout(args: &Value) -> Result<crate::mcp::transports::McpTimeouts, Stri
 /// unique tool name of at most 64 characters, otherwise a shortened or sanitized one with a hash.
 /// The call always sends the server's own name.
 ///
+/// `read_only` says whether the server's annotations declare the tool read-only
+/// ([`ish_engine::session::mcp::listed_read_only`]).
+///
 /// Text of more than 12,000 characters in a result is cut for the model as the sandbox tools cut
 /// theirs and stored whole in a private folder of the client. The last descriptor (when the server
 /// has a tool) is the reader of those stored results, `read_mcp_output` unless a tool of the
@@ -1032,7 +1047,7 @@ pub(crate) fn mcp_agent_tool_descriptors(
     handle: &str,
     listed: &[Value],
 ) -> Result<Vec<Value>, String> {
-    use crate::mcp::{mcp_output_reader_schema, MCP_OUTPUT_READER, MCP_OUTPUT_READER_DESCRIPTION};
+    use crate::mcp::MCP_OUTPUT_READER;
     let mut used = std::collections::HashSet::new();
     let mut descriptors: Vec<Value> = listed
         .iter()
@@ -1052,6 +1067,7 @@ pub(crate) fn mcp_agent_tool_descriptors(
                 "arguments_field": "params.arguments",
                 "result_text_field": "text",
                 "result_parts_field": "parts",
+                "read_only": tool.read_only,
             });
             if let Some(schema) = item.get("outputSchema").filter(|schema| schema.is_object()) {
                 descriptor["output_schema"] = schema.clone();
@@ -1074,19 +1090,49 @@ pub(crate) fn mcp_agent_tool_descriptors(
         .chain((2u32..).map(|n| format!("{MCP_OUTPUT_READER}_{n}")))
         .find(|name| !taken.contains(name))
         .expect("an unused name");
-    descriptors.push(json!({
-        "name": reader,
-        "description": MCP_OUTPUT_READER_DESCRIPTION,
-        "parameters": mcp_output_reader_schema(),
+    descriptors.push(stored_output_reader(handle, &reader));
+    name_stored_output_reader(&mut descriptors, handle);
+    Ok(descriptors)
+}
+
+/// The descriptor, under `name`, of the tool that reads the stored results of the MCP client `handle`.
+pub(crate) fn stored_output_reader(handle: &str, name: &str) -> Value {
+    json!({
+        "name": name,
+        "description": crate::mcp::MCP_OUTPUT_READER_DESCRIPTION,
+        "parameters": crate::mcp::mcp_output_reader_schema(),
         "operation": "mcp.transport.call",
         "base_payload": {"handle": handle, "action": "call_tool",
-                         "params": {"name": reader, "stored_output": true}},
+                         "params": {"name": name, "stored_output": true}},
         "arguments_field": "params.arguments",
         "result_text_field": "text",
         "read_only": true,
-    }));
-    name_stored_output_reader(&mut descriptors, handle);
-    Ok(descriptors)
+    })
+}
+
+/// Whether `tool` is a tool that runs through an MCP client, and then whether it is the reader of the
+/// client's stored results.
+fn mcp_client_tool(tool: &Value) -> Option<(&str, bool)> {
+    if tool.get("operation").and_then(Value::as_str) != Some("mcp.transport.call") {
+        return None;
+    }
+    let handle = tool.pointer("/base_payload/handle")?.as_str()?;
+    let reader = tool.pointer("/base_payload/params/stored_output") == Some(&json!(true));
+    Some((handle, reader))
+}
+
+/// Removes from `tools` each reader of stored results whose MCP client has no other tool there: nothing
+/// of that client can be stored.
+pub(crate) fn drop_idle_stored_output_readers(tools: &mut Vec<Value>) {
+    let served: std::collections::HashSet<String> = tools
+        .iter()
+        .filter_map(mcp_client_tool)
+        .filter(|(_, reader)| !reader)
+        .map(|(handle, _)| handle.to_string())
+        .collect();
+    tools.retain(|tool| {
+        mcp_client_tool(tool).is_none_or(|(handle, reader)| !reader || served.contains(handle))
+    });
 }
 
 /// Gives the tools of the MCP client `handle` among `tools` the name its reader of stored results
@@ -1094,18 +1140,9 @@ pub(crate) fn mcp_agent_tool_descriptors(
 /// omission marker of a cut result names the tool the run really offers. Called when the
 /// descriptors are made and again by the run's planning once it has named every tool.
 pub(crate) fn name_stored_output_reader(tools: &mut [Value], handle: &str) {
-    let of_client = |tool: &Value| {
-        tool.get("operation").and_then(Value::as_str) == Some("mcp.transport.call")
-            && tool.pointer("/base_payload/handle").and_then(Value::as_str) == Some(handle)
-    };
-    let is_reader = |tool: &Value| {
-        tool.pointer("/base_payload/params/stored_output")
-            .and_then(Value::as_bool)
-            == Some(true)
-    };
     let Some(reader) = tools
         .iter()
-        .find(|tool| of_client(tool) && is_reader(tool))
+        .find(|tool| mcp_client_tool(tool) == Some((handle, true)))
         .and_then(|tool| tool.get("name").and_then(Value::as_str))
         .map(str::to_string)
     else {
@@ -1113,7 +1150,7 @@ pub(crate) fn name_stored_output_reader(tools: &mut [Value], handle: &str) {
     };
     for tool in tools
         .iter_mut()
-        .filter(|tool| of_client(tool) && !is_reader(tool))
+        .filter(|tool| mcp_client_tool(tool) == Some((handle, false)))
     {
         if let Some(params) = tool
             .pointer_mut("/base_payload/params")
@@ -1180,6 +1217,22 @@ mod tests {
         assert_eq!(
             tools[1]["base_payload"]["params"],
             json!({"name": "read_mcp_output_2", "stored_output": true})
+        );
+        // Each descriptor says whether the server's annotations declare its tool read-only.
+        let listed = [
+            json!({"name": "look", "annotations": {"readOnlyHint": true}}),
+            json!({"name": "wipe", "annotations": {"readOnlyHint": true, "destructiveHint": true}}),
+            json!({"name": "plain", "read_only": true}),
+        ];
+        let read_only = |tools: &[Value]| -> Vec<Value> {
+            tools.iter().map(|tool| tool["read_only"].clone()).collect()
+        };
+        let tools = super::mcp_agent_tool_descriptors("h", &listed).unwrap();
+        assert_eq!(read_only(&tools), [true, false, false, true]);
+        let parsed = data("mcp.client.tools", json!({"result": {"tools": listed}})).unwrap();
+        assert_eq!(
+            read_only(parsed["tools"].as_array().unwrap()),
+            [true, false, false]
         );
         // a server without tools gets no reader
         assert!(super::mcp_agent_tool_descriptors("h", &[])

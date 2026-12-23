@@ -18,7 +18,7 @@ CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_fre
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
         "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant",
         "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
-        "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error")
+        "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
 LAYOUT = {"const char *": "A", "char *": "A", "uint64_t": "ValueLayout.JAVA_LONG", "uint32_t": "ValueLayout.JAVA_INT", "int32_t": "ValueLayout.JAVA_INT",
           "ish_completion_callback": "A", "ish_stream_callback": "A", "void *": "A", "void": None}
 
@@ -115,6 +115,7 @@ public final class Native {
   private final MethodHandle hostError;
   private final MethodHandle envelopeNormalize;
   private final MethodHandle errorDetails;
+  private final MethodHandle hostQuiesce;
   private final Map<String, MethodHandle> opens;
 
   /** What receives the host notifications of a call. */
@@ -161,6 +162,7 @@ public final class Native {
     tokenLiveCount = {bind('ish_ffi_cancellation_token_live_count')};
     unionVariant = {bind('ish_ffi_union_variant')};
     hostError = {bind('ish_ffi_host_error')};
+    hostQuiesce = {bind('ish_ffi_host_quiesce')};
     opens = Map.ofEntries(
         {open_rows});
     notifier = upcall(path);
@@ -253,6 +255,20 @@ public final class Native {
     } catch (Throwable ignored) {
       // an exception must not unwind into Rust
     }
+  }
+
+  /** Has Rust stop calling into the JVM when it shuts down ({@link #quiesce}). A library first loaded while the JVM shuts down is left as it is: no hook can be added any more. */
+  public void quiesceAtExit() {
+    try {
+      Runtime.getRuntime().addShutdownHook(Thread.ofPlatform().name("ish-quiesce").unstarted(this::quiesce));
+    } catch (IllegalStateException exiting) {
+      // the shutdown hooks run already: the hook that made this call is one of them and still needs the library
+    }
+  }
+
+  /** Rust stops calling into the JVM, for good (`ish_ffi_host_quiesce`); a run that is still alive ends with an error first, for whoever waits for it. */
+  private void quiesce() {
+    invoke(hostQuiesce);
   }
 
   /** The ABI version the library reports ({@code major << 16 | minor}). */
