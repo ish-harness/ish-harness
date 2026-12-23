@@ -1277,7 +1277,7 @@ impl SessionHost {
         // What waited when the session ended waits for the user to go on.
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
-            let ended = self.inner.store.results_of_last_turn(id);
+            let ended = self.inner.store.results_of_last_turn(id, false);
             state.answer_open_calls_from(&ended.map_err(ui_store_error)?, INTERRUPTED_CALL);
         }
         if let Some(servers) = mcp_servers {
@@ -2348,6 +2348,7 @@ impl Session {
                              "error": {"code": "unclassified_error", "message": message},
                              "result": {"content": "", "stop_reason": reason,
                                         "tool_calls_count": 0, "jobs": self.jobs()}});
+        let settled = self.settled_results();
         // the slot is freed as the end is recorded, as for any other turn (`end_turn`)
         let finished = {
             let mut active = self.active.lock();
@@ -2359,7 +2360,8 @@ impl Session {
                 state
                     .queue
                     .turn_ended(ish_data_plane::events::StopReason::Error);
-                state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
+                state
+                    .answer_open_calls_from(&settled, crate::history_shape::UNFINISHED_CALL_RESULT);
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(())
             });

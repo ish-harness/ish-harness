@@ -27446,7 +27446,8 @@
           "key": "log_2",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_1.sequence"
           },
           "fields": [
             "event.kind"
@@ -27456,7 +27457,8 @@
           "key": "log_3",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_2.sequence"
           },
           "fields": [
             "event.kind",
@@ -27471,7 +27473,8 @@
           "key": "log_4",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_3.sequence"
           },
           "fields": [
             "event.kind"
@@ -30653,7 +30656,8 @@
           "key": "log_0",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_sandbox.sequence"
           },
           "fields": [
             "event.kind"
@@ -30957,7 +30961,8 @@
           "key": "log_0",
           "operation": "session.events.advance",
           "payload": {
-            "stream": "$ref:log.stream"
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_sandbox.sequence"
           },
           "fields": [
             "event.kind"
@@ -43141,6 +43146,10 @@
                 {
                   "key": "effort",
                   "value": "default"
+                },
+                {
+                  "key": "sandbox",
+                  "value": "workspace"
                 }
               ]
             },

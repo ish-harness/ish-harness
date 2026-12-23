@@ -29,12 +29,12 @@ def test_the_whole_answer_is_returned():
 
 def test_the_one_member_of_an_answer_is_returned():
     sync, asynchronous = bodies({"kind": "bare", "field": "session_id", "name": "session_id", "type": {"k": "string"}, "nullable": False})
-    assert sync.startswith("        return agent_operation(self, ") and sync.endswith(").session_id\n")
-    assert asynchronous.startswith("        return (await agent_operation_async(self, ") and asynchronous.endswith(")).session_id\n")
+    assert sync.startswith("        return agent_operation(self, ") and sync.endswith(", lambda answer: answer.session_id)\n")
+    assert asynchronous.startswith("        return await agent_operation_async(self, ") and asynchronous.endswith(", lambda answer: answer.session_id)\n")
 
 
 def test_an_acknowledged_call_returns_nothing_and_an_opened_object_is_adopted():
     for body in bodies({"kind": "ack"}):
         assert "return" not in body
     for body in bodies(OPENS["result"]):
-        assert body.count("\n") == 2 and f"        return adopt_object({OPENS['result']['class']}, " in body
+        assert body.count("\n") == 1 and f", lambda answer: adopt_object({OPENS['result']['class']}, " in body

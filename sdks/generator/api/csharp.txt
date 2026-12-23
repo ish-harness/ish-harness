@@ -2691,6 +2691,18 @@ Types.g/ConfigValueType: public static readonly ConfigValueType Bool
 Types.g/ConfigValueType: public static readonly ConfigValueType Enum
 Types.g/ConfigValueType: public static readonly ConfigValueType String
 Types.g/ConfigValueType: public string Value { get; }
+Types.g/ConfinementBackend: public ConfinementBackend(string value)
+Types.g/ConfinementBackend: public bool Equals(ConfinementBackend other)
+Types.g/ConfinementBackend: public override bool Equals(object? obj)
+Types.g/ConfinementBackend: public override int GetHashCode()
+Types.g/ConfinementBackend: public override string ToString()
+Types.g/ConfinementBackend: public static bool operator !=(ConfinementBackend left, ConfinementBackend right)
+Types.g/ConfinementBackend: public static bool operator ==(ConfinementBackend left, ConfinementBackend right)
+Types.g/ConfinementBackend: public static implicit operator ConfinementBackend(string value)
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Landlock
+Types.g/ConfinementBackend: public static readonly ConfinementBackend None
+Types.g/ConfinementBackend: public static readonly ConfinementBackend Seatbelt
+Types.g/ConfinementBackend: public string Value { get; }
 Types.g/ConnectionMode: public ConnectionMode(string value)
 Types.g/ConnectionMode: public bool Equals(ConnectionMode other)
 Types.g/ConnectionMode: public override bool Equals(object? obj)
@@ -5905,18 +5917,6 @@ Types.g/SandboxAssessResponse: public bool Accepted { get; set; }
 Types.g/SandboxAssessResponse: public object Profile { get; set; } = default!
 Types.g/SandboxAssessResponse: public string IsolationLevel { get; set; } = default!
 Types.g/SandboxAssessResponse: public string? Backend { get; set; }
-Types.g/SandboxBackend: public SandboxBackend(string value)
-Types.g/SandboxBackend: public bool Equals(SandboxBackend other)
-Types.g/SandboxBackend: public override bool Equals(object? obj)
-Types.g/SandboxBackend: public override int GetHashCode()
-Types.g/SandboxBackend: public override string ToString()
-Types.g/SandboxBackend: public static bool operator !=(SandboxBackend left, SandboxBackend right)
-Types.g/SandboxBackend: public static bool operator ==(SandboxBackend left, SandboxBackend right)
-Types.g/SandboxBackend: public static implicit operator SandboxBackend(string value)
-Types.g/SandboxBackend: public static readonly SandboxBackend Landlock
-Types.g/SandboxBackend: public static readonly SandboxBackend None
-Types.g/SandboxBackend: public static readonly SandboxBackend Seatbelt
-Types.g/SandboxBackend: public string Value { get; }
 Types.g/SandboxBashRequest: public double? Timeout { get; set; }
 Types.g/SandboxBashRequest: public string Command { get; set; } = default!
 Types.g/SandboxBashRequest: public string? Cwd { get; set; }
@@ -6058,9 +6058,9 @@ Types.g/SandboxResolveRequest: public string Path { get; set; } = default!
 Types.g/SandboxResolveResponse: public string Path { get; set; } = default!
 Types.g/SandboxState: public IReadOnlyList<Ish.Harness.Types.SandboxLimit> Limits { get; set; } = default!
 Types.g/SandboxState: public IReadOnlyList<string> WriteRoots { get; set; } = default!
+Types.g/SandboxState: public Ish.Harness.Types.ConfinementBackend Backend { get; set; } = default!
 Types.g/SandboxState: public Ish.Harness.Types.FilesConfinement Files { get; set; } = default!
 Types.g/SandboxState: public Ish.Harness.Types.NetworkConfinement Network { get; set; } = default!
-Types.g/SandboxState: public Ish.Harness.Types.SandboxBackend Backend { get; set; } = default!
 Types.g/SandboxState: public Ish.Harness.Types.SandboxMode Mode { get; set; } = default!
 Types.g/SandboxState: public Ish.Harness.Types.SandboxReason? Reason { get; set; }
 Types.g/SandboxToolsRequest: public Ish.Harness.Types.ToolToggles? ToolToggles { get; set; }
@@ -7670,6 +7670,7 @@ Types.g: public readonly struct CompactionTrigger : IEquatable<CompactionTrigger
 Types.g: public readonly struct CompareOperator : IEquatable<CompareOperator>
 Types.g: public readonly struct ConditionOperator : IEquatable<ConditionOperator>
 Types.g: public readonly struct ConfigValueType : IEquatable<ConfigValueType>
+Types.g: public readonly struct ConfinementBackend : IEquatable<ConfinementBackend>
 Types.g: public readonly struct ConnectionMode : IEquatable<ConnectionMode>
 Types.g: public readonly struct ContextToolName : IEquatable<ContextToolName>
 Types.g: public readonly struct CoreEventKind : IEquatable<CoreEventKind>
@@ -7755,7 +7756,6 @@ Types.g: public readonly struct RuleEffect : IEquatable<RuleEffect>
 Types.g: public readonly struct RuleKind : IEquatable<RuleKind>
 Types.g: public readonly struct RuleScope : IEquatable<RuleScope>
 Types.g: public readonly struct SafetyKind : IEquatable<SafetyKind>
-Types.g: public readonly struct SandboxBackend : IEquatable<SandboxBackend>
 Types.g: public readonly struct SandboxLimit : IEquatable<SandboxLimit>
 Types.g: public readonly struct SandboxMode : IEquatable<SandboxMode>
 Types.g: public readonly struct SandboxReason : IEquatable<SandboxReason>

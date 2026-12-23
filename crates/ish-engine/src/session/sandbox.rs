@@ -8,7 +8,7 @@ use ish_caps::coding_tools::{mutating_call, MutatingCall};
 use ish_caps::confine::{self, ConfinementSettings, ConfinementStatus, SessionSandbox};
 use ish_caps::jobs::JobOwner;
 use ish_data_plane::events::{
-    kind, CallConfinement, FilesConfinement, NetworkConfinement, SandboxBackend, SandboxReason,
+    kind, CallConfinement, ConfinementBackend, FilesConfinement, NetworkConfinement, SandboxReason,
     SandboxState,
 };
 use ish_data_plane::tool_backend::ToolBackend;
@@ -136,11 +136,11 @@ impl Wanted {
 
 fn in_force(mode: SandboxMode, roots: Vec<PathBuf>, status: &ConfinementStatus) -> SandboxState {
     let backend = match status.backend {
-        Some("landlock") => SandboxBackend::Landlock,
-        Some("seatbelt") => SandboxBackend::Seatbelt,
-        _ => SandboxBackend::None,
+        Some("landlock") => ConfinementBackend::Landlock,
+        Some("seatbelt") => ConfinementBackend::Seatbelt,
+        _ => ConfinementBackend::None,
     };
-    if !status.files || backend == SandboxBackend::None {
+    if !status.files || backend == ConfinementBackend::None {
         let reason = status.reason_word.unwrap_or(SandboxReason::ProbeFailed);
         return SandboxState::without_backend(mode, reason);
     }
