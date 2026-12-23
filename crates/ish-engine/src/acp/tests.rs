@@ -1953,6 +1953,48 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
 }
 
+/// `initialize` lists an extension request when it works, and only then.
+#[tokio::test]
+async fn initialize_lists_the_extension_requests_that_work() {
+    let s = setup(vec![], vec![], defaults());
+    let init = s.client.initialize(no_caps()).await;
+    let listed = init["_meta"]["ish"]["methods"].as_array().unwrap().clone();
+    assert!(listed.contains(&json!("_ish/session/info")), "{listed:?}");
+    let parts = json!([{"type": "text", "text": "a"}]);
+    for name in ish_data_plane::acp::method::ISH_REQUESTS {
+        let id = s.client.new_session(json!([])).await;
+        // enough for each request that has no body yet to be read
+        let mut params = match *name {
+            "_ish/session/queue/add" => json!({"parts": parts}),
+            "_ish/session/queue/update" => json!({"message_id": "m", "parts": parts}),
+            "_ish/session/queue/remove" => json!({"message_id": "m"}),
+            "_ish/session/rules/remove" => json!({"rule_id": "r"}),
+            "_ish/session/trust/set" => {
+                json!({"path": "/", "decision": "trusted", "content_hash": "h"})
+            }
+            "_ish/session/folders/add" | "_ish/session/folders/remove" => json!({"path": "/"}),
+            "_ish/session/plan/answer" => json!({"request_id": "p", "decision": "approved"}),
+            "_ish/session/checkpoints/preview" | "_ish/session/checkpoints/restore" => {
+                json!({"checkpoint_id": "c", "restore": "files"})
+            }
+            "_ish/session/jobs/end" | "_ish/session/jobs/output" => json!({"job_id": "j"}),
+            "_ish/session/search" => json!({"query": "a"}),
+            _ => json!({}),
+        };
+        if *name != "_ish/session/search" {
+            params["sessionId"] = json!(id);
+        }
+        let answer = s.client.request(name, params).await;
+        let not_built =
+            matches!(&answer, Err(error) if error["data"]["details"]["reason"] == "not_built");
+        assert_eq!(
+            listed.contains(&json!(name)),
+            !not_built,
+            "{name}: {answer:?}"
+        );
+    }
+}
+
 /// Deletes sent as the last thing before the client leaves run to their end, whatever the server does
 /// with its sessions then.
 #[tokio::test]
@@ -3067,9 +3109,14 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
 async fn session_close_and_delete_are_advertised_and_answered() {
     let s = setup(vec![], vec![], defaults());
     let init = s.client.initialize(no_caps()).await;
+    let mut capabilities =
+        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}});
+    if crate::session::built("session.set_title") {
+        capabilities["title"] = json!({});
+    }
     assert_eq!(
         init["agentCapabilities"]["sessionCapabilities"],
-        json!({"additionalDirectories": {}, "close": {}, "delete": {}, "list": {}, "resume": {}, "title": {}})
+        capabilities
     );
     let closed = s.client.new_session(json!([])).await;
     s.client.prompt(&closed, "hi").await.unwrap();

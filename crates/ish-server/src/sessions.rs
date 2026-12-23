@@ -502,6 +502,13 @@ fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
 const ANSWER_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl SessionFactory for ServerSessionFactory {
+    /// The server's own provider keys: a session's agent carries none.
+    fn secrets(&self) -> Vec<String> {
+        let keys = self.settings.provider_api_keys.values();
+        keys.flat_map(|key| ish_models::transport::request_secrets("", key, &Default::default()))
+            .collect()
+    }
+
     /// The operator's policy, on the options the session API parsed: the `agent` member is
     /// checked (no key members; a `base_url` only from `ISH_ALLOWED_BASE_URLS` unless the
     /// provider is `mock`), a `stdio` MCP server is refused unless `ISH_ALLOW_STDIO_MCP` is set,
