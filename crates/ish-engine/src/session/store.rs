@@ -430,6 +430,9 @@ pub struct SessionStore {
     /// and the write is about to try again (tests: the lock is given up here).
     #[cfg(test)]
     pub(crate) on_busy: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called before the file system is asked where a session's folder is.
+    #[cfg(test)]
+    pub(crate) on_real_path: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Called at the start of each state write.
     #[cfg(test)]
     pub(crate) on_save_state: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -866,6 +869,8 @@ impl SessionStore {
             #[cfg(test)]
             on_busy: Mutex::new(None),
             #[cfg(test)]
+            on_real_path: Mutex::new(None),
+            #[cfg(test)]
             on_save_state: Mutex::new(None),
             #[cfg(test)]
             on_delete: Mutex::new(None),
@@ -970,10 +975,11 @@ impl SessionStore {
 
     pub fn create_session(&self, id: &str, state: &SessionState) -> Result<(), StoreError> {
         let now = Self::now_ms();
+        let folders = self.folder_to_index(id, state);
         let conn = self.connection();
         let tx = self.begin_write(&conn)?;
         self.insert_session(&tx, id, state, now)?;
-        self.index_row(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now, &folders)?;
         tx.commit()?;
         Ok(())
     }
@@ -1003,10 +1009,11 @@ impl SessionStore {
         owner: &SessionOwner,
     ) -> Result<(), StoreError> {
         let now = Self::now_ms();
+        let folders = self.folder_to_index(id, state);
         let conn = self.connection();
         let tx = self.begin_write(&conn)?;
         self.insert_session(&tx, id, state, now)?;
-        self.index_row(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now, &folders)?;
         tx.execute(
             "INSERT INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) VALUES (?1,?2,?3,?4,?5)",
             params![id, owner.host, owner.pid, owner.start_token, now],
@@ -1053,7 +1060,10 @@ impl SessionStore {
             hook();
         }
         let state = match state {
-            Some(state) => Some((state, saved_json(state)?)),
+            Some(state) => {
+                let folders = self.folder_to_index(id, state);
+                Some((state, saved_json(state)?, folders))
+            }
             None => None,
         };
         let payloads = events
@@ -1069,7 +1079,7 @@ impl SessionStore {
                     return Ok(false);
                 }
             }
-            if let Some((state, json)) = &state {
+            if let Some((state, json, folders)) = &state {
                 let now = Self::now_ms();
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
@@ -1082,7 +1092,7 @@ impl SessionStore {
                 super::queue::write_rows(&tx, id, &state.queue)?;
                 let first = events.first().map_or(0, |event| event.sequence);
                 crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
-                self.index_row(&tx, id, state, now)?;
+                self.index_row(&tx, id, state, now, folders)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {

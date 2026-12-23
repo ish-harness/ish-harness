@@ -517,6 +517,7 @@ impl SessionStore {
             self.copy_events((id, new_id), before, logged, &outputs, &renames, stop)?;
         let indexed = self.copy_index((id, new_id), before, stop)?;
 
+        let folders = self.folder_to_index(new_id, &state);
         let conn = self.connection();
         // The write lock first (waiting up to the busy timeout): a deferred transaction that reads and
         // then writes fails at once with "database is locked" when another connection commits between
@@ -582,7 +583,7 @@ impl SessionStore {
         self.index_fork(
             &tx,
             id,
-            (new_id, &state, now),
+            (new_id, &state, now, &folders),
             (before, copied + 1),
             indexed,
         )?;

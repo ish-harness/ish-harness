@@ -1977,6 +1977,49 @@ fn a_session_in_a_linked_folder_is_found_by_its_real_path() {
     );
 }
 
+/// Where a folder really is can take the file system long to say: it is asked while the store is free, and
+/// only about a folder that is new for the session.
+#[test]
+fn a_folder_is_looked_for_while_the_store_is_free() {
+    let store = Arc::new(memory());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    *store.on_real_path.lock() = Some(Box::new({
+        let (store, asked) = (Arc::downgrade(&store), asked.clone());
+        move || {
+            assert!(!store.upgrade().unwrap().conn.is_locked());
+            asked.fetch_add(1, Ordering::SeqCst);
+        }
+    }));
+    let asked = || asked.swap(0, Ordering::SeqCst);
+    let host = SessionOwner {
+        host: "h".into(),
+        pid: 1,
+        start_token: None,
+    };
+    store
+        .create_session_owned("s", &state("/w"), &host)
+        .unwrap();
+    assert_eq!(asked(), 1);
+    store.save_state("s", &state("/w"), "h").unwrap();
+    assert_eq!(asked(), 0);
+    store.save_state("s", &state("/moved"), "h").unwrap();
+    assert_eq!(asked(), 1);
+    assert_eq!(folder_of(&store), real_path("/moved"));
+    // a search takes in what an earlier version stored
+    store.execute_batch("DELETE FROM ui_search_sessions");
+    page(&store, &query("needle"));
+    assert_eq!(asked(), 1);
+    assert_eq!(folder_of(&store), real_path("/moved"));
+    page(&store, &query("needle"));
+    assert_eq!(asked(), 0);
+}
+
+fn folder_of(store: &SessionStore) -> String {
+    let sql = "SELECT folder FROM ui_search_sessions";
+    let conn = store.conn.lock();
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
 /// A title is a better match than a prompt, and that one than a reply, whatever their age; of one kind the
 /// newest is first. So it is over all pages, with and without the index.
 #[test]
