@@ -28377,7 +28377,7 @@
         "model_calls": 3,
         "last_request_contains": [
           "call_bash",
-          "The call was cancelled before it finished: it may not have run, or may have run in part. Check its effects before you rely on them."
+          "The call was cancelled before it finished: it may not have run, or may have run in part or in full. Check its effects before you rely on them."
         ],
         "operation_sequence_results": {
           "e0": {

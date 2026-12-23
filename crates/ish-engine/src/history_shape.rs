@@ -22,7 +22,7 @@ use crate::types::ChatMessage;
 /// finished.
 pub(crate) const UNFINISHED_CALL_RESULT: &str =
     "The call was cancelled before it finished: it may not \
-     have run, or may have run in part. Check its effects before you rely on them.";
+     have run, or may have run in part or in full. Check its effects before you rely on them.";
 
 /// Whether a run with `system_prompt` puts it before a history that starts with `first`.
 pub(crate) fn lacks_system(first: Option<&ChatMessage>, system_prompt: Option<&str>) -> bool {
