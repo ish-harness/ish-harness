@@ -29694,11 +29694,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30398,6 +30409,9 @@
             "plan.mode": "auto",
             "plan.revision": 2,
             "plan.text": "1. write"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -30480,11 +30494,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30591,11 +30616,24 @@
           ]
         },
         {
-          "key": "end_of_stream",
+          "key": "o5",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:o4.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o5.sequence"
           },
           "fields": [
             "event"
@@ -30728,15 +30766,22 @@
             "event.event_type": "usage"
           },
           "o4": {
-            "event.event_type": "turn_end"
+            "event.event_type": "files_changed"
           },
           "turn_result": {
             "stop_reason": "end_turn",
             "content": "done"
           },
-          "end_of_stream": {}
+          "end_of_stream": {},
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          },
+          "o5": {
+            "event.event_type": "turn_end"
+          }
         }
-      }
+      },
+      "fresh_storage_per_sdk": true
     },
     {
       "id": "a_plan_that_waited_at_a_close_is_undecided_after_a_load",
@@ -30828,11 +30873,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31042,6 +31098,9 @@
           },
           "mode": {
             "mode": "plan"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -31136,11 +31195,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31450,7 +31520,10 @@
             "held": false,
             "messages": []
           },
-          "end_of_stream": {}
+          "end_of_stream": {},
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          }
         }
       }
     },
@@ -31542,11 +31615,20 @@
           "record": false
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "record": false
         },
@@ -32010,11 +32092,23 @@
           ]
         },
         {
-          "key": "l3",
+          "key": "l3_checkpoint",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:l2.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.source"
+          ]
+        },
+        {
+          "key": "l3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l3_checkpoint.sequence"
           },
           "fields": [
             "event.kind",
@@ -32313,6 +32407,10 @@
           },
           "resumed_with_nothing": {
             "held": false
+          },
+          "l3_checkpoint": {
+            "event.kind": "checkpoint_created",
+            "event.payload.source": "turn"
           }
         }
       }
