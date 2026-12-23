@@ -129,7 +129,7 @@ impl SessionFiles {
 impl SessionFiles {
     /// The name inside of `folder`, a folder of this machine, when the sandbox has it under another one. A client of ACP
     /// names its folders as this machine does.
-    pub(crate) fn from_client(&self, folder: &str) -> String {
+    pub(crate) fn client_folder(&self, folder: &str) -> String {
         let SessionFiles::Sandbox(sandbox) = self else {
             return folder.to_string();
         };
@@ -353,10 +353,10 @@ mod tests {
             }];
         }));
         let own = real.join("a").to_str().unwrap().to_string();
-        assert_eq!(files.from_client(&own), "/src/a");
+        assert_eq!(files.client_folder(&own), "/src/a");
         assert_eq!(files.to_client("/src/a"), own);
-        assert_eq!(files.from_client("/workspace"), "/workspace");
-        assert_eq!(SessionFiles::Machine.from_client(&own), own);
+        assert_eq!(files.client_folder("/workspace"), "/workspace");
+        assert_eq!(SessionFiles::Machine.client_folder(&own), own);
         let shown = files.folder(None, "/src");
         assert_eq!(shown.host_path.as_deref(), real.to_str());
     }

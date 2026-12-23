@@ -454,6 +454,12 @@ pub(crate) fn answer_from_client(
     }
 }
 
+/// `mapper` with the names the files of `session` have.
+fn named(mapper: Mapper, session: &Session) -> Mapper {
+    let (cwd, folders) = session.sandbox_names();
+    mapper.with_cwd(cwd.as_deref()).in_sandbox(folders)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,10 +507,4 @@ mod tests {
             .all(|(n, mode)| mode == if n % 2 == 0 { "ask" } else { "auto" }));
         ctx.stop();
     }
-}
-
-/// `mapper` with the names the files of `session` have.
-fn named(mapper: Mapper, session: &Session) -> Mapper {
-    let (cwd, folders) = session.sandbox_names();
-    mapper.with_cwd(cwd.as_deref()).in_sandbox(folders)
 }
