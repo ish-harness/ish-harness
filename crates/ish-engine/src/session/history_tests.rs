@@ -59,16 +59,18 @@ fn numbered(count: usize) -> Arc<SessionStore> {
 #[test]
 fn a_log_is_read_backwards_from_its_end_to_its_beginning() {
     let store = numbered(7);
-    let last = store.events_before("s", None, 3).unwrap();
+    let last = store.events_before("s", None, 3, &[]).unwrap();
     assert_eq!(sequences(&last), [5, 6, 7]);
     assert_eq!(last.next_before, Some(5));
-    let middle = store.events_before("s", last.next_before, 3).unwrap();
+    let middle = store.events_before("s", last.next_before, 3, &[]).unwrap();
     assert_eq!(sequences(&middle), [2, 3, 4]);
-    let first = store.events_before("s", middle.next_before, 3).unwrap();
+    let first = store
+        .events_before("s", middle.next_before, 3, &[])
+        .unwrap();
     assert_eq!(sequences(&first), [1]);
     assert_eq!(first.next_before, None);
     // a page that ends at the first event has nothing older either
-    let whole = store.events_before("s", Some(4), 3).unwrap();
+    let whole = store.events_before("s", Some(4), 3, &[]).unwrap();
     assert_eq!(
         (sequences(&whole), whole.next_before),
         (vec![1, 2, 3], None)
@@ -92,7 +94,7 @@ fn a_page_costs_the_same_at_both_ends_of_a_long_log() {
             statement.reset_status(rusqlite::StatementStatus::VmStep)
         };
         status(&store);
-        let page = store.events_before("s", before, 50).unwrap();
+        let page = store.events_before("s", before, 50, &[]).unwrap();
         assert_eq!(page.events.len(), 50);
         status(&store)
     };
@@ -106,15 +108,15 @@ fn a_page_costs_the_same_at_both_ends_of_a_long_log() {
 fn before_the_first_event_is_nothing_and_past_the_last_is_the_end() {
     let store = numbered(4);
     for before in [0, 1] {
-        let page = store.events_before("s", Some(before), 10).unwrap();
+        let page = store.events_before("s", Some(before), 10, &[]).unwrap();
         assert_eq!(page, EventPage::default());
     }
     for before in [5, 100, u64::MAX] {
-        let page = store.events_before("s", Some(before), 2).unwrap();
+        let page = store.events_before("s", Some(before), 2, &[]).unwrap();
         assert_eq!(sequences(&page), [3, 4], "before {before}");
     }
     assert_eq!(
-        store.events_before("none", None, 10).unwrap(),
+        store.events_before("none", None, 10, &[]).unwrap(),
         EventPage::default()
     );
 }
@@ -122,8 +124,11 @@ fn before_the_first_event_is_nothing_and_past_the_last_is_the_end() {
 #[test]
 fn a_page_holds_at_least_one_event_and_at_most_a_page_of_the_store() {
     let store = numbered(STORED_PAGE + 5);
-    assert_eq!(store.events_before("s", None, 0).unwrap().events.len(), 1);
-    let page = store.events_before("s", None, usize::MAX).unwrap();
+    assert_eq!(
+        store.events_before("s", None, 0, &[]).unwrap().events.len(),
+        1
+    );
+    let page = store.events_before("s", None, usize::MAX, &[]).unwrap();
     assert_eq!(page.events.len(), STORED_PAGE);
     assert_eq!(page.next_before, Some(6));
 }
@@ -141,7 +146,7 @@ fn a_page_is_bounded_by_its_bytes() {
     let mut pages = Vec::new();
     let mut before = None;
     loop {
-        let page = store.events_before("s", before, 100).unwrap();
+        let page = store.events_before("s", before, 100, &[]).unwrap();
         pages.push(sequences(&page));
         before = page.next_before;
         if before.is_none() {
@@ -175,7 +180,7 @@ async fn backward_pages_together_are_the_log_while_it_grows() {
         while before.is_some() {
             let page = host
                 .store()
-                .events_before(session.id(), before, limit)
+                .events_before(session.id(), before, limit, &[])
                 .unwrap();
             session.emit("plan", json!({"entries": []}));
             before = page.next_before;
@@ -183,7 +188,10 @@ async fn backward_pages_together_are_the_log_while_it_grows() {
         }
         assert_eq!(backward, forward, "pages of {limit}");
     }
-    let end = host.store().events_before(session.id(), None, 1).unwrap();
+    let end = host
+        .store()
+        .events_before(session.id(), None, 1, &[])
+        .unwrap();
     assert_eq!(sequences(&end), [session.last_sequence()]);
 }
 

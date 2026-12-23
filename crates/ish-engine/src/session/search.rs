@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS ui_search_sessions(
     owner TEXT,
     cwd TEXT,
     folder TEXT,
+    undone TEXT NOT NULL,
     sequence INTEGER NOT NULL,
     open INTEGER NOT NULL
 ) WITHOUT ROWID;
@@ -517,6 +518,8 @@ struct Row<'a> {
     title: Option<&'a str>,
     owner: Option<&'a str>,
     cwd: Option<&'a str>,
+    /// The ranges of the log that a restore hides, as JSON.
+    undone: &'a str,
 }
 
 /// Put a session's row in the index. A session that is not in the index, or is to be indexed anew,
@@ -536,9 +539,9 @@ fn put_row(conn: &Connection, id: &str, row: &Row<'_>) -> rusqlite::Result<()> {
         .exists(params![id, row.cwd])?;
     let folder = row.cwd.filter(|_| moved).map(real_path);
     conn.prepare_cached(
-        "INSERT INTO ui_search_sessions(session_id, created_ms, updated_ms, owner, cwd, folder, sequence, open) VALUES (?1,?2,?3,?4,?5,?6,0,0) ON CONFLICT(session_id) DO UPDATE SET updated_ms=?3, owner=?4, cwd=?5, folder=CASE WHEN ?7 THEN ?6 ELSE folder END",
+        "INSERT INTO ui_search_sessions(session_id, created_ms, updated_ms, owner, cwd, folder, undone, sequence, open) VALUES (?1,?2,?3,?4,?5,?6,?8,0,0) ON CONFLICT(session_id) DO UPDATE SET updated_ms=?3, owner=?4, cwd=?5, undone=?8, folder=CASE WHEN ?7 THEN ?6 ELSE folder END",
     )?
-    .execute(params![id, row.created_ms, row.updated_ms, row.owner, row.cwd, folder, moved])?;
+    .execute(params![id, row.created_ms, row.updated_ms, row.owner, row.cwd, folder, moved, row.undone])?;
     set_title(conn, id, row.title, row.updated_ms)
 }
 
@@ -553,6 +556,7 @@ fn put_state(conn: &Connection, id: &str, state: &SessionState, now: i64) -> rus
         title: state.title.as_deref(),
         owner: state.agent_name.as_deref(),
         cwd: state.cwd.as_deref(),
+        undone: &serde_json::to_string(&state.undone).unwrap_or_else(|_| "[]".into()),
     };
     put_row(conn, id, &row)
 }
@@ -560,16 +564,23 @@ fn put_state(conn: &Connection, id: &str, state: &SessionState, now: i64) -> rus
 /// [`put_row`] of a session as the store has it, for a row that something else wrote. One that is
 /// gone leaves the index.
 fn take_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    type Stored = (i64, i64, Option<String>, Option<String>, Option<String>);
+    type Stored = (
+        i64,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
     let stored: Option<Stored> = conn
         .prepare_cached(
-            "SELECT created_ms, updated_ms, title, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.agent_name') END, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.cwd') END FROM ui_sessions WHERE id=?1",
+            "SELECT created_ms, updated_ms, title, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.agent_name') END, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.cwd') END, COALESCE(CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.undone') END, '[]') FROM ui_sessions WHERE id=?1",
         )?
         .query_row([id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
         })
         .optional()?;
-    let Some((created_ms, updated_ms, title, owner, cwd)) = stored else {
+    let Some((created_ms, updated_ms, title, owner, cwd, undone)) = stored else {
         return remove(conn, id);
     };
     let row = Row {
@@ -578,6 +589,7 @@ fn take_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
         title: title.as_deref(),
         owner: owner.as_deref(),
         cwd: cwd.as_deref(),
+        undone: &undone,
     };
     put_row(conn, id, &row)
 }
@@ -823,8 +835,9 @@ fn make(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)
 }
 
-/// Whether a text is one to be searched: `?1` is the owner, `?2` the folders ([`SessionStore::folders_in`]).
-const IS_SEARCHED: &str = "m.owner=?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR m.folder IN (SELECT value FROM json_each(?2)))";
+/// Whether a text `d` is one to be searched: `?1` is the owner, `?2` the folders
+/// ([`SessionStore::folders_in`]). Not one that a restore hides.
+const IS_SEARCHED: &str = "m.owner=?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR m.folder IN (SELECT value FROM json_each(?2))) AND NOT EXISTS (SELECT 1 FROM json_each(m.undone) u WHERE d.sequence BETWEEN json_extract(u.value, '$[0]') AND json_extract(u.value, '$[1]'))";
 /// The columns [`StoredText`] reads.
 const TEXT_COLUMNS: &str =
     "d.id, d.time_ms, d.session_id, d.sequence, d.source, d.text, s.title, m.cwd, s.updated_ms";

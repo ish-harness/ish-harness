@@ -1,4 +1,4 @@
-//! The HTTP/1.1 listener behind `serve_http`: F's session routes on a TCP port.
+//! The HTTP/1.1 listener behind `serve_http`: the session routes on a TCP port.
 //!
 //! This is only the transport. Every route, body and error code lives in
 //! `ish_engine::http_api::SessionApi`, which this file feeds parsed requests and whose replies it
@@ -1138,7 +1138,11 @@ mod tests {
         tweak: impl FnOnce(&mut SessionHttpOptions),
     ) -> (SessionHttpServer, SessionHost) {
         let host = host(script, go);
-        let api = SessionApi::new(host.clone(), ApiPolicy::default(), ClientLimits::default());
+        let api = SessionApi::new(
+            host.clone(),
+            ApiPolicy::default(),
+            ClientLimits::trusted_clients(),
+        );
         let mut options = SessionHttpOptions::default();
         tweak(&mut options);
         (start(api, options).await.unwrap(), host)
@@ -2074,7 +2078,7 @@ mod tests {
             let api = SessionApi::new(
                 host(vec![], never_held()),
                 ApiPolicy::default(),
-                ClientLimits::default(),
+                ClientLimits::trusted_clients(),
             );
             let error = start(api, options).await.err().expect("refused");
             assert!(error.contains("auth_token must not be empty"), "{error}");

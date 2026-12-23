@@ -158,17 +158,18 @@ impl SessionHost {
     /// Copy the stored session `id`, whole or up to a checkpoint. The copy is not open.
     pub async fn fork(&self, id: &str, checkpoint_id: Option<&str>) -> Result<Forked, UiError> {
         let session_id = uuid::Uuid::new_v4().to_string();
-        let (store, source) = (self.store().clone(), id.to_string());
+        let (host, source) = (self.clone(), id.to_string());
         let (copy, checkpoint) = (session_id.clone(), checkpoint_id.map(str::to_string));
         let copied = tokio::task::spawn_blocking(move || {
+            host.known(&source)?;
             let point = match &checkpoint {
                 Some(id) => ForkPoint::Checkpoint(id),
                 None => ForkPoint::Whole,
             };
-            store.fork(&source, &copy, point)
+            (host.store().fork(&source, &copy, point)).map_err(ui_store_error)
         });
         let copied = copied.await.map_err(|_| shutting_down())?;
-        match copied.map_err(ui_store_error)? {
+        match copied? {
             Copied::Made => {}
             Copied::NoSession => return Err(UiError::session_not_found(id)),
             Copied::NoCheckpoint => {

@@ -952,6 +952,41 @@ fn a_fork_is_found_as_far_as_it_goes() {
     assert_eq!(of("late"), 3);
 }
 
+/// What a restore hides is not found, neither in the session nor in its copy, with the index and
+/// without; it is again once the restore is taken back.
+#[test]
+fn what_a_restore_hides_is_not_found() {
+    for indexed in [true, false] {
+        let store = memory();
+        let mut log = Log::new(&store, "s", &state("/w"));
+        log.turn("needle one", "x");
+        let second = log.prompt("needle two");
+        log.end();
+        log.turn("needle three", "x");
+        let hide = |undone: Vec<(u64, u64)>| {
+            let state = SessionState {
+                undone,
+                ..store.load_state("s").unwrap().unwrap()
+            };
+            store.save_state("s", &state, "test").unwrap();
+            if !indexed {
+                store.execute_batch(DROP);
+            }
+        };
+        let of = |id: &str| {
+            let hits = found(&store, "needle").into_iter();
+            hits.filter(|hit| hit.0 == id).count()
+        };
+        assert_eq!(of("s"), 3);
+        hide(vec![(second, second + 1)]);
+        assert_eq!(of("s"), 2);
+        store.fork("s", "copy", ForkPoint::Whole).unwrap();
+        assert_eq!((of("s"), of("copy")), (2, 2));
+        hide(vec![]);
+        assert_eq!((of("s"), of("copy")), (3, 2));
+    }
+}
+
 /// An event that cannot be read is not found; the others of its log and of other sessions are.
 #[test]
 fn an_unreadable_event_keeps_no_other_text_from_being_found() {

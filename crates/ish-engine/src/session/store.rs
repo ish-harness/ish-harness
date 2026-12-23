@@ -1038,6 +1038,18 @@ impl SessionStore {
         );
     }
 
+    /// Whether session `id` is stored and agent `owner` made it, or an earlier version of ish that
+    /// did not write down whose it was. Not one whose delete was begun.
+    pub(crate) fn exists_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        let found = conn.query_row(
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND closed_reason IS NOT 'deleted' AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
+            [id, owner],
+            |_| Ok(()),
+        );
+        Ok(found.optional()?.is_some())
+    }
+
     /// Whether there is a session `id`: not one whose delete was begun.
     pub fn exists(&self, id: &str) -> Result<bool, StoreError> {
         Ok(self

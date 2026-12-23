@@ -1,7 +1,7 @@
 //! A session's log read backwards, for a client that wants older events on demand.
 
 use super::store::{sql_integer, SessionStore, StoreError};
-use super::{ui_store_error, SessionHost, STORED_PAGE};
+use super::{is_undone, ui_store_error, SessionHost, STORED_PAGE};
 use ish_data_plane::events::{limits, CoreEvent, HistoryPage, HistoryRequest, UiError};
 use rusqlite::params;
 
@@ -21,12 +21,13 @@ pub(super) struct EventPage {
 impl SessionStore {
     /// The last events with a sequence below `before` (the last of the log when `None`), in order:
     /// at most `limit` of them, never more than a page of the store holds nor (but for a single
-    /// event) more than [`PAGE_BYTES`].
+    /// event) more than [`PAGE_BYTES`]. Those in the ranges `undone` are left out.
     pub(super) fn events_before(
         &self,
         id: &str,
         before: Option<u64>,
         limit: usize,
+        undone: &[(u64, u64)],
     ) -> Result<EventPage, StoreError> {
         let limit = limit.clamp(1, STORED_PAGE);
         let conn = self.conn.lock();
@@ -37,6 +38,9 @@ impl SessionStore {
         let mut bytes = 0;
         let mut more = false;
         while let Some(row) = rows.next()? {
+            if is_undone(undone, row.get::<_, i64>(0)?.unsigned_abs()) {
+                continue;
+            }
             if events.len() == limit {
                 more = true;
                 break;
@@ -61,19 +65,17 @@ impl SessionStore {
 impl SessionHost {
     /// `session.history`: the newest events of session `id`, open or only stored, before a sequence
     /// (the last ones of its log when `None`), in order. They are the events as they were logged,
-    /// with those a `stream_retry` superseded. A page can hold fewer than asked for.
+    /// with those a `stream_retry` superseded and without those a restore hides. A page can hold fewer than asked for.
     pub fn history(&self, id: &str, request: HistoryRequest) -> Result<HistoryPage, UiError> {
         let limit = request.limit.unwrap_or(limits::HISTORY_PAGE);
         if limit == 0 {
             return Err(UiError::invalid_argument("limit must be at least 1"));
         }
         let limit = limit.min(limits::HISTORY_PAGE) as usize;
+        self.known(id)?;
         let store = self.store();
-        if !store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
         let page = store
-            .events_before(id, request.before, limit)
+            .events_before(id, request.before, limit, &self.undone(id)?)
             .map_err(ui_store_error)?;
         Ok(HistoryPage {
             first_sequence: page.events.first().map(|event| event.sequence),
