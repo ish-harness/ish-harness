@@ -409,7 +409,7 @@ type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
 pub(crate) struct Server {
     sign_in: Option<Arc<dyn SignIn>>,
-    /// The sign-in status the client was last told.
+    /// The sign-in status the client knows of ([`Server::report_auth`]).
     auth_reported: Mutex<Option<Value>>,
     host: SessionHost,
     auth_env_names: Vec<String>,
@@ -576,18 +576,16 @@ impl Server {
             );
         }
         match name.as_str() {
-            method::INITIALIZE => self.answer(&id, self.initialize(&params)),
-            method::AUTHENTICATE => {
-                self.answer(&id, self.authenticate(&params));
+            method::INITIALIZE => {
+                self.answer(&id, self.initialize(&params));
                 self.report_auth();
             }
-            method::AUTH_STATUS if self.sign_in.is_some() => {
-                self.answer(&id, self.auth_status(&params))
+            method::AUTHENTICATE | method::AUTH_STATUS | method::LOGOUT
+                if self.sign_in.is_some() =>
+            {
+                self.account_request(id, name, params)
             }
-            method::LOGOUT if self.sign_in.is_some() => {
-                self.answer(&id, self.logout(&params));
-                self.report_auth();
-            }
+            method::AUTHENTICATE => self.answer(&id, self.authenticate(&params)),
             method::SESSION_SET_MODE => self.answer(&id, self.set_mode(&params)),
             method::SESSION_SET_CONFIG_OPTION => self.answer(&id, self.set_config_option(&params)),
             method::SESSION_PROMPT => self.prompt(id, params),
@@ -668,14 +666,13 @@ impl Server {
         };
         self.initialized.store(true, Ordering::SeqCst);
         let (name, version) = self.host.factory().agent_info();
-        // whatever version the client asks for, ish speaks protocol version 1
         // only a client that says it can run one is offered a terminal sign-in
         let terminal = self
             .sign_in
             .as_ref()
             .filter(|_| flag("/auth/terminal"))
             .map(|sign_in| sign_in.terminal());
-        *self.auth_reported.lock() = self.sign_in.as_ref().map(|sign_in| sign_in.status());
+        // whatever version the client asks for, ish speaks protocol version 1
         Ok(mapping::initialize_result(
             &name,
             &version,
@@ -683,83 +680,6 @@ impl Server {
             terminal.as_ref(),
             self.sign_in.is_some(),
         ))
-    }
-
-    fn authenticate(&self, params: &Value) -> Result<Value, RpcError> {
-        require_object(params)?;
-        let method_id = string_param(params, "methodId")?;
-        if let Some(sign_in) = &self.sign_in {
-            // a client may name the terminal sign-in once it has run it
-            if sign_in.terminal().id == method_id {
-                return if sign_in.signed_in() {
-                    Ok(json!({}))
-                } else {
-                    Err(rpc(UiError::new(
-                        UiErrorCode::AuthRequired,
-                        "authentication required: the sign-in stored no key",
-                    )
-                    .with_details(json!({"variables": self.auth_env_names}))))
-                };
-            }
-        }
-        if self.auth_env_names.is_empty() {
-            return Ok(json!({}));
-        }
-        let Some(name) = self
-            .auth_env_names
-            .iter()
-            .find(|name| format!("env_var:{name}") == method_id)
-        else {
-            return Err(RpcError::invalid_params(format!(
-                "unknown authentication method '{method_id}'"
-            )));
-        };
-        let set = (self.env_lookup)(name).is_some_and(|value| !value.is_empty())
-            || self
-                .sign_in
-                .as_ref()
-                .is_some_and(|sign_in| sign_in.signed_in());
-        if set {
-            Ok(json!({}))
-        } else {
-            Err(rpc(UiError::new(
-                UiErrorCode::AuthRequired,
-                format!("authentication required: set the environment variable {name}"),
-            )
-            .with_details(json!({"variables": self.auth_env_names}))))
-        }
-    }
-
-    fn auth_status(&self, params: &Value) -> Result<Value, RpcError> {
-        require_object(params)?;
-        Ok(self.sign_in.as_ref().map_or(Value::Null, |s| s.status()))
-    }
-
-    fn logout(&self, params: &Value) -> Result<Value, RpcError> {
-        require_object(params)?;
-        if let Some(sign_in) = &self.sign_in {
-            sign_in
-                .logout()
-                .map_err(|message| RpcError::new(jsonrpc::INTERNAL_ERROR, message))?;
-        }
-        Ok(json!({}))
-    }
-
-    /// Sends `auth/status_update` when the sign-in's status is no longer what the client was
-    /// told (it signed in or out in a terminal meanwhile, say).
-    fn report_auth(&self) {
-        let Some(sign_in) = &self.sign_in else {
-            return;
-        };
-        if !self.initialized.load(Ordering::SeqCst) {
-            return;
-        }
-        let now = sign_in.status();
-        let mut reported = self.auth_reported.lock();
-        if reported.as_ref() != Some(&now) {
-            self.link.notify(method::AUTH_STATUS_UPDATE, now.clone());
-            *reported = Some(now);
-        }
     }
 
     // ----- sessions -----

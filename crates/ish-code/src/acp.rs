@@ -61,11 +61,14 @@ impl CodingSessionFactory {
         config: &std::collections::BTreeMap<String, Value>,
     ) -> Result<RunSettings, UiError> {
         let mut flags: RawFlags = self.options.flags.clone();
+        let started = self.started().map(|settings| settings.model);
+        let mut other_model = false;
         if let Some(model) = config
             .get("model")
             .and_then(Value::as_str)
             .filter(|m| !m.is_empty())
         {
+            other_model = started.is_some_and(|started| started != model);
             flags.model = Some(model.to_string());
         }
         if let Some(effort) = config.get("effort").and_then(Value::as_str) {
@@ -90,7 +93,7 @@ impl CodingSessionFactory {
                 .collect(),
         };
         let env = Arc::clone(&self.env);
-        RunSettings::resolve(
+        let settings = RunSettings::resolve(
             &flags,
             &move |name| env(name),
             std::path::Path::new("/"),
@@ -100,12 +103,28 @@ impl CodingSessionFactory {
             UiError::new(UiErrorCode::AuthRequired, message).with_details(
                 json!({"variables": variables, "authMethods": [crate::login::TERMINAL_METHOD]}),
             )
+        })?;
+        Ok(if other_model {
+            settings.for_other_model()
+        } else {
+            settings
         })
     }
 
+    /// The settings the server was started with, before any session changed one; no key.
+    fn started(&self) -> Option<RunSettings> {
+        RunSettings::resolve(
+            &self.options.flags,
+            &|name| (self.env)(name),
+            std::path::Path::new("/"),
+            false,
+        )
+        .ok()
+    }
+
     /// The models a session can be switched to: the one the server started with, then those of
-    /// `--models` / `ISH_MODELS` (of the same provider). A session's own model is listed with
-    /// them by the session.
+    /// `--models` / `ISH_MODELS` (of the same provider). A stored session keeps its model while
+    /// it is one of these, and else gets the server's: it may be another provider's.
     fn model_option(&self, current: Option<&RunSettings>) -> Option<ConfigOption> {
         let settings = current?;
         let mut values = vec![json!(settings.model)];
@@ -127,27 +146,25 @@ impl CodingSessionFactory {
 
 impl SessionFactory for CodingSessionFactory {
     fn config_options(&self) -> Vec<ConfigOption> {
-        let env = Arc::clone(&self.env);
-        let current = RunSettings::resolve(
-            &self.options.flags,
-            &move |name| env(name),
-            std::path::Path::new("/"),
-            false,
-        )
-        .ok();
-        // The effort values hold for every model of a provider API: the model layer maps a level
-        // a model does not take.
+        let current = self.started();
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();
+        let effort = json!(current
+            .and_then(|s| s.effort)
+            .unwrap_or_else(|| "default".into()));
+        // The values do not depend on the model: the model layer maps a level a model does not
+        // take to its nearest. Some APIs take any word, so the configured one may be another.
+        let mut allowed_values = self.effort_values.clone();
+        if !allowed_values.contains(&effort) {
+            allowed_values.push(effort.clone());
+        }
         options.push(ConfigOption {
             key: "effort".into(),
             name: "Reasoning effort".into(),
             description: "Reasoning effort sent to the provider".into(),
             value_type: "enum".into(),
-            value: json!(current
-                .and_then(|s| s.effort)
-                .unwrap_or_else(|| "default".into())),
-            allowed_values: self.effort_values.clone(),
+            value: effort,
+            allowed_values,
         });
         options
     }

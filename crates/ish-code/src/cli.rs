@@ -588,22 +588,12 @@ async fn interactive(
     agent: &CodingAgent,
     workspace: &Path,
     model_name: &str,
-    key_source: &str,
     mode: &str,
     input: impl BufRead + Send + 'static,
 ) -> Result<bool, String> {
     let interrupts = Interrupts::default();
     let watcher = spawn_interrupt_watcher(interrupts.clone());
-    let result = interactive_loop(
-        agent,
-        workspace,
-        model_name,
-        key_source,
-        mode,
-        input,
-        &interrupts,
-    )
-    .await;
+    let result = interactive_loop(agent, workspace, model_name, mode, input, &interrupts).await;
     watcher.abort();
     interrupts.drop_checkpoint();
     result
@@ -613,7 +603,6 @@ pub(crate) async fn interactive_loop(
     agent: &CodingAgent,
     workspace: &Path,
     model_name: &str,
-    key_source: &str,
     mode: &str,
     input: impl BufRead + Send + 'static,
     interrupts: &Interrupts,
@@ -646,7 +635,7 @@ pub(crate) async fn interactive_loop(
                 "/help /status /clear /compact /undo /model /context /skills /plan /history /exit"
             ),
             "/status" => println!(
-                "Workspace: {}\nMessages: {}\nAPI key: {key_source}",
+                "Workspace: {}\nMessages: {}",
                 workspace.display(),
                 history.len()
             ),
@@ -969,10 +958,6 @@ pub async fn run_with_model(
     let result = async {
         let (agent, settings) = make_agent(&options, model, env)?;
         let model_name = settings.model.clone();
-        let key_source = settings
-            .key_source
-            .as_ref()
-            .map_or_else(|| "none".into(), ToString::to_string);
         match options.command.as_str() {
             "eval" => eval_jsonl(
                 &agent,
@@ -987,7 +972,6 @@ pub async fn run_with_model(
                 &agent,
                 &options.workspace,
                 &model_name,
-                &key_source,
                 &options.mode,
                 input,
             )
@@ -1017,8 +1001,9 @@ pub const HELP: &str = "ish code [code] | run <prompt> | run --task-file <path|-
                  login [--check] | logout | status
 
 Sign-in: `ish code login` asks for the provider and its key and stores it (macOS Keychain, Windows Credential Manager,
-  else a file only you can read); `logout` removes it; `status` says where the key comes from. A variable wins over a
-  stored key. `serve-acp ... --login` is the same login, as ACP clients start it.
+  the Secret Service of a Linux desktop, else a file only you can read) for the provider's address; `logout` removes it;
+  `status` says where the key comes from. A variable wins over a stored key. `serve-acp ... --login` is the same login,
+  as ACP clients start it.
 
 Headless task run (no prompts, all tools auto-run, task text passed as written):
   ish code run --task-file TASK.md --workspace DIR --model MODEL --output-format json
@@ -1268,7 +1253,6 @@ mod tests {
                 &agent,
                 &folder.0,
                 "m",
-                "none",
                 "readonly",
                 io::BufReader::new(Silent(held)),
                 &interrupts,
@@ -1351,17 +1335,9 @@ mod tests {
         };
         let workspace = folder.0.clone();
         let input = io::Cursor::new(b"first\nsecond\n".to_vec());
-        interactive_loop(
-            &agent,
-            &workspace,
-            "m",
-            "none",
-            "readonly",
-            input,
-            &interrupts,
-        )
-        .await
-        .unwrap();
+        interactive_loop(&agent, &workspace, "m", "readonly", input, &interrupts)
+            .await
+            .unwrap();
         // It cancelled the turn; it did not end the session.
         assert_eq!(pressed.join().unwrap(), Pressed::Cancelled);
         // The session took the next prompt, with a conversation a provider accepts: every tool
@@ -1446,7 +1422,7 @@ mod tests {
         let input = io::Cursor::new(b"first\nsecond\n/exit\n".to_vec());
         let interrupts = Interrupts::default();
         let workspace = folder.0.clone();
-        interactive_loop(&agent, &workspace, "m", "none", "auto", input, &interrupts)
+        interactive_loop(&agent, &workspace, "m", "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -1559,7 +1535,7 @@ mod tests {
         let agent = create_coding_agent(model, &root, CodingAgentOptions::default()).unwrap();
         let interrupts = Interrupts::default();
         let input = io::Cursor::new(b"first\nsecond\n/undo\n".to_vec());
-        interactive_loop(&agent, &root, "m", "none", "auto", input, &interrupts)
+        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
             .await
             .unwrap();
         let refs = refs.lock().unwrap().clone();
@@ -1625,7 +1601,7 @@ mod tests {
             }
         }));
         let input = io::Cursor::new(b"first\nsecond\n/undo\nthird\n".to_vec());
-        interactive_loop(&agent, &root, "m", "none", "auto", input, &interrupts)
+        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(state(&root), before);
@@ -1787,7 +1763,6 @@ mod tests {
                 &agent,
                 &repo.0,
                 "m",
-                "none",
                 mode,
                 io::Cursor::new(b"hello\n".to_vec()),
                 &interrupts,

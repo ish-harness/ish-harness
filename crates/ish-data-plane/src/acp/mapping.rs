@@ -1085,42 +1085,50 @@ pub fn modes_state(current: Mode) -> Value {
 }
 
 /// The ACP `configOptions` for ish options. ACP has selects and booleans: `enum` options become
-/// selects, `bool` options booleans; a free-text `string` option has no ACP form and is left out
-/// (it stays readable and settable through `_meta`-free ish controls).
+/// selects and `bool` options booleans. A free-text `string` option (an SDK agent's `model`) is a
+/// select of its suggested values and always its current one, marked `_meta.ish.freeText`:
+/// `session/set_config_option` takes any other text for it too.
 pub fn config_options_acp(options: &[ConfigOption]) -> Value {
     let mut out = Vec::new();
     for option in options {
-        let listed = out.len();
+        let mut entry = json!({
+            "id": option.key,
+            "name": option.name,
+            "description": option.description,
+            "currentValue": option.value,
+        });
         match option.value_type.as_str() {
-            "enum" => out.push(json!({
-                "id": option.key,
-                "name": option.name,
-                "description": option.description,
-                "type": "select",
-                "currentValue": option.value,
-                "options": option.allowed_values.iter().map(|v| {
-                    let text = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
-                    json!({"value": text, "name": text})
-                }).collect::<Vec<_>>(),
-            })),
-            "bool" => out.push(json!({
-                "id": option.key,
-                "name": option.name,
-                "description": option.description,
-                "type": "boolean",
-                "currentValue": option.value,
-            })),
-            _ => {}
+            "bool" => entry["type"] = json!("boolean"),
+            kind @ ("enum" | "string") => {
+                let mut values: Vec<&Value> = option.allowed_values.iter().collect();
+                if kind == "string" {
+                    // unset (no text): there is no value to show as chosen
+                    if option.value.as_str().is_none_or(str::is_empty) {
+                        continue;
+                    }
+                    if !values.contains(&&option.value) {
+                        values.insert(0, &option.value);
+                    }
+                    entry["_meta"] = json!({"ish": {"freeText": true}});
+                }
+                entry["type"] = json!("select");
+                entry["options"] = values
+                    .into_iter()
+                    .map(|v| {
+                        let text = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                        json!({"value": text, "name": text})
+                    })
+                    .collect();
+            }
+            _ => continue,
         }
         // the category a client places the option by
-        let category = match option.key.as_str() {
-            "model" => "model",
-            "effort" => "thought_level",
-            _ => continue,
-        };
-        if let Some(added) = out.get_mut(listed) {
-            added["category"] = json!(category);
+        match option.key.as_str() {
+            "model" => entry["category"] = json!("model"),
+            "effort" | "reasoning_effort" => entry["category"] = json!("thought_level"),
+            _ => {}
         }
+        out.push(entry);
     }
     Value::Array(out)
 }

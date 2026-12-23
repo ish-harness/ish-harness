@@ -237,7 +237,8 @@ impl RunSettings {
         // A key of `ish code login` comes after the variables, and is read only for a run.
         if require_key && api_key.is_empty() {
             let config_dir = raw.config_dir.as_deref();
-            let stored = Credentials::of(config_dir, env).read(provider_api.provider())?;
+            let stored =
+                Credentials::of(config_dir, env).read(provider_api.provider(), &base_url)?;
             if let Some((key, place)) = stored {
                 api_key = key.to_string();
                 key_source = Some(KeySource::Stored(place));
@@ -388,6 +389,31 @@ impl RunSettings {
     }
 }
 
+impl RunSettings {
+    /// These settings for a session switched to another model than the one they were given for.
+    /// The caller's window, reply limit and image flag describe that model: what the table knows
+    /// about this one wins over them, and they stay where it knows nothing.
+    pub fn for_other_model(mut self) -> Self {
+        let table = known_model_limits(&self.model);
+        if table.context_window.is_some() {
+            self.caller_context_window = None;
+            self.context_window = table.context_window;
+            self.context_window_source = LimitSource::Table;
+        }
+        if table.max_output_tokens.is_some() {
+            self.caller_max_output_tokens = None;
+            self.max_output_tokens = table.max_output_tokens;
+            self.max_output_tokens_source = LimitSource::Table;
+        }
+        if let Some(images) = table.images {
+            self.caller_images = None;
+            self.images = images;
+            self.images_source = LimitSource::Table;
+        }
+        self
+    }
+}
+
 /// The marker that shows the process runs in a container, looked for under `root`.
 pub fn detect_isolation_marker(root: &Path) -> Option<&'static str> {
     if root.join(".dockerenv").exists() {
@@ -508,6 +534,33 @@ mod tests {
         assert_eq!(s.max_output_tokens, Some(99));
         assert!(s.images && s.caller_images == Some(true));
         assert_eq!(s.images_source, LimitSource::Caller);
+    }
+
+    #[test]
+    fn the_callers_limits_are_not_put_on_another_model_the_table_knows() {
+        let env = env_of(&[("ISH_BASE_URL", "http://127.0.0.1:1/v1")]);
+        let of = |model: &str| {
+            let raw = RawFlags {
+                model: Some(model.into()),
+                context_window: Some("1234".into()),
+                max_output_tokens: Some("99".into()),
+                images: Some("off".into()),
+                ..RawFlags::default()
+            };
+            RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), false)
+                .unwrap()
+                .for_other_model()
+        };
+        let table = known_model_limits("gpt-4o-mini");
+        assert!(table.context_window.is_some());
+        let known = of("gpt-4o-mini");
+        assert_eq!(known.context_window, table.context_window);
+        assert_eq!(known.caller_context_window, None);
+        assert_eq!(known.max_output_tokens, table.max_output_tokens);
+        assert_eq!(Some(known.images), table.images);
+        let unknown = of("no-such-model-xyz");
+        assert_eq!(unknown.context_window, Some(1234));
+        assert_eq!(unknown.caller_max_output_tokens, Some(99));
     }
 
     #[test]

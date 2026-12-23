@@ -30,12 +30,18 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+url.workspace = true
+# Reads the key at a terminal without echo (Apache-2.0).
 rpassword = "7"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# The system credential stores `ish code login` uses; both are parts of the system.
+# The system credential stores `ish code login` uses (all MIT or Apache-2.0). `secret-service` speaks D-Bus in Rust: it
+# links no C library, so the static musl binary has it too.
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 
