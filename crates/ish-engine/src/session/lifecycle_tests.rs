@@ -836,6 +836,7 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         start_token: None,
         state: "orphaned".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: vec![(pid, start)],

@@ -70,6 +70,19 @@ pub trait JobHost: Send + Sync {
     fn subscribe(&self) -> broadcast::Receiver<JobNotice>;
     /// Jobs of a session known to this process.
     fn list(&self, session_id: &str) -> Vec<JobInfo>;
+    /// What this host knows of the jobs of a session, as the notices that say it: each job's start
+    /// and, for one that ended and is still known, its end. For a session that may have missed
+    /// notices. Waits for no call.
+    fn now(&self, session_id: &str) -> Vec<JobNotice> {
+        let started = |job: JobInfo| JobNotice::Started {
+            session_id: session_id.to_string(),
+            job,
+            start_token: None,
+            control: None,
+            procs: Vec::new(),
+        };
+        self.list(session_id).into_iter().map(started).collect()
+    }
     /// End one job (a signal to its process group), waiting for it to exit.
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError>;
     /// End every running job of a session (session close), and every process of a tool call of the session

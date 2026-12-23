@@ -3,13 +3,15 @@
 use super::lifecycle_tests::quiet_factory;
 use super::tests::{response, text, ScriptModel, TestFactory};
 use super::*;
-use tokio::sync::broadcast;
 
 type Adopt = dyn Fn(&broadcast::Sender<JobNotice>, &[JobRecord]) -> Vec<JobRecord> + Send + Sync;
 
-/// A job host whose notices the test sends, and whose check of recorded jobs is the test's.
+/// A job host whose notices the test sends, on a channel of two, and whose check of recorded jobs is
+/// the test's.
 struct ToldJobs {
     tx: broadcast::Sender<JobNotice>,
+    /// What it knows of its jobs.
+    known: Mutex<Vec<JobNotice>>,
     adopt: Box<Adopt>,
 }
 
@@ -22,6 +24,7 @@ impl ToldJobs {
     ) -> Arc<Self> {
         Arc::new(Self {
             tx: broadcast::channel(2).0,
+            known: Mutex::default(),
             adopt: Box::new(adopt),
         })
     }
@@ -34,8 +37,15 @@ impl JobHost for ToldJobs {
     fn list(&self, _session_id: &str) -> Vec<JobInfo> {
         Vec::new()
     }
+    fn now(&self, _session_id: &str) -> Vec<JobNotice> {
+        self.known.lock().clone()
+    }
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
-        Err(jobs::job_not_found(job_id))
+        Ok(JobEnd {
+            job_id: job_id.into(),
+            exit_code: Some(143),
+            signal: Some("SIGTERM".into()),
+        })
     }
     fn end_all(&self, _session_id: &str) -> JobsEnded {
         JobsEnded::default()
@@ -63,27 +73,71 @@ fn host_of(
     })
 }
 
-/// A stored session whose process recorded job `job_id` and ended without closing it.
-async fn left_with(store: &Arc<SessionStore>, job_id: &str) -> String {
+/// A stored session whose process recorded these jobs and ended without closing it.
+async fn left_with(store: &Arc<SessionStore>, job_ids: &[&str]) -> String {
     let host = host_of(store, quiet_factory(), Arc::new(NoJobs));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.state.lock().jobs.push(record(job_id));
+    session.state.lock().jobs = job_ids.iter().map(|id| record(id)).collect();
     session.save_state();
     session.id().to_string()
 }
 
-/// The next event of `kind` in `cursor`.
-async fn next_of(cursor: &mut EventCursor, kind: &str) -> CoreEvent {
-    let found = async {
+fn started(session: &Session, job_id: &str) -> JobNotice {
+    JobNotice::Started {
+        session_id: session.id().into(),
+        job: record(job_id).info(),
+        start_token: None,
+        control: None,
+        procs: Vec::new(),
+    }
+}
+
+fn ended(session_id: &str, job_id: &str, exit_code: i64) -> JobNotice {
+    JobNotice::Ended {
+        session_id: session_id.into(),
+        job_id: job_id.into(),
+        exit_code: Some(exit_code),
+        signal: None,
+    }
+}
+
+fn warning(session: &Session, code: &str) -> JobNotice {
+    JobNotice::Warning {
+        session_id: session.id().into(),
+        code: code.into(),
+        message: String::new(),
+        pids: Vec::new(),
+    }
+}
+
+/// The starts and ends of jobs in the log up to the first event `last` accepts: job, `start` or its
+/// exit code.
+async fn told(session: &Arc<Session>, last: impl Fn(&CoreEvent) -> bool) -> Vec<(String, Value)> {
+    let mut cursor = session.events(None);
+    let mut told = Vec::new();
+    let reading = async {
         loop {
             let event = cursor.next().await.expect("the session is open");
-            if event.kind == kind {
-                return event;
+            let job = event.payload["job_id"].as_str().unwrap_or_default();
+            match event.kind.as_str() {
+                kind::BACKGROUND_JOB_STARTED => told.push((job.to_string(), json!("start"))),
+                kind::BACKGROUND_JOB_ENDED => {
+                    told.push((job.to_string(), event.payload["exit_code"].clone()));
+                }
+                _ => {}
+            }
+            if last(&event) {
+                return;
             }
         }
     };
-    let found = tokio::time::timeout(Duration::from_secs(30), found).await;
-    found.unwrap_or_else(|_| panic!("no {kind}"))
+    let read = tokio::time::timeout(Duration::from_secs(30), reading).await;
+    assert!(read.is_ok(), "the log ends with {told:?}");
+    told
+}
+
+fn job(id: &str, what: Value) -> (String, Value) {
+    (id.into(), what)
 }
 
 /// Whoever finds a session while it is loaded starts no turn in it: its last turn may still get its
@@ -91,7 +145,7 @@ async fn next_of(cursor: &mut EventCursor, kind: &str) -> CoreEvent {
 #[tokio::test]
 async fn no_turn_starts_in_a_session_that_is_being_loaded() {
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
-    let id = left_with(&store, "j1").await;
+    let id = left_with(&store, &["j1"]).await;
     let (entered, checked) = std::sync::mpsc::channel();
     let (go_on, waits) = std::sync::mpsc::channel::<()>();
     let (entered, waits) = (Mutex::new(entered), Mutex::new(waits));
@@ -117,4 +171,94 @@ async fn no_turn_starts_in_a_session_that_is_being_loaded() {
     loading.await.unwrap().unwrap();
     let end = session.prompt(text("go")).await.unwrap().finish().await;
     assert_eq!(end.unwrap().payload["stop_reason"], "end_turn");
+}
+
+/// A job that ended while ish was away is announced with the code its supervisor gave, and one that
+/// ends right after its check is not missed.
+#[tokio::test]
+async fn the_end_of_a_recorded_job_is_told_with_its_code() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let id = left_with(&store, &["away", "late"]).await;
+    let jobs = ToldJobs::new({
+        let id = id.clone();
+        move |tx, recorded| {
+            let mut checked = recorded.to_vec();
+            checked[0].state = "exited".into();
+            checked[0].exit_code = Some(137);
+            checked[0].signal = Some("SIGKILL".into());
+            let _ = tx.send(ended(&id, "late", 5));
+            checked
+        }
+    });
+    let host = host_of(&store, quiet_factory(), jobs);
+    let session = host.load_session(&id, None).await.unwrap().session;
+    let late = |event: &CoreEvent| event.payload["job_id"] == "late";
+    let told = told(&session, late).await;
+    assert_eq!(told, [job("away", json!(137)), job("late", json!(5))]);
+    let events = host.stored_events(&id, 0).unwrap();
+    let away = events
+        .iter()
+        .find(|event| event.payload["job_id"] == "away");
+    assert_eq!(away.unwrap().payload["signal"], "SIGKILL");
+}
+
+/// `end_job` that is faster than the notices of the job: its start is in the log before its end, and
+/// each once.
+#[tokio::test]
+async fn a_job_ended_before_its_notices_came_is_told_once_and_in_order() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let jobs = ToldJobs::new(|_, recorded| recorded.to_vec());
+    let host = host_of(&store, quiet_factory(), jobs.clone());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    *jobs.known.lock() = vec![started(&session, "j1")];
+    session.end_job("j1").await.unwrap();
+    for notice in [started(&session, "j1"), ended(session.id(), "j1", 143)] {
+        jobs.tx.send(notice).unwrap();
+    }
+    tokio::task::yield_now().await;
+    jobs.tx.send(warning(&session, "last")).unwrap();
+    let told = told(&session, |event| event.payload["code"] == "last").await;
+    assert_eq!(told, [job("j1", json!("start")), job("j1", json!(143))]);
+}
+
+/// Notices that were lost, since the listener was too slow, are made up for by what the host knows.
+#[tokio::test]
+async fn lost_notices_of_jobs_are_made_up_for() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let jobs = ToldJobs::new(|_, recorded| recorded.to_vec());
+    let host = host_of(&store, quiet_factory(), jobs.clone());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    jobs.tx.send(started(&session, "forgotten")).unwrap();
+    let first = |event: &CoreEvent| event.kind == kind::BACKGROUND_JOB_STARTED;
+    told(&session, first).await;
+    let known = vec![
+        started(&session, "quick"),
+        ended(session.id(), "quick", 3),
+        started(&session, "runs"),
+    ];
+    // on this one thread the listener reads nothing before all are sent
+    for notice in known.iter().cloned() {
+        jobs.tx.send(notice).unwrap();
+    }
+    for code in ["one", "two"] {
+        jobs.tx.send(warning(&session, code)).unwrap();
+    }
+    *jobs.known.lock() = known;
+    let over = |event: &CoreEvent| {
+        event.kind == kind::BACKGROUND_JOB_ENDED && event.payload["job_id"] == "forgotten"
+    };
+    let told = told(&session, over).await;
+    assert_eq!(
+        told,
+        [
+            job("forgotten", json!("start")),
+            job("quick", json!("start")),
+            job("quick", json!(3)),
+            job("runs", json!("start")),
+            job("forgotten", Value::Null),
+        ]
+    );
+    let state = store.load_state(session.id()).unwrap().unwrap();
+    let states: Vec<_> = state.jobs.iter().map(|job| job.state.as_str()).collect();
+    assert_eq!(states, ["exited", "exited", "running"]);
 }

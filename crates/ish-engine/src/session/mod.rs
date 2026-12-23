@@ -91,7 +91,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// What a session needs to build for one turn.
@@ -1067,7 +1067,7 @@ impl SessionHost {
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
                     session.sandbox_changed();
-                    session.spawn_job_listener();
+                    session.spawn_job_listener(session.host.jobs.subscribe());
                     Box::pin(session.open_servers(stop)).await;
                     session.announce_commands();
                     Ok(session)
@@ -1519,8 +1519,10 @@ impl SessionHost {
         if !deleting {
             session.recover_changes().await;
         }
+        // from before the jobs are checked: one that ends right after its check is not missed
+        let notices = session.host.jobs.subscribe();
         session.adopt_jobs().await;
-        session.spawn_job_listener();
+        session.spawn_job_listener(notices);
         drop(loading);
         if !deleting {
             // for a session that is only removed no server starts and no hook runs
@@ -3166,8 +3168,13 @@ impl Session {
     pub async fn end_job(&self, job_id: &str) -> Result<JobEnd, UiError> {
         self.refuse_closed()?;
         let (jobs, id, job) = (self.host.jobs.clone(), self.id.clone(), job_id.to_string());
-        let end = match tokio::task::spawn_blocking(move || jobs.end(&id, &job)).await {
-            Ok(end) => end?,
+        let ending = move || (jobs.now(&id), jobs.end(&id, &job));
+        let end = match tokio::task::spawn_blocking(ending).await {
+            Ok((now, end)) => {
+                // the listener may be behind: the job's start is in the log before its end
+                self.catch_up_jobs(now);
+                end?
+            }
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return Err(shutting_down()),
         };
@@ -3175,18 +3182,54 @@ impl Session {
         Ok(end)
     }
 
+    /// Record that a job of this session started. The listener, `end_job` and the close can all come
+    /// here: only the first writes it.
+    fn record_job_start(
+        &self,
+        job: JobInfo,
+        start_token: Option<String>,
+        control: Option<Value>,
+        procs: Vec<(u32, u64)>,
+    ) {
+        let _ = self.commit(|state, events| {
+            if state.jobs.iter().any(|known| known.job_id == job.job_id) {
+                return Ok(());
+            }
+            events.push((
+                kind::BACKGROUND_JOB_STARTED.into(),
+                json!({"job_id": job.job_id, "pid": job.pid, "command": job.command,
+                       "started_at": job.started_at}),
+            ));
+            state.jobs.push(JobRecord {
+                job_id: job.job_id,
+                pid: job.pid,
+                command: job.command,
+                started_at: job.started_at,
+                start_token,
+                state: "running".into(),
+                exit_code: None,
+                signal: None,
+                tracking: job.tracking,
+                control,
+                procs,
+                log_path: job.log_path,
+            });
+            Ok::<_, UiError>(())
+        });
+    }
+
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
         // The job listener and `end_job` can both come here: the second finds the end stored. A
         // store that refuses it ends the session's log, which says why.
         let _ = self.commit(|state, events| {
-            match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
-                Some(job) if job.state == "exited" => return Ok(()),
-                Some(job) => {
-                    job.state = "exited".into();
-                    job.exit_code = exit_code;
-                }
-                None => {}
-            }
+            // The end of a job whose start is not in the log is not told either.
+            let known = state.jobs.iter_mut().find(|j| j.job_id == job_id);
+            let Some(job) = known.filter(|job| job.state != "exited") else {
+                return Ok(());
+            };
+            job.state = "exited".into();
+            job.exit_code = exit_code;
+            job.signal = signal.clone();
             events.push((
                 kind::BACKGROUND_JOB_ENDED.into(),
                 json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
@@ -3194,6 +3237,67 @@ impl Session {
             Ok::<_, UiError>(())
         });
         self.job_ended();
+    }
+
+    /// Record the starts and ends in `now` ([`JobHost::now`]) that this session has not recorded.
+    fn catch_up_jobs(&self, now: Vec<JobNotice>) {
+        for notice in now {
+            let state_of = |id: &str| {
+                let state = self.state.lock();
+                let job = state.jobs.iter().find(|job| job.job_id == id);
+                job.map(|job| job.state.clone())
+            };
+            match notice {
+                JobNotice::Started {
+                    job,
+                    start_token,
+                    control,
+                    procs,
+                    ..
+                } if state_of(&job.job_id).is_none() => {
+                    self.record_job_start(job, start_token, control, procs);
+                }
+                JobNotice::Ended {
+                    job_id,
+                    exit_code,
+                    signal,
+                    ..
+                } if state_of(&job_id).is_some_and(|state| state != "exited") => {
+                    self.record_job_end(&job_id, exit_code, signal);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Notices of the job host were lost: record what they said, as far as the host still knows it.
+    async fn recover_job_notices(&self) {
+        // Before the host is asked: a job that it does not know then has ended. One without
+        // `control` that was found after a restart is not the host's to know.
+        let running: Vec<String> = {
+            let state = self.state.lock();
+            let jobs = state.jobs.iter();
+            jobs.filter(|job| {
+                job.state == "running" || (job.state == "orphaned" && job.control.is_some())
+            })
+            .map(|job| job.job_id.clone())
+            .collect()
+        };
+        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+        let Ok(now) = tokio::task::spawn_blocking(move || jobs.now(&id)).await else {
+            return;
+        };
+        let known: HashSet<String> = now
+            .iter()
+            .filter_map(|notice| match notice {
+                JobNotice::Started { job, .. } => Some(job.job_id.clone()),
+                _ => None,
+            })
+            .collect();
+        self.catch_up_jobs(now);
+        for job_id in running.iter().filter(|id| !known.contains(*id)) {
+            self.record_job_end(job_id, None, None);
+        }
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -3334,8 +3438,19 @@ impl Session {
         let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
         let mut left = Vec::new();
         if !release || self.factory().end_jobs_on_close() {
-            let done = match tokio::task::spawn_blocking(move || jobs.end_all(&id)).await {
-                Ok(done) => done,
+            // The listener may be behind, and a call that is cancelled here can leave a job: the
+            // start of each is in the log before its end.
+            let ending = move || {
+                let mut now = jobs.now(&id);
+                let done = jobs.end_all(&id);
+                now.extend(jobs.now(&id));
+                (now, done)
+            };
+            let done = match tokio::task::spawn_blocking(ending).await {
+                Ok((now, done)) => {
+                    self.catch_up_jobs(now);
+                    done
+                }
                 Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
                 Err(_) => JobsEnded::default(),
             };
@@ -3356,10 +3471,15 @@ impl Session {
                            "pids": left}),
                 );
             }
-        } else if let Err(error) = tokio::task::spawn_blocking(move || jobs.cancel_calls(&id)).await
-        {
-            if error.is_panic() {
-                std::panic::resume_unwind(error.into_panic());
+        } else {
+            let cancelling = move || {
+                jobs.cancel_calls(&id);
+                jobs.now(&id)
+            };
+            match tokio::task::spawn_blocking(cancelling).await {
+                Ok(now) => self.catch_up_jobs(now),
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => {}
             }
         }
         let connections = std::mem::take(&mut *self.mcp.lock().await);
@@ -3502,12 +3622,21 @@ impl Session {
 
     // ----- jobs -----
 
-    fn spawn_job_listener(self: &Arc<Self>) {
-        let mut rx = self.host.jobs.subscribe();
+    fn spawn_job_listener(self: &Arc<Self>, mut rx: broadcast::Receiver<JobNotice>) {
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
+            // After a loss: how many notices were still there. They are taken first, since they can
+            // say what the host has forgotten by now.
+            let mut after_loss: Option<usize> = None;
             loop {
+                if after_loss == Some(0) {
+                    after_loss = None;
+                    let Some(session) = weak.upgrade() else {
+                        return;
+                    };
+                    session.recover_job_notices().await;
+                }
                 let notice = tokio::select! {
                     _ = shutdown.cancelled() => return,
                     notice = rx.recv() => notice,
@@ -3515,6 +3644,9 @@ impl Session {
                 let Some(session) = weak.upgrade() else {
                     return;
                 };
+                if notice.is_ok() {
+                    after_loss = after_loss.map(|left| left - 1);
+                }
                 match notice {
                     Ok(JobNotice::Started {
                         session_id,
@@ -3523,29 +3655,7 @@ impl Session {
                         control,
                         procs,
                     }) if session_id == session.id => {
-                        {
-                            let mut state = session.state.lock();
-                            state.jobs.retain(|j| j.job_id != job.job_id);
-                            state.jobs.push(JobRecord {
-                                job_id: job.job_id.clone(),
-                                pid: job.pid,
-                                command: job.command.clone(),
-                                started_at: job.started_at,
-                                start_token,
-                                state: "running".into(),
-                                exit_code: None,
-                                tracking: job.tracking.clone(),
-                                control,
-                                procs,
-                                log_path: job.log_path.clone(),
-                            });
-                        }
-                        session.save_state();
-                        session.emit(
-                            kind::BACKGROUND_JOB_STARTED,
-                            json!({"job_id": job.job_id, "pid": job.pid, "command": job.command,
-                                   "started_at": job.started_at}),
-                        );
+                        session.record_job_start(job, start_token, control, procs);
                     }
                     Ok(JobNotice::Ended {
                         session_id,
@@ -3598,8 +3708,8 @@ impl Session {
                         }
                     }
                     Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    Err(broadcast::error::RecvError::Lagged(_)) => after_loss = Some(rx.len()),
+                    Err(broadcast::error::RecvError::Closed) => return,
                 }
             }
         });
@@ -3618,19 +3728,30 @@ impl Session {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return,
         };
-        let newly_gone: Vec<String> = recorded
-            .iter()
-            .zip(&checked)
-            .filter(|(before, after)| before.state != "exited" && after.state == "exited")
-            .map(|(_, after)| after.job_id.clone())
-            .collect();
-        self.state.lock().jobs = checked;
-        self.save_state();
-        for job_id in newly_gone {
-            self.emit(
-                kind::BACKGROUND_JOB_ENDED,
-                json!({"job_id": job_id, "exit_code": null, "signal": null}),
-            );
+        let take = |state: &mut SessionState| {
+            let mut ended = Vec::new();
+            for after in &checked {
+                let known = state.jobs.iter_mut().find(|j| j.job_id == after.job_id);
+                // one ended meanwhile stays as it is recorded
+                let Some(job) = known.filter(|job| job.state != "exited") else {
+                    continue;
+                };
+                if after.state == "exited" {
+                    let how = json!({"job_id": after.job_id, "exit_code": after.exit_code,
+                                     "signal": after.signal});
+                    ended.push((kind::BACKGROUND_JOB_ENDED.to_string(), how));
+                }
+                job.clone_from(after);
+            }
+            ended
+        };
+        let stored = self.commit::<_, UiError>(|state, events| {
+            events.extend(take(state));
+            Ok(())
+        });
+        if stored.is_err() {
+            // a session that writes nothing (a delete opened it) goes by what was found all the same
+            take(&mut self.state.lock());
         }
     }
 

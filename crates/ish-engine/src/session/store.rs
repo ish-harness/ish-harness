@@ -49,6 +49,9 @@ pub struct JobRecord {
     pub state: String,
     #[serde(default)]
     pub exit_code: Option<i64>,
+    /// The signal that ended it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
     #[serde(default)]
     pub tracking: Option<String>,
     /// What a later process needs to take the job over: its call's supervisor (socket, pid and start time)

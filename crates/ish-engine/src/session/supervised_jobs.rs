@@ -205,6 +205,20 @@ impl Shared {
         }
     }
 
+    /// The notice of the start of `job`, for its session.
+    fn started(&self, controller: &JobController, job: &CapsJob) -> Option<JobNotice> {
+        let control = controller.persisted_job(&job.id);
+        let control = control.and_then(|p| serde_json::to_value(p).ok());
+        let procs = group_only_procs(&control, job);
+        Some(JobNotice::Started {
+            session_id: job.owner.clone()?,
+            job: self.info(job),
+            start_token: None,
+            control,
+            procs,
+        })
+    }
+
     fn forward(&self, controller: &JobController, event: JobEvent) {
         let control = |id: &str| {
             controller
@@ -213,18 +227,10 @@ impl Shared {
         };
         let notice = match event {
             JobEvent::Started(job) => {
-                let Some(session_id) = job.owner.clone() else {
+                let Some(started) = self.started(controller, &job) else {
                     return;
                 };
-                let control = control(&job.id);
-                let procs = group_only_procs(&control, &job);
-                JobNotice::Started {
-                    session_id,
-                    job: self.info(&job),
-                    start_token: None,
-                    control,
-                    procs,
-                }
+                started
             }
             JobEvent::Updated(job) => {
                 let Some(session_id) = job.owner.clone() else {
@@ -296,6 +302,27 @@ impl JobHost for SupervisedJobs {
                 .then(a.job_id.cmp(&b.job_id))
         });
         jobs
+    }
+
+    fn now(&self, session_id: &str) -> Vec<JobNotice> {
+        let mut now = Vec::new();
+        for controller in self.controllers() {
+            for job in controller.jobs_now() {
+                if job.owner.as_deref() != Some(session_id) {
+                    continue;
+                }
+                now.extend(self.shared.started(&controller, &job));
+                if job.state == JobState::Exited {
+                    now.push(JobNotice::Ended {
+                        session_id: session_id.to_string(),
+                        job_id: job.id,
+                        exit_code: job.exit_code.map(i64::from),
+                        signal: signal_name(job.signal),
+                    });
+                }
+            }
+        }
+        now
     }
 
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
@@ -424,6 +451,7 @@ impl JobHost for SupervisedJobs {
                     Some(job) => {
                         record.state = "exited".into();
                         record.exit_code = job.exit_code.map(i64::from);
+                        record.signal = signal_name(job.signal);
                     }
                     // Gone.
                     _ => {

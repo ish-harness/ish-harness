@@ -151,6 +151,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
         start_token: None,
         state: "running".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: Vec::new(),

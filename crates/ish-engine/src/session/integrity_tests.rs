@@ -571,6 +571,7 @@ async fn ending_a_job_and_checking_recorded_jobs_run_off_the_runtime_threads() {
         start_token: None,
         state: "running".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: Vec::new(),
