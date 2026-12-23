@@ -69,7 +69,7 @@ A developer writes and spends and reads nothing back; an auditor reads and neith
 
 ## Sessions while a turn runs
 
-`POST /api/sessions/{id}/queue` queues or steers a message, `GET`, `PATCH` and `DELETE` list, change and remove those that wait, `POST .../queue/resume` goes on with a held queue, and `POST .../questions/{request_id}` and `POST .../plans/{request_id}` answer the model. See [Sessions while a turn runs](../../docs/session-turns.md).
+`POST /api/sessions/{id}/queue` queues or steers a message, `GET`, `PATCH` and `DELETE` list, change and remove those that wait, `POST .../queue/resume` goes on with a held queue, and `POST .../questions/{request_id}` and `POST .../plans/{request_id}` answer the model. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## Inspect the SQLite state
 

@@ -82,6 +82,8 @@ def check_rust_tests(root: Path, case: dict) -> list[str]:
             problems.append(f"case {name}: crate '{package}' does not exist")
             continue
         sources = [base / "tests" / f"{target}.rs"] if target else sorted((base / "src").rglob("*.rs"))
+        if target and sources[0].is_file():  # the modules an integration test keeps in files of their own
+            sources += [base / "tests" / module for module in re.findall(r'#\[path = "([^"]+)"\]', sources[0].read_text(encoding="utf-8"))]
         texts = {path: path.read_text(encoding="utf-8", errors="replace") for path in sources if path.is_file()}
         if not texts:
             problems.append(f"case {name}: {package}/{target} has no source")

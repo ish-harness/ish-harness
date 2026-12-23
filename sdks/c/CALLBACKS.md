@@ -33,6 +33,13 @@ SDKs.
      the host rejects the request instead of waiting, and Rust ends the call
      with code `async_handler_in_sync_call` and its own message. Every SDK
      applies this rule; the asynchronous form of a call awaits such handlers.
+   - `ish_ffi_callback_on_loop(id, event_loop)` is for a host that serves the
+     request on an event loop. The host also says which loop a thread runs
+     (`ish_ffi_thread_loop(event_loop)`). When a blocking operation on that
+     thread cannot end before the request is answered, Rust refuses the request
+     as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel`
+     notice, whichever of the two came first. A nonzero answer means that the
+     request is over: do not start the function.
 5. Any number of requests of one call can be outstanding at once, so async
    handlers run concurrently and one handler can wait on another.
 
@@ -113,6 +120,15 @@ const notify = koffi.register((id, name, args) => {
 }, koffi.pointer(Notify));
 const out = await call.async(request, notify, null, null);   // ish_ffi_call_with_completion_handlers
 ```
+
+This pattern is for the main thread and for calls that end before their environment does. A koffi
+callback that a Rust thread calls while a Node worker ends, or is terminated, crashes the process:
+Node unloads koffi under that thread. The TypeScript SDK therefore gives Rust no JavaScript callback.
+It loads the library as a Node-API module too (`process.dlopen`, cargo feature `node-api`) and routes
+its sessions to a pump: `module.exports.notify` is the `notify` its sessions name, and
+`module.exports.watch(pump, wake)` has the event loop call `wake()` when the pump holds something for
+`ish_ffi_pump_next(0, pump)`. Node ends the wake-up with the environment, Rust then releases the pump,
+and the requests nobody can answer any more fail.
 
 Python with ctypes: run the call in an executor thread; complete from asyncio.
 

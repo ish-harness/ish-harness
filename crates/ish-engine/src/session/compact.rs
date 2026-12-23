@@ -114,7 +114,7 @@ impl Session {
                 _ => UiErrorCode::ModelFailure,
             };
             UiError::new(code, error.to_string()).with_details(json!({
-                "code": payload["code"], "details": payload["details"],
+                "kind": payload["code"], "message": error.to_string(),
             }))
         })?;
         if !report.compacted {

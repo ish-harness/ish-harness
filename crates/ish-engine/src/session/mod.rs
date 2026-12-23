@@ -51,8 +51,8 @@ pub use store::{
     SessionStore, SessionSummary,
 };
 pub use supervised_jobs::SupervisedJobs;
-pub(crate) use turn::is_prompt_cancelled;
 pub use turn::{current_scope, forward_child_event, SessionScope};
+pub(crate) use turn::{is_prompt_cancelled, ChildEdits};
 
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
@@ -253,10 +253,16 @@ pub trait SessionFactory: Send + Sync {
     /// the place to drop what the factory keeps only while a session is live.
     fn session_closed(&self, _id: &str) {}
     /// A server's policy on what a client may ask for, checked on the parsed options before a
-    /// session is created or loaded (whatever route or spelling reached it): its `agent` options
-    /// and the MCP servers it will start. Default: everything is accepted.
-    fn admit(&self, _agent: Option<&Value>, _mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
-        Ok(())
+    /// session is created or loaded (whatever route or spelling reached it): its `agent` options,
+    /// its working folder and the MCP servers it will start. The answer is the folder the session
+    /// keeps, an absolute path. Default: everything is accepted as it is.
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        _mcp_servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
+        Ok(cwd.map(str::to_string))
     }
     /// The same policy on a folder that is added to a session's working directory.
     fn admit_folder(&self, _path: &str) -> Result<(), UiError> {
@@ -464,6 +470,10 @@ fn owner_runs(owner: &SessionOwner) -> bool {
         None => now.is_some(),
     }
 }
+
+/// Told of a request for the user (`permission_requested`, `question_requested`, `plan_presented`)
+/// once it is stored. It runs under the session's locks: it must not wait nor call the session.
+pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
 
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
@@ -873,15 +883,18 @@ impl SessionHost {
         for server in &options.mcp_servers {
             server.validate()?;
         }
-        self.factory
-            .admit(options.agent.as_ref(), &options.mcp_servers)?;
+        let cwd = self.factory.admit(
+            options.agent.as_ref(),
+            options.cwd.as_deref(),
+            &options.mcp_servers,
+        )?;
         let mut settings = self.factory.default_settings();
         self.apply_settings(&options.settings, &mut settings)?;
         let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
             unconfined_allowed,
             mode: mode.as_str().into(),
-            cwd: options.cwd.clone(),
+            cwd,
             options: settings,
             sandbox: options.settings.sandbox,
             folders: options
@@ -964,7 +977,7 @@ impl SessionHost {
     /// `interrupted` ends appended, recorded jobs are checked, MCP servers are started (`None`: the
     /// saved definitions; `Some(empty)`: none; `Some(list)`: replace and save). A session already
     /// live stays the live one: only servers given here replace its own (and, with
-    /// [`Self::load_session_in`], the folder it works in).
+    /// [`Self::load_session_with`], the folder it works in).
     ///
     /// The load lock of `id` is given up when the returned future has taken its answer, so nobody
     /// may wait for a close, load or delete of the same id while keeping an unread load future.
@@ -976,7 +989,10 @@ impl SessionHost {
         self.load(id, mcp_servers.into(), None, false).await
     }
 
-    /// [`Self::load_session`] with everything a load can change.
+    /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
+    /// there from now on (its MCP servers start there), wherever it worked before, and keeps it. A
+    /// session that is live moves too; a turn that runs ends in the folder it began in. `cwd` is
+    /// checked as [`Self::start_session`] checks it; a refused load changes nothing.
     pub async fn load_session_with(
         &self,
         id: &str,
@@ -985,7 +1001,7 @@ impl SessionHost {
         self.load(id, options, None, false).await
     }
 
-    /// [`Self::load_session`] for an owner outside the host (an SDK handle): the session comes
+    /// [`Self::load_session_with`] for an owner outside the host (an SDK handle): the session comes
     /// with a hold ([`LoadedSession::hold`]).
     pub async fn load_session_held(
         &self,
@@ -995,9 +1011,9 @@ impl SessionHost {
         self.load(id, options.into(), None, true).await
     }
 
-    /// [`Self::load_session`] for a server's client: `origin` is asked about the stored session
-    /// before it is made live, servers given here are recorded as the client's, and the client's
-    /// HTTP MCP servers connect as `origin` allows.
+    /// [`Self::load_session_with`] for a server's client: `origin` is asked about the stored session
+    /// before it is made live, a folder and servers given here are recorded as the client's, and
+    /// the client's HTTP MCP servers connect as `origin` allows.
     pub async fn load_session_for_client(
         &self,
         id: &str,
@@ -1062,7 +1078,7 @@ impl SessionHost {
     async fn load(
         &self,
         id: &str,
-        options: LoadOptions,
+        mut options: LoadOptions,
         origin: Option<ClientOrigin>,
         held: bool,
     ) -> Result<LoadedSession, UiError> {
@@ -1071,8 +1087,13 @@ impl SessionHost {
             for server in servers {
                 server.validate()?;
             }
-            self.factory.admit(None, servers)?;
         }
+        // refused before the session is looked for, whoever has it open
+        options.cwd = self.factory.admit(
+            None,
+            options.cwd.as_deref(),
+            options.mcp_servers.as_deref().unwrap_or(&[]),
+        )?;
         // Run to its end on a task of its own; a session this load made live while its caller
         // stopped waiting is closed again, as nobody holds it.
         let host = self.clone();
@@ -1129,7 +1150,7 @@ impl SessionHost {
                     let moved = state.cwd.as_deref() != Some(cwd.as_str());
                     state.cwd = Some(cwd);
                     if moved {
-                        state.client_set.cwd = false;
+                        state.client_set.cwd = origin.is_some();
                     }
                     moved
                 });
@@ -1188,14 +1209,35 @@ impl SessionHost {
                 asked.mcp_servers = servers.clone();
                 asked.client_set.mcp_servers = !servers.is_empty();
             }
+            if cwd.is_some() {
+                asked.cwd.clone_from(&cwd);
+                asked.client_set.cwd = true;
+            }
             self.apply_load(&mut asked, &settings, Some(origin))?;
             (origin.admit)(asked).await?;
         }
-        // a stored session is checked again: its saved servers and agent options may predate the
-        // server's current policy
+        let given = cwd.is_some();
+        let folder = match cwd {
+            // checked before the session was looked for
+            Some(cwd) => Some(cwd),
+            None if deleting => state.cwd.clone(),
+            None => self
+                .factory
+                .admit(None, state.cwd.as_deref(), &[])
+                .map_err(|mut error| {
+                    error.message.push_str(
+                        ": the session's folder cannot be used; load the session with a cwd to \
+                         give it another one",
+                    );
+                    error
+                })?,
+        };
+        // a stored session is checked again: its saved servers, folder and agent options may
+        // predate the server's current policy
         if !deleting {
             self.factory.admit(
                 state.agent.as_ref(),
+                None,
                 mcp_servers.as_deref().unwrap_or(&state.mcp_servers),
             )?;
         }
@@ -1207,10 +1249,10 @@ impl SessionHost {
         if !deleted {
             state.closed_reason = None;
         }
-        if cwd.is_some() {
-            state.client_set.cwd = false;
-            state.cwd = cwd;
+        if given {
+            state.client_set.cwd = origin.is_some();
         }
+        state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
@@ -1754,6 +1796,8 @@ pub struct Session {
     log_failure: Mutex<Option<String>>,
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
+    /// Told of every request for the user; one whose server is gone is told no more.
+    request_notices: Mutex<Vec<std::sync::Weak<RequestNotice>>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -1874,6 +1918,7 @@ impl Session {
             state_sealed: AtomicBool::new(false),
             log_failure: Mutex::new(None),
             mcp_guard: Mutex::new(None),
+            request_notices: Mutex::default(),
             turn_over: tokio::sync::Notify::new(),
             cursors: AtomicUsize::new(0),
             holds: AtomicUsize::new(0),
@@ -1895,11 +1940,6 @@ impl Session {
     /// Hides the secrets this session knows of.
     pub fn redactor(&self) -> &Redactor {
         &self.redactor
-    }
-
-    /// Where the results of tools are stored whole when the model gets them cut.
-    pub(crate) fn stored_results(&self) -> Arc<ish_caps::mcp::McpOutputStore> {
-        self.mcp_outputs.clone()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -2210,7 +2250,32 @@ impl Session {
             self.seq_tx.send_replace(event.sequence);
             self.touch();
         }
+        self.tell_requests(&events);
         Ok(events)
+    }
+
+    /// Tell `notice` of every request for the user from now on, however its turn began. Told once,
+    /// also when it is given more than once, and for as long as its owner keeps it.
+    pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
+        let mut notices = self.request_notices.lock();
+        let given = Arc::downgrade(notice);
+        notices.retain(|known| known.strong_count() > 0 && !known.ptr_eq(&given));
+        notices.push(given);
+    }
+
+    fn tell_requests(&self, events: &[CoreEvent]) {
+        for event in events {
+            if matches!(
+                event.kind.as_str(),
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
+            ) {
+                for notice in self.request_notices.lock().iter() {
+                    if let Some(notice) = notice.upgrade() {
+                        notice(event);
+                    }
+                }
+            }
+        }
     }
 
     /// Why the log of this open ended before its `session_closed`: the store refused an event.
@@ -3389,6 +3454,11 @@ impl EventCursor {
         &self.session
     }
 
+    /// The sequence of the last event this cursor answered (where it starts, before the first).
+    pub fn position(&self) -> u64 {
+        self.after
+    }
+
     /// Drain this cursor as a `futures::Stream`.
     pub fn into_stream(self) -> impl futures::Stream<Item = CoreEvent> {
         futures::stream::unfold(self, |mut cursor| async move {
@@ -3520,7 +3590,11 @@ pub struct FnSessionFactory {
     pub settings: SessionSettings,
     /// See [`SessionFactory::secrets`].
     pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    /// The folder a session that asks for this one keeps, or why it is refused.
+    pub folder: Option<FolderFn>,
 }
+
+pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
 
 impl FnSessionFactory {
     pub fn new(
@@ -3536,11 +3610,24 @@ impl FnSessionFactory {
             functions: None,
             settings: SessionSettings::default(),
             secrets: Arc::new(Vec::new),
+            folder: None,
         }
     }
 }
 
 impl SessionFactory for FnSessionFactory {
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        _mcp_servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
+        cwd.map(|cwd| match &self.folder {
+            Some(folder) => folder(cwd),
+            None => Ok(cwd.to_string()),
+        })
+        .transpose()
+    }
     fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         self.options.clone()
     }

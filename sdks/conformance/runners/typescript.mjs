@@ -13,8 +13,9 @@ import * as ish from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 import { fromEnvelope } from "../../typescript/dist/error-core.js";
 import { operations as typed_operations } from "../../typescript/dist/operations.js";
-import { decodeShape } from "../../typescript/dist/runtime.js";
+import { decodeShape, encodeShape } from "../../typescript/dist/runtime.js";
 import { inspect } from "node:util";
+import { public_surface } from "./public_surface.mjs";
 import {
   ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
 } from "../../typescript/dist/handlers.js";
@@ -1676,10 +1677,24 @@ async function handler_step_failing_model_stream(_spec) {
     result_code = error.code ?? String(error);
   }
   stream.close();
-  return { loop_code, result_code };
+  return { loop_ended: loop_code === null, loop_code: loop_code ?? "none", result_code };
+}
+
+/** `typed_history`: a run whose history holds a user message with its content never set. */
+async function handler_step_typed_history(_spec) {
+  let model_asked = false;
+  let code = "none";
+  const agent = new ish.Agent({ model_handler: () => { model_asked = true; return { content: "answered" }; } });
+  try {
+    agent.run("next", { history: [{ role: "user" }] });
+  } catch (error) {
+    code = error.code ?? String(error);
+  }
+  return { code, model_asked };
 }
 
 const HANDLER_STEPS = {
+  typed_history: handler_step_typed_history,
   handler_overlap: handler_step_overlap,
   handler_cancel_poll: handler_step_cancel_poll,
   async_handler_refusal: handler_step_async_handler_refusal,
@@ -4251,6 +4266,7 @@ async function simple_api_results(kind, test_case) {
         })),
       };
     }
+    case "public_surface": return public_surface(test_case);
     case "mailbox_path": {
       const memory = new ish.Mailbox();
       memory.send("jobs", { id: 1 });
@@ -4389,7 +4405,7 @@ async function simple_api_results(kind, test_case) {
 // ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
 // These probes run after the case's base run: the mock's scripted answers are consumed in order, the base run's first.
 
-const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close"]);
+const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "public_runs"]);
 
 /** Tells the mock that a point was reached (a scripted answer with `wait_for_signal` waits for it) and waits for its answer. */
 async function mock_signal(name) {
@@ -4617,6 +4633,7 @@ async function late_simple_results(kind, test_case) {
       case "fleet_job_usage": return await late_fleet_job_usage(test_case);
       case "stream_attempts": return late_stream_attempts(test_case);
       case "pinned_close": return await late_pinned_close();
+      case "public_runs": return await public_runs(test_case);
       default: return late_chunk_refused();
     }
   } catch (error) {
@@ -4626,7 +4643,128 @@ async function late_simple_results(kind, test_case) {
 }
 
 const STREAM_DEFINITION = { pending: null };
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+// ---- public_runs: runs, streams, configurations and trajectories over a workspace of their own -------------------------
+
+/** `$workspace`, `$mock` and `$mcp_server` (the command line of the fixture server) replaced in every string of a value. */
+function public_substitute(value, root, mock) {
+  if (typeof value === "string") return value.replaceAll("$workspace", root).replaceAll("$mock", mock).replaceAll("$mcp_server", env_str("ISH_CONFORMANCE_MCP_SERVER_LINE"));
+  if (Array.isArray(value)) return value.map((item) => public_substitute(item, root, mock));
+  if (as_object(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, public_substitute(item, root, mock)]));
+  return value;
+}
+
+/** The member at a dotted path; a step that is a number is an index, `*` is the whole value. A missing member is null. */
+const public_member = (value, path) =>
+  path === "*" ? value : at(value, ...path.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step)));
+
+/** The tool of an entry. It answers `result`; with `answers` the argument of that name. `after` maps such an argument to the one
+ *  whose call has to end first, so the calls end only when they run together, in the order it gives. */
+function public_tool(tool) {
+  const options = Object.fromEntries(["read_only", "max_result_chars"].filter((key) => key in tool).map((key) => [key, tool[key]]));
+  if (!("answers" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, () => tool.result, options);
+  if (!("after" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, (arguments_) => arguments_[tool.answers], options);
+  const after = tool.after;
+  const ended = Object.fromEntries(Object.values(after).map((name) => [name, Promise.withResolvers()]));
+  return new ish.AsyncTool(tool.name, tool.description, tool.parameters, async (arguments_) => {
+    const name = arguments_[tool.answers];
+    let timer;
+    const alone = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 30000); });
+    const together = !(name in after) || await Promise.race([ended[after[name]].promise, alone]);
+    clearTimeout(timer);
+    ended[name]?.resolve(true);
+    return together ? name : `${name} ran alone`;
+  }, options);
+}
+
+/** A session of the agent with these prompts, and its trajectory, written to `path` too. The steps are compared without their
+ *  times; `timed` tells that every step had one. */
+async function public_session_trajectory(agent, prompts, path) {
+  const session = agent.startSession();
+  try {
+    const contents = [];
+    for (const prompt of prompts) {
+      const stream = session.prompt(prompt);
+      for (const _event of stream);
+      contents.push((await stream.result()).content);
+      stream.close();
+    }
+    const trajectory = session.trajectory({ path });
+    const written = json_eq(parse_json(readFileSync(path, "utf8")), trajectory);
+    const timed = trajectory.steps.every((step) => typeof step.timestamp === "string");
+    const steps = trajectory.steps.map(({ timestamp: _time, ...step }) => step);
+    return { contents, trajectory: { ...trajectory, steps }, written, same_session: trajectory.session_id === session.id(), timed };
+  } finally {
+    session.close();
+  }
+}
+
+/** The entry's `call` on its agent. */
+async function public_answer(entry, agent, root) {
+  const options = entry.options ?? {};
+  // The answer as the SDK writes it back: a member Rust sent as null is a null, not a missing one.
+  if (entry.call === "configuration") return encodeShape(agent.configuration(), ["s", "AgentConfigurationResponse"]);
+  if (entry.call === "stream") {
+    // `events`: the event types to keep, each as its type and the keys of its data in order of name.
+    const events = [];
+    const stream = agent.stream(entry.prompt, options);
+    for (const event of stream) {
+      if (entry.events.includes(event.event_type)) events.push({ event_type: event.event_type, data_keys: sorted_keys(wire(event.data)) });
+    }
+    const result = wire(await stream.result());
+    stream.close();
+    return { events, result };
+  }
+  if (entry.call === "trajectory") {
+    // The run's trajectory, written to the workspace too: the written file holds the same document.
+    const path = join(root, "trajectory.json");
+    const trajectory = ish.Trace.trajectory(agent.run(entry.prompt), { model: entry.agent.model_config.name, path });
+    return { trajectory, written: json_eq(parse_json(readFileSync(path, "utf8")), trajectory) };
+  }
+  if (entry.call === "session_trajectory") return public_session_trajectory(agent, entry.prompts, join(root, "out", "trajectory.json"));
+  // The functions of a blocking run are called one at a time, those of this one together.
+  if (entry.call === "run_async") return wire(await agent.runAsync(entry.prompt, options));
+  return wire(agent.run(entry.prompt, options));
+}
+
+async function public_runs(test_case) {
+  const storage = str(at(test_case, "storage_path")) || env_str("ISH_CONFORMANCE_STORAGE_DIR");
+  const results = {};
+  for (const entry of test_case.runs) {
+    // A fresh workspace a run: `files` as text, `binary_files` as base64.
+    const root = join(storage, entry.key);
+    mkdirSync(root, { recursive: true });
+    for (const [name, text] of Object.entries(entry.files ?? {})) writeFileSync(join(root, name), text);
+    for (const [name, data] of Object.entries(entry.binary_files ?? {})) writeFileSync(join(root, name), Buffer.from(data, "base64"));
+    const members = public_substitute(entry.agent, root, env_str("ISH_CONFORMANCE_MOCK_URL"));
+    if (members.tools) members.tools = members.tools.map(public_tool);
+    const clients = (members.mcp_clients ?? []).map((client) => new ish.McpClient(client));
+    if (clients.length > 0) members.mcp_clients = clients;
+    const sandbox = entry.sandbox ? new ish.Sandbox(public_substitute(entry.sandbox, root, "")) : null;
+    if (sandbox) members.sandbox = sandbox;
+    let found;
+    try {
+      const answer = await public_answer(entry, new ish.Agent(members), root);
+      found = Object.fromEntries(entry.fields.map((path) => [path, public_member(answer, path)]));
+    } catch (error) {
+      if (!(error instanceof IshError)) throw error;
+      // `error_fields`: the members of the error's details to compare.
+      const details = wire(error.details ?? {});
+      found = { code: error.code, ...Object.fromEntries((entry.error_fields ?? []).map((name) => [name, public_member(details, name)])) };
+    } finally {
+      for (const client of clients) client.close();
+      sandbox?.close();
+    }
+    if ("file" in entry) {
+      // the file of the workspace to report after the run; null when it is not there
+      const path = join(root, entry.file);
+      found.file = existsSync(path) ? readFileSync(path, "utf8") : null;
+    }
+    results[entry.key] = found;
+  }
+  return results;
+}
+
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -5271,8 +5409,9 @@ async function run_case() {
       if (kind === "provider_model_name_default") {
         mc = { provider: "openai_chat", base_url: mock_url, api_key: "conformance-test-key" };
       } else {
-        mc = clone(obj(at(test_case, "model_config")));
-        mc.base_url = mock_url;
+        // the case says `model`, the name on the wire; the type's member is `name`
+        const { model: name, ...members } = obj(at(test_case, "model_config"));
+        mc = new ish.ModelConfig({ name, ...members, base_url: mock_url });
       }
       const outcome = attempt(() => invoke("agent.run", {
         agent_name: "provider-default-probe",

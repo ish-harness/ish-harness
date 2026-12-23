@@ -54,6 +54,23 @@ class SignatureParityTests(unittest.TestCase):
         rows = findings(go=(run, run + "\nfunc ish.(*Thing) Format(request ThingRequest) (*ThingResponse, error)"))
         self.assertTrue(any("format" in row["feature"].lower() for row in rows), rows)
 
+    def test_a_value_type_with_a_string_shorthand_has_one_constructor_in_typescript(self):
+        def constructed(*lines):
+            own = {"typescript": ["index: export declare class ModelConfig", *(f"index: ModelConfig.constructor({line})" for line in lines)]}
+            with tempfile.TemporaryDirectory() as directory:
+                for sdk, declared in LOCKS.items():
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join([*declared, *own.get(sdk, [])]) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["rule"] == "construction" and r["feature"] == "ModelConfig.new (ctor)"]
+
+        self.assertEqual(constructed("members?: ModelConfig"), [])
+        for wrong in ((), ("members: ModelConfig",), ("members?: object",), ("name: string",), ("members?: ModelConfig", "name: string")):
+            self.assertEqual(len(constructed(*wrong)), 1, wrong)
+
+    def test_a_constructor_of_any_other_value_type_is_a_finding(self):
+        run = LOCKS["typescript"][1]
+        rows = findings(typescript=(run, "index: Thing.constructor(members?: Thing)\n" + run))
+        self.assertTrue(any("new" in r["feature"] for r in rows), rows)
+
     def test_an_optional_request_in_one_sdk_only_is_a_signature_difference(self):
         # a required positional that one SDK makes optional is not the options form (the trailing optional parameters are `request-shape`'s)
         rows = findings(python=(LOCKS["python"][1], "ish.client: def Thing.run(self, request: dto.ThingRequest | None=None, /) -> dto.ThingResponse"))

@@ -505,7 +505,11 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
                 .map_err(|error| format!("data is not valid base64: {error}"))?,
             Some(_) => return Err("data must be a base64 string".into()),
         };
-    let forced = optional_str(args, "crypto.sha256", "forced_backend")?;
+    let forced = super::overrides::choice(
+        args,
+        "forced_backend",
+        &["software-scalar", "aarch64-crypto", "apple-commoncrypto"],
+    )?;
     let (digest, info) = crate::crypto::hash_sha256_with_backend(&data, forced);
     Ok(Some(json!({
         "sha256": digest,

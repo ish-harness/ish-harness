@@ -126,7 +126,7 @@ final class SimpleApi {
   }
 
   /** Sets one member of the definition (its wire name) through the Agent's own `with<Member>` setter. */
-  private static Agent member(Agent agent, String key, JsonNode value) {
+  static Agent member(Agent agent, String key, JsonNode value) {
     StringBuilder camel = new StringBuilder("with");
     boolean upper = true;
     for (char ch : key.toCharArray()) {
@@ -144,7 +144,8 @@ final class SimpleApi {
     }
     Method chosen = setters.stream().filter(method -> fits(method.getParameterTypes()[0], value)).findFirst().orElse(setters.get(0));
     Class<?> type = chosen.getParameterTypes()[0];
-    Object argument = type == Object.class ? Host.MAPPER.convertValue(value, Object.class) : Host.MAPPER.convertValue(value, type);
+    // a type of the SDK is read by its own codec (its wire names); a plain value by Jackson
+    Object argument = type.getPackageName().startsWith("io.github.ishharness") ? Host.typed(type, value) : Host.MAPPER.convertValue(value, type);
     try {
       return (Agent) chosen.invoke(agent, argument);
     } catch (ReflectiveOperationException error) {
@@ -948,6 +949,8 @@ final class SimpleApi {
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),
       Map.entry("store_warnings", SimpleApi::storeWarnings),
+      Map.entry("public_surface", PublicSurface::run),
+      Map.entry("public_runs", PublicRuns::run),
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),

@@ -374,7 +374,8 @@ def _render_files(description: dict) -> dict[str, str]:
     runtime = (HERE / "rust" / "runtime.rs").read_text(encoding="utf-8")
     return {
         "lib.rs": e.lib_rs(),
-        "runtime.rs": BANNER + runtime.replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"])),
+        "runtime.rs": BANNER + runtime.replace("%%REDACTED%%", description["runtime"]["debug_text"]["placeholder"]).replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"]))
+        .replace("%%MAX_DEPTH%%", str(description["runtime"]["json_codec"]["max_depth"])),
         "ops.rs": e.ops_rs(),
         "operations.rs": e.operations_rs(),
         "errors.rs": e.error_rs(),

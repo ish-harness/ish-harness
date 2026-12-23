@@ -1481,6 +1481,14 @@ impl ProviderModel {
         let mut reported = Usage::default();
         let run = self.attempt_inner(body, attempt, on_event, &mut reported);
         match tokio::time::timeout(left, run).await {
+            // A limit of the attempt (connecting, the response headers, silence) can end with the deadline: the deadline
+            // is then what ended the call.
+            Ok(Err(AttemptError::Network(_))) if Instant::now() >= deadline => {
+                Err(AttemptError::Fatal(self.deadline_error(), reported))
+            }
+            Ok(Err(AttemptError::Broken(_, usage))) if Instant::now() >= deadline => {
+                Err(AttemptError::Fatal(self.deadline_error(), usage))
+            }
             Ok(result) => result.map_err(|error| self.without_secrets(error)),
             Err(_) => Err(AttemptError::Fatal(self.deadline_error(), reported)),
         }
@@ -1879,6 +1887,38 @@ impl ModelBackend for ProviderModel {
 
     fn resolved_limits(&self) -> ResolvedLimits {
         ProviderModel::resolved_limits(self)
+    }
+
+    fn settings(&self) -> Vec<crate::settings::ModelSettings> {
+        use crate::settings::{AttemptSettings, ImageSettings, ModelSettings, TimeoutSettings};
+        let limits = ProviderModel::resolved_limits(self);
+        vec![ModelSettings {
+            provider: self.provider.clone(),
+            name: self.model.clone(),
+            base_url: crate::transport::redact_url(&self.base_url),
+            temperature: self.sent_temperature(),
+            reasoning_display: if self.show_reasoning {
+                "summarized"
+            } else {
+                "omitted"
+            },
+            preserve_thinking: self.preserve_thinking,
+            parallel_tool_calls: !self.choices.no_parallel_tool_calls.load(Ordering::Relaxed),
+            store: self.store,
+            anthropic_prompt_caching: self.anthropic_prompt_caching,
+            context_window_tokens: limits.context_window,
+            max_output_tokens: limits.reply_limit.or(limits
+                .requires_reply_limit
+                .then_some(crate::reply_limit::ANTHROPIC_DEFAULT_REPLY_LIMIT)),
+            image_limits: ImageSettings::of(&limits),
+            retries: AttemptSettings::of(self.retry_attempts, &self.transport),
+            timeouts: TimeoutSettings::of(
+                &self.transport,
+                self.timeout.map(|timeout| timeout.as_secs_f64()),
+            ),
+            sse_max_line_bytes: self.transport.sse_max_line_bytes(),
+            reasoning_effort: limits.reasoning_effort,
+        }]
     }
 
     async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {

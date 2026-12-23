@@ -284,7 +284,20 @@
         },
         "retry_after_seconds": {
           "type": "number",
-          "description": "The wait in seconds the provider's Retry-After header asked for, when the call ended because that wait is longer than retry_backoff_max or does not fit in the call's deadline; absent otherwise."
+          "description": "The seconds a provider asked to wait (Retry-After). Set only when that wait ended the call: it is above retry_backoff_max, or the deadline comes first."
+        },
+        "stop_reason": {
+          "type": "string",
+          "description": "Why the turn ended, on a failed ACP `session/prompt`."
+        },
+        "event": {
+          "type": "object",
+          "description": "The turn's `turn_end` event, on a failed ACP `session/prompt`."
+        },
+        "ext": {
+          "type": "array",
+          "items": {"type": "object"},
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
         }
       },
       "required": [
@@ -574,7 +587,14 @@
     "stream_cancelled": {
       "type": "Cancelled",
       "description": "The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.",
-      "details": {}
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "access": {
+          "type": "string"
+        }
+      }
     },
     "handler_timeout": {
       "type": "HandlerTimeout",
@@ -666,7 +686,42 @@
       "type": "InvalidArgument",
       "python_builtin": "ValueError",
       "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. A history given to an agent run whose tool calls and results do not pair up ('InvalidHistoryError: ...', details.kind 'invalid_history') is rejected with it before any model request, and so is a prompt image that cannot be decoded or stays over the byte limit after scaling ('Invalid image in prompt part <index>: ...', details.kind 'invalid_image', with index and reason). A session operation rejects with it a member whose value has the wrong form or is out of range.",
-      "details": {}
+      "details": {
+        "kind": {
+          "type": "string",
+          "description": "`invalid_history` or `invalid_image`, when a run was refused for its history or an image of its prompt."
+        },
+        "message": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "description": "The zero-based place of the image among the prompt's parts."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the image cannot be used."
+        },
+        "stop_reason": {
+          "type": "string",
+          "description": "Why the turn ended, on a failed ACP `session/prompt`."
+        },
+        "event": {
+          "type": "object",
+          "description": "The turn's `turn_end` event, on a failed ACP `session/prompt`."
+        },
+        "ext": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
+        },
+        "max_characters": {
+          "type": "integer",
+          "description": "The most characters a title may have."
+        }
+      }
     },
     "invalid_type": {
       "type": "InvalidType",
@@ -738,6 +793,13 @@
         },
         "output_tokens": {
           "type": "integer"
+        },
+        "kind": {
+          "type": "string",
+          "description": "`other` for a run's own failure, `thread_unavailable` when the process can start no thread."
+        },
+        "message": {
+          "type": "string"
         }
       }
     },
@@ -750,6 +812,19 @@
         },
         "message": {
           "type": "string"
+        },
+        "stop_reason": {
+          "type": "string",
+          "description": "Why the turn ended, on a failed ACP `session/prompt`."
+        },
+        "event": {
+          "type": "object",
+          "description": "The turn's `turn_end` event, on a failed ACP `session/prompt`."
+        },
+        "ext": {
+          "type": "array",
+          "items": {"type": "object"},
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
         }
       },
       "required": [
@@ -822,7 +897,41 @@
     "invalid_request": {
       "type": "InvalidRequest",
       "description": "A session operation or an HTTP session route was refused: a missing or unknown member, a malformed or conflicting request, or a session that is closed or closing.",
-      "details": {}
+      "details": {
+        "kind": {
+          "type": "string",
+          "description": "What of a model request the server refused: `field`, `base_url` or `extra_headers`."
+        },
+        "max_mcp_servers": {
+          "type": "integer"
+        },
+        "max_sessions": {
+          "type": "integer"
+        },
+        "stop_reason": {
+          "type": "string",
+          "description": "Why the turn ended, on a failed ACP `session/prompt`."
+        },
+        "event": {
+          "type": "object",
+          "description": "The turn's `turn_end` event, on a failed ACP `session/prompt`."
+        },
+        "ext": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
+        },
+        "field": {
+          "type": "string",
+          "description": "The member that names too many MCP servers."
+        },
+        "stored": {
+          "type": "boolean",
+          "description": "Whether the refused value is a stored session's own."
+        }
+      }
     },
     "auth_required": {
       "type": "AuthRequired",
@@ -830,19 +939,42 @@
       "details": {
         "variables": {
           "type": "array"
+        },
+        "auth_methods": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The ACP sign-in methods that supply the credential, from an `ish code serve-acp` session."
+        },
+        "stop_reason": {
+          "type": "string",
+          "description": "Why the turn ended, on a failed ACP `session/prompt`."
+        },
+        "event": {
+          "type": "object",
+          "description": "The turn's `turn_end` event, on a failed ACP `session/prompt`."
+        },
+        "ext": {
+          "type": "array",
+          "items": {"type": "object"},
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
         }
       },
       "required": []
     },
     "interrupted": {
       "type": "Interrupted",
-      "description": "A turn ended because the process or session was interrupted before it finished.",
+      "description": "A turn ended because the process or session was interrupted before it finished, or an object that would call the host was not opened because the host runtime is shutting down (ish_ffi_host_quiesce).",
       "details": {
         "stop_reason": {
           "type": "string"
         },
         "event": {
           "type": "object"
+        },
+        "ext": {
+          "type": "array",
+          "items": {"type": "object"},
+          "description": "The turn's events that no update carried, such as `turn_start` and `error`, on a failed ACP `session/prompt`."
         }
       },
       "required": []
@@ -871,7 +1003,19 @@
     "conflict": {
       "type": "Conflict",
       "description": "The caller's view is out of date (set_trust with an old content_hash, enqueue with a message_id known with other content), or another host has the session open (load_session, set_title, delete_session).",
-      "details": {}
+      "details": {
+        "session_id": {
+          "type": "string",
+          "description": "The session another host has open."
+        },
+        "owner_pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "The process that has the session open; null when it cannot be told."
+        }
+      }
     },
     "unavailable": {
       "type": "Unavailable",
@@ -890,13 +1034,16 @@
       "description": "The server does not allow this to its clients. details: option names the server option that would allow it; field names the refused member of the request, and stored is true when the refused value came from the stored session.",
       "details": {
         "option": {
-          "type": "string"
+          "type": "string",
+          "description": "The server option that allows it."
         },
         "field": {
-          "type": "string"
+          "type": "string",
+          "description": "The session option the server refused."
         },
         "stored": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Whether the refused value is a stored session's own."
         }
       },
       "required": [
@@ -1042,7 +1189,7 @@
     "decode_failed": {
       "type": "Codec",
       "message": "a JSON value does not have the expected type",
-      "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK.",
+      "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK, and by Rust for an answer, or a host function's arguments or answer, that hold a number no 64-bit float can hold.",
       "details": {},
       "required": []
     },

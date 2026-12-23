@@ -22,7 +22,7 @@ HEADER = ROOT / "sdks/c/include/ish.h"
 
 # The entry points the runtime calls directly; every other entry point is reached by name through ish_ffi_spawn_completion.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
-        "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
+        "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_thread_loop", "ish_ffi_callback_on_loop", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
         "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
 
 CTYPES = {"const char *": "C.c_char_p", "uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "void *": "C.c_void_p",

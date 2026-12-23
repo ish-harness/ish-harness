@@ -37,6 +37,9 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("lazy_close").is_some() {
         return Some(lazy_close());
     }
+    if step.get("typed_history").is_some() {
+        return Some(typed_history());
+    }
     if step.get("failing_model_stream").is_some() {
         return Some(failing_model_stream());
     }
@@ -316,6 +319,23 @@ fn lazy_close() -> Result<Value, InvokeError> {
     )
 }
 
+/// `typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set.
+fn typed_history() -> Result<Value, InvokeError> {
+    use ish_harness::types::{AgentRunRequest, ChatMessage, ModelResponse};
+    let asked = Arc::new(AtomicBool::new(false));
+    let seen = asked.clone();
+    let agent = ish_harness::Agent::new().model_handler(move |_, _| {
+        seen.store(true, Ordering::SeqCst);
+        Ok(ModelResponse::new().content("answered"))
+    });
+    let history = [ChatMessage::new().role("user")];
+    let run = agent.run_with("next", AgentRunRequest::new().history(history));
+    let code = run
+        .err()
+        .map_or("none".to_string(), |e| e.code().unwrap_or("unknown").into());
+    Ok(json!({"code": code, "model_asked": asked.load(Ordering::SeqCst)}))
+}
+
 /// `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
 fn failing_model_stream() -> Result<Value, InvokeError> {
     let agent = ish_harness::Agent::new().model_handler(|_request, _chunks| {
@@ -327,20 +347,22 @@ fn failing_model_stream() -> Result<Value, InvokeError> {
         ))
     });
     let stream = agent.stream("go").map_err(failed)?;
-    let mut loop_code = Value::Null;
+    let mut loop_code = None;
     loop {
         match stream.next() {
             Ok(Some(_)) => {}
             Ok(None) => break,
             Err(error) => {
-                loop_code = json!(error.code());
+                loop_code = Some(error.code().unwrap_or("unknown").to_string());
                 break;
             }
         }
     }
     let result_code = code_of(&stream.result());
     stream.close().map_err(failed)?;
-    Ok(json!({"loop_code": loop_code, "result_code": result_code}))
+    Ok(
+        json!({"loop_ended": loop_code.is_none(), "loop_code": loop_code.as_deref().unwrap_or("none"), "result_code": result_code}),
+    )
 }
 
 /// `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.

@@ -110,6 +110,13 @@ curl -X POST $URL/api/sessions/$ID/plans/$REQUEST -H 'Content-Type: application/
  "params": {"sessionId": "ID", "request_id": "REQUEST", "decision": "approved", "mode": "auto"}}
 ```
 
+## Webhook
+
+`serve_http` with a `webhook_url` posts every permission, question and plan that waits for the user, however the turn
+began: with a prompt or from the queue. It does so for each session a client of the server made, loaded or named in a
+request, from then on. The body is the event's members, secrets masked, with `event`, `session_id` and `resume_url`,
+the address the answer is posted to.
+
 ## Live output
 
 A command ish runs itself sends what it prints as `tool_update` events: `output.text`, its `output.offset`, and

@@ -483,19 +483,10 @@ impl ServerSessionFactory {
     }
 }
 
-/// `cwd` as a directory inside the workspace (relative paths resolve against it).
+/// `cwd` as a folder of the workspace (a relative path is relative to it).
 fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
-    let joined = workspace.join(cwd);
-    let resolved = dunce::canonicalize(&joined)
-        .map_err(|_| invalid(format!("cwd '{cwd}' is not a directory of the workspace")))?;
-    let root = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    if resolved.starts_with(&root) && resolved.is_dir() {
-        Ok(resolved)
-    } else {
-        Err(invalid(format!(
-            "cwd '{cwd}' is not a directory of the workspace"
-        )))
-    }
+    ish_caps::os_sandbox::working_dir_in(&[workspace], cwd)
+        .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
 }
 
 /// How long a request to the user stays open on a server.
@@ -513,7 +504,13 @@ impl SessionFactory for ServerSessionFactory {
     /// checked (no key members; a `base_url` only from `ISH_ALLOWED_BASE_URLS` unless the
     /// provider is `mock`), a `stdio` MCP server is refused unless `ISH_ALLOW_STDIO_MCP` is set,
     /// and an HTTP MCP server at a non-public address unless `ISH_ALLOW_PRIVATE_MCP_URLS` is set.
-    fn admit(&self, agent: Option<&Value>, mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
+    /// The working folder must lie in the workspace.
+    fn admit(
+        &self,
+        agent: Option<&Value>,
+        cwd: Option<&str>,
+        mcp_servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
         if let Some(agent) = agent {
             let agent = AgentOptions::parse(Some(agent))?;
             if let (Some(url), false) = (&agent.base_url, agent.provider == "mock") {
@@ -541,7 +538,10 @@ impl SessionFactory for ServerSessionFactory {
                 }
             }
         }
-        Ok(())
+        cwd.map(|cwd| {
+            resolve_cwd(&self.workspace, cwd).map(|folder| folder.to_string_lossy().into_owned())
+        })
+        .transpose()
     }
 
     /// Inside the workspace, like a session's working directory.

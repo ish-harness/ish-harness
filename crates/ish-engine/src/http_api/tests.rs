@@ -486,6 +486,8 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
             format!("{base}/load"),
             r#"{"mcp_servers": [], "x": 1}"#,
         ),
+        ("POST", format!("{base}/load"), r#"{"cwd": 5}"#),
+        ("POST", format!("{base}/load"), r#"{"cwd": "/", "y": 1}"#),
         ("PUT", format!("{base}/mode"), "{}"),
         ("PUT", format!("{base}/mode"), r#"{"mode": 1}"#),
         ("PUT", format!("{base}/mode"), "{oops"),
@@ -1598,6 +1600,65 @@ async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_lo
     }
 }
 
+/// A load may name the folder the session works in from now on. A folder a client chose there is
+/// the client's, as one it named in a create; one the host's own load names is the host's.
+#[tokio::test]
+async fn a_load_moves_a_session_where_the_server_lets_its_clients_choose_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    let (first, second, third) = (folder("a"), folder("b"), folder("c"));
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let (open, _) = restart(&store);
+    let strict = SessionApi::new(open.host().clone(), serve_policy(), ClientLimits::default());
+    let id = create(&open, json!({"cwd": first})).await;
+    let host = open.host().clone();
+    let load = |body: Value| request("POST", &format!("/api/sessions/{id}/load"), Some(body));
+    let stored = || {
+        let state = host.store().load_state(&id).unwrap().unwrap();
+        (state.cwd.unwrap(), state.client_set.cwd)
+    };
+    for (live, to) in [(true, &second), (false, &third)] {
+        if !live {
+            host.close_session(&id).await.unwrap();
+        }
+        let before = stored();
+        let (status, body) = json(&strict, load(json!({"cwd": to}))).await;
+        assert_eq!(status, 403, "{body}");
+        assert_eq!(
+            body["details"],
+            json!({"field": "cwd", "option": "allow_session_cwd", "stored": false})
+        );
+        assert_eq!(stored(), before);
+        let (status, body) = json(&open, load(json!({"cwd": to}))).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(host.session(&id).unwrap().cwd().as_ref(), Some(to));
+        assert_eq!(stored(), (to.clone(), true));
+    }
+    // kept by a load that names none, and refused as the client's where clients choose no folder
+    host.close_session(&id).await.unwrap();
+    let (status, body) = json(&strict, load(json!({}))).await;
+    assert_eq!((status, &body["details"]["stored"]), (403, &json!(true)));
+    let (status, body) = json(&open, load(json!({"cwd": null}))).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(stored(), (third.clone(), true));
+    // the host's own load makes the folder the host's
+    host.close_session(&id).await.unwrap();
+    host.load_session_with(
+        &id,
+        LoadOptions {
+            cwd: Some(first.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored(), (first, false));
+    host.close_session(&id).await.unwrap();
+    let (status, body) = json(&strict, load(json!({}))).await;
+    assert_eq!(status, 200, "{body}");
+    host.close_session(&id).await.unwrap();
+}
+
 #[tokio::test]
 async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the_same_stream() {
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
@@ -2011,4 +2072,62 @@ async fn questions_and_plans_are_answered_through_the_routes() {
         (&json!("auto"), &json!("approved"))
     );
     assert_eq!(ask("POST", &plans, path, approve()).await.0, 404);
+}
+
+/// A session an app started, once a client has named it: its requests are told to each server that
+/// lives, once, also those of a turn the app began.
+#[tokio::test]
+async fn a_server_hears_the_requests_of_a_named_session_until_it_is_gone() {
+    let question = |id: &str| {
+        let ask = json!({"question": "Which?"});
+        response(None, vec![call(id, "ask_user", ask)])
+    };
+    let done = || response(Some("done"), vec![]);
+    let model = ScriptModel::new(vec![
+        question("c1"),
+        done(),
+        question("c2"),
+        done(),
+        question("c3"),
+        done(),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![]));
+    let options = SessionOptions {
+        settings: crate::session::tests::asking(),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let server = |name: &'static str| {
+        let heard = heard.clone();
+        let limits = ClientLimits::default();
+        SessionApi::new(host.clone(), server_policy(), limits).with_request_notice(Arc::new(
+            move |event: &CoreEvent| heard.lock().push(format!("{name} {}", event.kind)),
+        ))
+    };
+    let (first, second) = (server("first"), server("second"));
+    let turn = || async {
+        let mut turn = session
+            .prompt(vec![ContentPart::Text { text: "go".into() }])
+            .await
+            .unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind == "question_requested" {
+                let id = event.payload_str("request_id").unwrap();
+                let answer = json!({"text": "this"});
+                let answer = serde_json::from_value(answer).unwrap();
+                session.answer_question(id, answer).unwrap();
+            }
+        }
+        std::mem::take(&mut *heard.lock())
+    };
+    assert_eq!(turn().await, [""; 0], "no client has named it");
+    let config = format!("/api/sessions/{}/config", session.id());
+    for server in [&first, &first, &second] {
+        server.handle(request("GET", &config, None)).await;
+    }
+    let both = ["first question_requested", "second question_requested"];
+    assert_eq!(turn().await, both);
+    drop(first);
+    assert_eq!(turn().await, both[1..]);
 }

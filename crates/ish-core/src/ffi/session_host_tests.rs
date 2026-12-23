@@ -273,7 +273,8 @@ fn prompt(session: &Value, words: &str) -> String {
 fn read(session: &Value, stream: &str, option: &str) -> Vec<Value> {
     let mut events = Vec::new();
     loop {
-        let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+        let event =
+            data("agent.stream.advance", crate::ffi::stream::behind(stream))["event"].clone();
         if event.is_null() {
             return events;
         }
@@ -513,7 +514,11 @@ fn an_approval_is_asked_for_at_every_call_whatever_was_allowed() {
 
     let stream = prompt(&session, "again");
     let request = loop {
-        let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+        let event = data(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.as_str()),
+        )["event"]
+            .clone();
         if event["event_type"] == "permission_requested" {
             break event["data"]["request_id"].clone();
         }
@@ -785,7 +790,11 @@ fn a_session_runs_the_apps_workflow_and_subagents() {
         let stream = prompt(&session, "go");
         let mut requests = Vec::new();
         loop {
-            let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+            let event = data(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.as_str()),
+            )["event"]
+                .clone();
             if event.is_null() {
                 break;
             }
@@ -1065,6 +1074,22 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
         json!({"host_subagents": [{"name": "s", "description": "s"}]}),
         None,
     );
+    // An empty member asks for nothing, whatever its shape: what is wrong with it is not that a session cannot serve it.
+    for member in [
+        "workflows",
+        "registered_tools",
+        "host_subagents",
+        "host_persistence",
+    ] {
+        for empty in [json!({}), json!([]), json!(null)] {
+            let agent = Agent::new(json!({member: empty}));
+            let out = call("session.start", json!({"agent": agent.definition}));
+            if out["ok"] == true {
+                data("handle.close", json!({"handle": out["data"]["handle"]}));
+            }
+            assert!(!out.to_string().contains(member), "{member}: {out}");
+        }
+    }
     app.release();
     app.gone();
     let unknown = call(

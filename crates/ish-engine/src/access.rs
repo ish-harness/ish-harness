@@ -51,10 +51,10 @@ pub(crate) fn offered(tool: &dyn ToolBackend) -> bool {
 
 /// Whether a tool changes nothing, as far as the core can know: it is declared read-only by who
 /// provides it (an MCP server's own claim counts only where the host vouches for the server), or
-/// it is one of ish's tools of a read-only kind. A host's tool is not read-only for its name, and
-/// a tool that hands work to a run the core does not control is not for its declaration.
+/// ish named it and its kind is a read-only one. The name an application gave a tool says nothing,
+/// and a tool that hands work to a run the core does not control is not for its declaration.
 pub fn reads_only(tool: &dyn ToolBackend) -> bool {
     !tool.hands_off_work()
         && (tool.declared_read_only()
-            || (tool.own_tool() && ToolKind::of_tool(tool.name()).is_read_only()))
+            || (tool.named_by_ish() && ToolKind::of_tool(tool.name()).is_read_only()))
 }
