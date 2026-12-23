@@ -143,6 +143,7 @@ index.errors: InterruptedDetails.stop_reason?: string
 index.errors: InterruptedError.constructor(message: string, details: InterruptedDetails)
 index.errors: InterruptedError.get type(): string
 index.errors: InterruptedError.readonly details: InterruptedDetails
+index.errors: InvalidArgumentDetails.allowed?: { [key: string]: unknown; }
 index.errors: InvalidArgumentDetails.event?: { [key: string]: unknown; }
 index.errors: InvalidArgumentDetails.ext?: unknown[]
 index.errors: InvalidArgumentDetails.index?: number | bigint
@@ -150,6 +151,7 @@ index.errors: InvalidArgumentDetails.kind?: string
 index.errors: InvalidArgumentDetails.max_characters?: number | bigint
 index.errors: InvalidArgumentDetails.message?: string
 index.errors: InvalidArgumentDetails.reason?: string
+index.errors: InvalidArgumentDetails.request_id?: string
 index.errors: InvalidArgumentDetails.stop_reason?: string
 index.errors: InvalidArgumentError.constructor(message: string, details: InvalidArgumentDetails)
 index.errors: InvalidArgumentError.get type(): string
@@ -424,7 +426,7 @@ index.errors: export type GuardrailConfigurationDetails = { /** The `kind` detai
 index.errors: export type GuardrailViolationDetails = { /** The `kind` details member. */ kind?: string; /** The `stage` details member. */ stage?: string; /** The `violation_type` details member. */ violation_type?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type HostCallbackFailedDetails = { /** The `message` details member. */ message?: string; }
 index.errors: export type InterruptedDetails = { /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; }
-index.errors: export type InvalidArgumentDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; /** The `index` details member. */ index?: number | bigint; /** The `reason` details member. */ reason?: string; /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; /** The `max_characters` details member. */ max_characters?: number | bigint; }
+index.errors: export type InvalidArgumentDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; /** The `index` details member. */ index?: number | bigint; /** The `reason` details member. */ reason?: string; /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; /** The `max_characters` details member. */ max_characters?: number | bigint; /** The `request_id` details member. */ request_id?: string; /** The `allowed` details member. */ allowed?: { [key: string]: unknown; }; }
 index.errors: export type InvalidDelegationDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; }
 index.errors: export type InvalidOptionValueDetails = { /** The `key` details member. */ key?: string; /** The `allowed_values` details member. */ allowed_values?: unknown[]; }
 index.errors: export type InvalidRequestDetails = { /** The `kind` details member. */ kind?: string; /** The `max_mcp_servers` details member. */ max_mcp_servers?: number | bigint; /** The `max_sessions` details member. */ max_sessions?: number | bigint; /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; /** The `field` details member. */ field?: string; /** The `stored` details member. */ stored?: boolean; }
