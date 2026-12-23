@@ -37,35 +37,90 @@ fn nanos(time: std::io::Result<SystemTime>) -> i64 {
 pub(crate) struct Seen {
     len: u64,
     modified: i64,
-    /// Unix: the file's number and its change time, which no program can set back. Elsewhere 0
-    /// and the creation time, which a file moved into its place brings along.
+    /// The file's number, and on Windows that of its volume (elsewhere 0).
     number: u64,
+    volume: u32,
+    /// When anything of the file changed last, its name and its dates included: no program sets
+    /// this back by accident. 0, as for the number: the file system does not tell.
     changed: i64,
     mode: u32,
 }
 
 impl Seen {
-    pub(crate) fn of(found: &std::fs::Metadata) -> Self {
-        #[cfg(unix)]
-        let (number, changed) = {
-            use std::os::unix::fs::MetadataExt;
-            (
-                found.ino(),
-                found
-                    .ctime()
-                    .saturating_mul(1_000_000_000)
-                    .saturating_add(found.ctime_nsec()),
-            )
-        };
-        #[cfg(not(unix))]
-        let (number, changed) = (0, nanos(found.created()));
+    #[cfg(unix)]
+    fn of(found: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
         Self {
             len: found.len(),
             modified: nanos(found.modified()),
-            number,
-            changed,
+            number: found.ino(),
+            volume: 0,
+            changed: found
+                .ctime()
+                .saturating_mul(1_000_000_000)
+                .saturating_add(found.ctime_nsec()),
             mode: mode_of(found),
         }
+    }
+
+    /// Of a file whose number and change time cannot be asked for.
+    #[cfg(not(unix))]
+    fn of(found: &std::fs::Metadata) -> Self {
+        Self {
+            len: found.len(),
+            modified: nanos(found.modified()),
+            number: 0,
+            volume: 0,
+            changed: 0,
+            mode: mode_of(found),
+        }
+    }
+
+    pub(crate) fn of_file(file: &std::fs::File) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        {
+            Ok(by_handle(file)?.1)
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(Self::of(&file.metadata()?))
+        }
+    }
+
+    /// What is at `path`, itself when it is a link.
+    pub(crate) fn at(path: &Path) -> std::io::Result<(Kind, Self)> {
+        // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        #[cfg(windows)]
+        if let Some(found) = opened(path, 0x0220_0000) {
+            return Ok(found);
+        }
+        let found = std::fs::symlink_metadata(path)?;
+        Ok((Kind::of(&found), Self::of(&found)))
+    }
+
+    /// The file `path` leads to, also through links.
+    pub(crate) fn through(path: &Path) -> std::io::Result<Self> {
+        // FILE_FLAG_BACKUP_SEMANTICS
+        #[cfg(windows)]
+        if let Some((_, seen)) = opened(path, 0x0200_0000) {
+            return Ok(seen);
+        }
+        Ok(Self::of(&std::fs::metadata(path)?))
+    }
+
+    /// Whether a file that looks the same later is the same. Without a number or a change time
+    /// it may be another of the same length and date.
+    pub(crate) fn proves(&self) -> bool {
+        #[cfg(test)]
+        if super::hooks::UNPROVEN.lock().contains(&self.number) {
+            return false;
+        }
+        cfg!(unix) || self.number != 0 && self.changed != 0
+    }
+
+    /// Whether the file seen as `now` is the one seen as this.
+    pub(crate) fn is(&self, now: &Self) -> bool {
+        self == now && self.proves()
     }
 
     #[cfg(unix)]
@@ -80,6 +135,7 @@ impl Seen {
             // as `nanos` has it for a time before 1970
             modified: nanos(found.st_mtime as i64, found.st_mtime_nsec as i64).max(0),
             number: found.st_ino as u64,
+            volume: 0,
             changed: nanos(found.st_ctime as i64, found.st_ctime_nsec as i64),
             mode: found.st_mode as u32 & 0o777,
         }
@@ -94,9 +150,84 @@ impl Seen {
         now.saturating_sub(last) < i64::try_from(SETTLED_AFTER.as_nanos()).unwrap_or(i64::MAX)
     }
 
+    #[cfg(test)]
+    pub(crate) fn number(&self) -> u64 {
+        self.number
+    }
+
     fn stamp(&self) -> String {
         format!("{}-{}-{}", self.len, self.modified, self.number)
     }
+}
+
+/// Opens what is at `path` to look at it, whoever has it open: `None` when that is refused.
+#[cfg(windows)]
+fn opened(path: &Path, flags: u32) -> Option<(Kind, Seen)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        // FILE_READ_ATTRIBUTES
+        .access_mode(0x80)
+        // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        .share_mode(7)
+        .custom_flags(flags)
+        .open(path)
+        .ok()?;
+    let (attributes, seen) = by_handle(&file).ok()?;
+    // FILE_ATTRIBUTE_REPARSE_POINT: a link, or what an extension of the file system made of a file
+    let kind = if attributes & 0x400 != 0 {
+        Kind::of(&file.metadata().ok()?)
+    // FILE_ATTRIBUTE_DIRECTORY
+    } else if attributes & 0x10 != 0 {
+        Kind::Folder
+    } else {
+        Kind::File
+    };
+    Some((kind, seen))
+}
+
+/// The attributes of an open file, and what tells it from others.
+#[cfg(windows)]
+fn by_handle(file: &std::fs::File) -> std::io::Result<(u32, Seen)> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandle(file: RawHandle, info: *mut u32) -> i32;
+        fn GetFileInformationByHandleEx(
+            file: RawHandle,
+            class: i32,
+            info: *mut i64,
+            size: u32,
+        ) -> i32;
+    }
+    // BY_HANDLE_FILE_INFORMATION: attributes, three times, the volume's serial number, the size,
+    // the number of links, the file's number.
+    let mut info = [0u32; 13];
+    // SAFETY: an open handle and a buffer of the structure's size.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // FILE_BASIC_INFO: created, accessed, written, changed, attributes.
+    let mut basic = [0i64; 5];
+    // SAFETY: an open handle and an aligned buffer of the structure's size; 0 is FileBasicInfo.
+    let told =
+        unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), 0, basic.as_mut_ptr(), 40) };
+    let pair = |high: usize, low: usize| u64::from(info[high]) << 32 | u64::from(info[low]);
+    // from 100 ns since 1601 to ns since 1970
+    let nanos = |time: i64| {
+        time.saturating_sub(116_444_736_000_000_000)
+            .saturating_mul(100)
+            .max(0)
+    };
+    let seen = Seen {
+        len: pair(8, 9),
+        modified: nanos(i64::try_from(pair(6, 5)).unwrap_or(0)),
+        number: pair(11, 12),
+        volume: info[7],
+        changed: if told == 0 { 0 } else { nanos(basic[3]) },
+        // FILE_ATTRIBUTE_READONLY
+        mode: if info[0] & 1 == 0 { 0o644 } else { 0o444 },
+    };
+    Ok((info[0], seen))
 }
 
 /// The permission bits recorded for a file.
@@ -142,7 +273,7 @@ struct Read {
 fn read_once(spot: &Spot, objects: &Objects, keep: Keep) -> std::io::Result<Option<Read>> {
     use std::io::Read as _;
     let mut file = spot.open()?;
-    let before = Seen::of(&file.metadata()?);
+    let before = Seen::of_file(&file)?;
     let mut intake = objects.intake(keep != Keep::No, before.len);
     let room = usize::try_from(before.len)
         .unwrap_or(PIECE)
@@ -164,7 +295,7 @@ fn read_once(spot: &Spot, objects: &Objects, keep: Keep) -> std::io::Result<Opti
         }
     }
     super::hooks::at("read", &spot.path);
-    let after = Seen::of(&file.metadata()?);
+    let after = Seen::of_file(&file)?;
     let (_, there) = spot.kind()?;
     if before != after || after != there || length != after.len {
         return Ok(None);
@@ -299,7 +430,7 @@ pub(crate) fn is_still(now: &State, seen: Option<Seen>, last: &State) -> bool {
                 ..
             },
             Some(seen),
-        ) => why == TOO_SLOW && *stamp == seen.stamp() && *mode == seen.mode,
+        ) => why == TOO_SLOW && *stamp == seen.stamp() && *mode == seen.mode && seen.proves(),
         _ => false,
     }
 }
@@ -433,7 +564,7 @@ pub(crate) fn scan(
 }
 
 /// Runs `work` for each item on a few threads, in order.
-fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(8);
@@ -524,7 +655,7 @@ impl Scanner<'_> {
         self.rules.insert(paths::shown(&top));
         let excludes = excludes.unwrap_or_default();
         for file in ignore_files(&repo).into_iter().chain(excludes) {
-            let seen = std::fs::metadata(&file).ok().map(|found| Seen::of(&found));
+            let seen = Seen::through(&file).ok();
             self.rules.insert(format!("{} {seen:?}", file.display()));
         }
         self.scan.heads.insert(
@@ -718,8 +849,8 @@ impl Scanner<'_> {
                 && seen.len <= limits.file_bytes
             {
                 // git looked after the first look: the file is the one both saw
-                let there = std::fs::symlink_metadata(&path).ok().map(|f| Seen::of(&f));
-                if let (Some((_, index)), true) = (git, there == Some(*seen)) {
+                let there = Seen::at(&path).is_ok_and(|(_, there)| seen.is(&there));
+                if let (Some((_, index)), true) = (git, there) {
                     return Some(Entry {
                         state: State::File {
                             id: ContentId::Git(index[&candidate.name].id.clone()),
@@ -739,7 +870,7 @@ impl Scanner<'_> {
             match before.get(&candidate.path) {
                 // to be read again for being so new: later then
                 Some(entry) if entry.seen == Some(*seen) => Some(Entry {
-                    old: entry.again,
+                    old: entry.again || !seen.proves(),
                     ..entry.clone()
                 }),
                 _ => Some(Entry {
@@ -829,11 +960,10 @@ fn entry_of(path: &Path, limits: &Limits, objects: &Objects) -> Option<Entry> {
 
 fn first_look(path: &[u8], before: &View, limits: &Limits, objects: &Objects, more: bool) -> First {
     let at = paths::from_stored(path);
-    match std::fs::symlink_metadata(&at) {
-        Ok(found) if found.is_file() => {
-            let seen = Seen::of(&found);
+    match Seen::at(&at) {
+        Ok((Kind::File, seen)) => {
             match before.get(path) {
-                Some(entry) if entry.seen == Some(seen) => {
+                Some(entry) if entry.seen.is_some_and(|then| then.is(&seen)) => {
                     let known = match entry.state.uncopied() {
                         // read by the scan before a command: after it the bytes would have
                         // nothing to be compared with
@@ -854,7 +984,7 @@ fn first_look(path: &[u8], before: &View, limits: &Limits, objects: &Objects, mo
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => First::Absent,
         // a folder in a listed file's place holds files of its own, which are listed if they are
         // anyone's
-        Ok(found) if found.is_dir() => First::Absent,
+        Ok((Kind::Folder, _)) => First::Absent,
         _ => entry_of(&at, limits, objects).map_or(First::Absent, First::Whole),
     }
 }

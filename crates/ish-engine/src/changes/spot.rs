@@ -18,6 +18,25 @@ pub(crate) enum Kind {
     Other,
 }
 
+impl Kind {
+    pub(crate) fn of(found: &std::fs::Metadata) -> Self {
+        let kind = found.file_type();
+        #[cfg(windows)]
+        let folder = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
+        #[cfg(not(windows))]
+        let folder = false;
+        if kind.is_symlink() {
+            Kind::Link(folder)
+        } else if kind.is_dir() {
+            Kind::Folder
+        } else if kind.is_file() {
+            Kind::File
+        } else {
+            Kind::Other
+        }
+    }
+}
+
 /// An open folder.
 pub(crate) struct Folder {
     #[cfg(unix)]
@@ -276,22 +295,7 @@ impl Spot<'_> {
             };
             return Ok((kind, Seen::of_stat(&found)));
         }
-        let found = std::fs::symlink_metadata(&self.path)?;
-        let kind = found.file_type();
-        #[cfg(windows)]
-        let folder = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
-        #[cfg(not(windows))]
-        let folder = false;
-        let kind = if kind.is_symlink() {
-            Kind::Link(folder)
-        } else if kind.is_dir() {
-            Kind::Folder
-        } else if kind.is_file() {
-            Kind::File
-        } else {
-            Kind::Other
-        };
-        Ok((kind, Seen::of(&found)))
+        Seen::at(&self.path)
     }
 
     /// Opens the file to read it, without following a link and without waiting for a pipe.

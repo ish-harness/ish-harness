@@ -877,7 +877,13 @@ impl Inner {
                 State::Unknown(last.old(path).unwrap_or_default().into())
             }
             // it was not read: its size and time are as they were
-            Some(entry) if entry.state.uncopied() == Some(TOO_SLOW) && entry.seen == seen => {
+            Some(entry)
+                if entry.state.uncopied() == Some(TOO_SLOW)
+                    && entry
+                        .seen
+                        .zip(seen)
+                        .is_some_and(|(then, now)| then.is(&now)) =>
+            {
                 return Ok(());
             }
             Some(entry) => entry.state.clone(),

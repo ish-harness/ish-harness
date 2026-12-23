@@ -259,7 +259,7 @@ struct Excludes {
 static EXCLUDES: Mutex<BTreeMap<PathBuf, Excludes>> = Mutex::new(BTreeMap::new());
 
 fn stamp(file: &Path) -> Option<Seen> {
-    std::fs::metadata(file).ok().map(|found| Seen::of(&found))
+    Seen::through(file).ok()
 }
 
 /// The file `core.excludesFile` names. `configs`: the files that may hold git's configuration.
@@ -292,7 +292,7 @@ pub(crate) fn excludes_file(repo: &Repository, configs: Vec<PathBuf>) -> Option<
     let settled = |stamps: &Vec<(PathBuf, Option<Seen>)>| {
         !stamps
             .iter()
-            .any(|(_, seen)| seen.is_some_and(|seen| seen.too_recent()))
+            .any(|(_, seen)| seen.is_some_and(|seen| seen.too_recent() || !seen.proves()))
     };
     let mut known = EXCLUDES.lock();
     match stamps.filter(settled) {

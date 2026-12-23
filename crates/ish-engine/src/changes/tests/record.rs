@@ -521,35 +521,131 @@ fn a_branch_change_and_touched_files_in_a_large_repository() {
     );
 }
 
+/// Another file of the same length and date takes a file's place, or it is overwritten and its
+/// date set back: a change of a command is undone, and one of the user is not.
 #[test]
 fn a_file_replaced_by_one_of_the_same_length_and_time_is_seen() {
-    for space in [repo(), plain()] {
-        space.write("a.txt", "a\n");
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
-        let date = |name: &str| {
-            std::fs::File::options()
-                .write(true)
-                .open(space.root.join(name))
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+    for rename in [true, false] {
+        for space in [repo(), plain()] {
+            let date = |name: &str| {
+                std::fs::File::options()
+                    .write(true)
+                    .open(space.root.join(name))
+                    .unwrap()
+                    .set_modified(old)
+                    .unwrap();
+            };
+            let replace = |text: &str| {
+                let name = if rename { "z.txt" } else { "a.txt" };
+                space.write(name, text);
+                date(name);
+                if rename {
+                    std::fs::rename(space.root.join(name), space.root.join("a.txt")).unwrap();
+                }
+            };
+            space.write("a.txt", "a\n");
+            date("a.txt");
+            let tracker = space.tracker("s");
+            let checkpoint = tracker.turn();
+            tracker.command(|| {});
+            // so long ago that no file is read again for being new
+            let age = || tracker.inner.lock().unwrap().age_view();
+            age();
+            tracker.command(|| replace("z\n"));
+            assert_eq!(log(&space, &tracker), ["a.txt command a => z"]);
+            let back = tracker.back(checkpoint, true);
+            assert_eq!(back, pairs(&[("a.txt", "restored")]), "rename={rename}");
+            assert_eq!(space.read("a.txt").unwrap(), "a\n");
+
+            date("a.txt");
+            tracker.command(|| {});
+            age();
+            replace("u\n");
+            let checkpoint = tracker.turn();
+            tracker.command(|| replace("c\n"));
+            let back = tracker.back(checkpoint, true);
+            assert_eq!(back, pairs(&[("a.txt", "restored")]), "rename={rename}");
+            assert_eq!(space.read("a.txt").unwrap(), "u\n");
+        }
+    }
+}
+
+/// Where the file system tells neither a file's number nor when it changed, a file that looks
+/// the same is read again; when there is no time for that, its maker is not known.
+#[test]
+fn a_file_nothing_proves_unchanged_is_read_again() {
+    use super::super::scan::Seen;
+    for time in [true, false] {
+        let space = plain();
+        space.write("z.txt", "before\n");
+        let limits = Limits {
+            scan_bytes: 7,
+            ..Limits::default()
         };
-        date("a.txt");
-        let tracker = space.tracker("s");
+        let tracker = space.tracker_with("s", limits);
         tracker.turn();
         tracker.command(|| {});
-        // so long ago that no file is read again for being new
+        // the user's, and it looks as it did
+        space.write("z.txt", "users!\n");
+        let path = space.root.join("z.txt");
+        let seen = Seen::at(&path).unwrap().1;
         {
             let mut live = tracker.inner.lock().unwrap();
             live.age_view();
+            let path = super::super::paths::stored(&path).unwrap();
+            let view = &mut live.last.as_mut().unwrap().view;
+            view.get_mut(&path).unwrap().seen = Some(seen);
         }
-        tracker.command(|| {
-            space.write("z.txt", "z\n");
-            date("z.txt");
-            std::fs::rename(space.root.join("z.txt"), space.root.join("a.txt")).unwrap();
-        });
-        assert_eq!(log(&space, &tracker), ["a.txt command a => z"]);
+        hooks::UNPROVEN.lock().insert(seen.number());
+        if !time {
+            space.write("0.txt", "7 bytes");
+        }
+        let checkpoint = tracker.turn();
+        tracker.command(|| space.write("z.txt", "agents\n"));
+        hooks::UNPROVEN.lock().remove(&seen.number());
+        let back = tracker.back(checkpoint, true);
+        let (outcome, text) = if time {
+            ("restored", "users!\n")
+        } else {
+            ("leave", "agents\n")
+        };
+        assert_eq!(back, pairs(&[("z.txt", outcome)]));
+        assert_eq!(space.read("z.txt").unwrap(), text);
     }
+}
+
+/// What it costs to look at 50,000 files, which a scan has a limited time for. It is printed
+/// also when the test passes.
+#[cfg(windows)]
+#[test]
+fn looking_at_many_files_has_its_cost() {
+    use super::super::scan::{each, Seen};
+    use std::io::Write as _;
+    const FILES: usize = 50_000;
+    let space = plain();
+    let paths: Vec<PathBuf> = (0..FILES)
+        .map(|at| space.root.join(format!("{}/{at}.txt", at % 100)))
+        .collect();
+    for folder in 0..100 {
+        std::fs::create_dir(space.root.join(folder.to_string())).unwrap();
+    }
+    each(&paths, |path| std::fs::write(path, "x").unwrap());
+    let timed = |look: &(dyn Fn(&PathBuf) -> bool + Sync)| {
+        let began = std::time::Instant::now();
+        assert!(each(&paths, look).into_iter().all(|there| there));
+        began.elapsed()
+    };
+    let proves = |path: &PathBuf| Seen::at(path).unwrap().1.proves();
+    let date = |path: &PathBuf| std::fs::symlink_metadata(path).unwrap().is_file();
+    // the first round fills the system's cache
+    let first = timed(&proves);
+    let (dates, seen) = (timed(&date), timed(&proves));
+    let mut out = std::io::stderr();
+    let _ = writeln!(
+        out,
+        "{FILES} files: {first:?} the first time, then {seen:?}; {dates:?} for their dates alone"
+    );
 }
 
 #[cfg(unix)]

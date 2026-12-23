@@ -210,6 +210,10 @@ pub(crate) mod hooks {
 
     type Hook = Box<dyn FnMut(&str, &std::path::Path)>;
 
+    /// Files, by number, whose file system tells nothing that proves them unchanged.
+    pub(crate) static UNPROVEN: parking_lot::Mutex<std::collections::BTreeSet<u64>> =
+        parking_lot::Mutex::new(std::collections::BTreeSet::new());
+
     thread_local! {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
         /// Every copy this thread makes finds the disk full.
