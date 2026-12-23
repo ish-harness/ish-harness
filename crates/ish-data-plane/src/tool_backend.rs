@@ -396,6 +396,10 @@ pub trait ToolBackend: Send + Sync {
     fn available_to_model(&self) -> bool {
         true
     }
+    /// Whether a call passes the gate of its session by itself (`false`: it is asked for where the call starts).
+    fn gated(&self) -> bool {
+        false
+    }
     /// Why the mode of the session hides the tool now: what the model reads when it calls it
     /// nevertheless. `None`: the mode does not hide it.
     fn hidden_by_mode(&self) -> Option<String> {
@@ -441,6 +445,10 @@ pub trait ToolBackend: Send + Sync {
     /// One of the tools ish builds itself, so its name says what it does.
     fn own_tool(&self) -> bool {
         false
+    }
+    /// What confines the commands of a tool whose sandbox has confinement of its own, whatever its session says.
+    fn own_confinement(&self) -> Option<crate::events::CallConfinement> {
+        None
     }
     /// Whether a call may use every spelling of a parameter ish knows
     /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's function and an MCP server's tool get

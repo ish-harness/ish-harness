@@ -1816,10 +1816,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "what a confinement found; a session tells it as SandboxState",
     ),
     (
-        "ish-caps::SandboxMode",
-        "the sandbox's own word for ish-data-plane::SandboxMode",
-    ),
-    (
         "ish-engine::Action",
         "part of a session's stored record of changes",
     ),
@@ -1827,7 +1823,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::Answer",
         "a waiting request inside Rust and in the store",
     ),
-    ("ish-engine::Answered", "a stored request"),
     ("ish-engine::Arguments", "part of a session's stored state"),
     (
         "ish-engine::Ask",
@@ -1865,7 +1860,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::ContentId",
         "part of a session's stored record of changes",
     ),
-    ("ish-engine::Contents", "part of a session's stored state"),
     ("ish-engine::ContextUse", "part of a session's stored state"),
     ("ish-engine::Cost", "part of a session's stored state"),
     (
@@ -1889,10 +1883,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     ("ish-engine::GivenAnswer", "a stored answer"),
     ("ish-engine::GivenChoice", "a stored answer"),
     ("ish-engine::GivenDecision", "a stored answer"),
-    (
-        "ish-engine::HookEvent",
-        "a hook inside Rust; a session tells it as HookRun",
-    ),
     (
         "ish-engine::HookOrigin",
         "a hook inside Rust; a session tells it as HookRun",
@@ -1949,10 +1939,7 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::PlannedFile",
         "part of a session's stored record of changes",
     ),
-    (
-        "ish-engine::PromptMarks",
-        "part of a session's stored state",
-    ),
+    ("ish-engine::PromptMark", "part of a session's stored state"),
     (
         "ish-engine::Question",
         "a waiting request inside Rust and in the store",
@@ -1965,7 +1952,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::QueuedMessage",
         "part of a session's stored state",
     ),
-    ("ish-engine::Record", "part of a session's stored state"),
     (
         "ish-engine::Report",
         "part of a session's stored record of changes",
@@ -2009,30 +1995,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-engine::State",
         "part of a session's stored record of changes",
-    ),
-    (
-        "ish-engine::TitleSource",
-        "part of a session's stored state",
-    ),
-    (
-        "ish-engine::TrustFile",
-        "a settings file as Rust reads it; session.trust answers FolderTrust",
-    ),
-    (
-        "ish-engine::TrustItem",
-        "a settings file as Rust reads it; session.trust answers FolderTrust",
-    ),
-    (
-        "ish-engine::TrustItemKind",
-        "a settings file as Rust reads it; session.trust answers FolderTrust",
-    ),
-    (
-        "ish-engine::TrustRequest",
-        "a settings file as Rust reads it; session.trust answers FolderTrust",
-    ),
-    (
-        "ish-engine::TrustStatus",
-        "a settings file as Rust reads it; session.trust answers FolderTrust",
     ),
     // Checked by another test.
     (

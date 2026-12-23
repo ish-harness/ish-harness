@@ -20,6 +20,8 @@ mod auth_tests;
 mod client;
 mod ext;
 mod link;
+#[cfg(test)]
+mod manage_tests;
 mod pump;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -34,7 +36,7 @@ use ish_data_plane::acp::client::ClientCaps;
 use ish_data_plane::acp::jsonrpc::{self, Incoming, RpcError};
 use ish_data_plane::acp::{mapping, method};
 use ish_data_plane::events::{
-    kind, ContentPart, ListRequest, McpServerSpec, SessionDeleted, SessionOptions, SettingsChange,
+    ContentPart, ListRequest, McpServerSpec, SessionDeleted, SessionOptions, SettingsChange,
     UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
@@ -498,10 +500,12 @@ fn additional_folders(params: &Value) -> Result<Vec<String>, RpcError> {
         .collect()
 }
 
-/// The start options of a session whose client is on this connection: it answers requests.
+/// The start options of a session whose client is on this connection: a person who answers requests
+/// and types the prompts.
 fn client_settings(params: &Value) -> Result<SettingsChange, RpcError> {
     Ok(SettingsChange {
         interactive: Some(true),
+        commands: Some(true),
         additional_folders: Some(additional_folders(params)?),
         ..SettingsChange::default()
     })
@@ -840,25 +844,6 @@ impl Server {
         Ok((session, id))
     }
 
-    /// Announce the factory's commands as a core event (so the log and every adapter carry it) when
-    /// they differ from the last announcement of this session.
-    fn announce_commands(&self, session: &Session) {
-        let commands = session.available_commands();
-        if commands.is_empty() {
-            return;
-        }
-        let commands = Value::Array(commands);
-        let last = self
-            .host
-            .last_stored_event(session.id(), kind::AVAILABLE_COMMANDS)
-            .ok()
-            .flatten()
-            .and_then(|event| event.payload.get("commands").cloned());
-        if last.as_ref() != Some(&commands) {
-            session.emit(kind::AVAILABLE_COMMANDS, json!({"commands": commands}));
-        }
-    }
-
     fn session_state(session: &Session, caps: ClientCaps) -> Value {
         json!({
             "modes": mapping::modes_state(session.mode()),
@@ -895,7 +880,6 @@ impl Server {
         // the pump starts from the beginning of the log, so a failed MCP server's error event
         // (written during start-up) reaches the client right after this response
         self.follow(&session, 0, None).await;
-        self.announce_commands(&session);
         Ok(result)
     }
 
@@ -946,7 +930,6 @@ impl Server {
         };
         self.follow(&loaded.session, loaded.last_sequence, Some(replay))
             .await;
-        self.announce_commands(&loaded.session);
         Ok(())
     }
 

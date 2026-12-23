@@ -1980,6 +1980,26 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     }
 
 
+def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
+    secret = "correct-horse-battery"
+    sandbox = Sandbox(root_dir=_simple_storage(test_case))
+    sandbox.write_file("log.txt", f"found {secret} {'word ' * 30}\n" * 100)
+    shown: list[str] = []
+
+    def look(_arguments: Any, _cancellation: Any) -> str:
+        shown.append(sandbox.grep("found"))
+        return "looked"
+
+    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"),
+                  secret_masker=SecretMasker(known_secrets=[secret]))
+    content = agent.run(_simple_prompt_of(test_case)).content
+    # the answer names the file with all of the output
+    named = next(word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out"))
+    stored = Path(named.rstrip(".")).read_text(encoding="utf-8")
+    sandbox.close()
+    return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
+
+
 def _simple_names(member: str, error: dict) -> Any:
     message = error.get("message") or ""
     return member if member in message else message
@@ -2423,6 +2443,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
+    "sandbox_call_of_a_host_tool": _simple_sandbox_call_of_a_host_tool,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
     "host_subagent_usage": _simple_host_subagent_usage,

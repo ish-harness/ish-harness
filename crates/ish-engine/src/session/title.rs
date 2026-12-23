@@ -1,32 +1,22 @@
-//! The title of a session: derived from its first prompt, given by the user, or written by a
-//! model on request.
+//! The title of a session: derived from its first prompt, or given by the user.
 //!
 //! A title is one line of bounded length and never holds what looks like a secret, whoever gave
-//! it. The user's title is never replaced by one ish derives or a model writes.
+//! it. The user's title is never replaced by one ish derives.
 
-use super::Session;
-use ish_data_plane::events::{ContentPart, UiError, UiErrorCode};
+use super::store::{SessionState, SessionStore, StoreError};
+use super::{ui_store_error, Session, SessionHost};
+use ish_data_plane::events::{
+    kind, limits, payload, ContentPart, CoreEvent, SessionInfoChanged, TitleSource, UiError,
+};
+use ish_data_plane::redact::Redactor;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::OnceLock;
 
-/// The most characters of a derived title and of a model's.
-pub const TITLE_CHARS: usize = 60;
-/// The most characters of a title a user gives.
-pub const USER_TITLE_CHARS: usize = 200;
+/// The most characters of a derived title.
+pub(super) const DERIVED_CHARS: usize = 80;
 
 const REDACTED: &str = "[redacted]";
-
-/// Who gave a session its title.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TitleSource {
-    /// Derived from the first prompt.
-    Prompt,
-    Model,
-    User,
-}
 
 fn secret_rules() -> &'static [(Regex, &'static str)] {
     static RULES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
@@ -106,7 +96,7 @@ fn is_invisible(c: char) -> bool {
 }
 
 /// `text` as one line, without secrets and invisible marks.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let visible: String = text.chars().filter(|c| !is_invisible(*c)).collect();
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     without_secrets(&line)
@@ -120,7 +110,7 @@ fn says_something(line: &str) -> bool {
 }
 
 /// `line` in at most `max` characters, cut after a word where one ends in its second half.
-fn shortened(line: &str, max: usize) -> String {
+pub(super) fn shortened(line: &str, max: usize) -> String {
     if line.chars().count() <= max {
         return line.to_string();
     }
@@ -156,7 +146,7 @@ fn file_name(uri: &str) -> Option<&str> {
 /// The title a prompt gives its session; `None` when it says nothing a title could, or is a
 /// slash command: the next prompt that is none gives the title. Any text of a command's form
 /// counts, since a skill's command is known only by the workspace.
-pub fn title_of(parts: &[ContentPart]) -> Option<String> {
+pub(super) fn title_of(parts: &[ContentPart]) -> Option<String> {
     let mut texts = parts.iter().filter_map(|part| match part {
         ContentPart::Text { text } => Some(text.as_str()),
         _ => None,
@@ -187,7 +177,7 @@ pub fn title_of(parts: &[ContentPart]) -> Option<String> {
         })
         .find(|line| says_something(line));
     if let Some(line) = line {
-        return Some(shortened(&line, TITLE_CHARS));
+        return Some(shortened(&line, DERIVED_CHARS));
     }
     let named = |what: &str, name: Option<&str>| match name.map(one_line) {
         Some(name) if says_something(&name) => format!("{what}: {name}"),
@@ -209,85 +199,124 @@ pub fn title_of(parts: &[ContentPart]) -> Option<String> {
         [name] => named("Image", name),
         _ => format!("{} images", images.len()),
     };
-    Some(shortened(&title, TITLE_CHARS))
+    Some(shortened(&title, DERIVED_CHARS))
 }
 
-/// The title a model wrote, from its reply: the first line that says something, without the
-/// quotes and marks models put around a title.
-pub(super) fn model_title(reply: &str) -> Option<String> {
-    let around = |c: char| c.is_whitespace() || "\"'`*#“”«»„‘’".contains(c);
-    let line = reply
-        .lines()
-        .map(|line| one_line(line.trim_matches(around)))
-        .find(|line| says_something(line))?;
-    let line = line.trim_end_matches(['.', '。']);
-    Some(shortened(line, TITLE_CHARS))
+impl SessionState {
+    /// Give the session a title, in the write that stores the event which says so (left in
+    /// `events`).
+    pub(super) fn set_title(
+        &mut self,
+        title: String,
+        source: TitleSource,
+        events: &mut Vec<(String, Value)>,
+    ) {
+        let changed = SessionInfoChanged {
+            title: title.clone(),
+            title_source: source,
+        };
+        events.push((kind::SESSION_INFO_CHANGED.to_string(), payload(&changed)));
+        self.title = Some(title);
+        self.title_source = Some(source);
+    }
+
+    /// The title a session without one gets from a prompt, in the write that starts its turn.
+    pub(super) fn title_from(&mut self, prompt: &[ContentPart], events: &mut Vec<(String, Value)>) {
+        if self.title.is_some() {
+            return;
+        }
+        if let Some(title) = title_of(prompt) {
+            self.set_title(title, TitleSource::Auto, events);
+        }
+    }
+}
+
+/// A title of the user's as it is stored: on one line and without secrets, also those `redactor`
+/// knows.
+fn given_title(title: &str, redactor: &Redactor) -> Result<String, UiError> {
+    let title = redactor.mask(&one_line(title));
+    let most = limits::TITLE_CHARS;
+    let refuse = |message: String| {
+        Err(UiError::invalid_argument(message).with_details(json!({ "max_characters": most })))
+    };
+    if title.is_empty() {
+        return refuse("a title needs at least one character".into());
+    }
+    if title.chars().count() > most {
+        return refuse(format!("a title has at most {most} characters"));
+    }
+    Ok(title)
 }
 
 impl Session {
-    /// The session's title and who gave it.
-    pub fn title(&self) -> Option<(String, TitleSource)> {
-        let state = self.state.lock();
-        let title = state.title.clone()?;
-        Some((title, state.title_source.unwrap_or(TitleSource::User)))
-    }
-
-    /// Give the session a title of the user's, on one line and without secrets; the title as it
-    /// is stored.
-    pub fn set_title(&self, title: &str) -> Result<String, UiError> {
+    fn rename(&self, title: &str) -> Result<String, UiError> {
         self.refuse_closed()?;
-        let title = one_line(title);
-        let refuse = |message: String| {
-            UiError::new(UiErrorCode::InvalidArgument, message)
-                .with_details(json!({"max_characters": USER_TITLE_CHARS}))
-        };
-        if title.is_empty() {
-            return Err(refuse("a title needs at least one character".into()));
-        }
-        if title.chars().count() > USER_TITLE_CHARS {
-            return Err(refuse(format!(
-                "a title has at most {USER_TITLE_CHARS} characters"
-            )));
-        }
-        self.put_title(&title, TitleSource::User)?;
+        let title = given_title(title, self.redactor())?;
+        self.commit::<_, UiError>(|state, events| {
+            state.set_title(title.clone(), TitleSource::User, events);
+            Ok(())
+        })?;
         Ok(title)
     }
+}
 
-    /// The title a session without one gets with its first prompt.
-    pub(super) fn first_title(&self, parts: &[ContentPart]) -> Option<String> {
-        if self.state.lock().title.is_some() {
-            return None;
+impl SessionHost {
+    /// Name the session `id`, which need not be open; `conflict` when another host has it open.
+    /// The answer is the title as it was stored. Of a session that is not open only the secrets the host
+    /// knows are masked in it: those of the session's own agent are known once it is loaded.
+    pub async fn set_title(&self, id: &str, title: &str) -> Result<String, UiError> {
+        // A session being opened, closed or deleted is waited for.
+        let _guard = self.inner.lock_session(id).await;
+        self.summary(id)?;
+        if let Ok(session) = self.session(id) {
+            return session.rename(title);
         }
-        title_of(parts)
+        let title = given_title(title, &Redactor::new(self.factory().secrets()))?;
+        let mark = self.inner.claim_open(id)?;
+        let renamed = self.store().rename(id, &title, &self.inner.owner.host);
+        drop(mark);
+        self.inner.give_back(id, &tokio::runtime::Handle::current());
+        if !renamed.map_err(ui_store_error)? {
+            return Err(UiError::session_not_found(id));
+        }
+        Ok(title)
     }
+}
 
-    /// Store a title, unless a better one is there: the user's stays until the user gives
-    /// another, and a derived one is only for a session without any. Whether it was stored;
-    /// `Err` when the store refused it or the session closed, and the title is as it was.
-    pub(super) fn put_title(&self, title: &str, source: TitleSource) -> Result<bool, UiError> {
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let stays = match source {
-            TitleSource::User => false,
-            TitleSource::Model => {
-                state.title.is_some()
-                    && !matches!(state.title_source, Some(s) if s != TitleSource::User)
-            }
-            TitleSource::Prompt => state.title.is_some(),
-        };
-        if stays {
+impl SessionStore {
+    /// Name a stored session that `host` has claimed: the title and the event that says so, in one
+    /// write. Whether there is such a session.
+    fn rename(&self, id: &str, title: &str, host: &str) -> Result<bool, StoreError> {
+        let Some(mut state) = self.load_state(id)? else {
             return Ok(false);
-        }
-        let before = (state.title.take(), state.title_source.take());
-        state.title = Some(title.to_string());
-        state.title_source = Some(source);
-        let refused = match self.try_write_state(&save, &state) {
-            Ok(true) => return Ok(true),
-            Ok(false) => self.unstored_error(),
-            Err(error) => super::ui_store_error(error),
         };
-        (state.title, state.title_source) = before;
-        Err(refused)
+        let mut events = Vec::new();
+        state.set_title(title.to_string(), TitleSource::User, &mut events);
+        let last = self.last_sequence(id)?;
+        let events: Vec<CoreEvent> = events
+            .into_iter()
+            .zip(last + 1..)
+            .map(|((kind, payload), sequence)| CoreEvent {
+                event_id: CoreEvent::event_id_for(id, sequence),
+                session_id: id.to_string(),
+                sequence,
+                kind,
+                payload,
+                time_ms: Self::now_ms(),
+                parent_tool_call_id: None,
+                child_sequence: None,
+            })
+            .collect();
+        self.commit_unless(
+            id,
+            host,
+            &|| None,
+            Some(&state),
+            None,
+            &events,
+            &str::to_string,
+        )?;
+        Ok(true)
     }
 }
 

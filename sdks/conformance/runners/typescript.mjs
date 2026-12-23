@@ -1753,6 +1753,8 @@ async function run_operation_sequence(test_case) {
       try {
         const request = at(spec, "request");
         let raw = Array.isArray(request) ? request.map(str).join("") : str(request);
+        // `fill`: what an earlier step answered (a session id), put where the request names it.
+        for (const [name, value] of Object.entries(obj(at(spec, "fill")))) raw = raw.replaceAll(name, str(value));
         const body = as_array(at(spec, "body"))?.map(str).join("");
         if (body !== undefined) raw += `Content-Length: ${latin1(body).length}\r\n\r\n${body}`;
         const response = await socket_exchange(port, latin1(raw));
@@ -2862,6 +2864,11 @@ function latin1(text) {
 }
 
 /** Send raw bytes and read until the server closes the connection (5 s at most). */
+// A string, or a list of strings put together (so that one can name an earlier answer).
+function joined(value) {
+  return Array.isArray(value) ? value.map(str).join("") : str(value);
+}
+
 function socket_exchange(port, raw) {
   return new Promise((resolve) => {
     const chunks = [];
@@ -4378,6 +4385,24 @@ async function simple_api_results(kind, test_case) {
         closed_early: pick(closed_early),
       };
     }
+    case "sandbox_call_of_a_host_tool": {
+      const secret = "correct-horse-battery";
+      const sandbox = new ish.Sandbox({ root_dir: storage });
+      sandbox.writeFile("log.txt", `found ${secret} ${"word ".repeat(30)}\n`.repeat(100));
+      let shown = "";
+      let asked = 0;
+      const agent = new ish.Agent({
+        tools: [new ish.Tool("look", "Look.", "city: string", () => { shown = sandbox.grep("found"); return "looked"; })],
+        model_handler: () => (asked++ === 0 ? { tool_calls: [{ id: "call_1", name: "look", arguments: { city: "x" } }] } : { content: "ok" }),
+        secret_masker: new ish.SecretMasker({ known_secrets: [secret] }),
+      });
+      const content = agent.run(prompt).content;
+      // the answer names the file with all of the output
+      const named = shown.split(/[\s"'`[\](),;]+/).map((word) => word.replace(/\.+$/, "")).find((word) => word.endsWith(".out"));
+      const stored = readFileSync(named, "utf8");
+      sandbox.close();
+      return { content, secret_stored: stored.includes(secret), masked_lines: stored.split(`found ${"*".repeat(secret.length)} word`).length - 1 };
+    }
     case "optional_function_option": {
       const before = trace_length();
       const agent = definition_agent(test_case, { model_handler: plain_host_model([]) });
@@ -4784,7 +4809,7 @@ async function public_runs(test_case) {
   return results;
 }
 
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE

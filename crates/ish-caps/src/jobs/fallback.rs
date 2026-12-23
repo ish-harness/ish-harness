@@ -14,7 +14,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
@@ -57,13 +57,21 @@ pub(super) fn run(
     rotate: u64,
     cancel: Arc<AtomicU8>,
 ) -> Result<Done, JobError> {
-    let (r, w) = pipe().map_err(|e| JobError::Launch(e.to_string()))?;
-    let w2 = w.try_clone().map_err(|e| JobError::Launch(e.to_string()))?;
-    let mut cmd = Command::new(&req.shell);
-    cmd.args(&req.shell_args)
-        .env_clear()
-        .envs(req.env.iter().map(|(k, v)| (k, v)))
-        .current_dir(&req.cwd);
+    let failed = |e: std::io::Error| JobError::Launch(e.to_string());
+    let (r, w) = pipe().map_err(failed)?;
+    let mut pipes = vec![(r, req.output_path.clone())];
+    let w2 = match &req.error_path {
+        None => w.try_clone().map_err(failed)?,
+        Some(path) => {
+            let (r, w) = pipe().map_err(failed)?;
+            pipes.push((r, path.clone()));
+            w
+        }
+    };
+    let policy = req.confinement.as_ref().map(|c| c.policy());
+    let mut cmd = crate::confine::confined_command(policy, &req.shell, &req.shell_args, &req.cwd)
+        .map_err(JobError::Launch)?;
+    cmd.env_clear().envs(req.env.iter().map(|(k, v)| (k, v)));
     cmd.stdin(Stdio::null())
         .stdout(Stdio::from(w))
         .stderr(Stdio::from(w2));
@@ -101,7 +109,10 @@ pub(super) fn run(
             "could not apply the resource limits: {}",
             std::io::Error::from_raw_os_error(code & !LIMIT_REFUSED)
         )),
-        _ => JobError::Launch(format!("could not start {}: {e}", req.shell.display())),
+        _ => JobError::Launch(
+            crate::confine::start_error(&e)
+                .unwrap_or_else(|| format!("could not start {}: {e}", req.shell.display())),
+        ),
     })?;
     drop(cmd);
     let bash_pid = child.id();
@@ -116,73 +127,17 @@ pub(super) fn run(
             .collect()
     };
 
-    // Reader: the call's output file until the call returns, then the rotated background log.
+    // Readers: the call's output files until the call returns, then the rotated background log.
     let returned = Arc::new(AtomicBool::new(false));
-    let acked = Arc::new(AtomicBool::new(false));
-    let out_path = req.output_path.clone();
-    let bg_path = bglog.to_path_buf();
     let output_error = Arc::new(std::sync::Mutex::new(None::<String>));
-    {
-        let (returned, acked) = (returned.clone(), acked.clone());
-        let output_error = output_error.clone();
-        std::thread::spawn(move || {
-            // The first failure to open or write the output file, in the supervisor's words.
-            let failed = |e: std::io::Error| {
-                output_error.lock().unwrap().get_or_insert_with(|| {
-                    format!(
-                        "the output could not be written to {}: {e}",
-                        out_path.display()
-                    )
-                });
-            };
-            let mut file = crate::private::create_file(&out_path).map_err(failed).ok();
-            let mut in_call = true;
-            let mut bg = BgLog::new(bg_path, rotate);
-            let mut src = File::from(r);
-            let mut buf = vec![0u8; 65536];
-            // Once the call has returned: the bytes that were in the pipe at that moment, which are still the
-            // call's output. Looked at on every turn, so a job that never stops printing does not hold the call.
-            let mut left: Option<usize> = None;
-            loop {
-                if in_call && left.is_none() && returned.load(Ordering::SeqCst) {
-                    let mut waiting: libc::c_int = 0;
-                    let asked =
-                        unsafe { libc::ioctl(src.as_raw_fd(), libc::FIONREAD, &mut waiting) };
-                    left = Some(in_pipe(asked, waiting));
-                }
-                if in_call && left == Some(0) {
-                    in_call = false;
-                    file = None;
-                    acked.store(true, Ordering::SeqCst);
-                }
-                let mut pfd = libc::pollfd {
-                    fd: src.as_raw_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                let n = unsafe { libc::poll(&mut pfd, 1, 25) };
-                if n == 0 {
-                    left = after_quiet(left);
-                    continue;
-                }
-                match src.read(&mut buf) {
-                    Ok(0) | Err(_) => {
-                        acked.store(true, Ordering::SeqCst);
-                        break;
-                    }
-                    Ok(k) => {
-                        let calls = call_share(in_call, &mut left, k);
-                        if let Some(Err(e)) = file.as_mut().map(|f| f.write_all(&buf[..calls])) {
-                            failed(e);
-                        }
-                        if calls < k {
-                            bg.write(&buf[calls..k]);
-                        }
-                    }
-                }
-            }
-        });
-    }
+    let bg = Arc::new(std::sync::Mutex::new(BgLog::new(
+        bglog.to_path_buf(),
+        rotate,
+    )));
+    let acked: Vec<_> = pipes
+        .into_iter()
+        .map(|(r, path)| read_output(r, path, &bg, &returned, &output_error))
+        .collect();
 
     let started = std::time::Instant::now();
     let mut timed_out = false;
@@ -257,7 +212,7 @@ pub(super) fn run(
     let live = members_of(pgid);
     returned.store(true, Ordering::SeqCst);
     for _ in 0..100 {
-        if acked.load(Ordering::SeqCst) {
+        if acked.iter().all(|acked| acked.load(Ordering::SeqCst)) {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -274,6 +229,76 @@ pub(super) fn run(
         live,
         output_error,
     })
+}
+
+/// Copies what comes from `src`, one of the call's pipes, to `out_path` until the call has `returned`, and to the
+/// background log after that. The answer is set once the file holds all of the call's output.
+fn read_output(
+    src: OwnedFd,
+    out_path: PathBuf,
+    bg: &Arc<std::sync::Mutex<BgLog>>,
+    returned: &Arc<AtomicBool>,
+    output_error: &Arc<std::sync::Mutex<Option<String>>>,
+) -> Arc<AtomicBool> {
+    let done = Arc::new(AtomicBool::new(false));
+    let (bg, returned, acked) = (bg.clone(), returned.clone(), done.clone());
+    let output_error = output_error.clone();
+    std::thread::spawn(move || {
+        // The first failure to open or write the output file, in the supervisor's words.
+        let failed = |e: std::io::Error| {
+            output_error.lock().unwrap().get_or_insert_with(|| {
+                format!(
+                    "the output could not be written to {}: {e}",
+                    out_path.display()
+                )
+            });
+        };
+        let mut file = crate::private::create_file(&out_path).map_err(failed).ok();
+        let mut in_call = true;
+        let mut src = File::from(src);
+        let mut buf = vec![0u8; 65536];
+        // Once the call has returned: the bytes that were in the pipe at that moment, which are still the
+        // call's output. Looked at on every turn, so a job that never stops printing does not hold the call.
+        let mut left: Option<usize> = None;
+        loop {
+            if in_call && left.is_none() && returned.load(Ordering::SeqCst) {
+                let mut waiting: libc::c_int = 0;
+                let asked = unsafe { libc::ioctl(src.as_raw_fd(), libc::FIONREAD, &mut waiting) };
+                left = Some(in_pipe(asked, waiting));
+            }
+            if in_call && left == Some(0) {
+                in_call = false;
+                file = None;
+                acked.store(true, Ordering::SeqCst);
+            }
+            let mut pfd = libc::pollfd {
+                fd: src.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let n = unsafe { libc::poll(&mut pfd, 1, 25) };
+            if n == 0 {
+                left = after_quiet(left);
+                continue;
+            }
+            match src.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    acked.store(true, Ordering::SeqCst);
+                    break;
+                }
+                Ok(k) => {
+                    let calls = call_share(in_call, &mut left, k);
+                    if let Some(Err(e)) = file.as_mut().map(|f| f.write_all(&buf[..calls])) {
+                        failed(e);
+                    }
+                    if calls < k {
+                        bg.lock().unwrap().write(&buf[calls..k]);
+                    }
+                }
+            }
+        }
+    });
+    done
 }
 
 /// Signals the process group of the shell (`bash_pid`, started at `bash_start`), the group's leader. While the
@@ -357,7 +382,7 @@ fn call_share(in_call: bool, left: &mut Option<usize>, read: usize) -> usize {
 }
 
 /// Rotating background log (the one documented exception to "nothing is discarded").
-pub(super) struct BgLog {
+pub(crate) struct BgLog {
     path: PathBuf,
     file: Option<File>,
     written: u64,
@@ -379,6 +404,7 @@ impl BgLog {
                 if let Some(d) = self.path.parent() {
                     let _ = crate::private::create_dir_all(d);
                 }
+                super::output::settle(&self.path);
                 self.file = crate::private::append_file(&self.path).ok();
                 self.written = self
                     .file
@@ -391,12 +417,15 @@ impl BgLog {
                 }
             }
             if self.written >= self.rotate {
-                self.file = None;
-                let mut prev = self.path.clone().into_os_string();
-                prev.push(".1");
-                let _ = std::fs::rename(&self.path, PathBuf::from(prev));
+                // The old file stays open until the new one is: one of the two always says that the log
+                // is still written.
+                let _old = self.file.take();
+                super::output::rotate(&self.path, self.written);
+                self.file = crate::private::append_file(&self.path).ok();
                 self.written = 0;
-                continue;
+                if self.file.is_none() {
+                    return;
+                }
             }
             let room = (self.rotate - self.written) as usize;
             let n = data.len().min(room);

@@ -71,10 +71,22 @@ When the process ends during a restore, the list shows it as `restore_incomplete
 prompt or another restore gives it up, with a `checkpoint_restored` event that says what it had done and `left` with the
 reason `interrupted`.
 
+A delete of the session first ends such a restore, file by file. When it cannot tell what became of a file, the delete is
+refused with the reason `restore_incomplete`. When the record of the file is damaged, the delete goes on, leaves the files as
+they are and names them in `warnings`, also those the restore left beside it.
+
 A file that goes back keeps its permissions. On Linux and macOS, when its group is one the user is not in and a new
 file cannot be given it (a folder that does not hand that group on), it has the group a new file gets there: that
 group may do nothing with it, others only what both could before, and no set-id bit is set. A note of the answer names
 each such file.
+
+## In a copy of a session
+
+A copy (`fork`) has the source's checkpoints from before its point, under the same numbers, and numbers its own after
+them. Files belong to the source, so none can go back through a copied checkpoint. The conversation can go back where
+the copy has it: a restore that was in force can be taken back in the copy too. A checkpoint from before a compaction,
+or from before the agent's instructions were first put in front of the conversation, is listed, and going back or
+copying there answers `unavailable` with `details.reason` `forked`.
 
 ## Whose change it is
 
@@ -120,6 +132,11 @@ Limits:
 - On a network share whose clock is more than three seconds off, a file changed at the moment it is read can be taken for unchanged.
 - A record of another session's write that is damaged and has no end keeps its file from going back (`conflict`, or
   `uncertain`) until that session is deleted: ish cannot tell whether the write still runs.
+
+## `/undo`
+
+The command `/undo` of a session restores the checkpoint of the latest turn the conversation shows, files and
+conversation, with what that turn's commands changed. Run again, it goes back one turn more.
 
 ## Events
 

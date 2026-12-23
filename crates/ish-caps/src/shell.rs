@@ -36,6 +36,9 @@ pub struct ShellCallRequest {
     /// Bytes the call's pipes receive after it returned go here (`jobs/<call_id>.log`), rotated
     /// past 10 MB keeping the previous file (at most 20 MB per job).
     pub background_log_path: PathBuf,
+    /// What the shell and everything it starts are confined to; `None`: nothing. A launcher that cannot confine
+    /// them says so ([`ShellLauncher::confines`]) and is never given one.
+    pub confinement: Option<crate::confine::Confinement>,
 }
 
 /// A background job as the launcher reports it.
@@ -69,6 +72,11 @@ pub struct ShellCallOutcome {
 #[async_trait]
 pub trait ShellLauncher: Send + Sync + Debug {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String>;
+
+    /// Whether [`run`](Self::run) applies [`ShellCallRequest::confinement`], or fails when it cannot.
+    fn confines(&self) -> bool {
+        false
+    }
 }
 
 /// Variables that carry credentials ish itself reads (B.1): the model providers' keys, the
@@ -326,7 +334,7 @@ pub fn child_environment(
 
 /// The process environment as text: a variable whose name or value is not Unicode is left out
 /// (it cannot be passed on as text, and reading it with [`std::env::vars`] would panic).
-pub(crate) fn process_environment() -> BTreeMap<String, String> {
+pub fn process_environment() -> BTreeMap<String, String> {
     unicode_environment(std::env::vars_os())
 }
 
@@ -367,10 +375,11 @@ pub fn shell_environment(
         }
     }
     // After the user's own entries, so that it holds.
-    let count = env
-        .get("GIT_CONFIG_COUNT")
+    let count = variable(&env, "GIT_CONFIG_COUNT")
         .and_then(|count| count.trim().parse::<u16>().ok())
         .unwrap_or(0);
+    // Windows would hand git one of two spellings of the name.
+    env.retain(|name, _| !same_variable(name, "GIT_CONFIG_COUNT"));
     let entry = [("KEY", "safe.bareRepository"), ("VALUE", "explicit")];
     for (part, value) in entry {
         env.insert(format!("GIT_CONFIG_{part}_{count}"), value.into());
@@ -380,6 +389,12 @@ pub fn shell_environment(
         (u32::from(count) + 1).to_string(),
     );
     env
+}
+
+/// The value of the variable `name` in `env`, however the system spells it.
+fn variable<'a>(env: &'a BTreeMap<String, String>, name: &str) -> Option<&'a String> {
+    let found = env.iter().find(|(known, _)| same_variable(known, name));
+    found.map(|(_, value)| value)
 }
 
 fn keep_absolute_entries(path: &mut String) {
@@ -415,7 +430,7 @@ pub fn fallback_git_identity(
     env: &BTreeMap<String, String>,
     cwd: &std::path::Path,
 ) -> Vec<(String, String)> {
-    let has = |name: &str| env.get(name).is_some_and(|v| !v.is_empty());
+    let has = |name: &str| variable(env, name).is_some_and(|v| !v.is_empty());
     let need_name = !has("GIT_AUTHOR_NAME") && !has("GIT_COMMITTER_NAME");
     let need_email = !has("GIT_AUTHOR_EMAIL") && !has("GIT_COMMITTER_EMAIL");
     if !need_name && !need_email {
@@ -751,9 +766,9 @@ mod unix_launcher {
                     .unwrap_or(0);
             }
             if self.size >= BACKGROUND_LOG_ROTATE_BYTES {
-                let mut previous = self.path.clone().into_os_string();
-                previous.push(".1");
-                let _ = std::fs::rename(&self.path, PathBuf::from(previous));
+                // Open until the new file is: one of the two always says that the log is still written.
+                let _old = self.file.take();
+                crate::jobs::output::rotate(&self.path, self.size);
                 self.file = crate::private::append_file(&self.path).ok();
                 self.size = 0;
             }
@@ -857,7 +872,7 @@ mod unix_launcher {
 
     fn signal_group(pid: u32, signal: i32) {
         if let Ok(pid) = i32::try_from(pid) {
-            // SAFETY: the child leads its own process group (process_group(0)).
+            // SAFETY: the child leads its own process group.
             unsafe { libc::kill(-pid, signal) };
         }
     }
@@ -886,26 +901,30 @@ mod unix_launcher {
             .try_clone()
             .map_err(|e| format!("could not duplicate the output pipe: {e}"))?;
 
-        let mut process = tokio::process::Command::new(&request.shell);
+        let mut process = tokio::process::Command::from(crate::confine::confined_command(
+            request.confinement.as_ref().map(|c| c.policy()),
+            &request.shell,
+            &["-c".into(), request.command.clone().into()],
+            &request.cwd,
+        )?);
         process
-            .arg("-c")
-            .arg(&request.command)
-            .current_dir(&request.cwd)
             .env_clear()
             .envs(request.env.iter().map(|(k, v)| (k, v)))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(write_fd))
             .stderr(std::process::Stdio::from(write_fd2))
             .kill_on_drop(false);
-        {
+        // A confined command starts in a session of its own, and so in a group of its own too.
+        if request.confinement.is_none() {
             use std::os::unix::process::CommandExt;
             process.as_std_mut().process_group(0);
         }
         crate::os_sandbox::configure_process_limits(process.as_std_mut(), request.limits)?;
         crate::os_sandbox::prepare_child_signal();
-        let mut child = process
-            .spawn()
-            .map_err(|e| format!("could not start shell process: {e}"))?;
+        let mut child = process.spawn().map_err(|e| {
+            crate::confine::start_error(&e)
+                .unwrap_or_else(|| format!("could not start shell process: {e}"))
+        })?;
         // Close the parent's copies of the write ends: the reader sees EOF when the last
         // process holding the pipe exits.
         drop(process);
@@ -970,6 +989,10 @@ mod unix_launcher {
 impl ShellLauncher for ProcessGroupLauncher {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String> {
         unix_launcher::run(request).await
+    }
+
+    fn confines(&self) -> bool {
+        true
     }
 }
 
@@ -1369,6 +1392,22 @@ mod tests {
             );
             assert_eq!(shell[&format!("GIT_CONFIG_VALUE_{at}")], "explicit");
         }
+    }
+
+    /// On Windows the two spellings are one variable, and a shell handed both would give git either.
+    #[test]
+    fn the_count_of_gits_settings_is_found_however_the_system_spells_it() {
+        let env = host(&[("Git_Config_Count", "2")]);
+        let shell = shell_environment(&env, true, &[], &[]);
+        let (at, spellings) = if cfg!(windows) { (2, 1) } else { (0, 2) };
+        assert_eq!(
+            shell[&format!("GIT_CONFIG_KEY_{at}")],
+            "safe.bareRepository"
+        );
+        assert_eq!(shell["GIT_CONFIG_COUNT"], (at + 1).to_string());
+        let counts = shell.keys();
+        let counts = counts.filter(|name| name.eq_ignore_ascii_case("GIT_CONFIG_COUNT"));
+        assert_eq!(counts.count(), spellings);
     }
 
     #[cfg(unix)]

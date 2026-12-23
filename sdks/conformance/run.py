@@ -1195,6 +1195,19 @@ def mask_case_folder(value, folder):
     return value
 
 
+UNKNOWN_SESSION = re.compile(r"(unknown session ')[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(')")
+
+
+def mask_unknown_session(value):
+    """Puts `<session id>` where a string of an operation_sequence answer says that a session ish made is unknown: its id
+    differs from run to run."""
+    if isinstance(value, dict):
+        return {key: mask_unknown_session(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_unknown_session(item) for item in value]
+    return UNKNOWN_SESSION.sub(r"\1<session id>\2", value) if isinstance(value, str) else value
+
+
 TRACES = {}
 CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 
@@ -1461,6 +1474,14 @@ def expand_requests(case):
     return case if expanded == requests else {**case, "socket": {**case["socket"], "requests": expanded}}
 
 
+def for_this_system(case):
+    """The case with each step's `payload_on.<system>` members laid over its `payload`: a shell command that `cmd.exe` and `sh` spell differently."""
+    steps = [{**{name: value for name, value in step.items() if name != "payload_on"},
+              "payload": {**step["payload"], **step["payload_on"].get(this_system(), {})}} if "payload_on" in step else step
+             for step in case.get("operation_sequence", [])]
+    return {**case, "operation_sequence": steps} if steps else case
+
+
 def run_one(sdk, case):
     if case["kind"] == "rust_tests":
         return run_rust_tests(sdk, case)
@@ -1472,7 +1493,7 @@ def run_one(sdk, case):
             raise AssertionError(f"{sdk}/{case['id']}: rows that differ from expected.rows (or are missing there): {json.dumps(wrong)}; "
                                  f"rows only expected: {sorted(set(expected) - set(rows))}")
         return {"rows": rows}
-    case = expand_requests(case)
+    case = for_this_system(expand_requests(case))
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
@@ -1552,6 +1573,8 @@ def run_one(sdk, case):
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         output = json.loads(lines[-1])
         mask_wall_clock(output.get("operation_sequence_results"))
+        if "operation_sequence_results" in output:
+            output["operation_sequence_results"] = mask_unknown_session(output["operation_sequence_results"])
         if case.get("storage_path") and "operation_sequence_results" in output:
             output["operation_sequence_results"] = mask_case_folder(output["operation_sequence_results"], case["storage_path"])
         requests = state.requests
@@ -1622,6 +1645,7 @@ def run_one(sdk, case):
             "workflow_run_graph_results": output.get("workflow_run_graph_results"),
             "stream_result_early_results": output.get("stream_result_early_results"),
             "optional_function_option_results": output.get("optional_function_option_results"),
+            "sandbox_call_of_a_host_tool_results": output.get("sandbox_call_of_a_host_tool_results"),
             "first_use_error_results": output.get("first_use_error_results"),
             "filled_members_results": output.get("filled_members_results"),
             "side_effect_idempotency_results": output.get("side_effect_idempotency_results"),
@@ -2011,7 +2035,7 @@ def run_one(sdk, case):
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
-                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
+                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",

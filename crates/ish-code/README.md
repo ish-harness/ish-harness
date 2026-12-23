@@ -91,29 +91,11 @@ cat ./task.md | ./target/release/ish code run --task-file - --workspace . --mode
 Interactive commands: `/help`, `/status`, `/clear`, `/compact`, `/undo`,
 `/model`, `/context`, `/skills`, `/plan`, `/history` and `/exit`.
 
-`/undo` puts the workspace's files back as they were before the latest agent turn. Before each turn (not in
-`readonly` mode) the session records the workspace's files as a commit under `refs/ish/undo/`, built with a temporary
-index, and copies the index file of the enclosing Git repository into its Git folder. The working tree, the index, the
-stash list and file modification times are left as they are.
-
-- Recorded: tracked, changed and untracked files.
-- Not recorded: the files Git ignores, the files of a nested repository, and a file over 100 MiB that has to be read,
-  which is named in a warning.
-
-A session keeps one checkpoint, the latest prompt's. It is removed when the session ends, and what a killed session
-left behind is removed after seven days.
-
-`/undo` writes back every recorded file the turn changed or deleted and puts the index file back as it was
-(staged, partly staged and unmerged entries, and files a sparse checkout leaves out). It deletes a file or folder
-only when it saw a `write` or `edit` call of the turn create it. Any other path that is new since the checkpoint
-(a file a command made or moved, a file Git ignored when the checkpoint was taken) is left in place and listed,
-never deleted. A commit the turn made, a branch it changed and a stash it pushed stay; `/undo` says so when `HEAD`
-moved.
-
-`/undo` prints what it restored, removed, left in place and could not restore. When something could not be
-restored (a folder now stands where a file was, another Git command holds the index lock) the checkpoint is kept:
-put that right and run `/undo` again. What it does not cover is listed in
-[the interactive session guide](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-code/docs/coding-cli/interactive-repl.md#undo-checkpoints).
+`/undo` puts the workspace's files and the conversation back as they were before the latest agent turn that is
+still shown; run it again to go back one more. It restores the session's checkpoint of that turn, the same operation
+every client of a session has, so it works with and without a Git repository and after `--resume`. A file that someone
+else changed since, or that is new since a command and may not be the command's, is left as it is and named. See
+[the session checkpoints guide](https://github.com/ish-harness/ish-harness/blob/main/docs/session-checkpoints.md).
 
 Ctrl-C during a turn cancels the turn, stops the command it was waiting for and returns to the prompt; at the prompt
 it ends the session. A turn that fails is reported and the session goes on with the conversation as it was.
@@ -153,7 +135,7 @@ ish code run \
 
 Every setting also has an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
 `ISH_EFFORT`, `ISH_CONTEXT_WINDOW`, `ISH_MAX_OUTPUT_TOKENS`, `ISH_IMAGES`, `ISH_CONFIG_DIR`, `ISH_TRAJECTORY`,
-`ISH_LOG_DIR`); the flag wins. See the headless guide in `docs/coding-cli/headless-and-ci.md` for the result line and
+`ISH_LOG_DIR`, `ISH_SANDBOX`); the flag wins. See the headless guide in `docs/coding-cli/headless-and-ci.md` for the result line and
 exit statuses.
 
 | Option | Default |
@@ -165,6 +147,7 @@ exit statuses.
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
+| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
 | `--db` | none; selects the SQLite persistence file |
 
 ### Permission modes
@@ -172,7 +155,7 @@ exit statuses.
 | Mode | Behaviour |
 | --- | --- |
 | `auto` | Mounts mutation and host-shell tools without a prompt. Use a disposable workspace for untrusted tasks. |
-| `ask` | The interactive session shows a preview of every `bash`, `write` and `edit` call (the command and the folder it runs in, or the file's change as the tool will apply it, with control characters shown as escapes) and runs it only after `y`; a call whose preview cannot be built is refused. A headless `run` refuses `ask` with exit status 2 before any request. |
+| `ask` | The interactive session shows a preview of every `bash`, `write` and `edit` call (the command and the folder it runs in, or the file's change as the tool will apply it, with control characters shown as escapes) and runs it only after `y`; a call whose preview cannot be built is shown by its arguments. A headless `run` refuses `ask` with exit status 2 before any request. |
 | `readonly` | Does not mount mutation or process tools. |
 
 ### Provider settings
@@ -207,9 +190,9 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
-The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`, and the full outputs of its commands and tools in `sessions.db.outputs/`. An ACP client deletes a session with
 `session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
-folders `sessions.db.open/` and `sessions.db.mcp/`.
+folders `sessions.db.open/`, `sessions.db.mcp/` and `sessions.db.outputs/`.
 
 ### Benchmarking
 

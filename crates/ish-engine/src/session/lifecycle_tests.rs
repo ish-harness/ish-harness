@@ -370,7 +370,12 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     }
     assert_eq!(
         kinds,
-        ["session_closed", "mode_changed", "session_closed"],
+        [
+            "sandbox_state",
+            "session_closed",
+            "mode_changed",
+            "session_closed"
+        ],
         "{kinds:?}"
     );
     // a cursor of the earlier open ends with its own close
@@ -379,7 +384,7 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     while let Some(event) = old.next().await {
         old_kinds.push(event.kind);
     }
-    assert_eq!(old_kinds, ["session_closed"]);
+    assert_eq!(old_kinds, ["sandbox_state", "session_closed"]);
 }
 
 /// A waiter on a session's turns is told when one is over, and by then no turn is running.
@@ -434,7 +439,7 @@ async fn a_closed_session_refuses_changes_and_writes_nothing_into_the_log_of_its
         "{events:?}"
     );
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["session_closed", "mode_changed"]);
+    assert_eq!(kinds, ["sandbox_state", "session_closed", "mode_changed"]);
     assert_eq!(store.load_state(&id).unwrap().unwrap().mode, "ask");
     loaded.session.close().await;
 }
@@ -515,7 +520,7 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // chunks of a first attempt end right at a page of the store; their retry starts the next
-    let before = STORED_PAGE - 3;
+    let before = STORED_PAGE - 4; // after `sandbox_state`
     for n in 0..before {
         session.emit(kind::WARNING, json!({"message": n}));
     }
@@ -566,12 +571,14 @@ fn stored_result(db: &std::path::Path, id: &str) -> std::path::PathBuf {
     folder
 }
 
-/// The folder of the full tool outputs of session `id`, with one in it.
-fn stored_output(id: &str) -> std::path::PathBuf {
-    let sandbox = ish_caps::LocalSandbox::new(".").with_session_output_dir(id);
-    std::fs::create_dir_all(&sandbox.output_dir).unwrap();
-    std::fs::write(sandbox.output_dir.join("grep-1.out"), "found").unwrap();
-    sandbox.output_dir
+/// The folder of the full tool outputs of session `id` of the store at `db`, with one in it.
+fn stored_output(db: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let mut folder = db.as_os_str().to_owned();
+    folder.push(".outputs");
+    let folder = std::path::Path::new(&folder).join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("grep-1.out"), "found").unwrap();
+    folder
 }
 
 /// Copy the store at `from` to `to`, its owners being of a process that is gone.
@@ -619,17 +626,19 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         if step == 1 {
             store.delete_record(&id, "gone").unwrap();
         }
-        assert_eq!(store.exists(&id).unwrap(), step == 0);
+        // the files went first; the rows still tell of a delete to end, to nobody else
+        assert!(!store.exists(&id).unwrap());
+        assert_eq!(store.load_deleted(&id).unwrap().is_some(), step == 0);
         assert!(!store.all_events(&id).unwrap().is_empty());
         assert_eq!(
             store.unfinished_deletes().unwrap(),
             std::slice::from_ref(&id)
         );
-        let gone = [stored_result(&copy, &id), stored_output(&id)];
+        let gone = [stored_result(&copy, &id), stored_output(&copy, &id)];
         // a folder nobody asked to delete stays, also when this store has no such session
         let left = [
             stored_result(&copy, &kept),
-            stored_output(&kept),
+            stored_output(&copy, &kept),
             stored_result(&copy, "of-another-store"),
         ];
 
@@ -637,12 +646,13 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         let error = host.load_session(&id, None).await.err().unwrap();
         assert_eq!(error.code, UiErrorCode::SessionNotFound, "{step}");
         assert!(!store.exists(&id).unwrap());
+        // removed in the background, from when the host is made
+        super::delete_tests::settle(|| store.unfinished_deletes().unwrap().is_empty()).await;
         assert!(store.all_events(&id).unwrap().is_empty(), "{step}");
-        assert_eq!(store.holder(&id).unwrap(), None);
-        assert!(store.unfinished_deletes().unwrap().is_empty());
+        super::delete_tests::settle(|| store.holder(&id).unwrap().is_none()).await;
         assert!(gone.iter().all(|folder| !folder.exists()), "{step}");
         assert!(left.iter().all(|folder| folder.exists()), "{step}");
-        assert_eq!(store.all_events(&kept).unwrap().len(), 2);
+        assert_eq!(store.all_events(&kept).unwrap().len(), 3);
         host.load_session(&kept, None).await.unwrap();
         host.delete_session(&kept).await.unwrap();
         assert!(!left[0].exists() && !left[1].exists() && left[2].exists());
@@ -670,9 +680,9 @@ async fn a_delete_that_still_runs_is_not_taken_over() {
     host.store().delete_record(&ids[1], owner).unwrap();
     let other = host_over(&db);
     assert_eq!(other.store().unfinished_deletes().unwrap().len(), 2);
-    assert!(host.store().exists(&ids[0]).unwrap());
+    assert!(host.store().load_deleted(&ids[0]).unwrap().is_some());
     for id in &ids {
-        assert_eq!(host.store().all_events(id).unwrap().len(), 1);
+        assert_eq!(host.store().all_events(id).unwrap().len(), 2);
         assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
     }
 }
@@ -715,10 +725,20 @@ impl SessionFactory for Refusing {
         }
         Ok(cwd.map(str::to_string))
     }
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        // a folder with `refused` in it is one the policy does not have
+        match std::path::Path::new(path).join("refused").exists() {
+            true => Err(UiError::invalid_argument(format!("'{path}' is refused"))),
+            false => Ok(()),
+        }
+    }
     fn end_jobs_on_close(&self) -> bool {
         false
     }
 }
+
+/// A process that is left and of no job.
+const NO_JOBS_PROCESS: u32 = 4_242;
 
 /// Jobs none of which can be ended.
 struct Stubborn;
@@ -736,12 +756,62 @@ impl JobHost for Stubborn {
     fn end_all(&self, _session_id: &str) -> JobsEnded {
         JobsEnded {
             ended: Vec::new(),
-            left: vec![std::process::id()],
+            left: vec![std::process::id(), NO_JOBS_PROCESS],
         }
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
         recorded.to_vec()
     }
+}
+
+/// The folders added to a session are checked at each load, as its working folder is, unless the load names others.
+#[tokio::test]
+async fn a_load_checks_the_stored_folders_again() {
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(Refusing(AtomicBool::new(false))),
+        jobs: Arc::new(NoJobs),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let there = std::fs::canonicalize(dir.path()).unwrap();
+    let there = there.to_str().unwrap().to_owned();
+    let refused = tempfile::tempdir().unwrap();
+    let refused = std::fs::canonicalize(refused.path())
+        .map(|path| (path, refused))
+        .unwrap();
+    let folders = |path: &str| SettingsChange {
+        additional_folders: Some(vec![path.into()]),
+        ..SettingsChange::default()
+    };
+    let options = SessionOptions {
+        settings: folders(&there),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    std::fs::write(refused.0.join("refused"), "").unwrap();
+    let gone = refused.0.to_str().unwrap().to_owned();
+    session.state.lock().folders.push("/no/such/folder".into());
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    session.state.lock().folders.push(gone.clone());
+    session.close().await;
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::InvalidArgument);
+    assert!(error.message.contains(&gone) && error.message.contains("additional_folders"));
+    assert_eq!(host.store().holder(&id).unwrap(), None);
+    let options = LoadOptions {
+        settings: folders(&there),
+        ..LoadOptions::default()
+    };
+    host.load_session_with(&id, options).await.unwrap();
+    host.session(&id).unwrap().close().await;
+    host.load_session(&id, None).await.unwrap();
+    host.delete_session(&id).await.unwrap();
 }
 
 #[tokio::test]
@@ -767,6 +837,7 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         tracking: None,
         control: None,
         procs: vec![(pid, start)],
+        log_path: None,
     };
     session.state.lock().jobs = vec![job("runs", start), job("gone", start + 1)];
     session.close().await;
@@ -779,8 +850,11 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         .map(|job| job.job_id.as_str())
         .collect();
     assert_eq!(left, ["runs"]);
-    assert_eq!(deleted.warnings.len(), 1);
-    assert!(deleted.warnings[0].contains(&pid.to_string()));
+    // the process of the job that runs is told with it, the other by a warning
+    assert_eq!(
+        deleted.warnings,
+        [format!("processes could not be ended: [{NO_JOBS_PROCESS}]")]
+    );
     assert!(!host.store().exists(&id).unwrap());
 }
 

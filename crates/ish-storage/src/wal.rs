@@ -749,6 +749,42 @@ impl SqliteWalLogger {
         })
     }
 
+    /// Keeps the files SQLite has beside the database at `path` (this store's) there, also when the store closes:
+    /// what is there can be kept from other programs in a folder they write in, and what is not cannot. The
+    /// journal, which a database in WAL mode does without, is an empty file then: SQLite takes it for none.
+    pub fn keep_side_files(&self, path: &Path) -> Result<(), String> {
+        let WalBackend::Sqlite(conn) = &self.backend else {
+            return Ok(());
+        };
+        let conn = conn.lock();
+        let mut keep: std::os::raw::c_int = 1;
+        // SAFETY: the connection is open while `conn` is held, and the call reads and writes one int.
+        let code = unsafe {
+            rusqlite::ffi::sqlite3_file_control(
+                conn.handle(),
+                c"main".as_ptr(),
+                rusqlite::ffi::SQLITE_FCNTL_PERSIST_WAL,
+                (&raw mut keep).cast(),
+            )
+        };
+        if code != rusqlite::ffi::SQLITE_OK {
+            return Err(format!("SQLite does not keep its files (code {code})"));
+        }
+        let mut journal = path.as_os_str().to_owned();
+        journal.push("-journal");
+        let mut options = std::fs::OpenOptions::new();
+        // Never through a link.
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&journal) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                Err(format!("{}: {e}", Path::new(&journal).display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn in_memory() -> Result<Self, rusqlite::Error> {
         Self::in_memory_with_capacity(1024, OverflowPolicy::Reject)
     }

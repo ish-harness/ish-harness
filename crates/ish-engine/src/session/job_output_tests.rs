@@ -56,8 +56,9 @@ fn append(log: &Path, bytes: &[u8]) {
     file.write_all(bytes).unwrap();
 }
 
-async fn read(session: &Session, position: u64, max: Option<usize>) -> JobOutput {
-    session.job_output("j1", position, max).await.unwrap()
+async fn read(session: &Session, position: u64, max: Option<usize>) -> Part {
+    let position = i64::try_from(position).unwrap();
+    session.read_job("j1", position, max).await.unwrap()
 }
 
 #[tokio::test]
@@ -82,6 +83,23 @@ async fn a_running_jobs_output_is_read_from_a_position_as_it_grows() {
     let past = read(&session, 9_999, None).await;
     assert_eq!((past.text.as_str(), past.next_position), ("", 14));
     assert_eq!(past.skipped, 0);
+}
+
+/// A client that still holds a session which was deleted meanwhile is told so, whatever job it names.
+#[tokio::test]
+async fn the_output_of_a_deleted_sessions_job_is_not_found_with_its_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    append(&log, b"one\n");
+    let (host, jobs, session) = with_job(Some(&log)).await;
+    settle(|| !session.state.lock().jobs.is_empty()).await;
+    jobs.ended("j1", Some(0), None);
+    ended(&session).await;
+    host.delete_session(session.id()).await.unwrap();
+    for job in ["j1", "nope"] {
+        let gone = session.job_output(job, Default::default()).await;
+        assert_eq!(gone.unwrap_err().code, UiErrorCode::SessionNotFound);
+    }
 }
 
 #[tokio::test]
@@ -213,9 +231,11 @@ async fn bytes_that_are_not_utf_8_keep_the_positions() {
 #[tokio::test]
 async fn a_job_without_a_log_and_an_unknown_job_are_refused() {
     let (_host, _jobs, session) = with_job(None).await;
-    let error = session.job_output("j1", 0, None).await.unwrap_err();
-    assert_eq!(error.code, UiErrorCode::InvalidRequest);
-    let error = session.job_output("nope", 0, None).await.unwrap_err();
+    let ask = |id| session.job_output(id, Default::default());
+    let error = ask("j1").await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable);
+    assert_eq!(error.details["reason"], "no_log");
+    let error = ask("nope").await.unwrap_err();
     assert_eq!(error.code, UiErrorCode::JobNotFound);
 }
 
@@ -255,7 +275,7 @@ async fn deleting_a_session_removes_the_output_of_its_jobs() {
 /// A session whose agent was given `secret`, with one job whose log is `log`.
 async fn with_secret(secret: &str, log: &Path) -> (SessionHost, Arc<ProcessJobs>, Arc<Session>) {
     let (host, jobs, session) = with_job(Some(log)).await;
-    *session.masker.lock() = Some(Arc::new(SecretMasker::new(vec![secret.into()])));
+    *session.output_masker.lock() = Some(Arc::new(SecretMasker::new(vec![secret.into()])));
     (host, jobs, session)
 }
 
@@ -416,7 +436,7 @@ async fn an_orphaned_job_that_ended_is_read_to_its_end() {
     let masked = format!("one\nlast{}", "*".repeat(40));
     assert_eq!((part.text.as_str(), part.finished), (masked.as_str(), true));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), masked);
-    assert_eq!(part.state, "orphaned");
+    assert_eq!(part.state, JobState::Orphaned);
 }
 
 /// The test agent, whose secrets cannot be had.
@@ -445,7 +465,7 @@ async fn output_is_refused_with_the_reason_when_the_secrets_cannot_be_loaded() {
         "job_id": "j1", "pid": 1, "command": "serve", "started_at": 1, "state": "exited", "log_path": log
     }))
     .unwrap()];
-    let error = session.job_output("j1", 0, None).await.unwrap_err();
+    let error = session.read_job("j1", 0, None).await.unwrap_err();
     assert!(error.message.contains("secrets"), "{}", error.message);
     assert!(
         error.message.contains("no provider key"),
@@ -526,7 +546,7 @@ async fn outputs_left_by_a_process_that_died_are_masked_when_the_store_is_opened
     assert_eq!(read(&logs[1]), text);
 
     let session = host.load_session(&id, None).await.unwrap().session;
-    session.job_output("j0", 0, None).await.unwrap();
+    session.read_job("j0", 0, None).await.unwrap();
     settle(|| !read(&logs[0]).contains(GIVEN)).await;
     assert_eq!(
         read(&logs[0]),
@@ -555,4 +575,70 @@ async fn a_long_secret_known_by_its_form_is_masked_in_every_read() {
     jobs.ended("j1", Some(0), None);
     ended(&session).await;
     check().await;
+}
+
+/// The operation: from the beginning, from a position and from the end, with what the log still
+/// has; a position past the end is where the output ends.
+#[tokio::test]
+async fn the_operation_reads_from_the_beginning_a_position_or_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    append(&log, b"one\ntwo\nthree\n");
+    let (_host, jobs, session) = with_job(Some(&log)).await;
+    jobs.ended("j1", Some(2), None);
+    ended(&session).await;
+    for (position, shown, begins) in [
+        (None, "one\ntwo\nthree\n", 0),
+        (Some(4), "two\nthree\n", 4),
+        (Some(-6), "three\n", 8),
+        (Some(-99), "one\ntwo\nthree\n", 0),
+        (Some(99), "", 14),
+    ] {
+        let request = JobOutputRequest {
+            position,
+            max_bytes: None,
+        };
+        let output = session.job_output("j1", request).await.unwrap();
+        let expected = JobOutput {
+            text: shown.into(),
+            position: begins,
+            next_position: 14,
+            first_available: 0,
+            end: true,
+            state: JobState::Exited,
+            exit_code: Some(2),
+        };
+        assert_eq!(output, expected, "{position:?}");
+    }
+    let nothing = JobOutputRequest {
+        position: None,
+        max_bytes: Some(0),
+    };
+    let error = session.job_output("j1", nothing).await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::InvalidArgument);
+}
+
+/// A small page of a long log does not have all that is around it masked, only what can be part
+/// of a secret with it.
+#[test]
+fn only_what_can_belong_to_a_secret_is_masked_with_a_page() {
+    let words = "word ".repeat(40_000);
+    let page = 100_000..101_000;
+    let near = around(words.as_bytes(), &page, 0);
+    assert!(near.len() < 1_000 + 3 * AROUND, "{near:?}");
+    let key = "x".repeat(200_000);
+    let quoted = format!("say 'a' password = '{words}' and");
+    let lines = "line of a key\n".repeat(20_000);
+    let pem = format!("a\n-----BEGIN PRIVATE KEY-----\n{lines}-----END PRIVATE KEY-----\nb");
+    for (text, from, to) in [
+        (format!("the Bearer {key} is"), 4, 11 + key.len()),
+        (quoted.clone(), 8, quoted.len() - 4),
+        (pem.clone(), 2, pem.len() - 1),
+    ] {
+        let near = around(text.as_bytes(), &page, 0);
+        assert!(near.start <= from && near.end >= to, "{near:?}");
+    }
+    // the longest secret that is known fits before and after the page, to the ends of words
+    let near = around(words.as_bytes(), &page, 50_000);
+    assert!((101_000..101_000 + 4 * 5).contains(&near.len()), "{near:?}");
 }

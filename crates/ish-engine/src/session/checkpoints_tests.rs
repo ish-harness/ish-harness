@@ -10,6 +10,7 @@ use ish_data_plane::events::{
     Attribution, ChangeStatus, ChangesRequest, CheckpointSource, Checkpoints, ContentPart,
     DiffOmitted, EnqueueRequest, EnqueueState, HoldReason, LeftReason, PreviewRequest,
     RecordReason, RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
+    SearchRequest,
 };
 use std::path::{Path, PathBuf};
 
@@ -74,14 +75,21 @@ impl ToolBackend for Bash {
 }
 
 /// An agent whose keys are known.
-struct Keyed(Arc<TestFactory>);
+struct Keyed(Arc<TestFactory>, SystemPrompt);
+
+/// The instructions of the agent, where a test changes them.
+type SystemPrompt = Arc<parking_lot::Mutex<Option<String>>>;
 
 impl SessionFactory for Keyed {
     fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         self.0.config_options(context)
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
-        self.0.build_turn(build)
+        let mut agent = self.0.build_turn(build)?;
+        if let Some(prompt) = &*self.1.lock() {
+            agent.system_prompt = Some(prompt.clone());
+        }
+        Ok(agent)
     }
     fn secrets(&self) -> Vec<String> {
         vec![KEY.into()]
@@ -100,6 +108,7 @@ struct Bench {
     model: Arc<ScriptModel>,
     jobs: Arc<ProcessJobs>,
     host: SessionHost,
+    system: SystemPrompt,
     started: Arc<tokio::sync::Notify>,
     gate: Arc<tokio::sync::Notify>,
 }
@@ -109,6 +118,7 @@ fn host_over(
     root: &Path,
     model: &Arc<ScriptModel>,
     jobs: &Arc<ProcessJobs>,
+    system: &SystemPrompt,
 ) -> (SessionHost, [Arc<tokio::sync::Notify>; 2]) {
     let (started, gate): (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) = Default::default();
     let tools: Vec<Arc<dyn ToolBackend>> = vec![
@@ -122,7 +132,10 @@ fn host_over(
     ];
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&bench.join("store/sessions.db")).unwrap()),
-        factory: Arc::new(Keyed(TestFactory::new(model.clone(), tools))),
+        factory: Arc::new(Keyed(
+            TestFactory::new(model.clone(), tools),
+            system.clone(),
+        )),
         jobs: jobs.clone(),
     });
     (host, [started, gate])
@@ -153,13 +166,15 @@ impl Bench {
         std::fs::create_dir(base.join("store")).unwrap();
         let model = ScriptModel::new(script.into_iter().flatten().collect());
         let jobs = ProcessJobs::new();
-        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs);
+        let system = SystemPrompt::default();
+        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs, &system);
         Self {
             dir,
             root,
             model,
             jobs,
             host,
+            system,
             started,
             gate,
         }
@@ -196,7 +211,7 @@ impl Bench {
         let base = ish_data_plane::paths::canonicalize(self.dir.path()).unwrap();
         // the old host lets go of the store first
         (self.host, [self.started, self.gate]) =
-            host_over(&base, &self.root, &self.model, &self.jobs);
+            host_over(&base, &self.root, &self.model, &self.jobs, &self.system);
     }
 
     fn copies(&self) -> usize {
@@ -790,7 +805,9 @@ async fn a_turn_that_is_not_stored_leaves_no_checkpoint() {
         .unwrap();
     assert!(session.prompt(text("go")).await.is_err());
     assert!(!changes::has_record(bench.host.store(), &id));
-    assert_eq!(bench.events(&id).len(), 0);
+    // Only what the session said when it opened.
+    let said: Vec<String> = bench.events(&id).into_iter().map(|e| e.kind).collect();
+    assert_eq!(said, ["sandbox_state"]);
 }
 
 #[tokio::test]
@@ -833,12 +850,12 @@ async fn cut_short(then: impl FnOnce(&Path)) -> (Bench, String) {
     let bench = Bench::new([write("sub/a.txt", "one\n")]);
     std::fs::create_dir(bench.root.join("sub")).unwrap();
     bench.put("sub/a.txt", "zero\n");
-    cut_short_at("a.txt", RestoreScope::Files, bench, then).await
+    cut_short_at(("noted", "a.txt"), RestoreScope::Files, bench, then).await
 }
 
-/// The process dies when a restore of `bench`'s first turn gets to `file`.
+/// The process dies when a restore of `bench`'s first turn gets to `point` of `file`.
 async fn cut_short_at(
-    file: &'static str,
+    (point, file): (&'static str, &'static str),
     scope: RestoreScope,
     bench: Bench,
     then: impl FnOnce(&Path),
@@ -854,7 +871,7 @@ async fn cut_short_at(
         let tracker =
             ChangeTracker::open(&store, &id, &folders, changes::Limits::default()).unwrap();
         hooks::set(Some(Box::new(move |step, path| {
-            assert!(step != "noted" || !path.ends_with(file), "died");
+            assert!(step != point || !path.ends_with(file), "died");
         })));
         let mut add = |row: changes::NewCheckpoint| {
             let write = [CheckpointWrite::Add(Box::new(row))];
@@ -941,6 +958,365 @@ async fn a_delete_that_would_lose_a_file_is_refused() {
     assert!(deleted.warnings[0].contains("sub"));
     assert_eq!(bench.copies(), 0);
     assert!(bench.host.summary(&id).is_err());
+}
+
+/// Every file of the workspace, those a restore left beside others too.
+fn files_in(bench: &Bench) -> Vec<(PathBuf, String)> {
+    let mut found: Vec<_> = std::fs::read_dir(bench.root.join("sub"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| (path.clone(), std::fs::read_to_string(path).unwrap()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Nothing of session `id` is in the store or beside it.
+fn assert_gone(bench: &Bench, id: &str) {
+    let tables = |conn: &rusqlite::Connection| {
+        let with_sessions = "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+             WHERE m.type='table' AND p.name='session_id'";
+        let mut names = conn.prepare(with_sessions)?;
+        let names = names.query_map([], |row| row.get::<_, String>(0))?;
+        names.collect::<rusqlite::Result<Vec<_>>>()
+    };
+    let tables = bench.host.store().read(tables).unwrap();
+    for table in ["ui_checkpoints", "ui_file_changes", "ui_command_periods"] {
+        assert!(tables.iter().any(|name| name == table), "{tables:?}");
+    }
+    for table in tables {
+        let count = format!("SELECT count(*) FROM {table} WHERE session_id=?1");
+        let rows = |conn: &rusqlite::Connection| conn.query_row(&count, [id], |row| row.get(0));
+        assert_eq!(bench.host.store().read::<i64>(rows).unwrap(), 0, "{table}");
+    }
+    assert!(bench.host.summary(id).is_err());
+    assert_eq!(bench.copies(), 0);
+}
+
+fn damage(bench: &Bench, statement: &str) {
+    let store = bench.host.store();
+    let changed = store.write(false, |conn| conn.execute(statement, []));
+    assert!(changed.unwrap() > 0, "{statement}");
+}
+
+/// What a restore did to a file cannot be told from a damaged row: the files stay, and the answer
+/// says where to look.
+#[tokio::test]
+async fn a_delete_leaves_the_files_of_a_restore_whose_record_is_damaged() {
+    let (bench, id) = cut_short(|_| {}).await;
+    damage(&bench, "UPDATE ui_file_changes SET detail_json='{'");
+    let before = files_in(&bench);
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings.len(), 1, "{:?}", deleted.warnings);
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    assert!(
+        deleted.warnings[0].contains(&path),
+        "{:?}",
+        deleted.warnings
+    );
+    let none = "No file of a restore is beside it";
+    assert!(deleted.warnings[0].contains(none), "{:?}", deleted.warnings);
+    assert_eq!(files_in(&bench), before);
+    assert_gone(&bench, &id);
+}
+
+/// The same for a delete that its process did not end.
+#[tokio::test]
+async fn a_delete_cut_short_is_finished_over_a_damaged_restore() {
+    let (bench, id) = cut_short(|_| {}).await;
+    damage(&bench, "UPDATE ui_file_changes SET detail_json='{'");
+    damage(&bench, "UPDATE ui_sessions SET closed_reason='deleted'");
+    let before = files_in(&bench);
+    let bench = bench.restart().await;
+    finished(&bench).await;
+    assert_eq!(files_in(&bench), before);
+    assert_gone(&bench, &id);
+    let said = reported(&id);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    assert!(said[0].contains(&path), "{said:?}");
+}
+
+/// Waits until the deletes this host found cut short are done: they are finished in the background.
+async fn finished(bench: &Bench) {
+    for _ in 0..1_000 {
+        if (bench.host.store().unfinished_deletes().unwrap()).is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("a delete is not finished");
+}
+
+/// The lines the store reported that name session `id`.
+fn reported(id: &str) -> Vec<String> {
+    let lines = REPORTED.lock();
+    lines
+        .iter()
+        .filter(|line| line.contains(id))
+        .cloned()
+        .collect()
+}
+
+/// The process died with the file under its side name only: a delete that cannot read the record
+/// removes neither, and says where the file is.
+#[tokio::test]
+async fn a_delete_names_the_file_a_damaged_restore_took_aside() {
+    let bench = Bench::new([write("sub/a.txt", "one\n")]);
+    std::fs::create_dir(bench.root.join("sub")).unwrap();
+    let at = ("moved", "a.txt");
+    let (bench, id) = cut_short_at(at, RestoreScope::Files, bench, |_| {}).await;
+    let before = files_in(&bench);
+    let [(aside, content)] = &before[..] else {
+        panic!("{before:?}");
+    };
+    assert_eq!(content, "one\n");
+    let aside = aside.display().to_string();
+    assert!(aside.contains(".ish-restore-") && aside.ends_with(".old"));
+    damage(&bench, "UPDATE ui_file_changes SET detail_json='{'");
+    let warnings = bench.host.delete_session(&id).await.unwrap().warnings;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    assert!(warnings[0].contains(&path), "{warnings:?}");
+    assert!(warnings[0].contains(&aside), "{warnings:?}");
+    assert_eq!(files_in(&bench), before);
+    assert_gone(&bench, &id);
+}
+
+/// A host that cannot finish a delete says that the session is out of reach, and which file it
+/// waits for; it is finished once that is settled.
+#[tokio::test]
+async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
+    let (bench, id) = cut_short(|root| {
+        std::fs::rename(root.join("sub"), root.join("moved")).unwrap();
+        std::fs::write(root.join("sub"), "a file").unwrap();
+    })
+    .await;
+    damage(&bench, "UPDATE ui_sessions SET closed_reason='deleted'");
+    let bench = bench.restart().await;
+    for _ in 0..1_000 {
+        if !reported(&id).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let said = reported(&id);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let path = bench.root.join("sub").join("a.txt").display().to_string();
+    for part in ["marked as deleted", "each time the store is opened", &path] {
+        assert!(said[0].contains(part), "{part}: {said:?}");
+    }
+    assert_eq!(bench.copies(), 1);
+    std::fs::remove_file(bench.root.join("sub")).unwrap();
+    let bench = bench.restart().await;
+    finished(&bench).await;
+    assert_gone(&bench, &id);
+}
+
+/// The runtime ends when the record of a deleted session is gone and its files are not: a second
+/// delete by the same host, or the next host, removes the copies, the outputs and the log, also of
+/// a session that has no event.
+#[test]
+fn a_delete_stopped_before_the_files_is_finished() {
+    for (events, lives_on) in [(true, false), (false, false), (true, true), (false, true)] {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (bench, id) = runtime.block_on(async {
+            let bench = Bench::new([write("a.txt", "one\n")]);
+            let session = bench.session().await;
+            let id = session.id().to_string();
+            turn(&session, "go").await;
+            session.close().await;
+            (bench, id)
+        });
+        let output = bench.dir.path().join("store/sessions.db.outputs").join(&id);
+        std::fs::create_dir_all(&output).unwrap();
+        std::fs::write(output.join("bash-1.log"), "said").unwrap();
+        if !events {
+            // of which nothing is written while it is deleted
+            damage(&bench, "UPDATE ui_history SET message_json='{'");
+            damage(&bench, "DELETE FROM ui_events");
+        }
+        // the only thread for files is busy from the moment the delete is marked as begun
+        let (free, busy) = std::sync::mpsc::channel::<()>();
+        let (busy, pool) = (Mutex::new(Some(busy)), runtime.handle().clone());
+        let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mark = marked.clone();
+        *bench.host.store().on_marked.lock() = Some(Box::new(move || {
+            if let Some(busy) = busy.lock().take() {
+                pool.spawn_blocking(move || busy.recv());
+                mark.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }));
+        let (host, of) = (bench.host.clone(), id.clone());
+        let store = bench.host.store().clone();
+        let limit = std::time::Instant::now() + Duration::from_secs(20);
+        runtime.block_on(async {
+            tokio::spawn(async move { host.delete_session(&of).await });
+            while !marked.load(std::sync::atomic::Ordering::SeqCst) {
+                assert!(
+                    std::time::Instant::now() < limit,
+                    "the delete does not begin"
+                );
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        });
+        assert!(!store.exists(&id).unwrap());
+        runtime.shutdown_background();
+        *store.on_marked.lock() = None;
+        drop(store);
+        assert_eq!(bench.copies(), 1);
+        assert!(output.exists());
+
+        let said = reported(&id);
+        let stopped = said.iter().filter(|line| line.contains("was stopped"));
+        assert_eq!(stopped.count(), 1, "{said:?}");
+        if lives_on {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let deleted = runtime.block_on(bench.host.delete_session(&id)).unwrap();
+            assert_eq!(deleted.warnings, Vec::<String>::new());
+            assert_gone(&bench, &id);
+            assert!(!output.exists());
+            let again = runtime.block_on(bench.host.delete_session(&id));
+            assert_eq!(again.unwrap_err().code, UiErrorCode::SessionNotFound);
+            drop(free);
+            continue;
+        }
+
+        // the first host is gone, as its process would be, before the next one opens the store
+        let Bench {
+            dir,
+            root,
+            model,
+            jobs,
+            system,
+            host,
+            ..
+        } = bench;
+        let life = Arc::downgrade(&host._life);
+        drop(host);
+        assert_eq!(life.strong_count(), 0, "the delete still runs");
+        assert!(output.exists());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _inside = runtime.enter();
+        let base = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let (host, [started, gate]) = host_over(&base, &root, &model, &jobs, &system);
+        let bench = Bench {
+            dir,
+            root,
+            model,
+            jobs,
+            system,
+            host,
+            started,
+            gate,
+        };
+        runtime.block_on(finished(&bench));
+        assert_gone(&bench, &id);
+        assert!(!output.exists());
+        drop(free);
+    }
+}
+
+/// The removal of the files panics: it is said, no other host takes the delete over from the one
+/// that lives, and that one finishes it when it is asked again.
+#[tokio::test]
+async fn a_delete_whose_files_were_not_removed_is_finished_when_asked_again() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    drop(session);
+    let store = bench.host.store().clone();
+    *store.on_remove_files.lock() = Some(Box::new(|| panic!("no file is removed")));
+    let (host, of) = (bench.host.clone(), id.clone());
+    let ended = tokio::spawn(async move { host.delete_session(&of).await }).await;
+    assert!(ended.unwrap_err().is_panic());
+    *store.on_remove_files.lock() = None;
+    assert!(!store.exists(&id).unwrap());
+    assert_eq!(bench.copies(), 1);
+    let said = reported(&id);
+    assert!(
+        said.iter().any(|line| line.contains("was stopped")),
+        "{said:?}"
+    );
+
+    let base = ish_data_plane::paths::canonicalize(bench.dir.path()).unwrap();
+    let (other, _) = host_over(&base, &bench.root, &bench.model, &bench.jobs, &bench.system);
+    let refused = other.delete_session(&id).await.unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::Conflict);
+    assert_eq!(bench.copies(), 1);
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_gone(&bench, &id);
+}
+
+/// A second delete does not take the log from those who still read it.
+#[tokio::test]
+async fn a_second_delete_leaves_the_log_to_its_last_readers() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    let mut reader = session.events(None);
+    let kept = bench.events(&id).len();
+    bench.host.delete_session(&id).await.unwrap();
+    let again = bench.host.delete_session(&id).await.unwrap_err();
+    assert_eq!(again.code, UiErrorCode::SessionNotFound);
+    let mut read = 0;
+    while reader.next().await.is_some() {
+        read += 1;
+    }
+    assert!(read > kept, "{read} of {kept} and the close");
+}
+
+/// The restore is ended from its own rows, whatever else of the session cannot be read.
+#[tokio::test]
+async fn a_delete_ends_a_restore_of_a_session_that_cannot_be_read() {
+    let (bench, id) = cut_short(|_| {}).await;
+    damage(&bench, "UPDATE ui_history SET message_json='{'");
+    assert!(bench.host.load_session(&id, None).await.is_err());
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    let whole = (bench.root.join("sub").join("a.txt"), "one\n".to_string());
+    assert_eq!(files_in(&bench), [whole]);
+    assert_gone(&bench, &id);
+}
+
+/// Damaged rows of the record stop neither a delete nor a load, which says that nothing is recorded.
+#[tokio::test]
+async fn a_session_with_a_damaged_record_is_loaded_and_deleted() {
+    let bench = Bench::new([write("a.txt", "one\n"), bash("b.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "write").await;
+    turn(&session, "command").await;
+    drop(session);
+    let bench = bench.restart().await;
+    damage(
+        &bench,
+        "UPDATE ui_checkpoints SET files_json='{', undone_json='{', prompt_json='{', restore_json='{'",
+    );
+    damage(
+        &bench,
+        "UPDATE ui_file_changes SET detail_json='{', ended_ms=NULL",
+    );
+    damage(
+        &bench,
+        "UPDATE ui_command_periods SET detail_json='{', folders_json='{', ended_ms=NULL",
+    );
+    bench.host.load_session(&id, None).await.unwrap();
+    let warning = bench.last(&id, "warning");
+    assert_eq!(warning["code"], "change_recording_stopped");
+    let bench = bench.restart().await;
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+    assert_eq!(bench.read("b.txt").unwrap(), "two\n");
+    assert_gone(&bench, &id);
 }
 
 /// A session whose record cannot be read is said to record nothing: once each time it is opened,
@@ -1083,7 +1459,7 @@ async fn half_restored(scope: RestoreScope) -> (Bench, String) {
     let bench = Bench::new([both, write("c.txt", "one\n")]);
     bench.put("a.txt", "zero\n");
     bench.put("b.txt", "zero\n");
-    cut_short_at("b.txt", scope, bench, |_| {}).await
+    cut_short_at(("noted", "b.txt"), scope, bench, |_| {}).await
 }
 
 /// A restore that was cut short ends with its event when a turn gives it up, and the model is told
@@ -1972,6 +2348,78 @@ async fn a_subagents_write_goes_back_with_its_prompt() {
     assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
 }
 
+/// A tool that waits to be let go on.
+struct Held(Arc<tokio::sync::Notify>);
+
+#[async_trait]
+impl ToolBackend for Held {
+    fn name(&self) -> &str {
+        "hold"
+    }
+    fn description(&self) -> &str {
+        "waits"
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    async fn call(&self, _: Value) -> Result<String, String> {
+        self.0.notified().await;
+        Ok("on".into())
+    }
+}
+
+/// No call of the session is open when a background subagent writes: its write is recorded for itself.
+#[tokio::test]
+async fn what_a_subagent_writes_after_its_launch_returned_is_listed() {
+    let mut bench = Bench::new([]);
+    let go = Arc::new(tokio::sync::Notify::new());
+    let child = ScriptModel::new(vec![
+        response(None, vec![call("b1", "hold", json!({}))]),
+        response(
+            None,
+            vec![call(
+                "b2",
+                "write",
+                json!({"path": "late.txt", "content": "worker\n"}),
+            )],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let worker = crate::Agent::builder(child.clone())
+        .name("worker")
+        .tool(Arc::new(Write(bench.root.clone())))
+        .tool(Arc::new(Held(go.clone())))
+        .build()
+        .unwrap();
+    let fleet = Arc::new(crate::async_delegation::AsyncDelegationFleet::new(None).unwrap());
+    fleet.register_subagent(Arc::new(worker)).unwrap();
+    bench.host = bench
+        .host
+        .with_factory(TestFactory::new(bench.model.clone(), fleet.tools()));
+    bench.model.push(calls(
+        "launch_subagent",
+        json!({"subagent_name": "worker", "prompt": "work"}),
+    ));
+    let session = bench.session().await;
+    turn(&session, "delegate").await;
+    assert_eq!(bench.read("late.txt"), None);
+    go.notify_one();
+    for _ in 0..1000 {
+        if child.requests.load(std::sync::atomic::Ordering::SeqCst) == 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(bench.read("late.txt").unwrap(), "worker\n");
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    let found: Vec<_> = (changes.files.iter())
+        .map(|file| (file.path.as_str(), file.attribution, file.certain))
+        .collect();
+    let late = bench.path("late.txt");
+    assert_eq!(found, [(late.as_str(), Attribution::Tool, true)]);
+    fleet.close().await;
+}
+
 /// A compaction is no prompt and has no checkpoint; the conversation goes back to before it, word
 /// for word, and to the compacted one again.
 #[tokio::test]
@@ -2029,6 +2477,13 @@ async fn copies_of_a_half_deleted_session_go_at_the_next_start() {
     store.delete_record(&id, "gone").unwrap();
     assert_eq!(bench.copies(), 1);
     let bench = bench.restart().await;
+    // removed in the background, so that a host does not wait for it
+    for _ in 0..1_000 {
+        if bench.copies() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     assert_eq!(bench.copies(), 0);
     assert_eq!(bench.read("a.txt").unwrap(), "one\n");
 }
@@ -2334,4 +2789,210 @@ async fn a_prompt_runs_at_once_after_a_restore_with_an_empty_queue() {
     assert!(!session.queue().unwrap().held);
     let next = turn(&session, "next").await;
     assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
+}
+
+/// What a restore takes back is neither shown nor found, the session keeps its name, and taking the
+/// restore back brings all of it back.
+#[tokio::test]
+async fn search_history_and_the_title_follow_a_restore() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        write("b.txt", "two\n"),
+        write("c.txt", "3\n"),
+    ]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "plant the orchard").await;
+    turn(&session, "prune the walnut").await;
+    let found = || async {
+        let request = SearchRequest {
+            query: "walnut".into(),
+            cwd: None,
+            since_ms: None,
+            until_ms: None,
+            limit: None,
+            cursor: None,
+        };
+        bench.host.search(request).await.unwrap().results.len()
+    };
+    let title = || bench.host.list_sessions().unwrap()[0].title.clone();
+    let named = title();
+    assert_eq!(found().await, 1);
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(found().await, 0);
+    assert_eq!(bench.shown(&id), ["plant the orchard"]);
+    assert_eq!(title(), named);
+    session
+        .restore_checkpoint(
+            &done.undo_checkpoint_id,
+            restore(RestoreScope::Conversation),
+        )
+        .await
+        .unwrap();
+    assert_eq!(found().await, 1);
+    assert_eq!(bench.shown(&id), ["plant the orchard", "prune the walnut"]);
+    // the prompt that named the session is taken back, and the next one does not name it anew
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    turn(&session, "graft the pear").await;
+    assert_eq!(bench.shown(&id), ["graft the pear"]);
+    assert_eq!(title(), named);
+}
+
+/// A copy has the checkpoints of the turns it took, going back in it leaves the source's conversation
+/// and checkpoints as they are, and a delete leaves no record of either.
+#[tokio::test]
+async fn a_copy_has_checkpoints_of_its_own_and_a_delete_removes_them() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        write("b.txt", "two\n"),
+        write("a.txt", "three\n"),
+    ]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let before = (session.history(), bench.shown(&id));
+    let listed = session.checkpoints().await.unwrap();
+    let forked = bench.host.fork(&id, Some("cp-2")).await.unwrap();
+    let copy = bench
+        .host
+        .load_session(&forked.session_id, None)
+        .await
+        .unwrap();
+    let copy = copy.session;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ["cp-1"]);
+    copy.restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert!(bench.shown(copy.id()).is_empty());
+    assert_eq!((session.history(), bench.shown(&id)), before);
+    assert_eq!(ids(&session.checkpoints().await.unwrap()), ids(&listed));
+    let records = |id: &str| {
+        let db = bench.dir.path().join("store/sessions.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        let count = "SELECT COUNT(*) FROM ui_checkpoints WHERE session_id=?1";
+        conn.query_row(count, [id], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    // a turn of its own, whose file the copy keeps a copy of
+    turn(&copy, "third").await;
+    let own = (records(copy.id()), bench.copies());
+    assert!(records(&id) > 0 && own.0 > 0 && own.1 > 1, "{own:?}");
+    bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(records(&id), 0);
+    assert_eq!(records(copy.id()), own.0);
+    assert_eq!(bench.copies(), own.1 - 1);
+    let done = copy
+        .restore_checkpoint("cp-2", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(done.files.unwrap().restored, [bench.path("a.txt")]);
+    assert_eq!(bench.read("a.txt").as_deref(), Some("one\n"));
+    bench.host.delete_session(&forked.session_id).await.unwrap();
+    assert_eq!((records(&forked.session_id), bench.copies()), (0, 0));
+}
+
+/// The ids of the checkpoints a session's log tells of.
+fn created(bench: &Bench, id: &str) -> Vec<String> {
+    let events = bench.events(id).into_iter();
+    let created = events.filter(|event| event.kind == "checkpoint_created");
+    created
+        .map(|event| event.payload["checkpoint_id"].as_str().unwrap().into())
+        .collect()
+}
+
+async fn copy_of(bench: &Bench, id: &str) -> Arc<Session> {
+    let forked = bench.host.fork(id, None).await.unwrap();
+    let loaded = bench.host.load_session(&forked.session_id, None).await;
+    loaded.unwrap().session
+}
+
+fn without_conversation<T: std::fmt::Debug>(answer: Result<T, UiError>) {
+    let error = answer.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable, "{error:?}");
+    assert_eq!(error.details, json!({"reason": "forked"}));
+}
+
+#[tokio::test]
+async fn a_copy_made_after_a_restore_goes_on_with_the_numbers_and_can_take_it_back() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        write("b.txt", "two\n"),
+        write("c.txt", "3\n"),
+    ]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let whole = session.history();
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    let listed = session.checkpoints().await.unwrap();
+    assert_eq!(ids(&listed), ["cp-3", "cp-1"]);
+    let copy = copy_of(&bench, &id).await;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ids(&listed));
+    copy.restore_checkpoint("cp-3", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(copy.history(), whole);
+    assert_eq!(bench.shown(copy.id()), ["first", "second"]);
+    turn(&copy, "third").await;
+    let told = created(&bench, copy.id());
+    assert_eq!(told, ["cp-1", "cp-2", "cp-3", "cp-4", "cp-5"]);
+}
+
+#[tokio::test]
+async fn a_copy_made_after_a_compaction_goes_on_with_the_numbers() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        write("b.txt", "two\n"),
+        write("c.txt", "3\n"),
+    ]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let compacted = session.commit(|state, _| {
+        state.rewrite_history(vec![json!({"role": "user", "content": "Goal: done."})]);
+        Ok::<_, UiError>(())
+    });
+    compacted.unwrap();
+    let copy = copy_of(&bench, &id).await;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ["cp-2", "cp-1"]);
+    let restored = copy.restore_checkpoint("cp-2", restore(RestoreScope::Conversation));
+    without_conversation(restored.await);
+    without_conversation(bench.host.fork(copy.id(), Some("cp-2")).await);
+    turn(&copy, "third").await;
+    assert_eq!(created(&bench, copy.id()), ["cp-1", "cp-2", "cp-3"]);
+}
+
+#[tokio::test]
+async fn a_copy_made_after_the_instructions_changed_goes_on_with_the_numbers() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        write("b.txt", "two\n"),
+        write("c.txt", "3\n"),
+    ]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    // an agent with no instructions leaves none in the conversation; ones that come later go before
+    // what is there
+    *bench.system.lock() = Some(String::new());
+    turn(&session, "first").await;
+    *bench.system.lock() = Some("new instructions".into());
+    turn(&session, "second").await;
+    let copy = copy_of(&bench, &id).await;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ["cp-2", "cp-1"]);
+    let restored = copy.restore_checkpoint("cp-2", restore(RestoreScope::Conversation));
+    without_conversation(restored.await);
+    turn(&copy, "third").await;
+    assert_eq!(created(&bench, copy.id()), ["cp-1", "cp-2", "cp-3"]);
 }

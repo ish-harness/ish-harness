@@ -837,6 +837,10 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			if parts, isList := spec["request"].([]any); isList {
 				request = joinedText(parts)
 			}
+			// `fill`: what an earlier step answered (a session id), put where the request names it.
+			for name, value := range asMap(spec["fill"]) {
+				request = strings.ReplaceAll(request, name, asString(value))
+			}
 			if parts, isList := spec["body"].([]any); isList {
 				body := joinedText(parts)
 				request += fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(socketLatin1(body)), body)
@@ -2620,4 +2624,17 @@ func numberKinds(value any) any {
 		return "float"
 	}
 	return value
+}
+
+// joinedString is a string, or a list of strings put together (so that one can name an earlier answer).
+func joinedString(value any) string {
+	parts, isList := value.([]any)
+	if !isList {
+		return asString(value)
+	}
+	joined := ""
+	for _, part := range parts {
+		joined += asString(part)
+	}
+	return joined
 }

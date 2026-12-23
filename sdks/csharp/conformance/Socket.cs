@@ -133,6 +133,10 @@ internal static partial class Runner
     public static byte[] Latin1(string text) => text.EnumerateRunes().Select(r => (byte)(uint)r.Value).ToArray();
 
     /// <summary>Send raw bytes and read until the server closes the connection (5 s at most).</summary>
+    /// <summary>A string, or a list of strings put together (so that one can name an earlier answer).</summary>
+    public static string Joined(JsonNode? value) =>
+        value is JsonArray parts ? string.Concat(parts.Select(part => Js.Str(part) ?? "")) : Js.Str(value) ?? "";
+
     public static string SocketExchange(ulong port, byte[] raw)
     {
         using var socket = new TcpClient();

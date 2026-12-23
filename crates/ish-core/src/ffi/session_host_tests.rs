@@ -519,6 +519,7 @@ fn no_name_makes_an_operation_an_app_mounts_read_only() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
+    // the session asks its user by a tool of its own, which changes nothing
     assert_eq!(app.offered(0), ["ask_user", "bash"]);
     close(&session["handle"]);
     app.release();

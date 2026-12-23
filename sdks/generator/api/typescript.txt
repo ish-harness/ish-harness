@@ -928,6 +928,7 @@ index.types: AskedFile.covered: boolean
 index.types: AskedFile.path: string
 index.types: AskedHook.command: string[]
 index.types: AskedHook.event: HookEvent
+index.types: AskedHook.tools?: string[]
 index.types: AskedMcpServer.command?: string[]
 index.types: AskedMcpServer.env_from: string[]
 index.types: AskedMcpServer.headers_from: string[]
@@ -3138,6 +3139,7 @@ index.types: PermissionRequested.arguments: unknown
 index.types: PermissionRequested.diff?: FileDiff
 index.types: PermissionRequested.diff_omitted?: DiffOmitted
 index.types: PermissionRequested.expires_at?: string
+index.types: PermissionRequested.from?: string
 index.types: PermissionRequested.kind: ToolKind
 index.types: PermissionRequested.locations: ToolLocation[]
 index.types: PermissionRequested.masked?: boolean
@@ -3385,6 +3387,7 @@ index.types: PlanOutcome.readonly INTERRUPTED: "interrupted"
 index.types: PlanOutcome.readonly REJECTED: "rejected"
 index.types: PlanOutcome.readonly TIMED_OUT: "timed_out"
 index.types: PlanPresented.expires_at?: string
+index.types: PlanPresented.from?: string
 index.types: PlanPresented.options: PlanOption[]
 index.types: PlanPresented.request_id: string
 index.types: PlanPresented.revision: number | bigint
@@ -3469,6 +3472,7 @@ index.types: QuestionOutcome.readonly INTERRUPTED: "interrupted"
 index.types: QuestionOutcome.readonly TIMED_OUT: "timed_out"
 index.types: QuestionRequested.allow_text: boolean
 index.types: QuestionRequested.expires_at?: string
+index.types: QuestionRequested.from?: string
 index.types: QuestionRequested.multiple: boolean
 index.types: QuestionRequested.options: QuestionOption[]
 index.types: QuestionRequested.question: string
@@ -3616,6 +3620,7 @@ index.types: RuleChange.readonly REMOVED: "removed"
 index.types: RuleEffect.readonly ALLOW: "allow"
 index.types: RuleEffect.readonly ASK: "ask"
 index.types: RuleEffect.readonly REJECT: "reject"
+index.types: RuleKind.readonly APP_TOOL: "app_tool"
 index.types: RuleKind.readonly COMMAND_EXACT: "command_exact"
 index.types: RuleKind.readonly COMMAND_PREFIX: "command_prefix"
 index.types: RuleKind.readonly EDIT: "edit"
@@ -4135,6 +4140,7 @@ index.types: SessionHttpAddressResponse.url: string
 index.types: SessionHttpServerOptions.allow_private_mcp_servers?: boolean
 index.types: SessionHttpServerOptions.allow_private_webhooks?: boolean
 index.types: SessionHttpServerOptions.allow_session_cwd?: boolean
+index.types: SessionHttpServerOptions.allow_session_delete?: boolean
 index.types: SessionHttpServerOptions.allow_stdio_mcp_servers?: boolean
 index.types: SessionHttpServerOptions.allow_unconfined?: boolean
 index.types: SessionHttpServerOptions.auth_token?: string
@@ -6478,7 +6484,7 @@ index.types: export type ResumeResolution = "retry" | "completed" | (string & {}
 index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found" | (string & {})
 index.types: export type RuleChange = "added" | "removed" | (string & {})
 index.types: export type RuleEffect = "allow" | "ask" | "reject" | (string & {})
-index.types: export type RuleKind = "command_prefix" | "command_exact" | "edit" | "tool" | "mcp_tool" | (string & {})
+index.types: export type RuleKind = "command_prefix" | "command_exact" | "edit" | "tool" | "app_tool" | "mcp_tool" | (string & {})
 index.types: export type RuleScope = "session" | "project" | "user_file" | "project_file" | (string & {})
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
 index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | (string & {})

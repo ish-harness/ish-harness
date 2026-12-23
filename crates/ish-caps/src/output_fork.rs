@@ -28,6 +28,7 @@ use crate::os_sandbox::{
     ensure_user_temp_root, output_base, real_folder, session_folder_name, user_temp_dir,
 };
 use crate::output_mask::{mask_folder, CallOutput, Reach, MARKS};
+use crate::session_outputs::plain;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -85,14 +86,6 @@ impl Named {
             .take_while(|(at, text)| *at == folder && text.starts_with(name))
             .any(|(_, text)| !text[name.len()..].starts_with(in_name))
     }
-}
-
-/// A session id that can be a folder name as it is.
-fn plain(id: &str) -> bool {
-    !id.is_empty()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 fn in_name(c: char) -> bool {
@@ -164,44 +157,41 @@ impl Folder {
 }
 
 impl ForkedOutputs {
-    /// Folders for session `new_id`, a copy of session `id` that will be stored in the file `store`:
-    /// for those in the temporary folder, and for the one in `results`, where a store on disk keeps
-    /// the MCP results. Nothing is made yet.
+    /// Folders for session `new_id`, a copy of session `id` that will be stored in the file `store`, whose
+    /// `kept` are the folders with those of the command outputs and of the MCP results; without them, in
+    /// the temporary folder. Nothing is made yet.
     pub fn of_session(
         id: &str,
         new_id: &str,
         store: Option<&Path>,
-        results: Option<&Path>,
+        kept: [Option<&Path>; 2],
     ) -> io::Result<Self> {
         let link = Box::new(|from: &Path, to: &Path| fs::hard_link(from, to));
         // refused when it is not this user's
         let base = output_base()?.unwrap_or_else(|| user_temp_dir("tool-output"));
-        Self::in_base(&base, results, id, new_id, store, link)
+        Self::in_base(&base, kept, id, new_id, store, link)
     }
 
     fn in_base(
         base: &Path,
-        results: Option<&Path>,
+        kept: [Option<&Path>; 2],
         id: &str,
         new_id: &str,
         store: Option<&Path>,
         link: Link,
     ) -> io::Result<Self> {
-        let mcp = (session_output_id(id), session_output_id(new_id));
         let named = |from: &str, to: &str| (session_folder_name(from), session_folder_name(to));
-        // another id has its results in the temporary folder
-        let kept = results
-            .filter(|_| plain(id) && plain(new_id))
-            .map(|root| (root, (id.to_string(), new_id.to_string())));
+        let [commands, results] = kept.map(|root| {
+            // another id has them in the temporary folder
+            let root = root.filter(|_| plain(id) && plain(new_id))?;
+            Some((root, (id.to_string(), new_id.to_string())))
+        });
+        let mcp = named(&session_output_id(id), &session_output_id(new_id));
         let mut folders = Vec::new();
         for (root, (from, to)) in [
-            Some((base, named(id, new_id))),
-            Some((base, named(&mcp.0, &mcp.1))),
-            kept,
-        ]
-        .into_iter()
-        .flatten()
-        {
+            commands.unwrap_or((base, named(id, new_id))),
+            results.unwrap_or((base, mcp)),
+        ] {
             let (source, target) = (root.join(&from), root.join(&to));
             real_folder(&source)?;
             if fs::symlink_metadata(&target).is_ok() {
@@ -443,13 +433,10 @@ fn note_of(id: &str, store: Option<&Path>) -> io::Result<Vec<u8>> {
 /// The file `store` was opened: remove the folders of copies that a dead process did not store in it.
 /// `stored` says whether the store has a session, or `None` when that cannot be told. Folders of
 /// other stores, and those whose copying still runs, are left alone.
-pub fn sweep_unfinished(
-    store: &Path,
-    results: Option<&Path>,
-    stored: impl Fn(&str) -> Option<bool>,
-) {
+pub fn sweep_unfinished(store: &Path, kept: &[PathBuf], stored: impl Fn(&str) -> Option<bool>) {
     let base = output_base().ok().flatten();
-    let roots: Vec<_> = base.as_deref().into_iter().chain(results).collect();
+    let kept = kept.iter().map(PathBuf::as_path);
+    let roots: Vec<_> = base.as_deref().into_iter().chain(kept).collect();
     sweep_in(&roots, store, stored);
 }
 

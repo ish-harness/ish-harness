@@ -376,6 +376,7 @@ async fn a_recorded_pid_reused_by_an_unrelated_process_is_never_signalled() {
             tracking: None,
             control: Some(serde_json::to_value(&control).unwrap()),
             procs: Vec::new(),
+            log_path: None,
         });
         s.create_session(id, &state).unwrap();
     }
@@ -494,6 +495,7 @@ fn a_restarted_session_checks_process_group_jobs_by_their_recorded_identity() {
         tracking: Some("process_group".into()),
         control: None,
         procs,
+        log_path: None,
     };
     let jobs = SupervisedJobs::new();
     let checked = jobs.adopt(
@@ -789,13 +791,13 @@ async fn cancelling_a_turn_during_bash_stops_the_call_and_lists_what_survives() 
         &dir.path().join("sessions.db"),
         &workspace,
         &c,
-        &long_call(dir.path(), with_setsid),
+        &long_call(&workspace, with_setsid),
     );
     let session = h.start_session(SessionOptions::default()).await.unwrap();
     let turn = session.prompt(text("go")).await.unwrap();
-    let own = started(&dir.path().join("own.pids"), 2, &reap).await;
+    let own = started(&workspace.join("own.pids"), 2, &reap).await;
     let left = if with_setsid {
-        left_group(started(&dir.path().join("left.pids"), 1, &reap).await).await
+        left_group(started(&workspace.join("left.pids"), 1, &reap).await).await
     } else {
         Vec::new()
     };
@@ -842,13 +844,13 @@ async fn closing_a_session_during_bash_ends_every_process_of_the_call() {
         &dir.path().join("sessions.db"),
         &workspace,
         &c,
-        &long_call(dir.path(), with_setsid),
+        &long_call(&workspace, with_setsid),
     );
     let session = h.start_session(SessionOptions::default()).await.unwrap();
     let _turn = session.prompt(text("go")).await.unwrap();
-    let mut all = started(&dir.path().join("own.pids"), 2, &reap).await;
+    let mut all = started(&workspace.join("own.pids"), 2, &reap).await;
     if with_setsid {
-        all.extend(left_group(started(&dir.path().join("left.pids"), 1, &reap).await).await);
+        all.extend(left_group(started(&workspace.join("left.pids"), 1, &reap).await).await);
     }
     tokio::time::timeout(Duration::from_secs(30), session.close())
         .await
@@ -1048,7 +1050,7 @@ async fn closing_an_isolated_session_during_bash_ends_the_call_and_keeps_its_job
     let model = ScriptModel::new(vec![
         bash("c1", "sleep 7793 > /dev/null 2>&1 & sleep 1"),
         response(Some("done"), vec![]),
-        bash("c2", &long_call(dir.path(), false)),
+        bash("c2", &long_call(&workspace, false)),
         response(Some("done"), vec![]),
     ]);
     let jobs = SupervisedJobs::new();
@@ -1069,7 +1071,7 @@ async fn closing_an_isolated_session_during_bash_ends_the_call_and_keeps_its_job
         .expect("the first call's job runs");
     reap.0.lock().unwrap().extend_from_slice(&kept.procs);
     let _turn = session.prompt(text("go")).await.unwrap();
-    let mut own = started(&dir.path().join("own.pids"), 2, &reap).await;
+    let mut own = started(&workspace.join("own.pids"), 2, &reap).await;
     let beside = dir.path().join("beside");
     std::fs::create_dir_all(&beside).unwrap();
     let mut request = ish_caps::jobs::CallRequest::bash(
@@ -1141,6 +1143,7 @@ fn a_job_that_ended_while_ish_was_away_keeps_its_exit_code() {
         tracking: None,
         control: Some(serde_json::to_value(&saved[0]).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let checked = SupervisedJobs::new().adopt("s", &[record]);
     assert_eq!(checked[0].state, "exited", "{checked:?}");
@@ -1200,6 +1203,7 @@ fn a_job_of_this_process_is_running_when_its_session_is_loaded_again() {
         tracking: None,
         control: Some(serde_json::to_value(control).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let states = |host: &SupervisedJobs| {
         let checked = host.adopt("s", std::slice::from_ref(&record));

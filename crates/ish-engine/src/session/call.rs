@@ -1,6 +1,7 @@
 //! The JSON form of the session operations, one for ACP, HTTP and the SDKs: the members of a
 //! request in, the answer out. An adapter only finds the operation's name and its members.
 
+use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
 use ish_data_plane::events::UiError;
 use serde::de::DeserializeOwned;
@@ -74,8 +75,8 @@ pub async fn call_host(
     }
 }
 
-/// Whether an operation works with the record of what the session changed. That record belongs to
-/// an open session, so a client's request for one opens a stored session first.
+/// Whether an operation works with what only an open session has: the record of what it changed, or its rules, folders
+/// and trust. A client's request for one opens a stored session of this agent first.
 pub(crate) fn reads_record(operation: &str) -> bool {
     matches!(
         operation,
@@ -84,6 +85,12 @@ pub(crate) fn reads_record(operation: &str) -> bool {
             | "session.restore_checkpoint"
             | "session.clear_checkpoint_files"
             | "session.changes"
+            | "session.rules"
+            | "session.remove_rule"
+            | "session.trust"
+            | "session.set_trust"
+            | "session.add_folder"
+            | "session.remove_folder"
     )
 }
 
@@ -94,17 +101,29 @@ pub async fn call(
     id: &str,
     members: Map<String, Value>,
 ) -> Result<Value, UiError> {
+    call_from(host, operation, id, members, true).await
+}
+
+/// [`call`] for a caller that may trust folders only when `may_trust`.
+pub(crate) async fn call_from(
+    host: &SessionHost,
+    operation: &str,
+    id: &str,
+    members: Map<String, Value>,
+    may_trust: bool,
+) -> Result<Value, UiError> {
     let mut members = Members::new(members);
     match operation {
         // these work on a session that is not open
         "session.info" => {
             members.end()?;
+            super::confinement_known().await;
             answer(host.info(id)?)
         }
         "session.set_title" => {
             let title: String = members.required("title")?;
             members.end()?;
-            Ok(json!({ "title": host.set_title(id, &title)? }))
+            Ok(json!({ "title": host.set_title(id, &title).await? }))
         }
         "session.history" => answer(host.history(id, members.rest()?)?),
         "session.fork" => {
@@ -116,7 +135,7 @@ pub async fn call(
             members.end()?;
             answer(host.delete_session(id).await?)
         }
-        _ => call_open(&host.session(id)?, operation, members).await,
+        _ => call_open(&host.session(id)?, operation, members, may_trust).await,
     }
 }
 
@@ -124,6 +143,7 @@ async fn call_open(
     session: &Arc<Session>,
     operation: &str,
     mut members: Members,
+    may_trust: bool,
 ) -> Result<Value, UiError> {
     match operation {
         "session.enqueue" => answer(session.enqueue(members.rest()?).await?),
@@ -162,14 +182,15 @@ async fn call_open(
         "session.remove_rule" => {
             let id: String = members.required("rule_id")?;
             members.end()?;
-            session.remove_rule(&id)?;
+            session.remove_rule_from(&id, may_trust)?;
             Ok(json!({}))
         }
         "session.trust" => {
             members.end()?;
             Ok(json!({ "folders": session.trust().await? }))
         }
-        "session.set_trust" => answer(session.set_trust(members.rest()?).await?),
+        "session.set_trust" if !may_trust => Err(trust_refusal()),
+        "session.set_trust" => answer(session.set_trust_from(members.rest()?, may_trust).await?),
         "session.add_folder" => {
             let path: String = members.required("path")?;
             members.end()?;

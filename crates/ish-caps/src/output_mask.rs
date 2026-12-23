@@ -81,6 +81,8 @@ pub enum Masked {
     Done,
     /// A living process writes one of them: nothing was changed.
     Written,
+    /// Another masking, which may know fewer secrets, has had one of them for long: nothing was changed.
+    Busy,
 }
 
 /// The files of one call, by what they are.
@@ -210,6 +212,7 @@ impl CallOutput {
             match take(&path, deadline)? {
                 Taken::Missing => {}
                 Taken::Written => return Ok(Masked::Written),
+                Taken::Busy => return Ok(Masked::Busy),
                 Taken::File(file, length) => parts.push(Part {
                     part,
                     path,
@@ -228,6 +231,8 @@ impl CallOutput {
                 return Ok(Masked::Written);
             }
         }
+        #[cfg(test)]
+        tests::files_taken(&self.folder);
         if !self.finish_noted(&mut parts)? {
             return Ok(Masked::Written);
         }
@@ -251,6 +256,15 @@ impl CallOutput {
             crate::private::append_file(&self.folder.join(MARKS))?.write_all(lines.as_bytes())?;
             if marks.repeat() {
                 rewrite_marks(&self.folder, |_| true)?;
+            }
+            // Removed meanwhile, by one that looked for marks before these were written.
+            let gone = |name: &str| {
+                let lost = |part: &Part| !in_place(Some(&part.file), &part.path);
+                let is = |part: &Part| self.files[part.part].as_deref() == Some(name);
+                parts.iter().any(|part| is(part) && lost(part))
+            };
+            if (self.files.iter().flatten()).any(|name| gone(name)) {
+                rewrite_marks(&self.folder, |name| !gone(name))?;
             }
         }
         Ok(Masked::Done)
@@ -325,27 +339,95 @@ impl CallOutput {
     }
 
     /// [`Self::mask`] on a thread of its own, as soon as the last writer has let go, which its
-    /// process does moments after the job was seen to end.
-    pub(crate) fn mask_when_ended(self, by: OutputMasker) {
+    /// process does moments after the job was seen to end. The end of the run `run` waits for it for a
+    /// while ([`run_masked`]).
+    pub(crate) fn mask_when_ended(self, by: OutputMasker, run: Option<String>) {
+        let pending = run.map(Pending::new);
         let work = move || {
-            let deadline = Instant::now() + Duration::from_secs(60);
-            let mut wait = Duration::from_millis(5);
-            while matches!(self.mask(&by.masker, by.reach), Ok(Masked::Written)) {
-                if Instant::now() >= deadline {
-                    return; // the next host that opens its store does it
-                }
-                std::thread::sleep(wait);
-                wait = (wait * 2).min(Duration::from_millis(500));
-            }
+            let _pending = pending;
+            self.mask_until(&by, WRITER_WAITS, (OTHER_MASKING, OTHERS_WAIT));
         };
         let _ = std::thread::Builder::new()
             .name("ish-output-mask".into())
             .spawn(work);
     }
+
+    /// Mask the files once nobody writes them, for `writer` at most; the next host that opens its store
+    /// does it otherwise. A file that another masking has is waited for in steps of `other`, for `others` in
+    /// all: when that is done the secrets only this one knows are still in the file.
+    fn mask_until(
+        &self,
+        by: &OutputMasker,
+        writer: Duration,
+        (other, others): (Duration, Duration),
+    ) {
+        let began = Instant::now();
+        let mut deadline = Instant::now() + writer;
+        let mut wait = Duration::from_millis(5);
+        loop {
+            match self.mask_by(&by.masker, by.reach, Instant::now() + other) {
+                Ok(Masked::Written) if Instant::now() < deadline => {}
+                Ok(Masked::Busy) if began.elapsed() < others => deadline = Instant::now() + writer,
+                _ => return,
+            }
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(Duration::from_millis(500));
+        }
+    }
+}
+
+/// How long a masking waits for a process that still writes.
+const WRITER_WAITS: Duration = Duration::from_secs(60);
+
+/// How long a masking waits for others in all: far longer than any takes, so that only a process that hangs
+/// with a file is given up.
+const OTHERS_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// The maskings under way of each run, by its id.
+static PENDING: parking_lot::Mutex<BTreeMap<String, usize>> =
+    parking_lot::const_mutex(BTreeMap::new());
+
+/// A masking of the run it names, until it is dropped.
+struct Pending(String);
+
+impl Pending {
+    fn new(run: String) -> Self {
+        *PENDING.lock().entry(run.clone()).or_default() += 1;
+        Self(run)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut pending = PENDING.lock();
+        if let Some(count) = pending.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                pending.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// How long the end of a run waits at most for the maskings of its output files.
+const RUN_WAITS: Duration = Duration::from_secs(2);
+
+/// Wait until the output files of run `run` are masked, for a moment at most: a process that ends with its
+/// run would leave them as they are.
+pub async fn run_masked(run: &str) {
+    let masked = async {
+        while PENDING.lock().contains_key(run) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let _ = tokio::time::timeout(RUN_WAITS, masked).await;
 }
 
 /// Masks the output file of a call that never gave its result: dropped before [`Self::done`].
-pub(crate) struct MaskUnlessDone(Option<(CallOutput, OutputMasker)>);
+pub(crate) struct MaskUnlessDone {
+    left: Option<(CallOutput, OutputMasker)>,
+    run: Option<String>,
+}
 
 /// How long the result of a call waits at most for its file to be masked; it is done in the background
 /// afterwards.
@@ -353,19 +435,24 @@ const RESULT_WAITS: Duration = Duration::from_millis(500);
 
 impl MaskUnlessDone {
     pub(crate) fn new(out: &Path, masker: Option<&OutputMasker>) -> Self {
-        Self(CallOutput::of_out(out).zip(masker.cloned()))
+        Self {
+            left: CallOutput::of_out(out).zip(masker.cloned()),
+            run: crate::jobs::current_job_run(),
+        }
     }
 
     /// The call's result was made of the file: mask it now, on the calling thread.
     pub(crate) fn done(mut self) {
-        if let Some((output, by)) = self.0.take() {
+        if let Some((output, by)) = self.left.take() {
             // Its writer has closed it. A process that is being started may hold a copy of the
             // lock for a moment.
             let alone = output.out_alone();
             let deadline = Instant::now() + RESULT_WAITS;
-            while let Ok(Masked::Written) = alone.mask_by(&by.masker, by.reach, deadline) {
+            while let Ok(Masked::Written | Masked::Busy) =
+                alone.mask_by(&by.masker, by.reach, deadline)
+            {
                 if Instant::now() >= deadline {
-                    self.0 = Some((output, by));
+                    self.left = Some((output, by));
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(5));
@@ -376,8 +463,8 @@ impl MaskUnlessDone {
 
 impl Drop for MaskUnlessDone {
     fn drop(&mut self) {
-        if let Some((output, masker)) = self.0.take() {
-            output.mask_when_ended(masker);
+        if let Some((output, masker)) = self.left.take() {
+            output.mask_when_ended(masker, self.run.take());
         }
     }
 }
@@ -472,6 +559,7 @@ enum Taken {
     File(File, u64),
     Missing,
     Written,
+    Busy,
 }
 
 /// How long a masking waits for another one, of this process or of another, to be done with a file.
@@ -496,7 +584,7 @@ fn take(path: &Path, deadline: Instant) -> io::Result<Taken> {
             tried => written = matches!(tried, Tried::Written),
         }
         if Instant::now() >= deadline {
-            return Ok(Taken::Written);
+            return Ok(if written { Taken::Written } else { Taken::Busy });
         }
         std::thread::sleep(Duration::from_millis(3));
     }
@@ -767,7 +855,7 @@ pub(crate) fn mask_folder(folder: &Path, masker: &SecretMasker, reach: Reach) {
 /// Mask what of a call's files nobody writes: all, or the output file while a job still logs.
 fn mask_unwritten(call: &CallOutput, masker: &SecretMasker, reach: Reach, marks: &Marks) {
     let deadline = Instant::now() + OTHER_MASKING;
-    if let Ok(Masked::Written) = call.mask_marked(masker, reach, marks, deadline) {
+    if let Ok(Masked::Written | Masked::Busy) = call.mask_marked(masker, reach, marks, deadline) {
         let _ = call.out_alone().mask_marked(masker, reach, marks, deadline);
     }
 }
@@ -846,7 +934,7 @@ struct Waiting {
 /// at a time in a process; hosts that open meanwhile share the next.
 pub fn mask_left_behind(
     job_folders: Vec<PathBuf>,
-    results: Option<PathBuf>,
+    results: Vec<PathBuf>,
     logs: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
 ) {
     static WAITING: parking_lot::Mutex<Waiting> = parking_lot::const_mutex(Waiting {

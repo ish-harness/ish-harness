@@ -5,7 +5,7 @@ use crate::models::ModelBackend;
 use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
 use futures::FutureExt;
-use ish_data_plane::events::{SettingsChange, StopReason};
+use ish_data_plane::events::{SearchRequest, SettingsChange, StopReason};
 use ish_data_plane::tool_backend::ResultLimit;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
@@ -230,13 +230,13 @@ impl ToolBackend for WriteTool {
 }
 
 pub(crate) struct TestFactory {
-    pub model: Arc<ScriptModel>,
+    pub model: Arc<dyn ModelBackend>,
     pub tools: Vec<Arc<dyn ToolBackend>>,
     pub max_turns: usize,
 }
 
 impl TestFactory {
-    pub fn new(model: Arc<ScriptModel>, tools: Vec<Arc<dyn ToolBackend>>) -> Arc<Self> {
+    pub fn new(model: Arc<dyn ModelBackend>, tools: Vec<Arc<dyn ToolBackend>>) -> Arc<Self> {
         Arc::new(Self {
             model,
             tools,
@@ -325,7 +325,7 @@ async fn a_turn_streams_core_events_and_sequence_continues_across_turns() {
     assert!(kinds(&first).contains(&"tool_start") && kinds(&first).contains(&"tool_end"));
     assert_eq!(first.last().unwrap().kind, "turn_end");
     assert_eq!(first.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&first, 1);
+    assert_gapless(&first, 2);
     let start = first.iter().find(|e| e.kind == "tool_start").unwrap();
     assert_eq!(start.payload["kind"], "read");
     assert_eq!(start.payload["locations"], json!([{"path": "a.txt"}]));
@@ -361,6 +361,7 @@ async fn events_replay_then_continue_live_without_gap_or_repeat() {
     let before = collect(session.prompt(text("one")).await.unwrap()).await;
     // a cursor opened now replays everything, then follows the next turn on the same stream
     let mut cursor = session.events(None);
+    assert_eq!(cursor.next().await.unwrap().kind, "sandbox_state");
     let mut seen = Vec::new();
     for _ in 0..before.len() {
         seen.push(cursor.next().await.unwrap());
@@ -437,7 +438,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .unwrap();
     assert_eq!(resolved.payload["outcome"], "allow_once");
     assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
 }
 
 #[tokio::test]
@@ -1214,16 +1215,6 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
         session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
     }
-    // decisions as an older build saved them
-    let decisions = json!({"bash": "allow", "app:bash": "allow",
-        r#"mcp:["docs","http",null,[],"https://docs.example/mcp","probe"]"#: "allow"});
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE ui_sessions SET state_json = json_set(state_json, '$.always', json(?1))",
-            [decisions.to_string()],
-        )
-        .unwrap();
     // a new process
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&path).unwrap()),
@@ -1233,7 +1224,7 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
     let loaded = host.load_session(&id, None).await.unwrap();
     let all = host.stored_events(&id, 0).unwrap();
     assert_eq!(loaded.last_sequence, all.last().unwrap().sequence);
-    let tail: Vec<(&str, Option<&str>)> = all[4..]
+    let tail: Vec<(&str, Option<&str>)> = all[5..]
         .iter()
         .map(|e| {
             (
@@ -1254,15 +1245,8 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         ]
     );
     assert_gapless(&all, 1);
-    // the stored mode and config survive; of the old "always" decisions, the one about an MCP tool
+    // the stored mode survives
     assert_eq!(loaded.session.mode(), Mode::Ask);
-    let rules = loaded.session.state.lock().rules.clone();
-    let kept: Vec<_> = rules.iter().map(|rule| rule.tool.as_deref()).collect();
-    assert_eq!(kept, [Some("probe")]);
-    let server = serde_json::from_value(
-        json!({"name": "docs", "transport": "http", "url": "https://docs.example/mcp"}),
-    );
-    assert_eq!(rules[0].server, Some(mcp::rule_server(&server.unwrap())));
     // the loaded session continues from the next number
     let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;
     assert_eq!(next[0].sequence, loaded.last_sequence + 1);
@@ -1495,7 +1479,7 @@ async fn subagent_events_are_forwarded_with_parent_sequence_and_child_sequence()
     let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(SpawnTool)]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let events = collect(session.prompt(text("go")).await.unwrap()).await;
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
     let forwarded: Vec<_> = events
         .iter()
         .filter(|e| e.parent_tool_call_id.is_some())
@@ -1562,8 +1546,8 @@ async fn two_sessions_in_one_process_are_isolated() {
     );
     assert!(ra.iter().all(|e| e.session_id == a.id()));
     assert!(rb.iter().all(|e| e.session_id == b.id()));
-    assert_gapless(&ra, 1);
-    assert_gapless(&rb, 1);
+    assert_gapless(&ra, 2);
+    assert_gapless(&rb, 2);
     assert_eq!(host.list_sessions().unwrap().len(), 2);
 }
 
@@ -2266,6 +2250,7 @@ async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     };
     let _gate = save_gate::hold_next_save(session.id());
     // The earlier save: the job still runs; its write is held.
@@ -2311,6 +2296,7 @@ async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     }];
     session.save_state();
     let _gate = save_gate::hold_next_save(session.id());
@@ -2556,4 +2542,52 @@ async fn a_reader_gets_the_last_events_of_a_turn_that_a_close_cancels() {
     assert!(kinds.contains(&"tool_end"), "{kinds:?}");
     let end = rest.iter().find(|e| e.kind == "turn_end").unwrap();
     assert_eq!(end.payload["stop_reason"], "cancelled");
+}
+
+#[tokio::test]
+async fn a_deleted_session_leaves_nothing_whether_it_ran_a_turn_was_open_or_only_stored() {
+    for how in ["running", "open", "stored"] {
+        let release = Arc::new(tokio::sync::Notify::new());
+        let started = Arc::new(tokio::sync::Notify::new());
+        let model = ScriptModel::new(vec![
+            response(Some("the zebra answer"), vec![]),
+            response(None, vec![call("c1", "bash", json!({}))]),
+        ]);
+        let tool = Arc::new(WaitTool {
+            started: started.clone(),
+            release,
+        });
+        let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let id = session.id().to_string();
+        collect(session.prompt(text("find the zebra")).await.unwrap()).await;
+        let query = SearchRequest {
+            query: "zebra".into(),
+            ..Default::default()
+        };
+        let found = async || host.search(query.clone()).await.unwrap().results;
+        assert!(!found().await.is_empty());
+        if how == "running" {
+            let waits = started.notified();
+            drop(session.prompt(text("and wait")).await.unwrap());
+            waits.await;
+        } else if how == "stored" {
+            session.close().await;
+        }
+        drop(session);
+        host.delete_session(&id).await.unwrap();
+        assert!(found().await.is_empty(), "{how}");
+        assert!(host.list_sessions().unwrap().is_empty(), "{how}");
+        assert!(host.summary(&id).is_err(), "{how}");
+        assert!(host.inner.store.load_state(&id).unwrap().is_none(), "{how}");
+        for _ in 0..200 {
+            if host.inner.store.events_after(&id, 0, 1).unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(host.inner.store.events_after(&id, 0, 1).unwrap().is_empty());
+        let again = host.delete_session(&id).await.unwrap_err();
+        assert_eq!(again.code, UiErrorCode::SessionNotFound, "{how}");
+    }
 }

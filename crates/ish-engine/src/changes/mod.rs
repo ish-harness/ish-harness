@@ -58,8 +58,8 @@ mod tracker;
 
 pub(crate) use diff::{Asked, ChangedFile, FileStatus};
 pub(crate) use journal::{
-    checkpoint_id, forget_left_files, has_record, workspaces, write_rows, CheckpointWrite,
-    NewCheckpoint,
+    checkpoint_id, forget_left_files, fork_rows, has_record, workspaces, write_rows,
+    CheckpointWrite, CopiedConversation, NewCheckpoint, NO_CONVERSATION,
 };
 pub(crate) use objects::{Notice, NoticeCode};
 pub(crate) use paths::shown;
@@ -68,8 +68,8 @@ pub(crate) use restore::{
     Action, Decision, GivenUp, Outcome, PlannedFile, Report, Restoring, Selection,
 };
 pub(crate) use tracker::{
-    recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, CommandWatch,
-    FileWatch, Prepared, Recording, CLOSED,
+    recover_session, remove_copies, restoring_files, ChangeTracker, Checkpoint, CheckpointKind,
+    CommandWatch, FileWatch, Prepared, Recording, CLOSED,
 };
 
 use serde::{Deserialize, Serialize};

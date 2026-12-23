@@ -185,6 +185,7 @@ internal static partial class Runner
             ("agent_skill_paths_results", c.NewKindResult("agent_skill_paths")),
             ("stream_result_early_results", c.NewKindResult("stream_result_early")),
             ("optional_function_option_results", c.NewKindResult("optional_function_option")),
+            ("sandbox_call_of_a_host_tool_results", c.NewKindResult("sandbox_call_of_a_host_tool")),
             ("agent_run_options_results", c.NewKindResult("agent_run_options")),
             ("agent_run_host_overrides_results", c.NewKindResult("agent_run_host_overrides")),
             ("fleet_registered_order_results", c.NewKindResult("fleet_registered_order")),

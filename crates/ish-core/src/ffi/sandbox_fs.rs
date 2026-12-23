@@ -1,6 +1,6 @@
 use super::{handles::UniversalHandleRegistry, next_handle};
 use crate::caps::coding_tools::{coding_tool_catalog, ToolSelection};
-use crate::sandbox::{LocalSandbox, ProcessLimits};
+use crate::sandbox::{LocalSandbox, ProcessLimits, SandboxNetworkPolicy};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -143,13 +143,15 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts, and
-    // whoever watches what its command prints.
+    // The call runs on the shared runtime: it keeps what the session gives its tools, the owner (the session) and the
+    // run of the jobs it starts, and whoever watches what its command prints.
+    let reach = crate::caps::session_reach::carried();
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
+    let masker = crate::caps::jobs::current_run_masker();
     let live = crate::caps::live_output::current();
     if tool == "read" {
-        let output = super::run_on_shared_ffi_runtime_no_enter(async move {
+        let call = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
                 source_data: None,
                 cancellation: None,
@@ -157,12 +159,14 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
                 parent_span_id: None,
             };
             backend.call_parts(arguments, context).await
-        })?
-        .map_err(|error| match error {
-            ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
-            | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
-            | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
-        })?;
+        };
+        let call = crate::caps::session_reach::within(reach, call);
+        let output =
+            super::run_on_shared_ffi_runtime_no_enter(call)?.map_err(|error| match error {
+                ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
+                | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+                | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
+            })?;
         let text = output
             .parts
             .iter()
@@ -182,15 +186,20 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
             json!({"output": text})
         });
     }
-    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+    let call = crate::caps::jobs::with_job_owner(
         owner,
         crate::caps::jobs::with_job_run(
             run,
-            crate::caps::live_output::with_live_output(live, async move {
-                backend.call(arguments).await
-            }),
+            crate::caps::jobs::with_output_masker(
+                masker,
+                crate::caps::live_output::with_live_output(live, async move {
+                    backend.call(arguments).await
+                }),
+            ),
         ),
-    ))??;
+    );
+    let call = crate::caps::session_reach::within(reach, call);
+    let output = super::run_on_shared_ffi_runtime_no_enter(call)??;
     Ok(json!({"output": output}))
 }
 
@@ -493,10 +502,15 @@ pub(super) fn dispatch(
             let isolated = optional_bool(args, "isolated")?.unwrap_or(false);
             let secret_env_vars = optional_string_list(args, "secret_env_vars")?;
             let id = next_handle("sb");
-            let sandbox = LocalSandbox::new(root)
+            let mut sandbox = LocalSandbox::new(root)
                 .with_command_defaults(defaults)
                 .with_isolated(isolated)
                 .with_secret_env_vars(secret_env_vars);
+            if execution.kernel_isolation {
+                // An agent's `bash` runs as `sandbox.execute` does.
+                sandbox = confined(&sandbox, Some(execution.network))
+                    .with_command_limits(execution.limits());
+            }
             let kernel_backend = sandbox.kernel_isolation_backend();
             let root_dir = sandbox.root_dir.to_string_lossy().into_owned();
             let limits = execution.limits();
@@ -824,7 +838,12 @@ pub(super) fn dispatch(
         }
         "sandbox.process.execute" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            // Not kept locked while the command runs: a close must be able to end it.
+            let sb = reg
+                .sandboxes
+                .get(h)
+                .ok_or("Invalid sandbox handle")?
+                .clone();
             refuse_when_read_only(reg, h, op)?;
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
             let sandbox_defaults = sb.command_defaults;
@@ -876,18 +895,27 @@ pub(super) fn dispatch(
                 }
             };
             let timeout = Duration::from_millis(timeout_ms);
-            let kernel = args
-                .get("kernel_isolation")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            // Unset: as the sandbox was created.
+            let own = reg
+                .sandbox_execution
+                .get(h)
+                .map(|entry| (entry.kernel_isolation, entry.network))
+                .unwrap_or_default();
+            let kernel = optional_bool(args, "kernel_isolation")?.unwrap_or(own.0);
             // Network access is opt-in for kernel-isolated commands.
-            let network = kernel.then(|| kernel_network_enabled(args));
+            let network = optional_bool(args, "network")?.unwrap_or(own.1);
+            let network = kernel.then_some(network);
             let result = run_process(&sb, command, timeout, limits, network)?;
             serde_json::to_value(result).map_err(|error| error.to_string())
         }
         "sandbox.execute" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            // Not kept locked while the command runs: a close must be able to end it.
+            let sb = reg
+                .sandboxes
+                .get(h)
+                .ok_or("Invalid sandbox handle")?
+                .clone();
             refuse_when_read_only(reg, h, op)?;
             let execution = reg
                 .sandbox_execution
@@ -931,9 +959,24 @@ pub(super) fn dispatch(
     .map_err(sandbox_error_code))
 }
 
-/// Run one shell command; `network` is `Some` for a kernel-isolated command. A cancelable call
-/// (ish_ffi_call_with_completion_handlers) runs the process as a task that a cancelled token
-/// aborts, which kills the child's process group.
+/// `sandbox` with its commands under kernel isolation, `network` saying whether they reach the network; `None`:
+/// without it.
+fn confined(sandbox: &LocalSandbox, network: Option<bool>) -> LocalSandbox {
+    let Some(network) = network else {
+        return sandbox.unconfined();
+    };
+    let mut settings = sandbox.confinement.as_deref().cloned().unwrap_or_default();
+    settings.setting = "the sandbox's `kernel_isolation` and `network`".into();
+    settings.network = if network {
+        SandboxNetworkPolicy::Allow
+    } else {
+        SandboxNetworkPolicy::Deny
+    };
+    sandbox.clone().with_confinement(settings)
+}
+
+/// Run one shell command; `network` is `Some` for a kernel-isolated command. It runs as a task that a cancelled
+/// token of the call (ish_ffi_call_with_completion_handlers) aborts, which stops the command.
 fn run_process(
     sb: &LocalSandbox,
     command: &str,
@@ -941,27 +984,13 @@ fn run_process(
     limits: ProcessLimits,
     network: Option<bool>,
 ) -> Result<crate::sandbox::ProcessExecution, String> {
-    if super::call_cancellation().is_some() {
-        let (command, backend) = match network {
-            Some(network) => {
-                let (wrapped, backend) = sb.kernel_isolated_command(command, network)?;
-                (wrapped, Some(backend.to_string()))
-            }
-            None => (command.to_string(), None),
-        };
-        let sandbox = sb.clone();
-        let mut result = super::run_on_shared_ffi_runtime_no_enter(async move {
-            sandbox
-                .execute_process_async(command, timeout, limits)
-                .await
-        })??;
-        result.isolation_backend = backend;
-        Ok(result)
-    } else if let Some(network) = network {
-        sb.execute_kernel_process(command, timeout, limits, network)
-    } else {
-        sb.execute_process(command, timeout, limits)
-    }
+    let sandbox = confined(sb, network);
+    let command = command.to_string();
+    super::run_on_shared_ffi_runtime_no_enter(async move {
+        sandbox
+            .execute_process_async(command, timeout, limits)
+            .await
+    })?
 }
 
 /// How `sandbox.execute` runs the commands of one sandbox: the `sandbox.create` options, with
@@ -1083,22 +1112,10 @@ fn optional_bool(args: &Value, field: &str) -> Result<Option<bool>, String> {
     }
 }
 
-fn kernel_network_enabled(args: &Value) -> bool {
-    args.get("network")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn kernel_network_access_requires_an_explicit_true_value() {
-        assert!(!kernel_network_enabled(&json!({})));
-        assert!(!kernel_network_enabled(&json!({"network": false})));
-        assert!(kernel_network_enabled(&json!({"network": true})));
-    }
     use crate::ffi::handles::UniversalHandleRegistry;
     use std::fs;
 

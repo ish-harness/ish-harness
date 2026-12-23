@@ -473,6 +473,7 @@ impl ServerSessionFactory {
                 tools.push(Arc::new(crate::WorkspaceTool {
                     name,
                     sandbox: sandbox.clone(),
+                    workspace: self.workspace.clone(),
                 }));
             }
         }
@@ -481,6 +482,11 @@ impl ServerSessionFactory {
         }
         Ok(tools)
     }
+}
+
+/// Whether `folder` (canonical) is a directory of the workspace now.
+pub(crate) fn in_workspace(workspace: &Path, folder: &Path) -> bool {
+    resolve_cwd(workspace, &folder.to_string_lossy()).is_ok_and(|resolved| resolved == folder)
 }
 
 /// `cwd` as a folder of the workspace (a relative path is relative to it).
@@ -542,6 +548,17 @@ impl SessionFactory for ServerSessionFactory {
             resolve_cwd(&self.workspace, cwd).map(|folder| folder.to_string_lossy().into_owned())
         })
         .transpose()
+    }
+
+    /// Where the workspace tools of a session read.
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let root = match cwd {
+            None => self.workspace.clone(),
+            Some(cwd) => resolve_cwd(&self.workspace, cwd).map_err(|error| error.message)?,
+        };
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     /// Inside the workspace, like a session's working directory.
@@ -719,7 +736,9 @@ pub(crate) async fn handle(
     } else {
         None
     };
-    let audited = audit_event(method, path, request.query.as_deref(), &Value::Null).is_some();
+    let kept = kept_for_project(&request.body);
+    let query = request.query.as_deref();
+    let audited = audit_event(method, path, query, kept, &Value::Null).is_some();
     let call = SessionCall {
         state: Arc::clone(state),
         auth: auth.clone(),
@@ -771,6 +790,7 @@ impl SessionCall {
         } = self;
         let (state, auth, method, path) = (&state, &auth, &method, path.as_str());
         let query = request.query.clone();
+        let kept = kept_for_project(&request.body);
         match state.sessions.handle(request).await {
             ApiReply::NotMine => None,
             ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE, stream_slot)),
@@ -784,7 +804,7 @@ impl SessionCall {
                     }
                     // The session API has acted. An audit entry that cannot be written is never
                     // dropped silently: the caller is told, with the result of what was done.
-                    if !audit(state, auth, method, path, query.as_deref(), &reply).await {
+                    if !audit(state, auth, method, path, (query.as_deref(), kept), &reply).await {
                         return Some(json_response(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({
@@ -832,11 +852,20 @@ fn session_segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// The audit event of a session route and its details, for a route that has one.
+/// The option a request answers a permission request with, when it keeps a rule for the project.
+fn kept_for_project(body: &[u8]) -> Option<&'static str> {
+    const KEEPS: &str = ish_data_plane::events::PermissionOption::ALLOW_PROJECT;
+    let body: Value = serde_json::from_slice(body).ok()?;
+    (body["option_id"] == KEEPS).then_some(KEEPS)
+}
+
+/// The audit event of a session route and its details, for a route that has one. `kept`: see
+/// [`kept_for_project`].
 fn audit_event(
     method: &Method,
     path: &str,
     query: Option<&str>,
+    kept: Option<&str>,
     reply: &Value,
 ) -> Option<(&'static str, Value)> {
     let segments = session_segments(path);
@@ -866,6 +895,15 @@ fn audit_event(
             "SESSION_FOLDER_CHANGED",
             json!({"session_id": id, "folders": reply.get("folders")}),
         )),
+        ("DELETE", [id, "rules", rule]) => Some((
+            "SESSION_RULE_REMOVED",
+            json!({"session_id": id, "rule_id": rule}),
+        )),
+        // A rule for the project counts in every session of the folder.
+        ("POST", [id, "permissions", request]) if kept.is_some() => Some((
+            "SESSION_RULE_KEPT",
+            json!({"session_id": id, "request_id": request, "option_id": kept}),
+        )),
         ("POST", [id, "checkpoints", checkpoint, "restore"]) => Some((
             "SESSION_RESTORED",
             json!({"session_id": id, "checkpoint_id": checkpoint}),
@@ -881,10 +919,10 @@ async fn audit(
     auth: &AuthIdentity,
     method: &Method,
     path: &str,
-    query: Option<&str>,
+    (query, kept): (Option<&str>, Option<&str>),
     reply: &Value,
 ) -> bool {
-    let Some((name, mut details)) = audit_event(method, path, query, reply) else {
+    let Some((name, mut details)) = audit_event(method, path, query, kept, reply) else {
         return true;
     };
     details["tenant"] = json!(auth.tenant);

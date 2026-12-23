@@ -43,7 +43,7 @@ ROW_OPTIONS = {"interactive"}  # the members of a row's `options` that all six r
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
-            "trace_id": "<trace>", "compaction_id": "<compaction>", "created_at": "<time>", "log_path": "<log>", "delay_ms": "<time>"}
+            "trace_id": "<trace>", "log_path": "<log>", "delay_ms": "<time>", "compaction_id": "<compaction>"}
 
 SECRET_TOKEN = re.compile(r"\[SECRET:[0-9a-f]{6}\]")  # what ish shows in the place of a secret: another one in every run
 
@@ -455,10 +455,9 @@ def core_event(meta, update, options=None, outcome=None):
     """The core event an ACP message stands for: what ACP has a member for is read from there, the rest from
     `_meta.ish.event`, and how a call ended from `_meta.ish.outcome` (ACP knows only completed and failed)."""
     kind, extra = meta["kind"], dict(meta.get("extra") or {})
-    if isinstance(extra.get("payload"), dict):  # the message has no members for these: the whole payload rides along
+    if "payload" in extra:  # the message holds little of the event, or shows it in other words
+        check_shown(kind, update, extra["payload"])
         payload = extra["payload"]
-        if kind == "usage" and (update["used"], update["size"]) != (payload["context_used"], payload["context_window"]):
-            raise AssertionError(f"usage_update says {update}, the event {payload}")
     elif kind in ("token", "thought"):
         payload = {"text": update["content"]["text"], **extra}
     elif kind == "tool_start":
@@ -482,12 +481,18 @@ def core_event(meta, update, options=None, outcome=None):
     elif kind == "turn_start":  # of a replay
         payload = {"prompt": [update["content"]], **extra}
     elif kind == "permission_requested":
-        payload = {"request_id": extra["request_id"], "tool_call_id": update["toolCallId"], "tool": update["name"], "title": update["title"],
+        payload = {**extra, "tool_call_id": update["toolCallId"], "tool": update["name"], "title": update["title"],
                    "kind": update["kind"], "arguments": update["rawInput"], "locations": extra.get("locations", update["locations"]),
                    "options": [{"option_id": option["optionId"], "name": option["name"], "kind": option["kind"]} for option in options]}
     else:
         raise AssertionError(f"no ACP message of ish stands for {kind}")
     return {"event_id": meta["event_id"], "sequence": meta["sequence"], "kind": kind, "payload": payload, "time_ms": meta["time_ms"]}
+
+
+def check_shown(kind, update, payload):
+    """What a plain ACP client reads of the context's size says what the event says."""
+    if kind == "usage" and (update["used"], update["size"]) != (payload["context_used"], payload["context_window"]):
+        raise AssertionError(f"the usage shown is not the event's: {update} {payload}")
 
 
 def check_log(log, session_id):

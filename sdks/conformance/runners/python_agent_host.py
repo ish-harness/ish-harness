@@ -128,6 +128,11 @@ def _str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _joined(value: Any) -> str:
+    """A string, or a list of strings put together (so that one can name an earlier answer)."""
+    return "".join(map(_str, value)) if isinstance(value, list) else _str(value)
+
+
 def _to_string(value: Any) -> str:
     """serde_json's compact `Value::to_string()`."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
@@ -721,6 +726,9 @@ def run_operation_sequence(test_case: Any) -> Any:
             try:
                 request = spec.get("request")
                 raw = "".join(map(_str, request)) if isinstance(request, list) else _str(request)
+                # `fill`: what an earlier step answered (a session id), put where the request names it.
+                for name, value in (spec.get("fill") or {}).items():
+                    raw = raw.replace(name, _str(value))
                 if isinstance(spec.get("body"), list):
                     body = "".join(map(_str, spec["body"]))
                     raw += f"Content-Length: {len(latin1(body))}\r\n\r\n{body}"

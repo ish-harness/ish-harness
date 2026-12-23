@@ -13,6 +13,7 @@ are Python's, the other five spell them in their own style (`enqueue`, `Enqueue`
 | Go on with a held queue | `resume_queue()` | `POST /queue/resume` | `_ish/session/queue/resume` |
 | Answer a question | `answer_question(request_id, selected=, text=, declined=)` | `POST /questions/{request_id}` | the answer to `elicitation/create` |
 | Decide on a plan | `answer_plan(request_id, decision, mode=, text=)` | `POST /plans/{request_id}` | the answer to `session/request_permission`, or `_ish/session/plan/answer` |
+| Run a command | `prompt("/status")` | `POST /prompt` | `session/prompt` |
 | Command output | `tool_update` events | the same events in `GET /events` | `tool_call_update` |
 | Context and cost | `usage` events, `info().usage` | the same events, `GET /api/sessions/{id}` | `usage_update`, `_ish/session/info` |
 
@@ -116,6 +117,32 @@ curl -X POST $URL/api/sessions/$ID/plans/$REQUEST -H 'Content-Type: application/
  "params": {"sessionId": "ID", "request_id": "REQUEST", "decision": "approved", "mode": "auto"}}
 ```
 
+## Commands
+
+With the option `commands` a message whose first text starts with a known command (`/status`) is that command. The
+option is on for every ACP client and off otherwise: `start_session(commands=True)`, or `"commands": true` in the body
+of `POST /api/sessions`. A command is sent like any other prompt or queued message.
+
+| Command | Says |
+| --- | --- |
+| `/undo` | What it put back: the session's checkpoint of the latest turn that is shown, files and conversation. The same restore as `restore_checkpoint` with `both`, so it can be taken back too |
+| `/compact [what the summary must keep]` | What the compaction saved; the same as `compact(instructions=)` |
+| `/plan` | The plan that was presented, and the steps the agent works through |
+| `/context` | The entries of the context store |
+| `/status` | The folder, mode, model, messages and background jobs |
+| `/skills` | The skills |
+| `/<skill> [what to do with it]` | The model's answer: a skill is a prompt for the model |
+
+- The event `available_commands` lists them when the session starts, and again after a load that finds others. ACP
+  clients get `available_commands_update`.
+- A command is a turn of its own: `turn_start` with `source` `command` and the `command`, its answer as a `token`
+  event, and `turn_end` with `end_turn`, also when the answer is why it failed. A cancelled `/compact` ends as
+  `cancelled`. The model never gets a built-in command or its answer.
+- While a turn runs, a command is refused as every prompt is (`turn_running`). A queued one runs in its place. A steered
+  one is queued: no running turn can take it.
+- A command that takes nothing refuses what follows it. A skill with the name of a built-in command is not offered as
+  one.
+- Everything else is text for the model: an unknown `/word`, and a path such as `/usr/bin/x`.
 ## Webhook
 
 `serve_http` with a `webhook_url` posts every permission, question and plan that waits for the user, however the turn

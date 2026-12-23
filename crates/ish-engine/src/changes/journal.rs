@@ -318,20 +318,51 @@ pub(crate) fn write_rows(
     Ok(())
 }
 
+/// The `history_epoch` of a checkpoint whose conversation its session does not have: that of a
+/// copy which was not given it.
+pub(crate) const NO_CONVERSATION: i64 = -1;
+
+/// The first `messages` of a source's conversation `epoch`, which a copy holds as its `as_epoch`.
+pub(crate) struct CopiedConversation {
+    pub(crate) epoch: i64,
+    pub(crate) messages: usize,
+    pub(crate) as_epoch: i64,
+}
+
 /// Give session `to` (which has none yet) the checkpoints of session `from` up to number
-/// `through`, with their conversations and without files: those belong to the first session.
-/// `from`'s conversation rows are to be copied with their epochs. For the transaction that forks
-/// a session.
-#[allow(dead_code)] // for the fork from a checkpoint
+/// `through`, without files: those belong to the first session. Every one keeps its number, so the
+/// copy's numbering goes on where its log ends. For the transaction that forks a session.
+///
+/// `copied`, when the copy has only a part of `from`: `(before, conversations)`, the events it has
+/// and the conversations it holds. A checkpoint that stands behind none of those is marked
+/// [`NO_CONVERSATION`]. Without it, `from`'s conversation rows are to be copied with their epochs.
 pub(crate) fn fork_rows(
     conn: &Connection,
     from: &str,
     to: &str,
     through: i64,
+    copied: Option<(u64, &[CopiedConversation])>,
 ) -> rusqlite::Result<()> {
+    let number = |number: u64| i64::try_from(number).unwrap_or(i64::MAX);
+    let before = copied.map(|(before, _)| number(before));
+    let epoch = copied.map_or_else(
+        || "history_epoch".to_string(),
+        |(_, held)| {
+            let cases = held.iter().map(|held| {
+                format!(
+                    "WHEN history_epoch={} AND history_len<={} THEN {}",
+                    held.epoch,
+                    number(held.messages as u64),
+                    held.as_epoch
+                )
+            });
+            let cases: Vec<String> = cases.collect();
+            format!("CASE {} ELSE {NO_CONVERSATION} END", cases.join(" "))
+        },
+    );
     conn.execute(
-        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable',?4), CASE WHEN restore_json IS NULL THEN NULL ELSE json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') END FROM ui_checkpoints WHERE session_id=?1 AND number<=?3",
-        params![from, to, through, RecordReason::Forked.as_str()],
+        &format!("INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, {epoch}, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable',?4), CASE WHEN restore_json IS NULL THEN NULL ELSE json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') END FROM ui_checkpoints WHERE session_id=?1 AND number<=?3 AND (?5 IS NULL OR before_sequence<?5)"),
+        params![from, to, through, RecordReason::Forked.as_str(), before],
     )
     .map(|_| ())
 }
@@ -753,6 +784,28 @@ impl Journal {
     /// The changes whose end was not recorded.
     pub(crate) fn unfinished(&self) -> Result<Vec<Change>, Fault> {
         self.changes_where("ended_ms IS NULL AND ?2=0", 0)
+    }
+
+    /// The changes of restores whose end was not recorded, and the paths of those whose row is
+    /// damaged.
+    pub(crate) fn unfinished_restores(&self) -> Result<(Vec<Change>, Vec<Vec<u8>>), Fault> {
+        let sql = format!("{CHANGE} WHERE session_id=?1 AND ended_ms IS NULL AND attribution='restore' ORDER BY change_id");
+        let rows = self.read(|conn| {
+            all(conn, &sql, [&self.session], |row| {
+                Ok(change_of(row).map_err(|_| {
+                    let folder: Vec<u8> = row.get(3).unwrap_or_default();
+                    joined(&folder, row.get(4).unwrap_or_default())
+                }))
+            })
+        })?;
+        let (mut changes, mut damaged) = (Vec::new(), Vec::new());
+        for row in rows {
+            match row {
+                Ok(change) => changes.push(change),
+                Err(path) => damaged.push(path),
+            }
+        }
+        Ok((changes, damaged))
     }
 
     // ---- other sessions ------------------------------------------------------------------

@@ -14,8 +14,10 @@ pub fn rfc3339(ms: i64) -> String {
 
 /// The limits of the session operations.
 pub mod limits {
-    /// Events of one `session.history` page.
+    /// The most events of one `session.history` page.
     pub const HISTORY_PAGE: u64 = 1_000;
+    /// How many events a page has when no number is named.
+    pub const HISTORY_PAGE_DEFAULT: u64 = 200;
     /// Sessions of one `session.list` page.
     pub const LIST_PAGE: u64 = 100;
     /// Sessions of one `session.search` page, and how many it has when none are named.
@@ -285,8 +287,10 @@ words! {
         CommandExact = "command_exact",
         /// `folder`: `write` and `edit` of files in that folder and below.
         Edit = "edit",
-        /// `tool`: any other tool by name.
+        /// `tool`: any other of ish's tools by name.
         Tool = "tool",
+        /// `tool`: a function of the application, by name.
+        AppTool = "app_tool",
         /// `server` and `tool`: one tool of one MCP server.
         McpTool = "mcp_tool",
     }
@@ -415,6 +419,9 @@ pub struct AskedMcpServer {
 pub struct AskedHook {
     pub event: HookEvent,
     pub command: Vec<String>,
+    /// The tools it runs for; absent: every tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 /// A program or script of a workspace folder that a project's settings start.

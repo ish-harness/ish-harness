@@ -845,7 +845,7 @@ fn a_fork_starts_without_file_checkpoints() {
     space
         .sessions("fork")
         .write(false, |conn| {
-            super::super::journal::fork_rows(conn, "s", "fork", first)
+            super::super::journal::fork_rows(conn, "s", "fork", first, None)
         })
         .unwrap();
     drop(tracker);

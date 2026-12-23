@@ -4,7 +4,8 @@
 //! ACP messages of both directions are checked against the vendored schema.
 //!
 //! Every test ends by looking in each file of its scratch folder but `credentials.json`. The temp
-//! folder of `ish` is in it too, so stored tool outputs and job logs are looked at as well.
+//! folder of `ish` is in it too, so job logs are looked at as well; a session's stored tool outputs are
+//! beside its store, in `config`.
 
 mod support;
 
@@ -552,7 +553,7 @@ fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
     assert_files_clean(
         &dir,
         &[
-            ("/tmp/", "XDG_PLAIN=xdg-plain-value"),
+            ("config/sessions.db.outputs/", "XDG_PLAIN=xdg-plain-value"),
             ("config/sessions.db", "XDG_PLAIN=xdg-plain-value"),
         ],
     );
@@ -751,13 +752,13 @@ fn assert_processes_clean(ish: u32, marker: &str) {
     );
 }
 
-/// A command that says it runs, then waits for the file `go`.
+/// A command that says it runs, then waits for the file `go`; both lie in the workspace, where a confined one writes.
 #[cfg(target_os = "linux")]
 fn waiting(dir: &Scratch) -> Reply {
     bash(&format!(
         "touch '{}'; i=0; while [ ! -e '{}' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done",
-        dir.path("running").display(),
-        dir.path("go").display()
+        dir.path("ws/running").display(),
+        dir.path("ws/go").display()
     ))
 }
 
@@ -772,7 +773,7 @@ fn no_process_has_the_key_in_its_arguments_while_a_command_runs() {
         Reply::Text("done".into()),
     ]);
     log_in(&dir, &stub);
-    let (running, go) = (dir.path("running"), dir.path("go"));
+    let (running, go) = (dir.path("ws/running"), dir.path("ws/go"));
 
     let mut server = Server::start(serve(&dir, &stub, true));
     let servers = mcp_server(&dir, "mcp");

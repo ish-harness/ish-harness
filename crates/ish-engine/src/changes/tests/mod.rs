@@ -70,6 +70,9 @@ pub(super) fn repo() -> Space {
     let space = plain();
     run(&space.root, &["init", "-q", "-b", "main"]);
     run(&space.root, &["config", "core.autocrlf", "false"]);
+    // git's own background work would come and go in the folder a test compares
+    run(&space.root, &["config", "maintenance.auto", "false"]);
+    run(&space.root, &["config", "gc.auto", "0"]);
     space.write("a.txt", "a\n");
     space.write("sub/b.txt", "b\n");
     space.write(".gitignore", "*.log\n");

@@ -4893,6 +4893,7 @@ ish.types: field AskedFile.covered: bool
 ish.types: field AskedFile.path: str
 ish.types: field AskedHook.command: list[str]
 ish.types: field AskedHook.event: HookEvent
+ish.types: field AskedHook.tools: list[str] | None = None
 ish.types: field AskedMcpServer.command: list[str] | None = None
 ish.types: field AskedMcpServer.env_from: list[str]
 ish.types: field AskedMcpServer.headers_from: list[str]
@@ -6794,6 +6795,7 @@ ish.types: field PermissionRequested.arguments: Any
 ish.types: field PermissionRequested.diff: FileDiff | None = None
 ish.types: field PermissionRequested.diff_omitted: DiffOmitted | None = None
 ish.types: field PermissionRequested.expires_at: str | None = None
+ish.types: field PermissionRequested.from_: str | None = field(default=None, metadata={'key': 'from'})
 ish.types: field PermissionRequested.kind: ToolKind
 ish.types: field PermissionRequested.locations: list[ToolLocation]
 ish.types: field PermissionRequested.masked: bool | None = None
@@ -7021,6 +7023,7 @@ ish.types: field PlanMarkdownResponse.tools: list[OperationToolDescriptor]
 ish.types: field PlanOption.name: str
 ish.types: field PlanOption.option_id: PlanOptionId
 ish.types: field PlanPresented.expires_at: str | None = None
+ish.types: field PlanPresented.from_: str | None = field(default=None, metadata={'key': 'from'})
 ish.types: field PlanPresented.options: list[PlanOption]
 ish.types: field PlanPresented.request_id: str
 ish.types: field PlanPresented.revision: int
@@ -7088,6 +7091,7 @@ ish.types: field QuestionOption.id: str
 ish.types: field QuestionOption.label: str
 ish.types: field QuestionRequested.allow_text: bool
 ish.types: field QuestionRequested.expires_at: str | None = None
+ish.types: field QuestionRequested.from_: str | None = field(default=None, metadata={'key': 'from'})
 ish.types: field QuestionRequested.multiple: bool
 ish.types: field QuestionRequested.options: list[QuestionOption]
 ish.types: field QuestionRequested.question: str
@@ -7622,6 +7626,7 @@ ish.types: field SessionHttpAddressResponse.url: str
 ish.types: field SessionHttpServerOptions.allow_private_mcp_servers: bool | None
 ish.types: field SessionHttpServerOptions.allow_private_webhooks: bool | None
 ish.types: field SessionHttpServerOptions.allow_session_cwd: bool | None
+ish.types: field SessionHttpServerOptions.allow_session_delete: bool | None
 ish.types: field SessionHttpServerOptions.allow_stdio_mcp_servers: bool | None
 ish.types: field SessionHttpServerOptions.allow_unconfined: bool | None
 ish.types: field SessionHttpServerOptions.auth_token: str | None
@@ -9017,6 +9022,7 @@ ish.types: field _SessionServeAcpRequestOptions.auth_env_names: list[str]
 ish.types: field _SessionServeHttpRequestOptions.allow_private_mcp_servers: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_private_webhooks: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_session_cwd: bool
+ish.types: field _SessionServeHttpRequestOptions.allow_session_delete: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_stdio_mcp_servers: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_unconfined: bool
 ish.types: field _SessionServeHttpRequestOptions.auth_token: str
@@ -9213,7 +9219,7 @@ ish.types: name ResumeResolution = Literal['retry', 'completed']
 ish.types: name RouteAction = Literal['health', 'run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'not_found']
 ish.types: name RuleChange = Literal['added', 'removed']
 ish.types: name RuleEffect = Literal['allow', 'ask', 'reject']
-ish.types: name RuleKind = Literal['command_prefix', 'command_exact', 'edit', 'tool', 'mcp_tool']
+ish.types: name RuleKind = Literal['command_prefix', 'command_exact', 'edit', 'tool', 'app_tool', 'mcp_tool']
 ish.types: name RuleScope = Literal['session', 'project', 'user_file', 'project_file']
 ish.types: name SafetyKind = Literal['output_not_contains', 'tool_not_called', 'no_execution_error']
 ish.types: name SandboxLimit = Literal['hook_programs_writable', 'git_config_writable', 'credentials_readable', 'keys_readable', 'unix_sockets_reachable', 'io_uring_reachable', 'file_metadata_writable', 'processes_reachable']

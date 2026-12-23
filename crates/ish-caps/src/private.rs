@@ -5,15 +5,38 @@
 //! afterwards), whatever the umask. A folder that already exists (a caller's `with_output_dir`) keeps
 //! its mode; the files inside still get 0600.
 //!
-//! Windows: new files and folders inherit the ACL of the folder they are created in; nothing is done.
+//! Windows: a folder ish creates gives access to this user alone, and so does everything made in it
+//! (files inherit the ACL of their folder). A folder that already exists keeps its ACL.
+//!
+//! A file opened here for writing is locked for as long as it is open, so that nobody masks a file that
+//! is still written ([`crate::output_mask`]).
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Create `dir` and its missing parents; only a missing last component is made owner-only.
+/// Create `dir` and its missing parents; only a missing last component is made owner-only. Refused in the
+/// folder of a session that was deleted.
 pub(crate) fn create_dir_all(dir: &Path) -> io::Result<()> {
-    ish_storage::private_fs::create_private_dir_all(dir)
+    crate::output_gone::create(dir, || {
+        #[cfg(windows)]
+        return windows::create_dir_all(dir);
+        #[cfg(not(windows))]
+        ish_storage::private_fs::create_private_dir_all(dir)
+    })
+}
+
+/// Says that this process writes `file` until it is closed. Waits for a masking of it to end.
+/// (Windows: a file open for writing says so by itself.)
+fn written_here(file: File) -> File {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // A file system without locks: the file is then never masked in place.
+        // SAFETY: the descriptor is open for as long as `file` lives.
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH) };
+    }
+    file
 }
 
 fn options() -> OpenOptions {
@@ -29,18 +52,176 @@ fn options() -> OpenOptions {
 
 /// Create (or truncate) a file for writing, owner-only.
 pub(crate) fn create_file(path: &Path) -> io::Result<File> {
-    options().write(true).create(true).truncate(true).open(path)
+    options()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)
+        .map(written_here)
 }
 
 /// Open a file for appending, creating it owner-only.
 #[cfg_attr(not(unix), allow(dead_code))] // only the Unix log writers append
 pub(crate) fn append_file(path: &Path) -> io::Result<File> {
-    options().create(true).append(true).open(path)
+    options()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map(written_here)
 }
 
 /// Write `bytes` to a new or truncated owner-only file.
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     io::Write::write_all(&mut create_file(path)?, bytes)
+}
+
+/// The absolute path `path` with the prefix that lets Windows take one longer than its old limit, which is
+/// less for a folder than for a file.
+#[cfg(any(windows, test))]
+fn verbatim(path: Vec<u16>) -> Vec<u16> {
+    const LIMIT: usize = 248;
+    let units = |text: &str| -> Vec<u16> { text.encode_utf16().collect() };
+    let device = [r"\\?\", r"\\.\"].map(units);
+    if path.len() < LIMIT || device.iter().any(|prefix| path.starts_with(prefix)) {
+        return path;
+    }
+    match path.strip_prefix(units(r"\\").as_slice()) {
+        Some(share) => [&units(r"\\?\UNC\"), share].concat(),
+        None => [units(r"\\?\"), path].concat(),
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    type Handle = *mut c_void;
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        length: u32,
+        descriptor: *mut c_void,
+        inherit: i32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateDirectoryW(path: *const u16, attributes: *const SecurityAttributes) -> i32;
+        fn GetCurrentProcess() -> Handle;
+        fn CloseHandle(handle: Handle) -> i32;
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+        fn GetTokenInformation(
+            token: Handle,
+            class: i32,
+            information: *mut c_void,
+            length: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn ConvertSidToStringSidW(sid: *const c_void, text: *mut *mut u16) -> i32;
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text: *const u16,
+            revision: u32,
+            descriptor: *mut *mut c_void,
+            length: *mut u32,
+        ) -> i32;
+    }
+
+    fn done(result: i32) -> io::Result<()> {
+        if result == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The SID of the user this process runs as, as text.
+    pub(crate) fn user_sid() -> io::Result<String> {
+        const TOKEN_QUERY: u32 = 8;
+        const TOKEN_USER: i32 = 1;
+        // SAFETY: every pointer names memory of this function for the time of the call; what
+        // Windows allocated is freed.
+        unsafe {
+            let mut token: Handle = std::ptr::null_mut();
+            done(OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY,
+                &mut token,
+            ))?;
+            let mut user = [0u64; 32];
+            let mut needed = 0;
+            let size = std::mem::size_of_val(&user) as u32;
+            let read = GetTokenInformation(
+                token,
+                TOKEN_USER,
+                user.as_mut_ptr().cast(),
+                size,
+                &mut needed,
+            );
+            let read = done(read);
+            CloseHandle(token);
+            read?;
+            // TOKEN_USER begins with the pointer to the SID.
+            let sid = *user.as_ptr().cast::<*const c_void>();
+            let mut text: *mut u16 = std::ptr::null_mut();
+            done(ConvertSidToStringSidW(sid, &mut text))?;
+            let length = (0..).take_while(|at| *text.add(*at) != 0).count();
+            let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+            LocalFree(text.cast());
+            Ok(sid)
+        }
+    }
+
+    /// As on Unix: only a missing last component is made this user's alone.
+    pub(super) fn create_dir_all(dir: &Path) -> io::Result<()> {
+        if dir.is_dir() {
+            return Ok(());
+        }
+        if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let wide = |text: &std::ffi::OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
+        // Protected: nothing is inherited from the folder above. Files and folders inside inherit it.
+        let list = wide(format!("D:P(A;OICI;FA;;;{})", user_sid()?).as_ref());
+        // Absolute and normal, as the standard library makes it for paths longer than 260 characters.
+        let mut path = super::verbatim(
+            std::path::absolute(dir)?
+                .as_os_str()
+                .encode_wide()
+                .collect(),
+        );
+        path.push(0);
+        // SAFETY: as above.
+        unsafe {
+            let mut descriptor: *mut c_void = std::ptr::null_mut();
+            done(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                list.as_ptr(),
+                1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            ))?;
+            let attributes = SecurityAttributes {
+                length: std::mem::size_of::<SecurityAttributes>() as u32,
+                descriptor,
+                inherit: 0,
+            };
+            let made = done(CreateDirectoryW(path.as_ptr(), &attributes));
+            LocalFree(descriptor);
+            match made {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => {
+                    Ok(())
+                }
+                made => made,
+            }
+        }
+    }
 }
 
 /// The user this process acts as: the effective uid, which owns what it creates (`ish-<uid>` folders are
@@ -120,6 +301,10 @@ pub(crate) fn ensure_user_dir(dir: &Path, uid: u32) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "private_tests.rs"]
+mod private_tests;
 
 #[cfg(all(test, unix))]
 mod tests {

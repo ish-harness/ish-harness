@@ -144,6 +144,14 @@ fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
     ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
 }
 
+/// What a copy of a session answers for a checkpoint whose conversation it was not given.
+pub(super) fn no_conversation(id: &str) -> UiError {
+    UiError::unavailable(
+        RecordReason::Forked.as_str(),
+        format!("this copy does not have the conversation of checkpoint '{id}'"),
+    )
+}
+
 /// The checkpoint `id`, unless a restore hides it: it is listed again when that is undone.
 fn shown_checkpoint(
     session: &Session,
@@ -379,14 +387,12 @@ impl HostInner {
     /// deleted: without its rows and copies nobody can. What the user should know of it.
     pub(super) fn end_restore(&self, id: &str) -> Result<Vec<String>, UiError> {
         changes::recover_session(&self.store, id)
-            .map_err(|why| UiError::unavailable(warning::RESTORE_INCOMPLETE, why.to_string()))
+            .map_err(|why| UiError::unavailable(RESTORE_INCOMPLETE, why.to_string()))
     }
 }
 
-mod warning {
-    /// `details.reason` of a delete that would lose a file.
-    pub(super) const RESTORE_INCOMPLETE: &str = "restore_incomplete";
-}
+/// `details.reason` of a delete that would lose a file.
+pub(super) const RESTORE_INCOMPLETE: &str = "restore_incomplete";
 
 impl Session {
     /// The folders whose files are recorded: those of the session that are there, and those its
@@ -776,8 +782,17 @@ impl Session {
     ) -> Result<CheckpointRestored, UiError> {
         let id = id.to_string();
         // on a task of its own: a caller that stops waiting does not cut it short
-        self.alone(move |session, tracker| session.restore_now(tracker, id, request))
-            .await
+        self.alone(move |session, tracker| {
+            let files = request.restore != RestoreScope::Conversation;
+            let done = session.restore_now(tracker, id, request, None);
+            // a settings file or a hook's program may be another one now, also after a restore that failed half way:
+            // the trust of its folder is checked again. A file that cannot be read is said when a turn needs it.
+            if files {
+                let _ = session.read_settings();
+            }
+            done
+        })
+        .await
     }
 
     pub(super) async fn clear_copies(
@@ -985,12 +1000,59 @@ impl Session {
         Ok(events[0].sequence)
     }
 
+    /// Go back to before the latest turn the conversation shows, files and conversation, from a
+    /// turn that holds the slot already and starts with the event `from`, which stays shown.
+    /// Where that turn's files were not recorded the conversation goes back alone, and the notes
+    /// say so. `None`: there is no such turn.
+    pub(super) async fn undo_latest(
+        self: &Arc<Self>,
+        from: u64,
+    ) -> Result<Option<CheckpointRestored>, UiError> {
+        self.with_tracker(move |session, tracker| {
+            let undone = session.undone();
+            let rows = tracker.checkpoints().map_err(broken)?.into_iter();
+            let latest = rows.rev().find(|row| {
+                matches!(row.kind, CheckpointKind::Turn) && !hides(&undone, row.row.before_sequence)
+            });
+            let Some(latest) = latest else {
+                return Ok(None);
+            };
+            let unrecorded = latest.row.unavailable();
+            let request = RestoreRequest {
+                restore: match unrecorded {
+                    None => RestoreScope::Both,
+                    Some(_) => RestoreScope::Conversation,
+                },
+                include_command_changes: unrecorded.is_none(),
+                paths: None,
+            };
+            let id = checkpoint_id(latest.id);
+            let files = request.restore != RestoreScope::Conversation;
+            let done = session.restore_now(tracker, id, request, Some(from));
+            // as after a restore a client asks for
+            if files {
+                let _ = session.read_settings();
+            }
+            let mut done = done?;
+            if let Some(why) = unrecorded {
+                let why = why.as_str().replace('_', " ");
+                done.notes.push(format!(
+                    "The files of that turn were not recorded ({why}): they are as it left them."
+                ));
+            }
+            Ok(Some(done))
+        })
+        .await
+    }
+
     /// The restore, in the turn slot. May block.
     fn restore_now(
         &self,
         tracker: &ChangeTracker,
         id: String,
         request: RestoreRequest,
+        // the conversation goes back to before this event, not to before the restore's own
+        until: Option<u64>,
     ) -> Result<CheckpointRestored, UiError> {
         let scope = request.restore;
         let target = Target::find(self, tracker, &id, scope, request.paths)?;
@@ -1065,6 +1127,7 @@ impl Session {
             undo = Some((seq, first));
         }
         let (undo, end) = undo.unwrap_or_default();
+        let end = until.unwrap_or(end);
         let from = row.row.before_sequence;
         let mut hidden = row.row.undone.clone();
         if from < end {
@@ -1139,6 +1202,7 @@ impl Session {
             Ok(())
         })?;
         if restores_conversation {
+            self.say_sandbox_again_if_hidden(from, end);
             self.meter.compacted(0);
         }
         self.tell(tracker.take_notices());
@@ -1179,6 +1243,9 @@ impl Target {
     ) -> Result<Self, UiError> {
         let row = shown_checkpoint(session, tracker, id)?;
         let seq = row.id;
+        if scope != RestoreScope::Files && row.row.history.0 == changes::NO_CONVERSATION {
+            return Err(no_conversation(id));
+        }
         if scope == RestoreScope::Conversation {
             if paths.is_some() {
                 return Err(UiError::invalid_argument(

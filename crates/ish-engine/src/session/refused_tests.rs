@@ -1,6 +1,5 @@
 //! Every way a call does not run gives the same events: its start, who refused it, its end.
 
-use super::gate::Refusal;
 use super::tests::{asking, call, host_with, response, text, FixedTool, ScriptModel};
 use super::*;
 use async_trait::async_trait;
@@ -32,6 +31,7 @@ struct Factory {
     model: Arc<ScriptModel>,
     bash: Arc<FixedTool>,
     denies: bool,
+    folder: std::path::PathBuf,
     others: Vec<Arc<dyn ToolBackend>>,
 }
 
@@ -66,6 +66,9 @@ impl ToolBackend for Wordy {
 }
 
 impl SessionFactory for Factory {
+    fn settings_file(&self) -> Option<std::path::PathBuf> {
+        Some(self.folder.join("settings.json"))
+    }
     fn config_options(&self, _: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
@@ -77,10 +80,14 @@ impl SessionFactory for Factory {
         }
         Ok(TurnAgent {
             model: self.model.clone(),
-            tools: [self.bash.clone() as Arc<dyn ToolBackend>]
-                .into_iter()
-                .chain(self.others.clone())
-                .collect(),
+            tools: {
+                let sandbox = ish_caps::LocalSandbox::new(self.folder.to_str().unwrap());
+                let mut tools = sandbox.coding_tools(&Default::default()).tools;
+                tools.retain(|tool| tool.name() == "write");
+                tools.push(self.bash.clone());
+                tools.extend(self.others.clone());
+                tools
+            },
             config,
             system_prompt: None,
             host: None,
@@ -133,8 +140,25 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         let asked = match by {
             RefusedBy::UnknownTool => call("c1", "nothing", json!({})),
             RefusedBy::InvalidArguments => call("c1", "bash", json!("{not json")),
+            // ish's own settings, in the folder the session works in
+            RefusedBy::Excluded => call(
+                "c1",
+                "write",
+                json!({"path": "settings.json", "content": "{}"}),
+            ),
             _ => call("c1", "bash", json!({"command": "a"})),
         };
+        let folder = tempfile::tempdir().unwrap();
+        let settings = match by {
+            RefusedBy::Rule => json!({"rules": [
+                {"kind": "app_tool", "tool": "bash", "effect": "reject"}]}),
+            RefusedBy::Hook => {
+                json!({"hooks": [{"event": "before_tool", "command": ["sh", "-c", "echo not here >&2; exit 2"]}]})
+            }
+            _ => json!({}),
+        };
+        let file = folder.path().join("settings.json");
+        std::fs::write(&file, settings.to_string()).unwrap();
         let bash = FixedTool::new("bash", false, "ran");
         let (host, _) = host_with(Arc::new(Factory {
             model: ScriptModel::new(vec![
@@ -143,6 +167,7 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
             ]),
             bash: bash.clone(),
             denies: by == RefusedBy::Policy,
+            folder: folder.path().into(),
             others: Vec::new(),
         }));
         let mut options = SessionOptions {
@@ -152,15 +177,9 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         if by != RefusedBy::NotInteractive {
             options.settings = asking();
         }
+        options.cwd = Some(folder.path().to_string_lossy().into_owned());
+        options.settings.settings_files = Some(true);
         let session = host.start_session(options).await.unwrap();
-        // no feature that refuses by one of these is built yet
-        if matches!(by, RefusedBy::Rule | RefusedBy::Hook | RefusedBy::Excluded) {
-            let mut refusal = Refusal::new(by, "Refused: not here.");
-            refusal.rule_id = (by == RefusedBy::Rule).then(|| "r1".into());
-            refusal.hook_id = (by == RefusedBy::Hook).then(|| "h1".into());
-            session.call_hooks.refuse_next(refusal);
-        }
-
         let mut turn = session.prompt(text("go")).await.unwrap();
         let mut live = Vec::new();
         while let Some(event) = turn.next().await {
@@ -171,6 +190,10 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
             live.push(event);
         }
         assert_eq!(bash.calls.load(Ordering::SeqCst), 0, "{what}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            settings.to_string()
+        );
 
         let of_call = |event: &&CoreEvent| {
             event.kind.starts_with("tool_") || event.kind.starts_with("permission_")
@@ -239,10 +262,12 @@ async fn a_turn_a_refusal_ends_stores_what_the_calls_before_it_answered() {
     ];
     let others = [("tells", false), ("breaks", true)];
     let others = others.map(|(name, fails)| Arc::new(Wordy { name, fails }) as _);
+    let folder = tempfile::tempdir().unwrap();
     let (host, _) = host_with(Arc::new(Factory {
         model: ScriptModel::new(vec![response(None, calls)]),
         bash: FixedTool::new("bash", false, "ran"),
         denies: true,
+        folder: folder.path().into(),
         others: others.to_vec(),
     }));
     let session = host.start_session(SessionOptions::default()).await.unwrap();

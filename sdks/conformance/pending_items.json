@@ -1,21 +1,6 @@
 {
   "schema_version": 1,
   "pending": [
-    "session.add_folder",
-    "session.compact",
-    "session.fork",
-    "session.history",
-    "session.job_output",
-    "session.remove_folder",
-    "session.remove_rule",
-    "session.rules",
-    "session.search",
-    "session.set_title",
-    "session.set_trust",
-    "session.trust"
   ],
-  "cases": [
-    "a_permission_given_for_always_does_not_replace_the_policy_handler",
-    "a_permission_given_for_always_outlives_an_agent_without_the_tool"
-  ]
+  "cases": []
 }

@@ -2346,6 +2346,10 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                 Value::Array(parts) => parts.iter().filter_map(Value::as_str).collect(),
                 request => request.as_str().unwrap_or_default().to_string(),
             };
+            // `fill`: what an earlier step answered (a session id), put where the request names it.
+            for (name, value) in spec["fill"].as_object().into_iter().flatten() {
+                request = request.replace(name, value.as_str().unwrap_or_default());
+            }
             if let Some(parts) = spec["body"].as_array() {
                 let body: String = parts.iter().filter_map(Value::as_str).collect();
                 let length = latin1(&body).len();
@@ -8223,6 +8227,14 @@ fn latin1(text: &str) -> Vec<u8> {
 }
 
 /// Send raw bytes and read until the server closes the connection (5 s at most).
+/// A string, or a list of strings put together (so that one can name an earlier answer).
+fn joined(value: &Value) -> String {
+    match value.as_array() {
+        Some(parts) => parts.iter().filter_map(Value::as_str).collect(),
+        None => value.as_str().unwrap_or_default().to_string(),
+    }
+}
+
 fn socket_exchange(port: u64, raw: &[u8]) -> String {
     use std::io::{Read, Write};
     let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();

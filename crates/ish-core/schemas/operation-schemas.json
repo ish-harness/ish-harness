@@ -22453,7 +22453,7 @@
               "additionalProperties": false,
               "title": "Warning"
             },
-            "description": "Closing a sandbox: one `cleanup_incomplete` warning naming the processes its commands left running that could not be ended. Absent when there are none."
+            "description": "Closing a sandbox: one `cleanup_incomplete` warning naming the processes its commands left running that could not be ended. Absent when there are none. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close."
           }
         },
         "required": [
@@ -31751,12 +31751,12 @@
           },
           "kernel_isolation": {
             "type": "boolean",
-            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create.",
+            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
             "default": false
           }
         },
         "additionalProperties": false,
-        "description": "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message."
+        "description": "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. What the command leaves running in the background ends when the sandbox is closed. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -43586,7 +43586,7 @@
               "payload": {
                 "type": "object",
                 "x-ish-type": "json_object",
-                "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
               },
               "time_ms": {
                 "type": "integer",
@@ -44141,7 +44141,7 @@
           "agent"
         ],
         "additionalProperties": false,
-        "description": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+        "description": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
         "$defs": {
           "session_http_server_options": {
             "title": "session_http_server_options",
@@ -44283,6 +44283,13 @@
                   "null"
                 ],
                 "description": "Clients may switch the sandbox of a session's commands off and approve a command that asks to run outside it; default false: switching it off is refused with 403 and the error code forbidden (details.option), and a command cannot ask."
+              },
+              "allow_session_delete": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Clients may delete stored sessions (DELETE /api/sessions/{id}?stored=true) of the served agent, their own and others'; default false: refused with 403 and the error code forbidden (details.option). Closing a session needs no option."
               }
             },
             "additionalProperties": false
@@ -45776,6 +45783,7 @@
                     "command_exact",
                     "edit",
                     "tool",
+                    "app_tool",
                     "mcp_tool"
                   ],
                   "title": "RuleKind",
@@ -46026,6 +46034,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -46292,6 +46307,13 @@
                         "type": "string"
                       },
                       "description": "The program and its arguments."
+                    },
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                     }
                   },
                   "additionalProperties": false,
@@ -47826,6 +47848,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "tool": {
                       "type": "string",
                       "description": "The tool's name."
@@ -47960,6 +47986,7 @@
                                     "command_exact",
                                     "edit",
                                     "tool",
+                                    "app_tool",
                                     "mcp_tool"
                                   ],
                                   "title": "RuleKind",
@@ -48109,6 +48136,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "question": {
                       "type": "string",
                       "description": "The question."
@@ -48179,6 +48210,10 @@
                   "tool_call_id": {
                     "type": "string",
                     "description": "The tool call that asks; absent for a request without one."
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "The name of the subagent that asks; absent: the session's own agent."
                   },
                   "revision": {
                     "type": "integer",
@@ -48442,7 +48477,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "The folders commands may write in."
+                "description": "The folders commands may write in, beside a temporary folder of their own (`$TMPDIR`)."
               },
               "limits": {
                 "type": "array",
@@ -48459,7 +48494,7 @@
                     "processes_reachable"
                   ],
                   "title": "SandboxLimit",
-                  "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes."
+                  "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
                 },
                 "description": "What a confined command can still do."
               },
@@ -48613,6 +48648,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -48893,7 +48935,7 @@
                 "payload": {
                   "type": "object",
                   "x-ish-type": "json_object",
-                  "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                  "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
                 },
                 "time_ms": {
                   "type": "integer",
@@ -48985,7 +49027,7 @@
           "query"
         ],
         "additionalProperties": false,
-        "description": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query."
+        "description": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -49207,7 +49249,7 @@
           "handle"
         ],
         "additionalProperties": false,
-        "description": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then."
+        "description": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -50214,6 +50256,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "tool": {
           "type": "string",
           "description": "The tool's name."
@@ -50348,6 +50394,7 @@
                         "command_exact",
                         "edit",
                         "tool",
+                        "app_tool",
                         "mcp_tool"
                       ],
                       "title": "RuleKind",
@@ -51198,6 +51245,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "question": {
           "type": "string",
           "description": "The question."
@@ -51302,6 +51353,10 @@
         "tool_call_id": {
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
+        },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
         },
         "revision": {
           "type": "integer",
@@ -51454,6 +51509,7 @@
                 "command_exact",
                 "edit",
                 "tool",
+                "app_tool",
                 "mcp_tool"
               ],
               "title": "RuleKind",
@@ -51640,6 +51696,13 @@
                       "type": "string"
                     },
                     "description": "The program and its arguments."
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                   }
                 },
                 "additionalProperties": false,
@@ -51925,7 +51988,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The folders commands may write in."
+          "description": "The folders commands may write in, beside a temporary folder of their own (`$TMPDIR`)."
         },
         "limits": {
           "type": "array",
@@ -51942,7 +52005,7 @@
               "processes_reachable"
             ],
             "title": "SandboxLimit",
-            "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes."
+            "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
           },
           "description": "What a confined command can still do."
         },

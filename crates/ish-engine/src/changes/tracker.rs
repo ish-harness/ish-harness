@@ -1516,19 +1516,15 @@ pub(super) fn born_before(path: &Path, ms: i64) -> bool {
 /// Finishes or takes back what a restore was doing when the process of `session` ended. Until
 /// then a file may stand under a temporary name only. The error says that it could not be told
 /// what became of a file; the answer is what the user should know of files that were given up.
-/// Only for a session that nobody has open.
+/// A file whose row is damaged is left as it is, and named. Only for a session that nobody has
+/// open.
 pub(crate) fn recover_session(
     store: &Arc<SessionStore>,
     session: &str,
 ) -> Result<Vec<String>, Fault> {
     let journal = Journal::open(store, session);
-    let unfinished = || -> Result<Vec<Change>, Fault> {
-        let mut changes = journal.unfinished()?;
-        changes.retain(|change| change.source == Source::Restore);
-        Ok(changes)
-    };
-    let mut notes = Vec::new();
-    let changes = unfinished()?;
+    let (changes, damaged) = journal.unfinished_restores()?;
+    let mut notes: Vec<String> = damaged.iter().map(|path| left_as_it_is(path)).collect();
     if changes.is_empty() {
         return Ok(notes);
     }
@@ -1541,7 +1537,7 @@ pub(crate) fn recover_session(
             &limits, &objects, &journal, change,
         )?);
     }
-    match unfinished()?.first() {
+    match journal.unfinished_restores()?.0.first() {
         Some(change) => {
             let path = paths::shown(&change.path);
             let why = format!("it cannot be told what a restore that was cut short did to {path}");
@@ -1549,6 +1545,75 @@ pub(crate) fn recover_session(
         }
         None => Ok(notes),
     }
+}
+
+/// What to say of a file whose restore was cut short and has a damaged row: with the files a
+/// restore put beside it, as they are in the folder now.
+fn left_as_it_is(path: &[u8]) -> String {
+    let file = paths::from_stored(path);
+    let folder = file.parent().unwrap_or(&file);
+    let beside = match beside_it(folder) {
+        Err(why) => why,
+        Ok((names, _)) if names.is_empty() => "No file of a restore is beside it".to_string(),
+        Ok((names, more)) => format!(
+            "Beside it a restore left {}{}: one that ends in .old is the file as it was when the restore took it aside, one that ends in .new is what the restore wrote or the file it replaced",
+            names.join(", "),
+            if more { " and more" } else { "" }
+        ),
+    };
+    format!(
+        "the record of a restore of {} that was cut short is damaged, and the files were left as they are. {beside}",
+        file.display()
+    )
+}
+
+/// How many files of restores are named, and how many files of a folder are looked at for them: a
+/// host may be waiting.
+const NAMED_BESIDE: usize = 16;
+const LOOKED_AT: usize = 20_000;
+
+/// The files restores left in `folder`, and whether there may be more; else why it is not known.
+/// Only a real folder is read: a link that took its place leads elsewhere.
+fn beside_it(folder: &Path) -> Result<(Vec<String>, bool), String> {
+    let unread = |error: std::io::Error| format!("Its folder cannot be read: {error}");
+    let found = std::fs::symlink_metadata(folder).map_err(unread)?;
+    if !found.is_dir() {
+        return Err(
+            "What stands where its folder was is no folder, and was not looked into".into(),
+        );
+    }
+    let mut names = Vec::new();
+    let mut more = false;
+    for (at, entry) in std::fs::read_dir(folder).map_err(unread)?.enumerate() {
+        let entry = entry.map_err(unread)?;
+        let ours = entry.file_name();
+        let ours = ours
+            .to_string_lossy()
+            .starts_with(super::restore::TEMP_PREFIX);
+        if at == LOOKED_AT || (ours && names.len() == NAMED_BESIDE) {
+            more = true;
+            break;
+        }
+        if ours {
+            names.push(entry.path().display().to_string());
+        }
+    }
+    if more && names.is_empty() {
+        return Err(format!(
+            "Its folder is too large to be searched: look there for files whose names begin with {}",
+            super::restore::TEMP_PREFIX
+        ));
+    }
+    names.sort();
+    Ok((names, more))
+}
+
+/// The files of `session` whose restore was cut short.
+pub(crate) fn restoring_files(store: &Arc<SessionStore>, session: &str) -> Vec<String> {
+    let unfinished = Journal::open(store, session).unfinished_restores();
+    let (changes, damaged) = unfinished.unwrap_or_default();
+    let paths = changes.iter().map(|change| &change.path).chain(&damaged);
+    paths.map(|path| paths::shown(path)).collect()
 }
 
 /// Remove the copies kept for `session`, whose rows are gone or go next. A restore that was cut
@@ -1569,5 +1634,38 @@ pub(crate) fn remove_copies(store: &SessionStore, session: &str) -> Result<(), S
             Err(format!("{}: {error}", folder.display()))
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod beside_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_of_side_files_is_cut_and_a_link_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("work");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), "").unwrap();
+        assert_eq!(beside_it(&folder), Ok((Vec::new(), false)));
+        for (count, listed, more) in [(16, 16, false), (17, 16, true)] {
+            for at in 0..count {
+                std::fs::write(folder.join(format!(".ish-restore-{at}.old")), "").unwrap();
+            }
+            let (names, cut) = beside_it(&folder).unwrap();
+            assert_eq!((names.len(), cut), (listed, more));
+        }
+        let said = left_as_it_is(folder.join("a.txt").to_string_lossy().as_bytes());
+        assert!(said.contains(" and more: one that ends in .old"), "{said}");
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&folder, &link).unwrap();
+            let said = beside_it(&link).unwrap_err();
+            assert!(said.contains("was not looked into"), "{said}");
+        }
+        let gone = beside_it(&dir.path().join("gone")).unwrap_err();
+        assert!(gone.contains("cannot be read"), "{gone}");
     }
 }

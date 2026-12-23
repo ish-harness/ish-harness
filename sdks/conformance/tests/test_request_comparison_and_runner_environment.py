@@ -146,6 +146,15 @@ def test_a_request_naming_a_handle_of_the_sdks_process_is_compared_as_sent(monke
 
 # ---- a value that differs by system by design --------------------------------------------------------------------------------
 
+def test_a_step_gets_the_payload_of_its_system_and_the_other_steps_keep_theirs(monkeypatch):
+    plain = {"key": "a", "operation": "sandbox.create", "payload": {"root_dir": "."}}
+    step = {"key": "b", "payload": {"handle": "h", "command": "sh"}, "payload_on": {"windows": {"command": "cmd"}}}
+    for system, command in (("windows", "cmd"), ("linux", "sh")):
+        monkeypatch.setattr(run, "this_system", lambda: system)
+        case = run.for_this_system({"id": "x", "operation_sequence": [plain, step]})
+        assert case == {"id": "x", "operation_sequence": [plain, {"key": "b", "payload": {"handle": "h", "command": command}}]}
+
+
 CASE = {
     "expected": {"operation_sequence_results": {"ended": {"signal": "SIGKILL"}}},
     "expected_on": {"windows": {"operation_sequence_results/ended/signal": "TERMINATE"}},

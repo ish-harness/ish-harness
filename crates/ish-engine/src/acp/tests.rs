@@ -9,7 +9,8 @@ use crate::session::{LoadOptions, ProcessJobs, SessionHost, SessionHostConfig, S
 use crate::types::ModelResponse;
 use ish_data_plane::acp::mapping::{self, Mapper, Outbound};
 use ish_data_plane::events::{
-    kind, ContentPart, JobInfo, McpServerSpec, NameValue, StopReason, UiError, UiErrorCode,
+    kind, ContentPart, JobInfo, McpServerSpec, NameValue, SandboxMode, StopReason, UiError,
+    UiErrorCode,
 };
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
@@ -32,6 +33,14 @@ fn all_caps() -> Value {
 
 fn defaults() -> Options {
     Options::default()
+}
+
+/// Sessions whose commands nothing confines: only those go to the client's terminal.
+fn unconfined() -> Options {
+    Options {
+        sandbox: SandboxMode::Off,
+        ..Options::default()
+    }
 }
 
 fn error_code(error: &Value) -> (i64, String) {
@@ -240,14 +249,7 @@ async fn authenticate_with_no_credential_variables_succeeds() {
 
 #[tokio::test]
 async fn session_new_returns_modes_and_config_and_announces_commands() {
-    let s = setup(
-        vec![],
-        vec![],
-        Options {
-            commands: vec![json!({"name": "help", "description": "Show help"})],
-            ..defaults()
-        },
-    );
+    let s = setup(vec![], vec![], defaults());
     s.client.initialize(no_caps()).await;
     let result = s
         .client
@@ -278,7 +280,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
         .wait_until("available_commands_update", |_| {
             s.client.updates(&id).iter().any(|u| {
                 u["sessionUpdate"] == "available_commands_update"
-                    && u["availableCommands"][0]["name"] == "help"
+                    && u["availableCommands"][0]["name"] == "undo"
             })
         })
         .await;
@@ -1367,22 +1369,30 @@ async fn a_failing_model_is_a_model_failure_error_and_the_session_survives() {
     let id = client.new_session(json!([])).await;
     let error = client.prompt(&id, "x").await.unwrap_err();
     assert_eq!(error_code(&error), (-32603, "model_failure".to_string()));
-    // the turn's events that no update carried come with the error
-    let ext: Vec<(&str, u64)> = error["data"]["details"]["ext"]
-        .as_array()
-        .unwrap()
+    // the turn's start comes with the update that names the session (event 5; 2 lists the commands), and those of its events that no
+    // update carried come with the error
+    let ext = |of: &Value| -> Vec<(String, u64)> {
+        let events = of["ext"].as_array().unwrap().iter();
+        let events = events.map(|event| {
+            let kind = event["kind"].as_str().unwrap().to_string();
+            (kind, event["sequence"].as_u64().unwrap())
+        });
+        events.collect()
+    };
+    let updates = client.updates(&id);
+    let named = updates
         .iter()
-        .map(|event| {
-            (
-                event["kind"].as_str().unwrap(),
-                event["sequence"].as_u64().unwrap(),
-            )
-        })
-        .collect();
+        .find(|update| update["sessionUpdate"] == "session_info_update")
+        .unwrap();
     assert_eq!(
-        ext,
-        [("turn_start", 1), ("checkpoint_created", 2), ("error", 3)]
+        ext(&named["_meta"]["ish"]),
+        [
+            ("turn_start".to_string(), 3),
+            ("checkpoint_created".to_string(), 4)
+        ]
     );
+    let details = &error["data"]["details"];
+    assert_eq!(ext(details), [("error".to_string(), 6)]);
     // the next prompt runs (and fails the same way): the session and the server are alive
     let again = client.prompt(&id, "y").await.unwrap_err();
     assert_eq!(error_code(&again), (-32603, "model_failure".to_string()));
@@ -2517,7 +2527,7 @@ async fn a_delegated_command_has_the_local_tools_default_timeout_and_output_cap(
         response(None, vec![call("hang", "bash", json!({"command": "hang"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, Some(0.3)), defaults());
+    let s = setup(script, coding_tools(&dir, Some(0.3)), unconfined());
     let recorded: Recorded = Default::default();
     let output = long.clone();
     s.client.set_handler(recording_handler(
@@ -2601,7 +2611,7 @@ async fn a_command_the_client_cannot_start_runs_with_the_local_tool() {
         ),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(recording_handler(
         recorded.clone(),
@@ -3085,7 +3095,11 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
                     id: "c2",
                     tool: "bash",
                     arguments: &json!({}),
+                    declared: &json!({}),
+                    owner: &crate::session::rules::ToolOwner::App { read_only: false },
                     rule: crate::session::gate::GateRule::plain(false),
+                    can_ask: true,
+                    records_change: true,
                     file: None,
                 };
                 session.before_call(&call).await.map(drop)
@@ -3558,7 +3572,7 @@ async fn a_delegated_command_ended_by_a_signal_says_so_to_the_model_and_in_its_e
             response(None, vec![call("sig", "bash", json!({"command": "build"}))]),
             response(Some("done"), vec![]),
         ];
-        let s = setup(script, coding_tools(&dir, None), defaults());
+        let s = setup(script, coding_tools(&dir, None), unconfined());
         let recorded: Recorded = Default::default();
         s.client
             .set_handler(ended_terminal(recorded.clone(), "half way\n", exit, status));
@@ -3594,7 +3608,7 @@ async fn a_delegated_command_with_no_exit_status_says_so() {
         response(None, vec![call("gone", "bash", json!({"command": "x"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(ended_terminal(
         recorded.clone(),
@@ -3639,7 +3653,7 @@ async fn only_the_running_call_names_its_terminal_its_end_and_a_replay_show_the_
         response(None, vec![call("b1", "bash", json!({"command": "make"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(ended_terminal(
         recorded.clone(),

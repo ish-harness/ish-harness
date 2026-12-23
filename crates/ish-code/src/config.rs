@@ -2,6 +2,7 @@
 //! `--isolated` check and the model-limits lookup.
 
 use crate::credentials::{Credentials, Place, Secret};
+use ish_caps::confine::SandboxMode;
 use std::path::{Path, PathBuf};
 
 /// Provider wire API (`--provider-api`).
@@ -69,6 +70,7 @@ pub struct RawFlags {
     pub images: Option<String>,
     pub config_dir: Option<PathBuf>,
     pub isolated: Option<IsolatedFlag>,
+    pub sandbox: Option<String>,
     pub trajectory: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
 }
@@ -138,6 +140,8 @@ pub struct RunSettings {
     pub caller_images: Option<bool>,
     pub config_dir: Option<PathBuf>,
     pub isolated: bool,
+    /// What the caller chose; `None`: the default of the command ([`crate::cli::sandbox_mode`]).
+    pub sandbox: Option<ish_caps::confine::SandboxMode>,
     pub trajectory: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
 }
@@ -336,6 +340,20 @@ impl RunSettings {
                 true
             }
         };
+        // ish-setting: sandbox
+        let sandbox = match pick(&raw.sandbox, env, "ISH_SANDBOX") {
+            Some(text) => Some(SandboxMode::parse(&text).ok_or_else(|| {
+                format!(
+                    "--sandbox must be one of {}, got '{text}'",
+                    SandboxMode::ALL
+                        .iter()
+                        .map(|mode| mode.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?),
+            None => None,
+        };
         let trajectory = pick(
             &raw.trajectory
                 .as_ref()
@@ -384,6 +402,7 @@ impl RunSettings {
             caller_images,
             config_dir,
             isolated,
+            sandbox,
             trajectory,
             log_dir,
         })
