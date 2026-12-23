@@ -942,19 +942,20 @@ function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
   if (status !== 0) spawnFailed(core, call.session, status);
 }
 
-/**
- * Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped).
- * A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop.
- */
+/** Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped). */
 function serveItem(core: Core, call: Call, item: Item): void {
   const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
-  if (session === undefined) return;
+  session !== undefined && answerItem(core.host, session, item);
+}
+
+/** A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop. */
+function answerItem(host: Host, session: Session, item: Item): void {
   const id = item.id as Id;
   const name = item.name as string;
   const args = item.args as string;
-  if (String(id) === "0") core.host.notice(session, name, args);
+  if (String(id) === "0") host.notice(session, name, args);
   // `needed` (Rust's mark on a routed item) says the blocked call cannot end before this request is answered.
-  else (item.routed && !item.needed ? serve : serveInline)(core.host, session, id, name, args);
+  else (item.routed && !item.needed ? serve : serveInline)(host, session, id, name, args);
 }
 
 /** Releases the pump of a blocking stream that is collected without having been released. */
