@@ -1686,7 +1686,11 @@ async fn each_reason_of_a_folder_is_named_once() {
     }
     // by command: what it could not watch, and why nothing is known of it
     let detail = |unwatched: &str, unknown: Option<&str>| {
-        let why = |word: &str| json!({"word": word, "text": word});
+        // one reason is told in other words each time: it is its path and word that are compared
+        let why = |word: &str| {
+            let text = format!("{word}, as told of {unwatched} and {unknown:?}");
+            json!({"word": word, "text": text})
+        };
         let gap = json!([[
             bench.root.display().to_string().into_bytes(),
             why(unwatched)
