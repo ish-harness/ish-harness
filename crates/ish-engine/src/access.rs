@@ -55,5 +55,6 @@ pub(crate) fn offered(tool: &dyn ToolBackend) -> bool {
 /// a tool that hands work to a run the core does not control is not for its declaration.
 pub fn reads_only(tool: &dyn ToolBackend) -> bool {
     !tool.hands_off_work()
-        && (tool.read_only() || (tool.own_tool() && ToolKind::of_tool(tool.name()).is_read_only()))
+        && (tool.declared_read_only()
+            || (tool.own_tool() && ToolKind::of_tool(tool.name()).is_read_only()))
 }
