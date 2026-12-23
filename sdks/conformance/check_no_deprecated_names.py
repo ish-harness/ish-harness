@@ -7,7 +7,7 @@ the Python, TypeScript, Go, C# and Java SDKs. Python is read with `ast`, everyth
 ordinary comment is never a finding. There is no allowlist: a finding is fixed by removing the name.
 
 Rule 1, deprecated. The marker itself is the finding, whatever it stands on (function bodies are read only in Python):
-  Rust         #[deprecated], also inside #[cfg_attr(..)]; #[allow(deprecated)] marks nothing
+  Rust         #[deprecated], also inside #[cfg_attr(..)], nested ones too; #[allow(deprecated)] marks nothing
   C#           [Obsolete] / [ObsoleteAttribute], qualified or not
   Java         @Deprecated, and the block tag @deprecated of a /** */ comment
   TypeScript   the block tag @deprecated of a /** */ comment
@@ -18,7 +18,7 @@ Rule 1, deprecated. The marker itself is the finding, whatever it stands on (fun
 
 Rule 2, second name. An export that gives something another name than the one it already has:
   Rust         `pub use a::X as Y` (functions, types, modules and crates alike) and `pub extern crate x as y`;
-               `pub type Y = X` where X is a type of this workspace; `pub mod y { pub use a::x::*; }`, a module that holds
+               `pub type Y = X` where X is a type of this workspace, by a glob import too; `pub mod y { pub use a::x::*; }`, a module that holds
                only re-exports, exactly one of them a glob, of a module that is not called y
   TypeScript   `export { A as B }` with or without `from`, also when an import did the renaming; `export type B = A`,
                `export const B = A` and `export import B = A`, where A is declared here or imported from this package
@@ -201,24 +201,46 @@ def rust_type_is_ours(path: str, local: set[str], imports: dict[str, str], ours:
         path = "::".join([imports[head], *rest])
         head = path.removeprefix("::").split("::")[0]
     elif not rest:
-        return head in local  # else a glob import or the prelude: `String`
+        return head in local  # else a glob import (`globbed_type`) or the prelude: `String`
     return head in {"crate", "self", "super"} or head in ours["crates"] or head in local
 
 
-def rust_findings(root, ours: dict[str, set[str]]) -> list[tuple[int, str]]:
-    found, local, imports, aliases = [], set(), {}, []
+def applied_by_cfg_attr(word, attribute) -> bool:
+    """Whether `word` stands in the arguments of the attribute's `cfg_attr`, or of a `cfg_attr` nested in it at any depth."""
+    tree = word.parent
+    while tree.type == "token_tree" and tree.parent != attribute:
+        if tree.prev_sibling is None or text_of(tree.prev_sibling) != "cfg_attr":
+            return False
+        tree = tree.parent
+    return tree.type == "token_tree"
+
+
+def crate_types(root) -> set[str]:
+    """The names of the types a file declares, in inline modules too: what a glob import of its crate can bring in."""
+    return {text_of(node.child_by_field_name("name")) for node in rust_items(root) if node.type in RUST_TYPES}
+
+
+def globbed_type(name: str, globs: list[str], crate: str, ours: dict) -> bool:
+    """Whether a glob import of the file (`use crate::types::*`) brings in the type `name` of a crate of this workspace."""
+    crates = {crate if glob.split("::")[0] in {"crate", "self", "super"} else glob.split("::")[0] for glob in globs}
+    return any(name in ours["types"].get(c, ()) for c in crates)
+
+
+def rust_findings(root, ours: dict, crate: str) -> list[tuple[int, str]]:
+    found, local, imports, aliases, globs = [], set(), {}, [], []
     for node in rust_items(root):
         if node.type in {"attribute_item", "inner_attribute_item"}:
             attribute = next((c for c in node.named_children if c.type == "attribute"), None)
             words = [c for c in wrapper.walk(attribute) if c.type == "identifier"] if attribute is not None else []
             names = [text_of(c) for c in words]
             if names[:1] == ["deprecated"] or (names[:1] == ["cfg_attr"] and any(
-                    text_of(c) == "deprecated" and c.parent.type == "token_tree" and c.parent.parent == attribute for c in words[1:])):
+                    text_of(c) == "deprecated" and applied_by_cfg_attr(c, attribute) for c in words[1:])):
                 found.append(deprecated(line_of(node), "#[deprecated]"))
         elif node.type == "use_declaration":
             for leaf, path, alias in use_leaves(node.child_by_field_name("argument")):
                 source = use_source(path)
                 if alias == "*":
+                    globs.append(source.removeprefix("::"))
                     continue
                 imports[alias or last_name(source)] = source
                 if rust_public(node) and alias not in {None, "_", last_name(source)}:
@@ -239,7 +261,8 @@ def rust_findings(root, ours: dict[str, set[str]]) -> list[tuple[int, str]]:
                 aliases.append(node)
     for node in aliases:
         name, target = text_of(node.child_by_field_name("name")), only_renames(node)
-        if target and last_name(target) != name and rust_type_is_ours(target, local, imports, ours):
+        if target and last_name(target) != name and (rust_type_is_ours(target, local, imports, ours) or (
+                "::" not in target and target not in imports and globbed_type(target, globs, crate, ours))):
             found.append(second(line_of(node), name, target, "pub type"))
     return found
 
@@ -514,6 +537,10 @@ def rust_files(root: Path) -> list[Path]:
     return [p for p in files if p.relative_to(crates).parts[0] != "ish-harness" or p in generated]
 
 
+def crate_of(root: Path, path: Path) -> str:
+    return path.relative_to(root / "crates").parts[0].replace("-", "_")
+
+
 def parse(language: str, path: Path):
     source = path.read_bytes()
     if language == "go-c":  # the `extern "C" {` a C++ compiler sees is half a block in each `#ifdef`: blank it, lines kept
@@ -543,11 +570,12 @@ def scan(root: Path = ROOT) -> list[str]:
             test_files |= rust_test_modules(path, parse("rust", path))
     test_folders = {p.parent if p.name == "mod.rs" else p.with_suffix("") for p in test_files}
     ours = {"crates": {p.name.replace("-", "_") for p in (root / "crates").iterdir() if p.is_dir()}}
-    for path in crates:
-        if path in test_files or test_folders.intersection(path.parents):
-            continue
-        tree = parse("rust", path)
-        add(path, tree, rust_findings(tree, ours))
+    trees = [(path, parse("rust", path)) for path in crates if path not in test_files and not test_folders.intersection(path.parents)]
+    ours["types"] = {}
+    for path, tree in trees:
+        ours["types"].setdefault(crate_of(root, path), set()).update(crate_types(tree))
+    for path, tree in trees:
+        add(path, tree, rust_findings(tree, ours, crate_of(root, path)))
     for path in files["python"]:
         parts = path.relative_to(root / wrapper.SOURCES["python"][0]).with_suffix("").parts
         public = not any(part.startswith("_") and part != "__init__" for part in parts)

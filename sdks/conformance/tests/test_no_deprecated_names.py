@@ -42,6 +42,10 @@ pub type Json = serde_json::Value;
 pub type Shared = std::sync::Arc<Runner>;
 pub type Pair = (Runner, Runner);
 pub type Hook = fn(Runner) -> Runner;
+#[cfg_attr(feature = "x", doc(deprecated))]
+pub type Row = Vec<u8>;
+use std::collections::*;
+pub type Table = HashMap;
 type Local = Runner;
 pub const LIMIT: u32 = 1;
 pub const DEFAULT: u32 = LIMIT;
@@ -149,6 +153,7 @@ DEPRECATED = [
     (CORE, "#[deprecated]\npub fn old() {}\n", 1),
     (CORE, 'pub struct S { #[deprecated(note = "x")] pub old: u8 }\n', 1),
     (CORE, '\n#[cfg_attr(feature = "x", deprecated)]\npub struct Old;\n', 2),
+    (CORE, '\n#[cfg_attr(feature = "x", cfg_attr(feature = "y", deprecated))]\npub struct Old;\n', 2),
     (CRATE, "impl Agent {\n    #[deprecated]\n    pub fn old(&self) {}\n}\n", 2),
     (CSHARP, "public class A {\n    [Obsolete(\"x\")] public void Old() {}\n}\n", 2),
     (CSHARP, "[Serializable, System.ObsoleteAttribute]\npublic class A {}\n", 1),
@@ -177,6 +182,8 @@ SECOND = [
     (CORE, "pub struct A;\npub type B = A;\n", 2, "B"),
     (CORE, "use ish_engine::A;\npub type B = A;\n", 2, "B"),
     (CORE, "pub type B = crate::a::A;\n", 1, "B"),
+    (CORE, "use ish_engine::*;\npub type B = A;\n", 2, "B"),
+    (CORE, "pub mod a {\n    pub struct A;\n}\npub use crate::a::*;\npub type B = A;\n", 5, "B"),
     (CORE, "pub struct A<T>(T);\npub type B<T> = A<T>;\n", 2, "B"),
     (CORE, "pub mod runner {\n    pub use crate::engine::*;\n}\n", 1, "runner"),
     (CORE, "pub mod wal2 {\n    pub use crate::wal::*;\n    pub use crate::storage::Store;\n}\n", 1, "wal2"),
