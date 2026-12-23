@@ -11,6 +11,7 @@ use super::scan::{look, look_in, Keep, A_FOLDER, TOO_SLOW};
 use super::spot::{Folder, Spot};
 use super::tracker::{no_checkpoint, ChangeTracker, Inner, Live};
 use super::{flush, git, hooks, paths, Certainty, ContentId, Limits, Source, State};
+use ish_caps::file_tools::Given;
 use ish_data_plane::events::{Attribution, RecordReason, RestoreScope};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1041,10 +1042,18 @@ impl Inner {
             &unique,
             (&now, &chain.first),
         );
-        if let Err(why) = swap.run(bytes.as_deref()) {
-            // an entry that stays is taken up when the journal is next opened
-            let _ = live.journal.drop_change(id);
-            return Err(why);
+        match swap.run(bytes.as_deref()) {
+            Ok(false) => {}
+            Ok(true) => notes.push(format!(
+                "the group of {} could not be kept, since you are not in it: it has another group \
+                 now, which may do nothing with it, and others no more than both could before",
+                path.display()
+            )),
+            Err(why) => {
+                // an entry that stays is taken up when the journal is next opened
+                let _ = live.journal.drop_change(id);
+                return Err(why);
+            }
         }
         hooks::at("placed", path);
         // the mode is the one the file system took
@@ -1201,7 +1210,8 @@ impl<'a> Swap<'a> {
         }
     }
 
-    fn run(&self, bytes: Option<&[u8]>) -> Result<(), Decision> {
+    /// As [`Self::write`].
+    fn run(&self, bytes: Option<&[u8]>) -> Result<bool, Decision> {
         if let State::Absent = self.target {
             // the copy of the file, and the row
             self.objects.full_flush().map_err(Self::failed)?;
@@ -1209,12 +1219,9 @@ impl<'a> Swap<'a> {
             self.aside()?;
             hooks::at("aside", self.path);
             self.old.discard();
-            return Ok(());
+            return Ok(false);
         }
-        if let Err(why) = self.write(bytes) {
-            self.new.discard();
-            return Err(why);
-        }
+        let other_group = self.write(bytes).inspect_err(|_| self.new.discard())?;
         hooks::at("written", self.path);
         let placed = self.in_place().and_then(|()| {
             if matches!(self.now, State::Absent) {
@@ -1228,12 +1235,14 @@ impl<'a> Swap<'a> {
         }
         placed?;
         self.readonly();
-        Ok(())
+        Ok(other_group)
     }
 
     /// Writes the target to `new`, with what the file it replaces carries. It is on the disk when
     /// this returns, with the copy of that file and the row: one full flush for each drive.
-    fn write(&self, bytes: Option<&[u8]>) -> Result<(), Decision> {
+    ///
+    /// True when what it replaces had a group the new file could not be given.
+    fn write(&self, bytes: Option<&[u8]>) -> Result<bool, Decision> {
         use std::io::Write;
         match self.target {
             State::File { mode, .. } => {
@@ -1254,29 +1263,32 @@ impl<'a> Swap<'a> {
                 let mut file = self.new.create().map_err(Self::failed)?;
                 file.write_all(bytes).map_err(Self::failed)?;
                 hooks::event("write", &self.new.path);
-                if let Some(carried) = &carried {
-                    if !carried.give(&file, &self.new.path) {
-                        return Err(Decision::Unavailable {
-                            reason: Why::known(
-                                RecordReason::Permission,
-                                "its permissions could not be given to a new file",
-                            ),
-                        });
+                let mut other_group = false;
+                match &carried {
+                    Some(carried) => match carried.give(&file, &self.new.path, *mode) {
+                        Given::All => {}
+                        Given::OtherGroup => other_group = true,
+                        Given::Not => {
+                            return Err(Decision::Unavailable {
+                                reason: Why::known(
+                                    RecordReason::Permission,
+                                    "its permissions could not be given to a new file",
+                                ),
+                            });
+                        }
+                    },
+                    #[cfg(unix)]
+                    None => file
+                        .set_permissions(std::os::unix::fs::PermissionsExt::from_mode(*mode))
+                        .map_err(Self::failed)?,
+                    #[cfg(not(unix))]
+                    None => {
+                        let _ = mode;
                     }
                 }
-                #[cfg(unix)]
-                {
-                    let mode = match &carried {
-                        Some(carried) => carried.mode_for(&file, *mode).map_err(Self::failed)?,
-                        None => *mode,
-                    };
-                    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))
-                        .map_err(Self::failed)?;
-                }
-                #[cfg(not(unix))]
-                let _ = mode;
                 self.store_flushed()?;
-                flush::full(&file, &self.new.path).map_err(Self::failed)
+                flush::full(&file, &self.new.path).map_err(Self::failed)?;
+                Ok(other_group)
             }
             State::Link { target, folder } => {
                 self.new
@@ -1288,7 +1300,8 @@ impl<'a> Swap<'a> {
                 self.folder
                     .full_flush()
                     .or_else(|_| self.objects.full_flush())
-                    .map_err(Self::failed)
+                    .map_err(Self::failed)?;
+                Ok(false)
             }
             _ => Err(Decision::Unavailable {
                 reason: Why::known(RecordReason::SpecialFile, "what it was is not kept"),

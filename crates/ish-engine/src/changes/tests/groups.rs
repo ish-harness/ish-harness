@@ -209,7 +209,13 @@ fn a_file_of_the_folders_group_goes_back_with_its_permissions() {
         let tracker = space.tracker("s");
         let first = tracker.turn();
         tracker.tool(space, "a.txt", "one\n");
-        assert_eq!(tracker.back(first, false), pairs(&[("a.txt", "restored")]));
+        let selection = Selection {
+            paths: None,
+            include_command_changes: false,
+        };
+        let report = tracker.restore(first, &selection).unwrap();
+        assert_eq!(outcomes(&report), pairs(&[("a.txt", "restored")]));
+        assert_eq!(report.notes, Vec::<String>::new());
         assert_eq!(foreign.state("a.txt"), ("zero\n".into(), 0o664, group));
     });
 }
@@ -234,7 +240,22 @@ fn a_file_that_cannot_keep_its_group_is_open_to_no_one_new() {
             tracker.tool(space, name, "one\n");
         }
         let restored = names.map(|name| (name, "restored"));
-        let mut told = tracker.back(first, false);
+        let selection = Selection {
+            paths: None,
+            include_command_changes: false,
+        };
+        let report = tracker.restore(first, &selection).unwrap();
+        for name in names {
+            let path = space.root.join(name).display().to_string();
+            let said = |note: &&String| note.contains(&path) && note.contains("group");
+            assert_eq!(
+                report.notes.iter().filter(said).count(),
+                1,
+                "{:?}",
+                report.notes
+            );
+        }
+        let mut told = outcomes(&report);
         told.sort();
         let mut expected = pairs(&restored);
         expected.sort();

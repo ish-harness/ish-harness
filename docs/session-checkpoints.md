@@ -73,7 +73,8 @@ reason `interrupted`.
 
 A file that goes back keeps its permissions. On Linux and macOS, when its group is one the user is not in and a new
 file cannot be given it (a folder that does not hand that group on), it has the group a new file gets there: that
-group may do nothing with it, others only what both could before, and no set-id bit is set.
+group may do nothing with it, others only what both could before, and no set-id bit is set. A note of the answer names
+each such file.
 
 ## Whose change it is
 
