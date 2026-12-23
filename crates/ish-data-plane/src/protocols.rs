@@ -619,7 +619,7 @@ pub fn plan_http_route(
                     let body = parse_http_json_body(body_bytes)?;
                     Ok(json!({
                         "action":"approval_resume", "snapshot_id":snapshot_id,
-                        "approved":body.get("approved").and_then(Value::as_bool).unwrap_or(true),
+                        "approved":approval_answer(&body)?,
                         "feedback":body.get("feedback").cloned().unwrap_or(Value::Null)
                     }))
                 }
@@ -627,6 +627,16 @@ pub fn plan_http_route(
             }
         }
         _ => Ok(json!({"action":"not_found", "path":path})),
+    }
+}
+
+/// The `approved` member of a request that answers an approval: true when it is left out or null.
+/// Any other value that is not a boolean (`"false"`, `0`, an object) is an error and never counts as approval.
+pub fn approval_answer(request: &Value) -> Result<bool, String> {
+    match request.get("approved") {
+        None | Some(Value::Null) => Ok(true),
+        Some(Value::Bool(approved)) => Ok(*approved),
+        Some(_) => Err("approved must be a boolean".into()),
     }
 }
 
@@ -764,6 +774,28 @@ mod http_route_tests {
             plan_http_route("GET", "/missing", b"", "").unwrap(),
             json!({"action":"not_found","path":"/missing"})
         );
+    }
+
+    /// Only `true`, or no answer at all, approves: any other value that is not a boolean is a bad request.
+    #[test]
+    fn an_approval_that_is_not_a_boolean_is_refused() {
+        for path in ["/resume/snap-2", "/v1/approvals/snap-2"] {
+            for body in [
+                r#"{"approved":"false"}"#,
+                r#"{"approved":0}"#,
+                r#"{"approved":{}}"#,
+            ] {
+                assert_eq!(
+                    plan_http_route("POST", path, body.as_bytes(), "").unwrap_err(),
+                    "approved must be a boolean",
+                    "{path} {body}"
+                );
+            }
+            for body in ["", "{}", r#"{"approved":null}"#, r#"{"approved":true}"#] {
+                let route = plan_http_route("POST", path, body.as_bytes(), "").unwrap();
+                assert_eq!(route["approved"], true, "{path} {body}");
+            }
+        }
     }
 
     #[test]

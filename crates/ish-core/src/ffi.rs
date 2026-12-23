@@ -3637,6 +3637,11 @@ pub(crate) fn invalid_type(message: impl std::fmt::Display) -> String {
     coded_error("invalid_type", format!("TypeError: {message}"))
 }
 
+/// Whether a request approves ([`ish_data_plane::protocols::approval_answer`]): a value that is not a boolean is refused.
+pub(crate) fn approved(args: &Value) -> Result<bool, String> {
+    ish_data_plane::protocols::approval_answer(args).map_err(invalid_type)
+}
+
 /// A JSON request field as the text a store keeps: `<field>_text` verbatim (non-JSON text and exact
 /// formatting survive, as a host's raw JSON-text argument did in 0.1.2), else the JSON encoding of
 /// `<field>`; `None` when both are absent or null. The two fields are mutually exclusive.
@@ -6182,9 +6187,7 @@ fn ish_invoke_json_unmutated(
                 let snapshot_json = serde_json::to_string(snapshot).map_err(|e| e.to_string())?;
                 crate::approvals::plan_agent_resume_json(
                     &snapshot_json,
-                    args.get("approved")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
+                    approved(&args)?,
                     args.get("feedback").and_then(Value::as_str),
                 )
             }

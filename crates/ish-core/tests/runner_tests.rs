@@ -1234,6 +1234,16 @@ fn test_agent_resume_plan_is_shared_through_abi() {
     );
     assert_eq!(approved["data"]["step_index"], 3);
 
+    for not_a_boolean in [json!("false"), json!(0), json!({"status": 4})] {
+        let refused: Value = serde_json::from_str(&ish_invoke_json(
+            "agent.resume.plan",
+            &json!({"snapshot":snapshot, "approved":not_a_boolean}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(refused["ok"], false, "{not_a_boolean}: {refused}");
+        assert_eq!(refused["code"], "invalid_type", "{refused}");
+    }
+
     let rejected_snapshot = json!({
         "snapshot_id": "snap_plan_test",
         "status": "pending_approval",

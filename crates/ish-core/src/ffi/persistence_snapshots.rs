@@ -109,10 +109,7 @@ pub(super) fn dispatch(
                 return Err("snapshot_id must not be empty".into());
             }
             let expected_revision = args.get("expected_revision").and_then(Value::as_i64);
-            let approved = args
-                .get("approved")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let approved = super::approved(args)?;
             let feedback = args.get("feedback").and_then(Value::as_str);
             let session = crate::engine::approval_resume::ApprovalResumeSession::begin(
                 logger,
@@ -146,10 +143,7 @@ pub(super) fn dispatch(
                 .get("claim_token")
                 .and_then(Value::as_str)
                 .ok_or("claim_token is required")?;
-            let approved = args
-                .get("approved")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let approved = super::approved(args)?;
             let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
                 args.get("history").cloned().ok_or("history is required")?,
             )
@@ -215,9 +209,7 @@ pub(super) fn dispatch(
                 logger.clone(),
                 snapshot_id,
                 args.get("expected_revision").and_then(Value::as_i64),
-                args.get("approved")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true),
+                super::approved(args)?,
                 args.get("feedback").and_then(Value::as_str),
             )?;
             let id = super::next_handle("approval_session");
@@ -773,6 +765,40 @@ mod tests {
         .unwrap_err();
 
         assert_eq!(error, "snapshot_id must not be empty");
+    }
+
+    /// An answer that is not a boolean is no approval: the resume is refused before it reads anything, and no
+    /// snapshot is claimed.
+    #[test]
+    fn an_approval_that_is_not_a_boolean_is_refused() {
+        let registry = UniversalHandleRegistry::default();
+        registry
+            .persistence
+            .insert("wal_1".into(), SqliteWalLogger::in_memory().unwrap());
+        for approved in [json!("false"), json!(0), json!({"id": 1, "status": 4})] {
+            for operation in [
+                "approval.resume.begin",
+                "approval.resume.save_progress",
+                "approval.resume.session.begin",
+            ] {
+                let request = json!({
+                    "handle": "wal_1",
+                    "persistence_handle": "wal_1",
+                    "snapshot_id": "snap_1",
+                    "expected_revision": 1,
+                    "claim_token": "claim",
+                    "history": [],
+                    "approved": approved,
+                });
+                let error = dispatch(operation, &request, &registry)
+                    .unwrap()
+                    .unwrap_err();
+                assert!(
+                    error.contains("approved must be a boolean"),
+                    "{operation} {approved}: {error}"
+                );
+            }
+        }
     }
 
     #[test]
