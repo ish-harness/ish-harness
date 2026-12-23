@@ -3924,7 +3924,7 @@ field types.SessionHttpServerOptions.WebhookTimeoutSeconds *float64 `json:"webho
 field types.SessionHttpServerOptions.WebhookURL string `json:"webhook_url,omitzero"`
 field types.SessionJobsResponse.Jobs []Job `json:"jobs"`
 field types.SessionLoadRequest.Cwd string `json:"cwd,omitzero"`
-field types.SessionLoadRequest.McpServers *[]McpServerSpec `json:"mcp_servers,omitzero"`
+field types.SessionLoadRequest.McpServers []McpServerSpec `json:"mcp_servers,omitzero"`
 field types.SessionLoadRequest.SessionID string `json:"session_id"`
 field types.SessionLoadResponse.LastSequence int `json:"last_sequence"`
 field types.SessionLoadResponse.SessionID string `json:"session_id"`
@@ -4175,7 +4175,7 @@ field types.SubagentDefinition.Name string `json:"name"`
 field types.SubagentDefinition.PassByReference bool `json:"pass_by_reference,omitzero"`
 field types.SubagentDefinition.ReturnDirect bool `json:"return_direct,omitzero"`
 field types.SubagentDefinition.Subagents []any `json:"subagents,omitzero"`
-field types.SubagentDefinition.Tools *[]string `json:"tools,omitzero"`
+field types.SubagentDefinition.Tools []string `json:"tools,omitzero"`
 field types.SubagentDefinitionNormalizeRequest.Definition any `json:"definition"`
 field types.SubagentDefinitionNormalizeResponse.Definition any `json:"definition"`
 field types.SubagentGuardCheckRequest.Chain []string `json:"chain"`

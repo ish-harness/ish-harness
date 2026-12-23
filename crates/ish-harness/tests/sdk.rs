@@ -1,7 +1,9 @@
 //! Behaviour of the generated Rust SDK against the in-process core.
 
 use ish_harness::errors::Error;
-use ish_harness::types::{AgentRunRequest, ChatMessage, HostModelRequest, ModelResponse, ToolCall};
+use ish_harness::types::{
+    AgentRunRequest, ChatMessage, EvalAssertRequest, HostModelRequest, ModelResponse, ToolCall,
+};
 use ish_harness::*;
 use serde_json::{json, Map, Value as Json};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,6 +13,20 @@ use std::sync::{Arc, Mutex};
 fn a_static_call_returns_its_answer() {
     let masked = Security::sanitize("mail me at a@b.c").unwrap();
     assert!(!masked.is_empty());
+}
+
+/// Rust reads an empty list of expected calls as "none is expected"; a caller that names no expectation gives no list.
+#[test]
+fn an_empty_list_that_means_something_is_said() {
+    let checked = |request: EvalAssertRequest| {
+        Evaluation::assert_case_with("done", request.tools_called(["search"]))
+            .unwrap()
+            .passed
+    };
+    assert!(checked(EvalAssertRequest::new()));
+    assert!(!checked(
+        EvalAssertRequest::new().expected_tool_sequence(Vec::<String>::new())
+    ));
 }
 
 #[test]

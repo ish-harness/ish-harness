@@ -3751,8 +3751,8 @@ func runSubagentConfigValidationSection(_ *IshClient, mockURL string) any {
 	return map[string]any{
 		"max_turns_zero_rejected":     strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxTurns: ref(0)}), "max_turns must be a positive integer"),
 		"max_depth_negative_rejected": strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxDepth: ref(-1)}), "max_depth must be a non-negative integer"),
-		"unknown_tool_rejected":       strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: ref([]string{"missing"})}), "unknown tool 'missing'"),
-		"task_tool_rejected":          strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: ref([]string{"task"})}), "cannot use 'task' as a regular tool"),
+		"unknown_tool_rejected":       strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"missing"}}), "unknown tool 'missing'"),
+		"task_tool_rejected":          strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"task"}}), "cannot use 'task' as a regular tool"),
 	}
 }
 

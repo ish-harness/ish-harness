@@ -7168,7 +7168,7 @@ ish.types: field SubagentDefinition.name: Required[str]
 ish.types: field SubagentDefinition.pass_by_reference: bool
 ish.types: field SubagentDefinition.return_direct: bool
 ish.types: field SubagentDefinition.subagents: list[Any]
-ish.types: field SubagentDefinition.tools: list[str] | None
+ish.types: field SubagentDefinition.tools: list[str]
 ish.types: field SubagentDefinitionNormalizeRequest.definition: Required[Any]
 ish.types: field SubagentDefinitionNormalizeResponse.definition: Any
 ish.types: field SubagentGuardCheckRequest.chain: Required[list[str]]

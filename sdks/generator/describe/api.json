@@ -4605,6 +4605,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -4657,6 +4658,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5033,6 +5035,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5049,6 +5052,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5093,6 +5097,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5109,6 +5114,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5405,6 +5411,7 @@
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5456,6 +5463,7 @@
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5541,6 +5549,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5557,6 +5566,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5574,6 +5584,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5618,6 +5629,7 @@
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5751,6 +5763,7 @@
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5767,6 +5780,7 @@
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -6116,7 +6130,8 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "name",
@@ -6268,7 +6283,8 @@
      "nullable": false,
      "doc": "",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "max_depth",
@@ -6582,7 +6598,8 @@
      "nullable": false,
      "doc": "",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "expected_artifacts",
@@ -6596,7 +6613,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "artifact_barrier",
@@ -6634,7 +6652,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "inherited_source_data",
@@ -6648,7 +6667,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "worker_id",
@@ -6963,7 +6983,8 @@
      "required": false,
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "delegation",
@@ -7005,7 +7026,8 @@
      "required": false,
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_storage_dir",
@@ -7089,7 +7111,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_host_entries",
@@ -7103,7 +7126,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_projections",
@@ -7118,7 +7142,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_prompt",
@@ -7154,7 +7179,8 @@
      "required": false,
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "memory_handle",
@@ -7252,7 +7278,8 @@
      "nullable": true,
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "skill_paths",
@@ -7266,7 +7293,8 @@
      "required": false,
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "web",
@@ -8691,8 +8719,9 @@
      "required": false,
      "nullable": false,
      "doc": "Names of the parent tools the child may use. Omitted: the child inherits every parent tool except task. An empty list: the child has no tools.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "max_turns",
@@ -12446,6 +12475,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -13792,6 +13822,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -14170,6 +14201,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28250,6 +28282,7 @@
      "nullable": false,
      "doc": "Exact ordered sequence of tool calls expected in the run.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28266,6 +28299,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28570,6 +28604,7 @@
      "nullable": false,
      "doc": "Exact ordered sequence of tool calls expected in the run.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28586,6 +28621,7 @@
      "nullable": false,
      "doc": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28952,6 +28988,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28967,6 +29004,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -30476,6 +30514,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -30491,6 +30530,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -32022,6 +32062,7 @@
      "nullable": false,
      "doc": "Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -39678,6 +39719,7 @@
      "doc": "Environment of a stdio server (stdio only).",
      "secret": true,
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -39694,6 +39736,7 @@
      "doc": "HTTP headers (HTTP only).",
      "secret": true,
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -40935,6 +40978,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -40951,6 +40995,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -42353,6 +42398,7 @@
      "nullable": false,
      "doc": "Required for type=choice.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -42368,6 +42414,7 @@
      "nullable": false,
      "doc": "Required for type=score.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -42642,6 +42689,7 @@
      "nullable": false,
      "doc": "Earlier chat messages that come before the prompt.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -42657,6 +42705,7 @@
      "nullable": false,
      "doc": "Tool schemas offered to the model.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -44572,6 +44621,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -44588,6 +44638,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -57862,6 +57913,7 @@
      "nullable": true,
      "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -58043,6 +58095,7 @@
      "nullable": true,
      "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -61079,8 +61132,9 @@
      "required": false,
      "nullable": false,
      "doc": "Absent: the servers the session saved restart; the load is refused when one of them has environment variables, headers, or a URL with user information or a query: those values are not saved. An empty list: none. A list: it replaces the saved servers and is saved, without those values.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     }
    ],
    "open": false,
@@ -65688,6 +65742,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -66323,6 +66378,7 @@
      "nullable": false,
      "doc": "Tool names to check for duplicates.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -66338,6 +66394,7 @@
      "nullable": false,
      "doc": "Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -68416,6 +68473,7 @@
      "nullable": false,
      "doc": "all and any: the conditions.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -72183,6 +72241,7 @@
      "nullable": false,
      "doc": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -91162,6 +91221,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91214,6 +91274,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91590,6 +91651,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91606,6 +91668,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91650,6 +91713,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91666,6 +91730,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91938,6 +92003,7 @@
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -91985,6 +92051,7 @@
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92070,6 +92137,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92086,6 +92154,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92103,6 +92172,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92147,6 +92217,7 @@
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92257,6 +92328,7 @@
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92273,6 +92345,7 @@
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -92614,6 +92687,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -92666,6 +92740,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93042,6 +93117,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93058,6 +93134,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93102,6 +93179,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93118,6 +93196,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93390,6 +93469,7 @@
         "nullable": true,
         "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93437,6 +93517,7 @@
         "nullable": true,
         "doc": "Context keys projected into the system prompt instead of the full context block.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93522,6 +93603,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93538,6 +93620,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93555,6 +93638,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93599,6 +93683,7 @@
         "nullable": true,
         "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93709,6 +93794,7 @@
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -93725,6 +93811,7 @@
         "nullable": true,
         "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94268,6 +94355,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94320,6 +94408,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94696,6 +94785,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94712,6 +94802,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94756,6 +94847,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -94772,6 +94864,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95044,6 +95137,7 @@
         "nullable": true,
         "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95091,6 +95185,7 @@
         "nullable": true,
         "doc": "Context keys projected into the system prompt instead of the full context block.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95176,6 +95271,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95192,6 +95288,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95209,6 +95306,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95253,6 +95351,7 @@
         "nullable": true,
         "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95363,6 +95462,7 @@
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95379,6 +95479,7 @@
         "nullable": true,
         "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -95988,9 +96089,10 @@
         "required": false,
         "nullable": false,
         "doc": "Absent: the servers the session saved restart; the load is refused when one of them has environment variables, headers, or a URL with user information or a query: those values are not saved. An empty list: none. A list: it replaces the saved servers and is saved, without those values.",
-        "plain": false,
+        "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
-        "render": "optional"
+        "render": "plain"
        }
       ],
       "names": [
@@ -97292,6 +97394,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -97486,6 +97589,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -102826,6 +102930,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [
          [
           "cases",
@@ -102847,6 +102952,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [
          [
           "cases",
@@ -103401,6 +103507,7 @@
         "nullable": false,
         "doc": "Exact ordered sequence of tool calls expected in the run.",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [],
         "render": "plain"
        },
@@ -103418,6 +103525,7 @@
         "nullable": false,
         "doc": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored.",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [],
         "render": "plain"
        },
@@ -103637,6 +103745,7 @@
         "nullable": false,
         "doc": "Exact ordered sequence of tool calls expected in the run.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -103653,6 +103762,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -103899,6 +104009,7 @@
         "nullable": false,
         "doc": "Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -104289,6 +104400,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       },
       {
@@ -104305,6 +104417,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       }
      ],
@@ -104631,6 +104744,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       },
       {
@@ -104647,6 +104761,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       }
      ],
@@ -108475,6 +108590,7 @@
      "doc": "Environment of a stdio server (stdio only).",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -108492,6 +108608,7 @@
      "doc": "HTTP headers (HTTP only).",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -110084,6 +110201,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -110100,6 +110218,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -110225,6 +110344,7 @@
      "nullable": false,
      "doc": "Earlier chat messages that come before the prompt.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -110241,6 +110361,7 @@
      "nullable": false,
      "doc": "Tool schemas offered to the model.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -110330,6 +110451,7 @@
         "nullable": false,
         "doc": "Earlier chat messages that come before the prompt.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -110345,6 +110467,7 @@
         "nullable": false,
         "doc": "Tool schemas offered to the model.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -111068,6 +111191,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -111084,6 +111208,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -111668,6 +111793,7 @@
      "nullable": false,
      "doc": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     }
@@ -117908,6 +118034,7 @@
         "nullable": true,
         "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -118203,6 +118330,7 @@
         "nullable": true,
         "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -128617,6 +128745,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
