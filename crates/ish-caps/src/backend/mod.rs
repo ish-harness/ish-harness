@@ -25,6 +25,7 @@ pub use separate::{SeparateError, SeparateSandbox, SeparateSettings};
 use crate::coding_tools::{MountedTools, ToolSelection};
 use crate::os_sandbox::LocalSandbox;
 use async_trait::async_trait;
+use ish_data_plane::events::{ConfinementBackend, SandboxMode, SandboxState};
 use ish_data_plane::tool_backend::ToolBackend;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -201,6 +202,29 @@ pub trait SandboxPlaces: Send + Sync + Debug {
     /// Whether every session has a sandbox of its own.
     fn per_session(&self) -> bool;
 
+    /// Whether the folders of a session are folders of this machine that its sandbox gets ([`Self::set_workspace`]).
+    fn mounts_workspace(&self) -> bool {
+        false
+    }
+
+    /// The name inside of a folder of this machine a session asks for, or why it cannot be mounted.
+    fn workspace_folder(&self, folder: &str) -> Result<String, String> {
+        Err(format!("'{folder}' is not mounted in this sandbox"))
+    }
+
+    /// The folders of this machine the sandbox of `session` gets from now on. Without this call the session has none.
+    fn set_workspace(&self, _session: &str, _folders: &[String]) {}
+
+    /// The folders and files of this machine the sandbox of `session` has.
+    fn mounts(&self, _session: Option<&str>) -> Vec<Mount> {
+        Vec::new()
+    }
+
+    /// What confines the commands of `session`, as far as ish knows.
+    fn confinement(&self, _session: Option<&str>) -> SandboxState {
+        SandboxState::apart(SandboxMode::App, ConfinementBackend::App, Vec::new())
+    }
+
     /// Whether a sandbox of `session` was noted here before.
     fn knows_session(&self, _session: &str) -> bool {
         false
@@ -211,7 +235,7 @@ pub trait SandboxPlaces: Send + Sync + Debug {
     fn note_session(&self, _session: &str) {}
 
     /// What a model should know about the place beyond its working folder: a sentence each.
-    fn about(&self) -> Vec<String> {
+    fn about(&self, _session: Option<&str>) -> Vec<String> {
         Vec::new()
     }
 

@@ -376,6 +376,38 @@ fn a_session_has_a_sandbox_of_its_own_whose_jobs_it_lists_and_ends() {
     close(&[&sandbox, &backend, &persistence]);
 }
 
+/// The prompt of a session that works in a folder of the sandbox names that folder and has its instruction files, not
+/// those of the folder the sandbox starts in.
+#[test]
+fn the_prompt_of_a_session_is_about_the_folder_it_works_in() {
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("shared");
+    let start = root.path().join("none/workspace");
+    std::fs::create_dir_all(start.join("app")).unwrap();
+    std::fs::write(start.join("AGENTS.md"), "Rule of the start folder.").unwrap();
+    std::fs::write(start.join("app/AGENTS.md"), "Rule of the app.").unwrap();
+    let model = Model::scripted(vec![chat_reply("done", 3, 2)]);
+    let agent = json!({
+        "name": "apart",
+        "preset": "coding",
+        "sandbox_handle": sandbox,
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": model.url, "api_key": "fixture"},
+    });
+    let options = json!({"cwd": "/workspace/app"});
+    let opened = data("session.start", json!({"agent": agent, "options": options}));
+    let session = opened["handle"].as_str().unwrap().to_string();
+    let turn = data("session.prompt", json!({"handle": session, "text": "go"}));
+    let stream = turn["stream"].as_str().unwrap();
+    while !data("agent.stream.advance", super::stream::behind(stream))["event"].is_null() {}
+    let asked = model.requests.lock().unwrap().clone();
+    let prompt = &asked[0];
+    assert!(prompt.contains("`/workspace/app`"), "{prompt}");
+    assert!(prompt.contains("Rule of the app."), "{prompt}");
+    assert!(!prompt.contains("Rule of the start folder."), "{prompt}");
+    close(&[&session, &sandbox, &backend]);
+}
+
 /// The change of a finished `write` or `edit` is the sandbox's, though this machine has a file of the same name that
 /// changes meanwhile.
 #[test]

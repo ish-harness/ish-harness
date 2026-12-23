@@ -1,0 +1,404 @@
+//! A session whose commands and files are in a sandbox apart from this machine: what `session.info` says of it, the one
+//! value its `sandbox` option has, and its folders, which stay as they were when its sandbox was made.
+
+use super::store::SessionState;
+use super::{Session, SessionFiles, SessionHost};
+use ish_data_plane::events::{
+    ConfigOption, FolderPresence, ForkedFiles, NetworkConfinement, SandboxMode, SandboxState,
+    UiError, WorkspaceFolder,
+};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// What the first message of a fork starts with when the files of the session it was copied from are not there.
+pub(super) const FORK_NOTE: &str = "[This conversation was copied from another session. The files and processes of that \
+     session's sandbox were not: this session has a new sandbox, with the folders of the user's machine that it was \
+     given. Look before you rely on a file from earlier.]";
+
+impl SessionFiles {
+    /// What confines the commands of `session` when all of them run in sandboxes apart; else `None`, and the session's
+    /// options say.
+    pub(super) fn confinement(&self, session: Option<&str>) -> Option<SandboxState> {
+        let sandboxes = match self {
+            SessionFiles::Machine => return None,
+            SessionFiles::Sandbox(sandbox) => std::slice::from_ref(sandbox),
+            SessionFiles::Several(sandboxes) => sandboxes,
+        };
+        let mut states = sandboxes.iter().map(|sandbox| sandbox.confinement(session));
+        let mut state = states.next()?;
+        for other in states {
+            if other.network == NetworkConfinement::Allowed {
+                state.network = other.network;
+                if state.mode == SandboxMode::Container {
+                    state.mode = SandboxMode::ContainerNetwork;
+                }
+            }
+            state.write_roots.extend(other.write_roots);
+            state.limits.extend(other.limits);
+        }
+        state.write_roots.sort();
+        state.write_roots.dedup();
+        state.limits.sort();
+        state.limits.dedup();
+        Some(state)
+    }
+
+    /// The one value of the `sandbox` option, when the agent's sandboxes leave no choice.
+    pub(super) fn fixed_mode(&self) -> Option<SandboxMode> {
+        self.confinement(None).map(|state| state.mode)
+    }
+
+    /// Whether a session of this agent can have the sandbox `asked` for. No other one is taken in its place.
+    pub(super) fn check_mode(&self, asked: Option<SandboxMode>) -> Result<(), UiError> {
+        let Some(asked) = asked else {
+            return Ok(());
+        };
+        match self.fixed_mode() {
+            Some(fixed) if fixed == asked => Ok(()),
+            Some(fixed) => Err(UiError::invalid_argument(format!(
+                "the agent's own sandbox leaves the option 'sandbox' one value: '{}', not '{}'",
+                fixed.as_str(),
+                asked.as_str()
+            ))),
+            None if asked.is_apart() => Err(UiError::invalid_argument(format!(
+                "sandbox '{}' needs an agent whose Sandbox is one; this agent works on this machine",
+                asked.as_str()
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// The `sandbox` option as this agent has it.
+    pub(super) fn fix_option(&self, option: &mut ConfigOption) {
+        if let Some(fixed) = self.fixed_mode().filter(|_| option.key == "sandbox") {
+            option.value = json!(fixed);
+            option.allowed_values = vec![json!(fixed)];
+        }
+    }
+
+    /// `path`, a folder `session` was given, as its tools name it.
+    pub(super) fn folder(&self, session: Option<&str>, path: &str) -> WorkspaceFolder {
+        let there = |path: &Path| match path.is_dir() {
+            true => FolderPresence::Present,
+            false => FolderPresence::Missing,
+        };
+        let own = |state| WorkspaceFolder {
+            path: path.to_string(),
+            host_path: None,
+            state,
+        };
+        let sandbox = match self {
+            SessionFiles::Machine => return own(there(Path::new(path))),
+            SessionFiles::Several(_) => return own(FolderPresence::Present),
+            SessionFiles::Sandbox(sandbox) => sandbox,
+        };
+        if sandbox.mounts_workspace() {
+            let inside = sandbox.inside(path).unwrap_or_else(|_| path.to_string());
+            return WorkspaceFolder {
+                host_path: (inside != path).then(|| path.to_string()),
+                path: inside,
+                state: there(Path::new(path)),
+            };
+        }
+        let mounts = sandbox.mounts(session);
+        match mounts.iter().find(|mount| mount.target == path) {
+            Some(mount) => WorkspaceFolder {
+                path: path.to_string(),
+                host_path: Some(mount.source.to_string_lossy().into_owned()),
+                state: there(&mount.source),
+            },
+            // Only the sandbox could say, and this starts none.
+            None => own(FolderPresence::Present),
+        }
+    }
+
+    /// Whether a new session finds the files another session made.
+    pub(super) fn forked(&self) -> ForkedFiles {
+        let own = match self {
+            SessionFiles::Machine => false,
+            SessionFiles::Sandbox(sandbox) => sandbox.per_session(),
+            SessionFiles::Several(sandboxes) => sandboxes.iter().any(|one| one.per_session()),
+        };
+        match own {
+            true => ForkedFiles::SandboxNotCopied,
+            false => ForkedFiles::Unchanged,
+        }
+    }
+}
+
+impl SessionFiles {
+    /// The name inside of `folder`, a folder of this machine, when the sandbox has it under another one. A client of ACP
+    /// names its folders as this machine does.
+    pub(crate) fn from_client(&self, folder: &str) -> String {
+        let SessionFiles::Sandbox(sandbox) = self else {
+            return folder.to_string();
+        };
+        if sandbox.mounts_workspace() {
+            return folder.to_string();
+        }
+        let real = ish_data_plane::paths::canonicalize(Path::new(folder)).ok();
+        let mounts = sandbox.mounts(None).into_iter();
+        let covering = mounts.filter_map(|mount| {
+            let rest = real.as_ref()?.strip_prefix(&mount.source).ok()?;
+            let rest = rest.iter().map(|part| part.to_str());
+            let rest = rest.collect::<Option<Vec<_>>>()?.join("/");
+            let inside = format!("{}/{rest}", mount.target.trim_end_matches('/'));
+            Some((mount.source.as_os_str().len(), inside))
+        });
+        let found = covering.max_by_key(|(length, _)| *length);
+        found.map_or(folder.to_string(), |(_, inside)| {
+            match inside.trim_end_matches('/') {
+                "" => "/".to_string(),
+                inside => inside.to_string(),
+            }
+        })
+    }
+}
+
+impl SessionFiles {
+    /// A client's own name of `folder`, a folder of a session.
+    pub(crate) fn to_client(&self, folder: &str) -> String {
+        let sandbox = match self {
+            SessionFiles::Sandbox(sandbox) if !sandbox.mounts_workspace() => sandbox,
+            _ => return folder.to_string(),
+        };
+        let names = sandbox.mounts(None).into_iter();
+        let names = names.map(|m| (m.target, m.source.to_string_lossy().into_owned()));
+        let names: Vec<_> = names.collect();
+        ish_data_plane::acp::mapping::client_path(folder, &names).unwrap_or(folder.to_string())
+    }
+}
+
+impl Session {
+    /// The working folder as the session's tools name it, and the folders of this machine by their names there and here;
+    /// `None` when the files are on this machine.
+    pub(crate) fn sandbox_names(&self) -> (Option<String>, Option<Vec<(String, String)>>) {
+        let folders = self.state.lock().all_folders();
+        let cwd = self.cwd();
+        match self.factory().files() {
+            SessionFiles::Machine | SessionFiles::Several(_) => (cwd, None),
+            SessionFiles::Sandbox(sandbox) => {
+                let cwd = cwd.map(|cwd| sandbox.inside(&cwd).unwrap_or(cwd));
+                (cwd, Some(sandbox.host_names(&self.id, &folders)))
+            }
+        }
+    }
+
+    /// The folders of a sandbox apart are there from its making on.
+    pub(super) fn folders_can_change(&self) -> Result<(), UiError> {
+        match self.factory().files() {
+            SessionFiles::Machine => Ok(()),
+            SessionFiles::Sandbox(_) | SessionFiles::Several(_) => Err(UiError::unavailable(
+                "container_started",
+                "the folders of a session in a sandbox are the ones it was started or loaded with",
+            )),
+        }
+    }
+}
+
+impl SessionHost {
+    /// Whether `state`, stored before and now loaded, can go on with this agent: a session that asked for a sandbox apart
+    /// does not go on without one, nor in another kind.
+    pub(super) fn check_stored_mode(&self, state: &SessionState) -> Result<(), UiError> {
+        self.factory()
+            .files()
+            .check_mode(state.sandbox.filter(|mode| mode.is_apart()))
+    }
+}
+
+/// The choice of a `sandbox` value a client sends.
+pub(super) fn asked_mode(value: &Value) -> Option<SandboxMode> {
+    value.as_str().and_then(SandboxMode::parse)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::tests::{collect, response, text, ScriptModel};
+    use super::super::*;
+    use super::*;
+    use ish_caps::backend::{ContainerOptions, ContainerPlaces, SeparateSandbox, SeparateSettings};
+    use ish_data_plane::events::{ConfinementBackend, FilesConfinement, UiErrorCode};
+
+    fn sandbox(change: impl FnOnce(&mut ContainerOptions)) -> SeparateSandbox {
+        let mut options = ContainerOptions {
+            engine: Some(ish_caps::backend::EngineKind::Podman),
+            ..ContainerOptions::new("img:1")
+        };
+        change(&mut options);
+        let places = ContainerPlaces::new(options, &[]).unwrap();
+        let settings = SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        SeparateSandbox::new(Arc::new(places), settings).unwrap()
+    }
+
+    fn host(
+        store: &Arc<SessionStore>,
+        files: SessionFiles,
+        model: &Arc<ScriptModel>,
+    ) -> SessionHost {
+        let (model, own) = (model.clone(), files.clone());
+        let mut factory = FnSessionFactory::new(move |_| {
+            let config = crate::RunnerConfig {
+                files: own.clone(),
+                ..Default::default()
+            };
+            Ok(TurnAgent {
+                model: model.clone(),
+                tools: Vec::new(),
+                config,
+                system_prompt: None,
+                host: None,
+            })
+        });
+        factory.options = vec![ConfigOption {
+            key: "sandbox".into(),
+            name: "Sandbox".into(),
+            description: String::new(),
+            value_type: "enum".into(),
+            value: json!("workspace"),
+            allowed_values: vec![json!("workspace"), json!("off")],
+            category: None,
+        }];
+        factory.files = files;
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: Arc::new(factory),
+            jobs: Arc::new(NoJobs),
+        })
+    }
+
+    fn asks(mode: SandboxMode) -> SettingsChange {
+        SettingsChange {
+            sandbox: Some(mode),
+            ..SettingsChange::default()
+        }
+    }
+
+    fn start(mode: SandboxMode) -> SessionOptions {
+        SessionOptions {
+            settings: asks(mode),
+            ..SessionOptions::default()
+        }
+    }
+
+    fn store() -> Arc<SessionStore> {
+        Arc::new(SessionStore::open_in_memory().unwrap())
+    }
+
+    /// The agent's sandbox leaves the option one value, and no session goes on in another place than it asked for.
+    #[tokio::test]
+    async fn the_sandbox_option_has_the_one_value_of_the_agents_sandbox() {
+        let (store, model) = (store(), ScriptModel::new(Vec::new()));
+        let folder = tempfile::tempdir().unwrap();
+        let apart = SessionFiles::Sandbox(sandbox(|options| {
+            options.mounts = vec![ish_caps::backend::Mount {
+                source: folder.path().into(),
+                target: "/src".into(),
+                writable: true,
+            }];
+        }));
+        let there = host(&store, apart, &model);
+        for refused in [SandboxMode::Off, SandboxMode::Workspace, SandboxMode::App] {
+            let error = there.start_session(start(refused)).await.err().unwrap();
+            assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+        }
+        let session = there.start_session(start(SandboxMode::Container)).await;
+        let session = session.unwrap();
+        let info = there.info(session.id()).unwrap();
+        assert_eq!(info.options.sandbox, SandboxMode::Container);
+        assert_eq!(info.sandbox.backend, ConfinementBackend::Podman);
+        assert_eq!(info.sandbox.files, FilesConfinement::Delegated);
+        assert_eq!(info.sandbox.network, NetworkConfinement::Delegated);
+        let real = folder.path().canonicalize().unwrap();
+        assert_eq!(info.sandbox.write_roots, [real.to_str().unwrap()]);
+        assert!(!info.sandbox.is_open());
+        assert_eq!(info.config[0].allowed_values, [json!("container")]);
+        assert_eq!(info.config[0].value, json!("container"));
+        for refused in ["off", "workspace", "container_network"] {
+            let error = session.set_config("sandbox", json!(refused)).unwrap_err();
+            assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+        }
+        session.set_config("sandbox", json!("container")).unwrap();
+        let error = session.add_folder("/src/a").await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::Unavailable);
+        assert_eq!(error.details["reason"], "container_started");
+        assert!(session.remove_folder("/src/a").await.is_err());
+        let id = session.id().to_string();
+        there.close_session(&id).await.unwrap();
+
+        // It asked for a container: an agent that works on this machine does not take it over.
+        let here = host(&store, SessionFiles::Machine, &model);
+        let error = here.load_session(&id, None).await.err().unwrap();
+        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+        let error = here.start_session(start(SandboxMode::Container)).await;
+        assert_eq!(error.err().unwrap().code, UiErrorCode::InvalidArgument);
+        here.start_session(start(SandboxMode::Off)).await.unwrap();
+        there.load_session(&id, None).await.unwrap();
+    }
+
+    /// A client of ACP names a mounted folder as this machine does, a session as its tools do.
+    #[test]
+    fn a_clients_folder_has_the_name_its_mount_gives_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().canonicalize().unwrap();
+        std::fs::create_dir(real.join("a")).unwrap();
+        let files = SessionFiles::Sandbox(sandbox(|options| {
+            options.mounts = vec![ish_caps::backend::Mount {
+                source: folder.path().into(),
+                target: "/src".into(),
+                writable: false,
+            }];
+        }));
+        let own = real.join("a").to_str().unwrap().to_string();
+        assert_eq!(files.from_client(&own), "/src/a");
+        assert_eq!(files.to_client("/src/a"), own);
+        assert_eq!(files.from_client("/workspace"), "/workspace");
+        assert_eq!(SessionFiles::Machine.from_client(&own), own);
+        let shown = files.folder(None, "/src");
+        assert_eq!(shown.host_path.as_deref(), real.to_str());
+    }
+
+    #[test]
+    fn several_sandboxes_have_the_network_when_one_has() {
+        let both = vec![sandbox(|_| {}), sandbox(|options| options.network = true)];
+        let state = SessionFiles::Several(both).confinement(None).unwrap();
+        assert_eq!(state.mode, SandboxMode::ContainerNetwork);
+        assert_eq!(state.network, NetworkConfinement::Allowed);
+        // A folder of this machine is among them: the usual options.
+        assert!(SessionFiles::Several(Vec::new())
+            .confinement(None)
+            .is_none());
+    }
+
+    /// The model of a copy hears once that the files are not there.
+    #[tokio::test]
+    async fn a_copy_is_told_that_the_files_stayed_behind() {
+        for (shared, left) in [(false, true), (true, false)] {
+            let answers = (0..3).map(|_| response(Some("ok"), Vec::new()));
+            let model = ScriptModel::new(answers.collect());
+            let files = SessionFiles::Sandbox(sandbox(|options| options.per_session = !shared));
+            let host = host(&store(), files, &model);
+            let first = host.start_session(SessionOptions::default()).await.unwrap();
+            collect(first.prompt(text("one")).await.unwrap()).await;
+            let forked = host.fork(first.id(), None).await.unwrap();
+            assert_eq!(forked.files == ForkedFiles::SandboxNotCopied, left);
+            let copy = host.load_session(&forked.session_id, None).await;
+            let copy = copy.unwrap().session;
+            for said in ["two", "three"] {
+                collect(copy.prompt(text(said)).await.unwrap()).await;
+            }
+            let seen = model.seen.lock();
+            let told = |at: usize| {
+                seen[at]
+                    .history
+                    .matches("The files and processes of that")
+                    .count()
+            };
+            let expected = usize::from(left);
+            assert_eq!([told(0), told(1), told(2)], [0, expected, expected]);
+        }
+    }
+}

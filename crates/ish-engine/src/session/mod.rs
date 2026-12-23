@@ -6,6 +6,7 @@
 //! [`SessionHost`] and [`Session`].
 
 // Not wired into the session yet: only its tests use it.
+mod apart;
 mod call;
 mod delegate;
 pub mod gate;
@@ -885,7 +886,10 @@ impl SessionHost {
         )?;
         let mut settings = self.factory.default_settings();
         self.apply_settings(&options.settings, &mut settings)?;
-        let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
+        let files = self.factory.files();
+        files.check_mode(options.settings.sandbox)?;
+        let unconfined_allowed = files.fixed_mode().is_none()
+            && may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
             unconfined_allowed,
             mode: mode.as_str().into(),
@@ -941,9 +945,9 @@ impl SessionHost {
             let started = match created {
                 Err(error) => Err(error),
                 Ok(mark) => {
+                    inner.jobs.opened(&id, &state.all_folders());
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
-                    inner.jobs.opened(&id);
                     inner.live.lock().insert(id, session.clone());
                     session.spawn_job_listener();
                     session.start_mcp_servers().await;
@@ -1050,6 +1054,8 @@ impl SessionHost {
         origin: Option<&ClientOrigin>,
     ) -> Result<(), UiError> {
         let from_client = origin.is_some();
+        let files = self.factory.files();
+        files.check_mode(change.sandbox)?;
         // what a client chose under another server is held to this one's limits
         let off = SandboxMode::Off;
         let chosen = change
@@ -1058,7 +1064,8 @@ impl SessionHost {
         let switched = state.config_set.contains("sandbox")
             && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
         let asked = if switched { Some(off) } else { chosen };
-        state.unconfined_allowed = may_run_unconfined(origin, asked)?;
+        state.unconfined_allowed =
+            files.fixed_mode().is_none() && may_run_unconfined(origin, asked)?;
         self.apply_settings(change, &mut state.options)?;
         if let Some(folders) = &change.additional_folders {
             state.folders.clone_from(folders);
@@ -1068,6 +1075,7 @@ impl SessionHost {
             state.sandbox = Some(sandbox);
             state.client_set.sandbox = from_client;
         }
+        self.check_stored_mode(state)?;
         Ok(())
     }
 
@@ -1156,6 +1164,8 @@ impl SessionHost {
                     self.apply_load(&mut state, &settings, origin.as_ref())?;
                     settings != SettingsChange::default() || state.unconfined_allowed != before
                 };
+                let folders = session.state.lock().all_folders();
+                self.inner.jobs.opened(id, &folders);
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
@@ -2460,7 +2470,12 @@ impl Session {
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
         let options = self.factory().config_options(&self.context_of(state));
-        with_values(options, state)
+        let mut options = with_values(options, state);
+        let files = self.factory().files();
+        options
+            .iter_mut()
+            .for_each(|option| files.fix_option(option));
+        options
     }
 
     /// The commands a prompt of this session can start with, `{name, description, input_hint?,
@@ -2492,6 +2507,11 @@ impl Session {
                 json!({"options": options.iter().map(|o| o.key.clone()).collect::<Vec<_>>()}),
             ));
         };
+        if key == "sandbox" {
+            self.factory()
+                .files()
+                .check_mode(apart::asked_mode(&value))?;
+        }
         options[index].validate(&value)?;
         if key == "sandbox" && value.as_str() == Some(SandboxMode::Off.as_str()) {
             self.allow_unconfined(unconfined)?;
@@ -2987,7 +3007,8 @@ impl Session {
     /// Checking a recorded job asks the system about its processes (and may wait for one), so it
     /// runs on the blocking pool.
     async fn adopt_jobs(&self) {
-        self.host.jobs.opened(&self.id);
+        let folders = self.state.lock().all_folders();
+        self.host.jobs.opened(&self.id, &folders);
         let recorded = self.state.lock().jobs.clone();
         if recorded.is_empty() {
             return;
@@ -3444,8 +3465,9 @@ pub enum SessionFiles {
     Machine,
     /// In a sandbox apart from it, which knows what its tools changed.
     Sandbox(ish_caps::backend::SeparateSandbox),
-    /// In more than one place: a name alone does not say which file is meant, and none is looked for.
-    Several,
+    /// In more than one place: a name alone does not say which file is meant, and none is looked for. With the sandboxes,
+    /// the agent's own first, when none of the places is a folder of this machine; else with none.
+    Several(Vec<ish_caps::backend::SeparateSandbox>),
 }
 
 impl SessionFiles {
@@ -3454,7 +3476,13 @@ impl SessionFiles {
     pub(crate) fn is_absolute(&self, path: &str) -> bool {
         match self {
             SessionFiles::Machine => std::path::Path::new(path).is_absolute(),
-            SessionFiles::Sandbox(_) | SessionFiles::Several => path.starts_with('/'),
+            SessionFiles::Sandbox(sandbox) if sandbox.mounts_workspace() => {
+                std::path::Path::new(path).is_absolute()
+            }
+            SessionFiles::Sandbox(_) => path.starts_with('/'),
+            SessionFiles::Several(_) => {
+                path.starts_with('/') || std::path::Path::new(path).is_absolute()
+            }
         }
     }
 }
@@ -3493,6 +3521,12 @@ impl SessionFactory for FnSessionFactory {
             None => Ok(cwd.to_string()),
         })
         .transpose()
+    }
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        match &self.folder {
+            Some(folder) if !matches!(self.files, SessionFiles::Machine) => folder(path).map(drop),
+            _ => Ok(()),
+        }
     }
     fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         self.options.clone()

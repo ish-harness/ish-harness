@@ -230,7 +230,24 @@ pub(super) fn workspace_root(
             Ok(WorkspaceRoot::Folder(sandbox.root_dir.clone()))
         }
         Some(crate::caps::Sandbox::Separate(sandbox)) => {
-            Ok(WorkspaceRoot::Separate(sandbox.clone()))
+            // A session's turn starts in the session's folder there. The plan has it from the request, a subagent from its tools.
+            let named = args
+                .get(super::sandbox_fs::WORKING_DIR)
+                .and_then(Value::as_str);
+            let tools = args.get("tools").and_then(Value::as_array);
+            let folder = tools.into_iter().flatten().find_map(|tool| {
+                let fixed = tool.get("base_payload")?;
+                let own = fixed.get("handle").and_then(Value::as_str) == Some(handle);
+                fixed
+                    .get(super::sandbox_fs::WORKING_DIR)?
+                    .as_str()
+                    .filter(|_| own)
+            });
+            let sandbox = sandbox.clone();
+            Ok(WorkspaceRoot::Separate(match named.or(folder) {
+                Some(folder) => sandbox.with_working_dir(folder)?,
+                None => sandbox,
+            }))
         }
     }
 }

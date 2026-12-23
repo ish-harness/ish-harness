@@ -2,13 +2,12 @@
 
 use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
-use super::{ui_store_error, Session, SessionContext, SessionHost};
+use super::{ui_store_error, Session, SessionContext, SessionFiles, SessionHost};
 use ish_data_plane::events::{
-    rfc3339, CommandRules, FolderPresence, FolderTrust, ListRequest, ListedSession, Mode,
-    OptionsInForce, PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo,
-    SessionPage, SessionUsage, UiError, WorkspaceFolder,
+    rfc3339, CommandRules, FolderTrust, ListRequest, ListedSession, Mode, OptionsInForce,
+    PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo, SessionPage,
+    SessionUsage, UiError,
 };
-use std::path::Path;
 use std::sync::Arc;
 
 /// The most sessions a page of the list has, and how many it has when nobody says.
@@ -61,25 +60,12 @@ pub(super) fn context(
     }
 }
 
-fn folder(path: &str) -> WorkspaceFolder {
-    let there = Path::new(path).is_dir();
-    WorkspaceFolder {
-        path: path.to_string(),
-        state: if there {
-            FolderPresence::Present
-        } else {
-            FolderPresence::Missing
-        },
-    }
-}
-
-fn sandbox_mode(state: &SessionState) -> SandboxMode {
-    state.sandbox.unwrap_or(SandboxMode::Workspace)
-}
-
-/// What confines the commands of a session.
-fn sandbox(state: &SessionState) -> SandboxState {
-    SandboxState::without_backend(sandbox_mode(state), SandboxReason::NoBackend)
+/// What confines the commands of session `id`.
+fn sandbox(files: &SessionFiles, id: &str, state: &SessionState) -> SandboxState {
+    files.confinement(Some(id)).unwrap_or_else(|| {
+        let mode = state.sandbox.unwrap_or(SandboxMode::Workspace);
+        SandboxState::without_backend(mode, SandboxReason::NoBackend)
+    })
 }
 
 fn usage(state: &SessionState) -> SessionUsage {
@@ -129,17 +115,23 @@ impl SessionHost {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
-                let options = super::with_values(self.factory().config_options(&context), &state);
+                let mut options =
+                    super::with_values(self.factory().config_options(&context), &state);
+                let files = self.factory().files();
+                options
+                    .iter_mut()
+                    .for_each(|option| files.fix_option(option));
                 (state, Live::default(), options)
             }
         };
-        Ok(described(summary, &state, live, options))
+        let files = self.factory().files();
+        Ok(described(&files, summary, &state, live, options))
     }
 
     /// The stored sessions, the most recently used first.
     pub fn list(&self, request: &ListRequest) -> Result<SessionPage, UiError> {
         if let Some(cwd) = &request.cwd {
-            if !Path::new(cwd).is_absolute() {
+            if !self.factory().files().is_absolute(cwd) {
                 return Err(UiError::invalid_argument("cwd must be an absolute path"));
             }
         }
@@ -190,18 +182,23 @@ impl SessionHost {
 }
 
 fn described(
+    files: &SessionFiles,
     summary: SessionSummary,
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
 ) -> SessionInfo {
+    let id = &summary.session_id;
+    let sandbox = sandbox(files, id, state);
+    let folders = state.folders.iter();
+    let folders = folders.map(|path| files.folder(Some(id), path)).collect();
     SessionInfo {
         title: state.title.clone(),
         title_source: state.title_source,
         mode: Mode::parse(&state.mode).unwrap_or(Mode::Auto),
         config,
         cwd: state.cwd.clone(),
-        folders: state.folders.iter().map(|path| folder(path)).collect(),
+        folders,
         excluded: excluded(state),
         created_at: rfc3339(summary.created_ms),
         updated_at: rfc3339(summary.updated_ms),
@@ -214,13 +211,13 @@ fn described(
         files_bytes: files_bytes(state.checkpoint_files),
         outputs_bytes: outputs_bytes(&summary.session_id),
         command_rules: command_rules(),
-        sandbox: sandbox(state),
         trust: trust(state),
         options: OptionsInForce {
             settings: state.options.clone(),
             additional_folders: state.folders.clone(),
-            sandbox: sandbox_mode(state),
+            sandbox: sandbox.mode,
         },
+        sandbox,
         session_id: summary.session_id,
     }
 }

@@ -14,6 +14,7 @@ use super::{
 };
 use crate::file_tools::short_id;
 use async_trait::async_trait;
+use ish_data_plane::events::{ConfinementBackend, SandboxMode, SandboxState};
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -111,6 +112,10 @@ pub struct ContainerOptions {
     pub user: Option<String>,
     pub environment: BTreeMap<String, String>,
     pub mounts: Vec<Mount>,
+    /// The folders of each session are folders of this machine, mounted at their own paths.
+    pub mount_workspace: bool,
+    /// Whether a session may change its folders mounted that way.
+    pub workspace_writable: bool,
     pub working_dir: String,
     /// One container for each session; else one for all.
     pub per_session: bool,
@@ -131,6 +136,8 @@ impl ContainerOptions {
             user: None,
             environment: BTreeMap::new(),
             mounts: Vec::new(),
+            mount_workspace: false,
+            workspace_writable: true,
             working_dir: "/workspace".into(),
             per_session: true,
             idle_timeout: Duration::from_secs(1800),
@@ -155,6 +162,11 @@ impl ContainerOptions {
             if !cpus.is_finite() || cpus < 0.0 || (cpus != 0.0 && cpus < 0.01) {
                 return Err("cpus must be a number of at least 0.01, or 0 for no limit".into());
             }
+        }
+        if self.mount_workspace && !self.per_session {
+            return Err(
+                "mount_workspace needs the scope 'session': one container for all has the folders of none".into(),
+            );
         }
         if self.start_timeout.is_zero() {
             return Err("start_timeout must be greater than 0".into());
@@ -503,14 +515,65 @@ fn described(options: &ContainerOptions) -> String {
 /// What all containers of one `Sandbox` share.
 #[derive(Debug)]
 struct Shared {
-    options: ContainerOptions,
+    base: Arc<Made>,
+    /// Folders and files of the caller no container gets.
+    private: Vec<PathBuf>,
     /// Found at the first use.
     engine: OnceLock<Engine>,
     /// Where ish keeps what it knows about containers; the user's own unless a test names another.
     records: OnceLock<Records>,
+    closed: AtomicBool,
+}
+
+/// What one container is made with.
+#[derive(Debug)]
+struct Made {
+    options: ContainerOptions,
     /// Part of the name of a session's container, so other options make another container.
     fingerprint: String,
-    closed: AtomicBool,
+}
+
+impl Made {
+    fn with(options: ContainerOptions, private: &[PathBuf]) -> Result<Self, String> {
+        let options = options.checked(private)?;
+        let fingerprint = digest(&described(&options));
+        Ok(Made {
+            options,
+            fingerprint,
+        })
+    }
+}
+
+/// The sandbox of a session whose folders are not known, or cannot be mounted: every use says so, and none is another
+/// session's or this machine's.
+#[derive(Debug)]
+struct NoWorkspace(String);
+
+impl NoWorkspace {
+    fn error(&self) -> BackendError {
+        unavailable(format!("{}. Nothing was run.", self.0))
+    }
+}
+
+#[async_trait]
+impl SandboxBackend for NoWorkspace {
+    async fn execute(&self, _command: BackendCommand) -> Result<BackendOutput, BackendError> {
+        Err(self.error())
+    }
+
+    async fn upload_files(
+        &self,
+        _files: Vec<Upload>,
+    ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+        Err(self.error())
+    }
+
+    async fn download_files(
+        &self,
+        _paths: Vec<String>,
+    ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError> {
+        Err(self.error())
+    }
 }
 
 /// The containers of one `Sandbox`.
@@ -518,23 +581,24 @@ struct Shared {
 pub struct ContainerPlaces {
     shared: Arc<Shared>,
     places: Mutex<HashMap<Option<String>, Arc<Container>>>,
+    /// With `mount_workspace`: what the container of each open session is made with, or why it cannot be.
+    workspaces: Mutex<HashMap<String, Result<Arc<Made>, String>>>,
 }
 
 impl ContainerPlaces {
     /// Checks the options. Nothing is started, and no engine is looked for. `private` are folders and files of the
     /// caller no container gets, beside those ish knows of.
     pub fn new(options: ContainerOptions, private: &[PathBuf]) -> Result<Self, String> {
-        let options = options.checked(private)?;
-        let fingerprint = digest(&described(&options));
         Ok(ContainerPlaces {
             shared: Arc::new(Shared {
-                options,
+                base: Arc::new(Made::with(options, private)?),
+                private: private.to_vec(),
                 engine: OnceLock::new(),
                 records: OnceLock::new(),
-                fingerprint,
                 closed: AtomicBool::new(false),
             }),
             places: Mutex::default(),
+            workspaces: Mutex::default(),
         })
     }
 
@@ -554,11 +618,61 @@ impl ContainerPlaces {
     }
 
     pub fn options(&self) -> &ContainerOptions {
-        &self.shared.options
+        &self.shared.base.options
+    }
+
+    /// What the container of `session` is made with, or why there is none.
+    fn made(&self, session: Option<&str>) -> Result<Arc<Made>, String> {
+        match session.filter(|_| self.shared.base.options.mount_workspace) {
+            None => Ok(self.shared.base.clone()),
+            Some(session) => self
+                .workspaces
+                .lock()
+                .get(session)
+                .cloned()
+                .unwrap_or_else(|| Err(format!("the session '{session}' is not open here"))),
+        }
+    }
+
+    /// What the container of a session with `folders` of this machine is made with.
+    fn with_folders(&self, folders: &[String]) -> Result<Made, String> {
+        let mut options = self.shared.base.options.clone();
+        let refused = refused_sources(&self.shared.private);
+        let writable = options.workspace_writable;
+        let mut found: Vec<Mount> = Vec::new();
+        for folder in folders {
+            let mount = Mount {
+                source: checked_folder(folder, &refused)?,
+                target: inside_name(folder)?,
+                writable,
+            };
+            found.extend(common_git(Path::new(folder), &mount));
+            found.push(mount);
+        }
+        // The outermost first; what lies in one of them is there already.
+        found.sort_by_key(|mount| mount.target.len());
+        let own = options.mounts.len();
+        for mount in found {
+            let there = options.mounts[own..].iter().any(|other| {
+                let inside = super::path::relative_to(&other.target, &mount.target);
+                inside.is_some_and(|rest| {
+                    let same = if rest == "." {
+                        other.source.clone()
+                    } else {
+                        other.source.join(rest)
+                    };
+                    same == mount.source
+                })
+            });
+            if !there {
+                options.mounts.push(mount);
+            }
+        }
+        Made::with(options, &self.shared.private)
     }
 
     fn known(&self, session: &str) -> Option<Arc<Container>> {
-        if !self.shared.options.per_session {
+        if !self.shared.base.options.per_session {
             return None;
         }
         self.places.lock().remove(&Some(session.to_string()))
@@ -584,6 +698,76 @@ impl SeparateSandbox {
     }
 }
 
+/// The folder of this machine a session asks for, by its real path.
+fn checked_folder(folder: &str, refused: &[Refused]) -> Result<PathBuf, String> {
+    if !Path::new(folder).is_absolute() {
+        return Err(format!(
+            "'{folder}' must be the absolute path of a folder of this machine"
+        ));
+    }
+    let real = checked_source(Path::new(folder), refused)?;
+    if !real.is_dir() {
+        return Err(format!("'{folder}' is not a folder"));
+    }
+    Ok(real)
+}
+
+/// The name of a folder of this machine inside a container: its own path, and for `C:\a\b` `/c/a/b`.
+fn inside_name(folder: &str) -> Result<String, String> {
+    if folder.starts_with('/') {
+        return super::path::checked("a folder", folder);
+    }
+    let mut letters = folder.chars();
+    match (letters.next(), letters.next()) {
+        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => {
+            let rest = letters.as_str().replace('\\', "/");
+            let path = format!("/{}/{rest}", drive.to_ascii_lowercase());
+            super::path::checked("a folder", &path)
+        }
+        _ => Err(format!(
+            "the folder '{folder}' has no name inside a container; name it by a drive letter"
+        )),
+    }
+}
+
+/// The git folder a linked worktree shares with its repository, which git needs beside the worktree itself. It counts only
+/// when that repository names the worktree too: a file in the folder alone opens no other place.
+fn common_git(folder: &Path, mount: &Mount) -> Option<Mount> {
+    let link = mount.source.join(".git");
+    if !std::fs::symlink_metadata(&link).ok()?.is_file() {
+        return None;
+    }
+    let first_line = |path: &Path| {
+        let mut text = String::new();
+        let file = std::fs::File::open(path).ok()?;
+        std::io::Read::read_to_string(&mut std::io::Read::take(file, 16 * 1024), &mut text).ok()?;
+        text.lines().next().map(str::to_string)
+    };
+    let real = |path: &Path| ish_data_plane::paths::canonicalize(path).ok();
+    let named = first_line(&link)?
+        .strip_prefix("gitdir:")?
+        .trim()
+        .to_string();
+    let named = folder.join(named);
+    let (entry, list) = (real(&named)?, named.parent()?);
+    let common = real(list.parent()?)?;
+    if entry.parent()?.file_name()? != "worktrees"
+        || entry.parent()?.parent()? != common
+        || common.file_name()? != ".git"
+    {
+        return None;
+    }
+    let back = real(&entry.join(first_line(&entry.join("gitdir"))?))?;
+    (back == link).then_some(())?;
+    // Under the name the worktree calls it by.
+    let target = inside_name(list.parent()?.to_str()?).ok()?;
+    Some(Mount {
+        source: common,
+        target,
+        writable: mount.writable,
+    })
+}
+
 /// The first 16 hexadecimal digits of the SHA-256 of `text`.
 fn digest(text: &str) -> String {
     use sha2::Digest;
@@ -596,18 +780,67 @@ fn digest(text: &str) -> String {
 #[async_trait]
 impl SandboxPlaces for ContainerPlaces {
     fn place(&self, session: Option<&str>) -> Arc<dyn SandboxBackend> {
+        let made = match self.made(session) {
+            Ok(made) => made,
+            Err(why) => return Arc::new(NoWorkspace(why)),
+        };
         let key = session
-            .filter(|_| self.shared.options.per_session)
+            .filter(|_| self.shared.base.options.per_session)
             .map(str::to_string);
         self.places
             .lock()
             .entry(key.clone())
-            .or_insert_with(|| Arc::new(Container::new(self.shared.clone(), key)))
+            .or_insert_with(|| Arc::new(Container::new(self.shared.clone(), made, key)))
             .clone()
     }
 
     fn per_session(&self) -> bool {
-        self.shared.options.per_session
+        self.shared.base.options.per_session
+    }
+
+    fn mounts_workspace(&self) -> bool {
+        self.shared.base.options.mount_workspace
+    }
+
+    fn workspace_folder(&self, folder: &str) -> Result<String, String> {
+        self.with_folders(&[folder.to_string()])?;
+        inside_name(folder)
+    }
+
+    fn set_workspace(&self, session: &str, folders: &[String]) {
+        let made = self.with_folders(folders).map(Arc::new);
+        let before = self
+            .workspaces
+            .lock()
+            .insert(session.to_string(), made.clone());
+        let same = matches!((before, made), (Some(Ok(before)), Ok(made)) if before.fingerprint == made.fingerprint);
+        if !same {
+            // Its container has the folders of before; a new one is made at the next use.
+            self.places.lock().remove(&Some(session.to_string()));
+        }
+    }
+
+    fn confinement(&self, session: Option<&str>) -> SandboxState {
+        let options = &self.shared.base.options;
+        let mode = match options.network {
+            true => SandboxMode::ContainerNetwork,
+            false => SandboxMode::Container,
+        };
+        // Looked for, not started. Without one nothing runs, and the first use says so.
+        let engine = self.shared.engine().map(|engine| engine.kind).ok();
+        let backend = match engine.or(options.engine) {
+            Some(EngineKind::Podman) => ConfinementBackend::Podman,
+            Some(EngineKind::Docker) | None => ConfinementBackend::Docker,
+        };
+        let written = self.mounts(session).into_iter().filter(|m| m.writable);
+        let roots = written.map(|mount| mount.source.to_string_lossy().into_owned());
+        SandboxState::apart(mode, backend, roots.collect())
+    }
+
+    fn mounts(&self, session: Option<&str>) -> Vec<Mount> {
+        self.made(session)
+            .map(|made| made.options.mounts.clone())
+            .unwrap_or_default()
     }
 
     fn knows_session(&self, session: &str) -> bool {
@@ -616,7 +849,7 @@ impl SandboxPlaces for ContainerPlaces {
     }
 
     fn note_session(&self, session: &str) {
-        if !self.shared.options.per_session {
+        if !self.shared.base.options.per_session {
             return;
         }
         let Ok(records) = self.shared.records() else {
@@ -625,7 +858,10 @@ impl SandboxPlaces for ContainerPlaces {
         let Ok(installation) = records.installation() else {
             return;
         };
-        let name = session_name(&installation, session, &self.shared.fingerprint);
+        let Ok(made) = self.made(Some(session)) else {
+            return;
+        };
+        let name = session_name(&installation, session, &made.fingerprint);
         let mut names = records.names_of(&digest(session));
         if !names.contains(&name) {
             names.push(name);
@@ -633,14 +869,14 @@ impl SandboxPlaces for ContainerPlaces {
         }
     }
 
-    fn about(&self) -> Vec<String> {
-        let options = &self.shared.options;
+    fn about(&self, session: Option<&str>) -> Vec<String> {
+        let options = &self.shared.base.options;
         let mut said = vec![if options.network {
             "It has a network.".to_string()
         } else {
             "It has no network, so nothing can be downloaded or installed from one.".to_string()
         }];
-        said.extend(options.mounts.iter().map(|mount| {
+        said.extend(self.mounts(session).iter().map(|mount| {
             let kind = if mount.writable {
                 "changes there are the user's own files"
             } else {
@@ -655,27 +891,32 @@ impl SandboxPlaces for ContainerPlaces {
     }
 
     async fn close_session(&self, session: &str) -> Vec<String> {
-        if !self.shared.options.per_session {
+        if !self.shared.base.options.per_session {
             return Vec::new();
         }
         // Not used by this process: one an earlier process made is still this session's.
-        let place = self
-            .known(session)
-            .unwrap_or_else(|| Arc::new(Container::new(self.shared.clone(), Some(session.into()))));
-        let left = if place.has_record() || place.name.get().is_some() {
-            place.close().await
-        } else {
-            Vec::new()
-        };
-        if let (Ok(records), Ok(engine), Some(name)) =
-            (place.records(), place.engine(), place.name.get())
-        {
+        let made = self.made(Some(session));
+        self.workspaces.lock().remove(session);
+        let place = self.known(session).or_else(|| {
+            let place = Container::new(self.shared.clone(), made.ok()?, Some(session.into()));
+            Some(Arc::new(place))
+        });
+        let mut left = Vec::new();
+        if let Some(place) = &place {
+            if place.has_record() || place.name.get().is_some() {
+                left = place.close().await;
+            }
+        }
+        if let (Ok(records), Ok(engine)) = (self.shared.records(), self.shared.engine()) {
+            let name = place.as_ref().and_then(|place| place.name.get());
+            let name = name.map(String::as_str).unwrap_or_default();
             remove_others(engine, records, session, name).await;
         }
         left
     }
 
     async fn rest_session(&self, session: &str) {
+        self.workspaces.lock().remove(session);
         if let Some(place) = self.known(session) {
             place.rest().await;
         }
@@ -706,6 +947,7 @@ enum State {
 #[derive(Debug)]
 struct Container {
     shared: Arc<Shared>,
+    made: Arc<Made>,
     session: Option<String>,
     /// Settled at the first use: it holds the name of the installation.
     name: OnceLock<String>,
@@ -749,6 +991,14 @@ impl Shared {
         let records = Records::of_user().map_err(BackendError::Unavailable)?;
         Ok(self.records.get_or_init(|| records))
     }
+
+    fn engine(&self) -> Result<&Engine, BackendError> {
+        if let Some(engine) = self.engine.get() {
+            return Ok(engine);
+        }
+        let engine = Engine::find(self.base.options.engine).map_err(BackendError::Unavailable)?;
+        Ok(self.engine.get_or_init(|| engine))
+    }
 }
 
 /// The name of the container `session` has with the options of `fingerprint`: the same in every process.
@@ -758,9 +1008,10 @@ fn session_name(installation: &str, session: &str, fingerprint: &str) -> String 
 }
 
 impl Container {
-    fn new(shared: Arc<Shared>, session: Option<String>) -> Self {
+    fn new(shared: Arc<Shared>, made: Arc<Made>, session: Option<String>) -> Self {
         Container {
             shared,
+            made,
             session,
             name: OnceLock::new(),
             state: tokio::sync::Mutex::new(State::None),
@@ -776,17 +1027,13 @@ impl Container {
     }
 
     fn engine(&self) -> Result<&Engine, BackendError> {
-        if let Some(engine) = self.shared.engine.get() {
-            return Ok(engine);
-        }
-        let engine = Engine::find(self.shared.options.engine).map_err(BackendError::Unavailable)?;
-        Ok(self.shared.engine.get_or_init(|| engine))
+        self.shared.engine()
     }
 
     /// The container's name: a session's is the same in every process, any other's is its own.
     fn name(&self, installation: &str) -> &str {
         self.name.get_or_init(|| match &self.session {
-            Some(session) => session_name(installation, session, &self.shared.fingerprint),
+            Some(session) => session_name(installation, session, &self.made.fingerprint),
             None => format!("ish-{}-r-{}", &installation[..8], short_id()),
         })
     }
@@ -865,7 +1112,7 @@ impl Container {
         if let State::Running(held) = &*state {
             let mut noted = self.noted.lock();
             if noted.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {
-                held.used(self.shared.options.idle_timeout);
+                held.used(self.made.options.idle_timeout);
                 *noted = Some(Instant::now());
             }
         }
@@ -874,19 +1121,19 @@ impl Container {
 
     /// Brings the container up: starts a stopped one, finds a session's, or makes a new one.
     async fn start(&self, state: &mut State) -> Result<(), BackendError> {
-        let limit = self.shared.options.start_timeout;
+        let limit = self.made.options.start_timeout;
         let work = self.start_untimed(state);
         tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
             Err(unavailable(format!(
                 "the container of image '{}' did not start within {} s. Nothing was run.",
-                self.shared.options.image,
+                self.made.options.image,
                 limit.as_secs_f64()
             )))
         })
     }
 
     async fn start_untimed(&self, state: &mut State) -> Result<(), BackendError> {
-        let options = &self.shared.options;
+        let options = &self.made.options;
         let engine = self.engine()?;
         let records = self.records()?;
         let installation = records.installation().map_err(BackendError::Unavailable)?;
@@ -995,7 +1242,7 @@ impl Container {
         if status == "running" {
             return Ok(());
         }
-        let limit = self.shared.options.start_timeout;
+        let limit = self.made.options.start_timeout;
         let started = self.ask(&["start", name], limit).await?;
         if started.ok() {
             return Ok(());
@@ -1008,7 +1255,7 @@ impl Container {
 
     /// The user the container runs as. Fetches the image when it is not there.
     async fn user(&self, engine: &Engine, facts: Facts) -> Result<String, BackendError> {
-        let options = &self.shared.options;
+        let options = &self.made.options;
         let image = &options.image;
         let question = ["image", "inspect", "--format", "{{.Config.User}}", image];
         let mut found = self.ask(&question, ENGINE_ANSWER).await?;
@@ -1046,7 +1293,7 @@ impl Container {
 
     /// Checks once that the image can be used and makes the folders ish needs; what is wrong with it otherwise.
     async fn settle(&self, name: &str) -> Result<Option<String>, BackendError> {
-        let folder = &self.shared.options.working_dir;
+        let folder = &self.made.options.working_dir;
         for last in [false, true] {
             let id = short_id();
             let done = self
@@ -1088,7 +1335,7 @@ impl Container {
     }
 
     fn mounted(&self, folder: &str) -> bool {
-        self.shared
+        self.made
             .options
             .mounts
             .iter()
@@ -1276,7 +1523,7 @@ else echo missing; fi"#,
     async fn rest(&self) {
         let mut state = self.state.lock().await;
         if let State::Running(held) = std::mem::replace(&mut *state, State::None) {
-            held.used(self.shared.options.idle_timeout);
+            held.used(self.made.options.idle_timeout);
             if let Some(name) = self.name.get() {
                 let _ = self
                     .ask(&["stop", "--time", "2", name], ENGINE_ANSWER)
@@ -1460,7 +1707,7 @@ impl SandboxBackend for Container {
         let text = format!(
             "{}{}cd /\n{}",
             script::used(&short_id()),
-            environment(&self.shared.options),
+            environment(&self.made.options),
             command.command
         );
         let make = |name: &str| exec_arguments(name, None);

@@ -301,6 +301,101 @@ mod inside {
         assert!(project.path().join("a.txt").exists());
     }
 
+    /// With `mount_workspace` a session works in its folders of the machine, under their own names, and in no others.
+    #[tokio::test]
+    async fn the_folders_of_a_session_are_mounted_at_their_own_paths() {
+        let engine = Engine::new();
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let folder = |name: &str| {
+            let path = base.join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            path.to_str().unwrap().to_string()
+        };
+        let (project, inner, notes) = (folder("project"), folder("project/a"), folder("notes"));
+        let make = |writable| {
+            engine.sandbox(|o| (o.mount_workspace, o.workspace_writable) = (true, writable))
+        };
+        let sandbox = make(true);
+        let targets = |session| -> Vec<String> {
+            let mounts = sandbox.mounts(Some(session));
+            mounts.into_iter().map(|mount| mount.target).collect()
+        };
+        assert_eq!(sandbox.session_folder(&project).unwrap(), project);
+        for refused in ["relative", "/", base.join("missing").to_str().unwrap()] {
+            assert!(sandbox.session_folder(refused).is_err(), "{refused}");
+        }
+
+        // Nobody opened this one: nothing runs for it, here or there.
+        let error = owned("s", sandbox.tool_bash("pwd", None, None)).await;
+        let error = error.unwrap_err();
+        assert_eq!(error.code(), Some("sandbox_unavailable"), "{error}");
+        assert_eq!(engine.count("run"), 0);
+
+        let folders = [project.clone(), inner, notes.clone()];
+        SeparateSandbox::session_opened(std::slice::from_ref(&sandbox), "s", &folders);
+        assert_eq!(targets("s"), [notes.clone(), project.clone()]);
+        let there = sandbox.clone().with_working_dir(&project).unwrap();
+        owned("s", there.tool_write("a.txt", "x")).await.unwrap();
+        let written = std::fs::read_to_string(base.join("project/a.txt"));
+        assert_eq!(written.unwrap(), "x");
+        let about = owned("s", async { there.prompt_note() }).await;
+        assert!(about.contains(&format!("`{notes}` is a folder of the user's machine")));
+        SeparateSandbox::session_opened(std::slice::from_ref(&sandbox), "other", &[]);
+        assert_eq!(targets("other"), Vec::<String>::new());
+
+        // The same folders keep the container; others have another one, which is said once.
+        SeparateSandbox::session_opened(std::slice::from_ref(&sandbox), "s", &folders);
+        owned("s", there.tool_bash("true", None, None))
+            .await
+            .unwrap();
+        SeparateSandbox::session_opened(std::slice::from_ref(&sandbox), "s", &[notes]);
+        let error = owned("s", sandbox.tool_bash("true", None, None)).await;
+        assert_eq!(error.unwrap_err().code(), Some(SANDBOX_GONE));
+        owned("s", sandbox.tool_bash("true", None, None))
+            .await
+            .unwrap();
+        assert!(sandbox.close_session("s").await.is_empty());
+        assert_eq!(engine.containers(), Vec::<String>::new());
+        assert!(base.join("project/a.txt").exists());
+
+        let reads = make(false);
+        SeparateSandbox::session_opened(std::slice::from_ref(&reads), "s", &[project]);
+        assert!(reads.mounts(Some("s")).iter().all(|mount| !mount.writable));
+        let options = ContainerOptions {
+            mount_workspace: true,
+            per_session: false,
+            ..ContainerOptions::new("img:1")
+        };
+        assert!(ContainerPlaces::new(options, &[]).is_err());
+    }
+
+    /// A linked worktree needs the git folder of its repository. A folder that only claims to be one gets nothing.
+    #[tokio::test]
+    async fn a_linked_worktree_brings_the_git_folder_it_shares() {
+        let engine = Engine::new();
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let entry = base.join("main/.git/worktrees/w");
+        std::fs::create_dir_all(&entry).unwrap();
+        let link = format!("gitdir: {}\n", entry.display());
+        for name in ["work", "claims"] {
+            std::fs::create_dir(base.join(name)).unwrap();
+            std::fs::write(base.join(name).join(".git"), &link).unwrap();
+        }
+        let back = base.join("work/.git");
+        std::fs::write(entry.join("gitdir"), format!("{}\n", back.display())).unwrap();
+        let sandbox = engine.sandbox(|o| o.mount_workspace = true);
+        let mounted = |name: &str| -> Vec<PathBuf> {
+            let folder = base.join(name).to_str().unwrap().to_string();
+            SeparateSandbox::session_opened(std::slice::from_ref(&sandbox), "s", &[folder]);
+            let mounts = sandbox.mounts(Some("s"));
+            mounts.into_iter().map(|mount| mount.source).collect()
+        };
+        assert_eq!(mounted("work"), [base.join("work"), base.join("main/.git")]);
+        assert_eq!(mounted("claims"), [base.join("claims")]);
+    }
+
     #[tokio::test]
     async fn sessions_have_containers_of_their_own() {
         let engine = Engine::new();
@@ -608,7 +703,7 @@ mod inside {
         let engine = Engine::new();
         let opened = |images: [&str; 3]| {
             let sandboxes = images.map(|image| engine.sandbox(|o| o.image = image.into()));
-            SeparateSandbox::session_opened(&sandboxes, "s");
+            SeparateSandbox::session_opened(&sandboxes, "s", &[]);
             sandboxes
         };
         let write = |sandbox: &SeparateSandbox| {

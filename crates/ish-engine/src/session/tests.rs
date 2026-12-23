@@ -281,7 +281,7 @@ pub(crate) fn text(s: &str) -> Vec<ContentPart> {
     vec![ContentPart::Text { text: s.into() }]
 }
 
-async fn collect(mut turn: TurnHandle) -> Vec<CoreEvent> {
+pub(crate) async fn collect(mut turn: TurnHandle) -> Vec<CoreEvent> {
     let mut out = Vec::new();
     while let Some(event) = turn.next().await {
         out.push(event);

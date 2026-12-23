@@ -130,6 +130,7 @@ fn container_options(value: &Value, read_only: bool) -> Result<ContainerOptions,
             "user",
             "environment",
             "mounts",
+            "mount_workspace",
             "working_dir",
             "scope",
             "idle_timeout",
@@ -174,6 +175,8 @@ fn container_options(value: &Value, read_only: bool) -> Result<ContainerOptions,
             writable: mount.switch("writable")?.unwrap_or(false) && !read_only,
         });
     }
+    options.mount_workspace = members.switch("mount_workspace")?.unwrap_or(false);
+    options.workspace_writable = !read_only;
     if let Some(folder) = members.text("working_dir")? {
         options.working_dir = folder;
     }

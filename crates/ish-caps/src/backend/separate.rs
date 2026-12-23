@@ -218,7 +218,12 @@ impl SeparateSandbox {
 
     /// The folder a session that asks for `cwd` works in: an absolute path in the working folder or in a folder the
     /// application put into the sandbox. `cwd` names a place inside, never one of this machine.
+    ///
+    /// With the workspace mounted it is the other way round: `cwd` is a folder of this machine, and stays as it is.
     pub fn session_folder(&self, cwd: &str) -> Result<String, String> {
+        if self.places.mounts_workspace() {
+            return self.places.workspace_folder(cwd).map(|_| cwd.to_string());
+        }
         let folder = super::path::checked("cwd", cwd)?;
         let folders = &self.settings.folders;
         if folders.iter().any(|allowed| within(allowed, &folder)) {
@@ -228,6 +233,50 @@ impl SeparateSandbox {
             "cwd '{cwd}' is a path inside the sandbox and must lie in {}",
             folders.join(" or ")
         ))
+    }
+
+    /// The name inside of the folder [`Self::session_folder`] gave.
+    pub fn inside(&self, folder: &str) -> Result<String, String> {
+        if self.places.mounts_workspace() {
+            self.places.workspace_folder(folder)
+        } else {
+            Ok(folder.to_string())
+        }
+    }
+
+    /// The folders of this machine that a session with `folders` has, each by its name inside and its name here.
+    pub fn host_names(&self, session: &str, folders: &[String]) -> Vec<(String, String)> {
+        let mut names = Vec::new();
+        if self.places.mounts_workspace() {
+            let own = folders.iter().cloned();
+            names.extend(own.filter_map(|own| Some((self.inside(&own).ok()?, own))));
+        }
+        for mount in self.places.mounts(Some(session)) {
+            if !names.iter().any(|(inside, _)| *inside == mount.target) {
+                names.push((mount.target, mount.source.to_string_lossy().into_owned()));
+            }
+        }
+        names
+    }
+
+    /// Whether the folders of a session are named as this machine names them.
+    pub fn mounts_workspace(&self) -> bool {
+        self.places.mounts_workspace()
+    }
+
+    /// What confines the commands of `session`, as far as ish knows.
+    pub fn confinement(&self, session: Option<&str>) -> ish_data_plane::events::SandboxState {
+        self.places.confinement(session)
+    }
+
+    /// Whether each session has a sandbox of its own.
+    pub fn per_session(&self) -> bool {
+        self.places.per_session()
+    }
+
+    /// The folders and files of this machine the sandbox of `session` has.
+    pub fn mounts(&self, session: Option<&str>) -> Vec<super::Mount> {
+        self.places.mounts(session)
     }
 
     /// Names the tool of the run that reads a stored output.
@@ -245,9 +294,13 @@ impl SeparateSandbox {
         self.settings.default_timeout
     }
 
-    /// `session` opens with these sandboxes: at its first opening each of them is noted, and nothing is started.
-    pub fn session_opened(sandboxes: &[SeparateSandbox], session: &str) {
+    /// `session` opens with these sandboxes and `folders`, its working folder first: at its first opening each sandbox is
+    /// noted, and nothing is started.
+    pub fn session_opened(sandboxes: &[SeparateSandbox], session: &str, folders: &[String]) {
         let places = || sandboxes.iter().map(|sandbox| &sandbox.places);
+        places()
+            .filter(|places| places.mounts_workspace())
+            .for_each(|places| places.set_workspace(session, folders));
         // Later, one that is not known has other options now: its first use says that the files are gone.
         if !places().any(|places| places.knows_session(session)) {
             places().for_each(|places| places.note_session(session));
@@ -295,7 +348,10 @@ impl SeparateSandbox {
             "Your commands and file tools run in a sandbox, apart from the user's machine. Its working folder is `{}`.",
             self.working_dir()
         );
-        for sentence in self.places.about() {
+        for sentence in self
+            .places
+            .about(crate::jobs::current_job_owner().as_deref())
+        {
             note.push(' ');
             note.push_str(&sentence);
         }

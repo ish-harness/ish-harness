@@ -153,9 +153,7 @@ async fn run(
     sessions: Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>,
 ) {
     let session_id = ctx.session.id().to_string();
-    let mut mapper = Mapper::live()
-        .with_cwd(ctx.session.cwd().as_deref())
-        .for_client(ctx.caps);
+    let mut mapper = named(Mapper::live(), &ctx.session).for_client(ctx.caps);
     let mut in_turn = false;
     // the sequence of the last event this pump handled: a replay ends exactly there
     let mut delivered = after;
@@ -271,9 +269,7 @@ async fn serve_replay(
     // relative paths of earlier turns are resolved against the folder the session works in now,
     // which a load may have changed
     // extension events the live mapper still held are part of the replay
-    let mut replayed = Mapper::replay(&events)
-        .with_cwd(ctx.session.cwd().as_deref())
-        .for_client(ctx.caps);
+    let mut replayed = named(Mapper::replay(&events), &ctx.session).for_client(ctx.caps);
     *in_turn = false;
     for event in &events {
         match event.kind.as_str() {
@@ -296,9 +292,7 @@ async fn serve_replay(
         }
     }
     (replay.answer)(Ok(delivered));
-    let mut now = Mapper::live()
-        .with_cwd(ctx.session.cwd().as_deref())
-        .for_client(ctx.caps);
+    let mut now = named(Mapper::live(), &ctx.session).for_client(ctx.caps);
     if !replay.shown {
         for outbound in now.current_state(&events) {
             deliver(ctx, link, outbound);
@@ -507,4 +501,10 @@ mod tests {
             .all(|(n, mode)| mode == if n % 2 == 0 { "ask" } else { "auto" }));
         ctx.stop();
     }
+}
+
+/// `mapper` with the names the files of `session` have.
+fn named(mapper: Mapper, session: &Session) -> Mapper {
+    let (cwd, folders) = session.sandbox_names();
+    mapper.with_cwd(cwd.as_deref()).in_sandbox(folders)
 }

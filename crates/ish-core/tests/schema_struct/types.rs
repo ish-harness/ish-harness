@@ -1357,6 +1357,10 @@ fn session_checks(c: &mut Checks) {
             "session.remove_folder response folders [] state",
         ],
     );
+    c.variants::<events::ForkedFiles>(
+        "ish-data-plane::ForkedFiles",
+        &["session.fork response files"],
+    );
     c.variants::<events::SandboxMode>(
         "ish-data-plane::SandboxMode",
         &[

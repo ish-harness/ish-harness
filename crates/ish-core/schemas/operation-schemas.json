@@ -31621,6 +31621,13 @@
                 },
                 "description": "Folders and files of this machine inside the container. Default: none."
               },
+              "mount_workspace": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether a session's `cwd` and additional folders are folders of this machine, mounted at their own paths (on Windows `C:\\a\\b` as `/c/a/b`) for the session to change; with `read_only` to read. A linked git worktree brings the git folder it shares. Only with the scope `session`. Default: false, and `cwd` is a path inside."
+              },
               "working_dir": {
                 "type": [
                   "string",
@@ -43433,10 +43440,13 @@
                 "enum": [
                   "workspace",
                   "workspace_network",
-                  "off"
+                  "off",
+                  "container",
+                  "container_network",
+                  "app"
                 ],
                 "title": "SandboxMode",
-                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the value of the settings files, else workspace."
+                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the value of the settings files, else workspace."
               }
             },
             "additionalProperties": false,
@@ -43639,10 +43649,13 @@
             "enum": [
               "workspace",
               "workspace_network",
-              "off"
+              "off",
+              "container",
+              "container_network",
+              "app"
             ],
             "title": "SandboxMode",
-            "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined. Absent: the stored value stays."
+            "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value. Absent: the stored value stays."
           }
         },
         "required": [
@@ -46490,7 +46503,10 @@
                           "enum": [
                             "workspace",
                             "workspace_network",
-                            "off"
+                            "off",
+                            "container",
+                            "container_network",
+                            "app"
                           ],
                           "title": "SandboxMode",
                           "description": "The sandbox in auto mode."
@@ -46500,7 +46516,10 @@
                           "enum": [
                             "workspace",
                             "workspace_network",
-                            "off"
+                            "off",
+                            "container",
+                            "container_network",
+                            "app"
                           ],
                           "title": "SandboxMode",
                           "description": "The sandbox in ask mode."
@@ -46756,7 +46775,10 @@
                     "enum": [
                       "workspace",
                       "workspace_network",
-                      "off"
+                      "off",
+                      "container",
+                      "container_network",
+                      "app"
                     ],
                     "title": "SandboxMode",
                     "description": "The sandbox in auto mode."
@@ -46766,7 +46788,10 @@
                     "enum": [
                       "workspace",
                       "workspace_network",
-                      "off"
+                      "off",
+                      "container",
+                      "container_network",
+                      "app"
                     ],
                     "title": "SandboxMode",
                     "description": "The sandbox in ask mode."
@@ -46850,7 +46875,11 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "The folder's absolute path."
+                  "description": "The folder's absolute path, as the session's tools name it."
+                },
+                "host_path": {
+                  "type": "string",
+                  "description": "The folder of this machine that `path` is in the session's sandbox; absent where both have the same name."
                 },
                 "state": {
                   "type": "string",
@@ -46925,7 +46954,11 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "The folder's absolute path."
+                  "description": "The folder's absolute path, as the session's tools name it."
+                },
+                "host_path": {
+                  "type": "string",
+                  "description": "The folder of this machine that `path` is in the session's sandbox; absent where both have the same name."
                 },
                 "state": {
                   "type": "string",
@@ -48048,7 +48081,11 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "The folder's absolute path."
+                  "description": "The folder's absolute path, as the session's tools name it."
+                },
+                "host_path": {
+                  "type": "string",
+                  "description": "The folder of this machine that `path` is in the session's sandbox; absent where both have the same name."
                 },
                 "state": {
                   "type": "string",
@@ -48695,20 +48732,24 @@
                 "enum": [
                   "workspace",
                   "workspace_network",
-                  "off"
+                  "off",
+                  "container",
+                  "container_network",
+                  "app"
                 ],
                 "title": "SandboxMode",
-                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined."
+                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value."
               },
               "files": {
                 "type": "string",
                 "enum": [
                   "enforced",
                   "not_enforced",
-                  "off"
+                  "off",
+                  "delegated"
                 ],
                 "title": "FilesConfinement",
-                "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for."
+                "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried."
               },
               "network": {
                 "type": "string",
@@ -48716,20 +48757,24 @@
                   "enforced",
                   "not_enforced",
                   "allowed",
-                  "off"
+                  "off",
+                  "delegated"
                 ],
                 "title": "NetworkConfinement",
-                "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined."
+                "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried."
               },
               "backend": {
                 "type": "string",
                 "enum": [
                   "seatbelt",
                   "landlock",
+                  "docker",
+                  "podman",
+                  "app",
                   "none"
                 ],
                 "title": "ConfinementBackend",
-                "description": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing."
+                "description": "What confines the commands: seatbelt (macOS), landlock (Linux), the container engine docker or podman, the application's own sandbox (app), or nothing."
               },
               "write_roots": {
                 "type": "array",
@@ -48959,7 +49004,10 @@
                           "enum": [
                             "workspace",
                             "workspace_network",
-                            "off"
+                            "off",
+                            "container",
+                            "container_network",
+                            "app"
                           ],
                           "title": "SandboxMode",
                           "description": "The sandbox in auto mode."
@@ -48969,7 +49017,10 @@
                           "enum": [
                             "workspace",
                             "workspace_network",
-                            "off"
+                            "off",
+                            "container",
+                            "container_network",
+                            "app"
                           ],
                           "title": "SandboxMode",
                           "description": "The sandbox in ask mode."
@@ -49041,10 +49092,13 @@
                 "enum": [
                   "workspace",
                   "workspace_network",
-                  "off"
+                  "off",
+                  "container",
+                  "container_network",
+                  "app"
                 ],
                 "title": "SandboxMode",
-                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined."
+                "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value."
               }
             },
             "additionalProperties": false,
@@ -49464,8 +49518,12 @@
           },
           "files": {
             "type": "string",
-            "description": "Always `unchanged`: a fork does not touch the files on disk.",
-            "const": "unchanged"
+            "title": "ForkedFiles",
+            "description": "unchanged: a fork does not touch the files on disk, and both sessions work in them; sandbox_not_copied: the new session has a sandbox of its own, without the other one's files. Mounted folders are the same in both.",
+            "enum": [
+              "unchanged",
+              "sandbox_not_copied"
+            ]
           }
         },
         "required": [
@@ -50132,10 +50190,11 @@
               "enum": [
                 "enforced",
                 "not_enforced",
-                "off"
+                "off",
+                "delegated"
               ],
               "title": "FilesConfinement",
-              "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for."
+              "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried."
             },
             "network": {
               "type": "string",
@@ -50143,10 +50202,11 @@
                 "enforced",
                 "not_enforced",
                 "allowed",
-                "off"
+                "off",
+                "delegated"
               ],
               "title": "NetworkConfinement",
-              "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined."
+              "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried."
             }
           },
           "additionalProperties": false,
@@ -51981,7 +52041,10 @@
                   "enum": [
                     "workspace",
                     "workspace_network",
-                    "off"
+                    "off",
+                    "container",
+                    "container_network",
+                    "app"
                   ],
                   "title": "SandboxMode",
                   "description": "The sandbox in auto mode."
@@ -51991,7 +52054,10 @@
                   "enum": [
                     "workspace",
                     "workspace_network",
-                    "off"
+                    "off",
+                    "container",
+                    "container_network",
+                    "app"
                   ],
                   "title": "SandboxMode",
                   "description": "The sandbox in ask mode."
@@ -52045,7 +52111,11 @@
             "properties": {
               "path": {
                 "type": "string",
-                "description": "The folder's absolute path."
+                "description": "The folder's absolute path, as the session's tools name it."
+              },
+              "host_path": {
+                "type": "string",
+                "description": "The folder of this machine that `path` is in the session's sandbox; absent where both have the same name."
               },
               "state": {
                 "type": "string",
@@ -52173,20 +52243,24 @@
           "enum": [
             "workspace",
             "workspace_network",
-            "off"
+            "off",
+            "container",
+            "container_network",
+            "app"
           ],
           "title": "SandboxMode",
-          "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined."
+          "description": "What confines the session's commands. workspace: they write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined; container, container_network, app: they run in the container (without or with a network) or in the application's sandbox that is the agent's Sandbox, which leaves this one value."
         },
         "files": {
           "type": "string",
           "enum": [
             "enforced",
             "not_enforced",
-            "off"
+            "off",
+            "delegated"
           ],
           "title": "FilesConfinement",
-          "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for."
+          "description": "enforced: writing outside the write roots is refused; not_enforced: it was asked for but is not refused; off: it was not asked for; delegated: left to the container engine or the application's sandbox, which ish has not tried."
         },
         "network": {
           "type": "string",
@@ -52194,20 +52268,24 @@
             "enforced",
             "not_enforced",
             "allowed",
-            "off"
+            "off",
+            "delegated"
           ],
           "title": "NetworkConfinement",
-          "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined."
+          "description": "enforced: no connection can be made; not_enforced: that was asked for but is not, or not fully, refused; allowed: confined with the network on; off: not confined; delegated: left to the container engine or the application's sandbox, which ish has not tried."
         },
         "backend": {
           "type": "string",
           "enum": [
             "seatbelt",
             "landlock",
+            "docker",
+            "podman",
+            "app",
             "none"
           ],
           "title": "ConfinementBackend",
-          "description": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing."
+          "description": "What confines the commands: seatbelt (macOS), landlock (Linux), the container engine docker or podman, the application's own sandbox (app), or nothing."
         },
         "write_roots": {
           "type": "array",

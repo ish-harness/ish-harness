@@ -148,8 +148,8 @@ impl JobHost for SandboxJobs {
         self.machine.subscribe()
     }
 
-    fn opened(&self, session_id: &str) {
-        SeparateSandbox::session_opened(&self.sandboxes, session_id);
+    fn opened(&self, session_id: &str, folders: &[String]) {
+        SeparateSandbox::session_opened(&self.sandboxes, session_id, folders);
     }
 
     fn list(&self, session_id: &str) -> Vec<JobInfo> {
@@ -230,5 +230,78 @@ impl JobHost for SandboxJobs {
             record
         }));
         checked
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::session::{
+        FnSessionFactory, LoadOptions, SessionFiles, SessionHost, SessionHostConfig,
+        SessionOptions, SessionStore, SettingsChange,
+    };
+    use ish_caps::backend::{ContainerOptions, ContainerPlaces, SeparateSettings};
+
+    /// The sandbox of a session has the folders the session has: from its start on, and other ones after a load that
+    /// names them. No container is started for it.
+    #[tokio::test]
+    async fn a_session_gives_its_folders_to_its_sandbox() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let folder = |name: &str| {
+            let path = base.join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            path.to_str().unwrap().to_string()
+        };
+        let options = ContainerOptions {
+            mount_workspace: true,
+            ..ContainerOptions::new("img:1")
+        };
+        let places = ContainerPlaces::new(options, &[])
+            .unwrap()
+            .with_records(base.join("records"));
+        let settings = SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        let sandbox = SeparateSandbox::new(Arc::new(places), settings).unwrap();
+        let mut factory =
+            FnSessionFactory::new(|_| Err(UiError::invalid_request("no turns in this test")));
+        factory.files = SessionFiles::Sandbox(sandbox.clone());
+        let asked = sandbox.clone();
+        factory.folder = Some(Arc::new(move |cwd: &str| {
+            asked.session_folder(cwd).map_err(UiError::invalid_argument)
+        }));
+        let host = SessionHost::new(SessionHostConfig {
+            store: Arc::new(SessionStore::open_in_memory().unwrap()),
+            factory: Arc::new(factory),
+            jobs: SandboxJobs::new(SupervisedJobs::new(), vec![sandbox.clone()]),
+        });
+        let start = |cwd: String, extra: String| {
+            host.start_session(SessionOptions {
+                cwd: Some(cwd),
+                settings: SettingsChange {
+                    additional_folders: Some(vec![extra]),
+                    ..SettingsChange::default()
+                },
+                ..SessionOptions::default()
+            })
+        };
+        let missing = base.join("missing").to_str().unwrap().to_string();
+        assert!(start(missing.clone(), folder("a")).await.is_err());
+        assert!(start(folder("a"), missing).await.is_err());
+        let session = start(folder("a"), folder("bb")).await.unwrap();
+        let has = || -> Vec<String> {
+            let mounts = sandbox.mounts(Some(session.id()));
+            mounts.into_iter().map(|mount| mount.target).collect()
+        };
+        assert_eq!(has(), [folder("a"), folder("bb")]);
+        let moved = LoadOptions {
+            cwd: Some(folder("ccc")),
+            ..LoadOptions::default()
+        };
+        host.load_session_with(session.id(), moved).await.unwrap();
+        assert_eq!(has(), [folder("bb"), folder("ccc")]);
     }
 }

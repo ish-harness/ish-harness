@@ -108,11 +108,13 @@ impl Session {
     }
 
     pub async fn add_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
+        self.folders_can_change()?;
         self.factory().admit_folder(path)?;
         Err(UiError::not_built("session.add_folder"))
     }
 
     pub async fn remove_folder(self: &Arc<Self>, _path: &str) -> Result<FoldersView, UiError> {
+        self.folders_can_change()?;
         Err(UiError::not_built("session.remove_folder"))
     }
 
@@ -197,7 +199,7 @@ impl SessionHost {
         Ok(Forked {
             session_id,
             title,
-            files: "unchanged".into(),
+            files: self.factory().files().forked(),
         })
     }
 }

@@ -556,7 +556,7 @@ async fn an_mcp_server_starts_in_no_folder_named_like_one_of_the_sandbox() {
     let (cwd, said) = (folder.to_string_lossy().into_owned(), folder.join("said"));
     for (files, inside) in [
         (SessionFiles::Machine, true),
-        (SessionFiles::Several, false),
+        (SessionFiles::Several(Vec::new()), false),
     ] {
         let factory = FnSessionFactory {
             files,

@@ -471,6 +471,9 @@ words! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceFolder {
     pub path: String,
+    /// The folder of this machine that `path` is in the session's sandbox, where the names differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_path: Option<String>,
     pub state: FolderPresence,
 }
 
@@ -491,6 +494,22 @@ words! {
         WorkspaceNetwork = "workspace_network",
         /// Not confined.
         Off = "off",
+        /// In a container of this machine, without network.
+        Container = "container",
+        /// The same with a network.
+        ContainerNetwork = "container_network",
+        /// In a sandbox the application supplies.
+        App = "app",
+    }
+}
+
+impl SandboxMode {
+    /// Whether commands run in a sandbox apart from this machine's own files and processes.
+    pub fn is_apart(self) -> bool {
+        match self {
+            SandboxMode::Container | SandboxMode::ContainerNetwork | SandboxMode::App => true,
+            SandboxMode::Workspace | SandboxMode::WorkspaceNetwork | SandboxMode::Off => false,
+        }
     }
 }
 
@@ -502,6 +521,8 @@ words! {
         NotEnforced = "not_enforced",
         /// Not asked for.
         Off = "off",
+        /// Left to the container engine or the application's sandbox; ish has not tried it.
+        Delegated = "delegated",
     }
 }
 
@@ -515,6 +536,8 @@ words! {
         Allowed = "allowed",
         /// Not confined.
         Off = "off",
+        /// Left to the container engine or the application's sandbox; ish has not tried it.
+        Delegated = "delegated",
     }
 }
 
@@ -522,6 +545,9 @@ words! {
     ConfinementBackend {
         Seatbelt = "seatbelt",
         Landlock = "landlock",
+        Docker = "docker",
+        Podman = "podman",
+        App = "app",
         None = "none",
     }
 }
@@ -564,6 +590,29 @@ pub struct SandboxState {
 }
 
 impl SandboxState {
+    /// The state of a session whose commands run in a sandbox apart: ish leaves the confining to `backend`.
+    pub fn apart(mode: SandboxMode, backend: ConfinementBackend, write_roots: Vec<String>) -> Self {
+        let confinement = CallConfinement::without_backend(mode);
+        // Settings of git and programs of hooks are covered where they are when the container is made; what is
+        // made later is not.
+        let limits = match write_roots.is_empty() {
+            true => Vec::new(),
+            false => vec![
+                SandboxLimit::HookProgramsWritable,
+                SandboxLimit::GitConfigWritable,
+            ],
+        };
+        Self {
+            mode,
+            files: confinement.files,
+            network: confinement.network,
+            backend,
+            write_roots,
+            limits,
+            reason: None,
+        }
+    }
+
     /// The state of `mode` where nothing confines commands, for `reason`.
     pub fn without_backend(mode: SandboxMode, reason: SandboxReason) -> Self {
         let confinement = CallConfinement::without_backend(mode);
@@ -607,6 +656,14 @@ impl CallConfinement {
             },
             SandboxMode::WorkspaceNetwork => Self {
                 files: FilesConfinement::NotEnforced,
+                network: NetworkConfinement::Allowed,
+            },
+            SandboxMode::Container | SandboxMode::App => Self {
+                files: FilesConfinement::Delegated,
+                network: NetworkConfinement::Delegated,
+            },
+            SandboxMode::ContainerNetwork => Self {
+                files: FilesConfinement::Delegated,
                 network: NetworkConfinement::Allowed,
             },
         }
@@ -1170,13 +1227,21 @@ pub struct SearchPage {
     pub truncated: bool,
 }
 
+words! {
+    ForkedFiles {
+        /// Both sessions work in the same folders.
+        Unchanged = "unchanged",
+        /// The new session has a sandbox of its own, which holds no file of the other one's.
+        SandboxNotCopied = "sandbox_not_copied",
+    }
+}
+
 /// `session.fork`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Forked {
     pub session_id: String,
     pub title: Option<String>,
-    /// Always `unchanged`: a fork does not touch the files on disk.
-    pub files: String,
+    pub files: ForkedFiles,
 }
 
 words! {

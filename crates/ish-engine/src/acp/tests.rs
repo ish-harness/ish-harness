@@ -4644,7 +4644,7 @@ async fn a_folder_inside_a_sandbox_is_left_to_the_agents_rule() {
     let mut factory = crate::session::FnSessionFactory::new(|_| {
         Err(UiError::invalid_request("no turns in this test"))
     });
-    factory.files = crate::session::SessionFiles::Several;
+    factory.files = crate::session::SessionFiles::Several(Vec::new());
     factory.folder = Some(Arc::new(|cwd: &str| match cwd {
         "/ish-only-inside" => Ok(cwd.to_string()),
         _ => Err(UiError::new(UiErrorCode::InvalidArgument, "outside")),

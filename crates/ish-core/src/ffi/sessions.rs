@@ -440,16 +440,17 @@ fn separate_sandboxes(
 
 /// Where the files are that the agent's tools change.
 fn session_files(prepared: &Value, reg: &UniversalHandleRegistry) -> SessionFiles {
-    let mut separate = separate_sandboxes(prepared, reg);
+    let separate = separate_sandboxes(prepared, reg);
     let is_open = |handle: &String| reg.sandboxes.contains_key(handle);
     let all = sandbox_handles(prepared)
         .iter()
         .filter(|handle| is_open(handle))
         .count();
-    match separate.pop() {
-        None => SessionFiles::Machine,
-        Some(only) if all == 1 => SessionFiles::Sandbox(only),
-        Some(_) => SessionFiles::Several,
+    match separate.as_slice() {
+        [] => SessionFiles::Machine,
+        [only] if all == 1 => SessionFiles::Sandbox(only.clone()),
+        _ if all == separate.len() => SessionFiles::Several(separate),
+        _ => SessionFiles::Several(Vec::new()),
     }
 }
 
@@ -559,15 +560,22 @@ fn build_turn_agent(
             }
         }
     }
-    let normalized = super::normalize_agent_request(&request)?;
+    let mut normalized = super::normalize_agent_request(&request)?;
+    // Looked up again: the folder may be gone since the session was opened.
+    let folder = build.cwd.map(|cwd| session_folder(prepared, reg, cwd));
+    let mut folder = folder.transpose()?;
+    if let (Some(name), Some(sandbox)) = (&mut folder, separate_sandboxes(prepared, reg).first()) {
+        *name = sandbox.inside(name)?;
+    }
+    // For the plan, whose prompt names the folder and has its instruction files; the tools get it below.
+    if let (Some(folder), Some(request)) = (&folder, normalized.as_object_mut()) {
+        request.insert(super::sandbox_fs::WORKING_DIR.into(), json!(folder));
+    }
     let planned = super::plan_agent_run(&normalized, reg)?;
     // The output-folder reader's name reaches the sandbox tools before they are built.
     let args = &planned.request;
     let named_reader = super::name_output_reader(args, reg);
     let mut args = named_reader.unwrap_or_else(|| args.clone());
-    // Looked up again: the folder may be gone since the session was opened.
-    let folder = build.cwd.map(|cwd| session_folder(prepared, reg, cwd));
-    let folder = folder.transpose()?;
     work_in(&mut args, build.session_id, folder.as_deref());
     let args = &args;
     let turn = functions.map(|host| Arc::new(host.turn(build.cancel.clone())));

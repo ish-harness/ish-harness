@@ -50,7 +50,7 @@ pub struct Mapper {
     outcomes: std::collections::HashMap<String, Value>,
     /// The session's working folder: tool-call locations and diff paths the model wrote relative
     /// to it are sent absolute, as ACP requires.
-    cwd: Option<std::path::PathBuf>,
+    names: ClientNames,
     /// What each running subagent has said so far, by the tool call that runs it.
     children: std::collections::HashMap<String, ChildText>,
     client: ClientCaps,
@@ -213,7 +213,14 @@ impl Mapper {
 
     /// Resolve relative tool-call paths against the session's working folder `cwd`.
     pub fn with_cwd(mut self, cwd: Option<&str>) -> Self {
-        self.cwd = cwd.map(std::path::PathBuf::from);
+        self.names.cwd = cwd.map(std::path::PathBuf::from);
+        self
+    }
+
+    /// The session's files are in a sandbox, where paths are POSIX paths. `folders`: each folder there that is one of the
+    /// client's, by its name there and the client's own. ACP names files as the client does.
+    pub fn in_sandbox(mut self, folders: Option<Vec<(String, String)>>) -> Self {
+        self.names.sandbox = folders;
         self
     }
 
@@ -365,20 +372,20 @@ impl Mapper {
             }
         }
         let output = self.live_output(event);
-        let cwd = self.cwd.as_deref();
+        let names = &self.names;
         let standard = match event.kind.as_str() {
             _ if child_update.is_some() => child_update,
             kind::TOKEN => Some(chunk_update("agent_message_chunk", event)),
             kind::THOUGHT => Some(chunk_update("agent_thought_chunk", event)),
-            kind::TOOL_START => Some(tool_call_update_for_start(event, cwd)),
+            kind::TOOL_START => Some(tool_call_update_for_start(event, names)),
             kind::TOOL_UPDATE => {
-                let mut update = tool_call_update(event, cwd, !self.replay);
+                let mut update = tool_call_update(event, names, !self.replay);
                 if let Some(output) = output {
                     update["content"] = output;
                 }
                 Some(update)
             }
-            kind::TOOL_END => Some(tool_call_update(event, cwd, false)),
+            kind::TOOL_END => Some(tool_call_update(event, names, false)),
             kind::PLAN => Some(plan_update(event)),
             kind::AVAILABLE_COMMANDS => Some(commands_update(event)),
             kind::MODE_CHANGED => Some(json!({
@@ -392,7 +399,7 @@ impl Mapper {
                 }
                 return vec![Outbound::Permission {
                     request_id: event.payload_str("request_id").unwrap_or("").to_string(),
-                    params: permission_params(event, cwd),
+                    params: permission_params(event, names),
                 }];
             }
             kind::QUESTION_REQUESTED if !self.replay && self.client.elicitation_form => {
@@ -778,6 +785,73 @@ fn user_chunks_update(event: &CoreEvent) -> Vec<Value> {
     chunks
 }
 
+/// How the client names the files the session's tools name.
+#[derive(Debug, Default)]
+struct ClientNames {
+    /// The session's working folder, as its tools name it.
+    cwd: Option<std::path::PathBuf>,
+    /// The client's folders in the session's sandbox, when the files are in one: `(name there, the client's name)`.
+    sandbox: Option<Vec<(String, String)>>,
+}
+
+impl ClientNames {
+    /// The absolute path of a file the client has. `None` also for one that only the sandbox has: the client would open
+    /// another file of that name.
+    fn location(&self, path: &str) -> Option<String> {
+        match &self.sandbox {
+            None => absolute_path(path, self.cwd.as_deref()),
+            Some(folders) => client_path(&self.inside(path)?, folders),
+        }
+    }
+
+    /// The absolute path to show with a diff: the client's own name, else the one in the sandbox.
+    fn shown(&self, path: &str) -> Option<String> {
+        match &self.sandbox {
+            None => absolute_path(path, self.cwd.as_deref()),
+            Some(folders) => {
+                let inside = self.inside(path)?;
+                client_path(&inside, folders).or(Some(inside))
+            }
+        }
+    }
+
+    /// `path` as an absolute POSIX path of the sandbox, with `.` and `..` folded.
+    fn inside(&self, path: &str) -> Option<String> {
+        if path.is_empty() || path.contains('\0') {
+            return None;
+        }
+        let cwd = match path.starts_with('/') {
+            true => "",
+            false => self
+                .cwd
+                .as_ref()?
+                .to_str()
+                .filter(|cwd| cwd.starts_with('/'))?,
+        };
+        let mut parts = Vec::new();
+        for part in cwd.split('/').chain(path.split('/')) {
+            match part {
+                "" | "." => {}
+                ".." => drop(parts.pop()),
+                part => parts.push(part),
+            }
+        }
+        Some(format!("/{}", parts.join("/")))
+    }
+}
+
+/// The client's name of `inside`, by the innermost of `folders` it lies in.
+pub fn client_path(inside: &str, folders: &[(String, String)]) -> Option<String> {
+    let covering = folders.iter().filter_map(|(there, own)| {
+        let rest = inside.strip_prefix(there.trim_end_matches('/'))?;
+        (rest.is_empty() || rest.starts_with('/')).then_some((there.len(), own, rest))
+    });
+    let (_, own, rest) = covering.max_by_key(|(length, ..)| *length)?;
+    let mut path = std::path::PathBuf::from(own);
+    path.extend(rest.split('/').filter(|part| !part.is_empty()));
+    Some(path.to_string_lossy().into_owned())
+}
+
 /// `path` as ACP wants it: absolute (a relative path joined to `cwd`), with `.` and `..` folded.
 /// `None` for a path that cannot be made absolute or is not a usable path.
 fn absolute_path(path: &str, cwd: Option<&std::path::Path>) -> Option<String> {
@@ -807,14 +881,14 @@ fn absolute_path(path: &str, cwd: Option<&std::path::Path>) -> Option<String> {
 
 /// The payload's locations with absolute paths; a location whose path cannot be made absolute is
 /// left out.
-fn locations_json(payload: &Value, cwd: Option<&std::path::Path>) -> Value {
+fn locations_json(payload: &Value, names: &ClientNames) -> Value {
     let locations = payload
         .get("locations")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|location| {
-            let path = absolute_path(location.get("path")?.as_str()?, cwd)?;
+            let path = names.location(location.get("path")?.as_str()?)?;
             let mut location = location.clone();
             location["path"] = json!(path);
             Some(location)
@@ -823,7 +897,7 @@ fn locations_json(payload: &Value, cwd: Option<&std::path::Path>) -> Value {
     Value::Array(locations)
 }
 
-fn tool_call_update_for_start(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value {
+fn tool_call_update_for_start(event: &CoreEvent, names: &ClientNames) -> Value {
     let p = &event.payload;
     let name = p.get("name").and_then(Value::as_str).unwrap_or("tool");
     json!({
@@ -834,7 +908,7 @@ fn tool_call_update_for_start(event: &CoreEvent, cwd: Option<&std::path::Path>) 
         "kind": p.get("kind").and_then(Value::as_str).unwrap_or("other"),
         "status": "in_progress",
         "rawInput": p.get("arguments").cloned().unwrap_or(Value::Null),
-        "locations": locations_json(p, cwd),
+        "locations": locations_json(p, names),
     })
 }
 
@@ -851,7 +925,7 @@ pub fn acp_status(status: &str) -> &'static str {
 /// `terminal`: the client that gets this update has the call's terminal and has not been asked to
 /// release it (a live update of a running call). At the call's end the terminal is released, and
 /// in a replay the client may never have had it: then the call shows its result as text.
-fn tool_call_update(event: &CoreEvent, cwd: Option<&std::path::Path>, terminal: bool) -> Value {
+fn tool_call_update(event: &CoreEvent, names: &ClientNames, terminal: bool) -> Value {
     let p = &event.payload;
     let status =
         p.get("status")
@@ -869,7 +943,7 @@ fn tool_call_update(event: &CoreEvent, cwd: Option<&std::path::Path>, terminal: 
     {
         content.push(json!({"type": "terminal", "terminalId": terminal}));
     }
-    content.extend(p.get("diff").and_then(|diff| diff_item(diff, cwd)));
+    content.extend(p.get("diff").and_then(|diff| diff_item(diff, names)));
     if let Some(result) = p.get("result") {
         let text = match result {
             Value::String(text) => text.clone(),
@@ -884,7 +958,7 @@ fn tool_call_update(event: &CoreEvent, cwd: Option<&std::path::Path>, terminal: 
     });
     // left out, it stays as the call's start gave it
     if p.get("locations").is_some() {
-        update["locations"] = locations_json(p, cwd);
+        update["locations"] = locations_json(p, names);
     }
     // an update with nothing to show leaves the call's content as it is (a `content` member,
     // also an empty one, replaces it)
@@ -940,7 +1014,7 @@ const PERMISSION_EXTRA: &[&str] = &[
     "expires_at",
 ];
 
-fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value {
+fn permission_params(event: &CoreEvent, names: &ClientNames) -> Value {
     let p = &event.payload;
     let tool = p.get("tool").and_then(Value::as_str).unwrap_or("tool");
     let options: Vec<Value> = p
@@ -966,22 +1040,22 @@ fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value 
             "kind": p.get("kind").and_then(Value::as_str).unwrap_or("other"),
             "status": "pending",
             "rawInput": p.get("arguments").cloned().unwrap_or(Value::Null),
-            "locations": locations_json(p, cwd),
+            "locations": locations_json(p, names),
         },
         "options": options,
         "_meta": {"ish": {"event": event_meta(event, extra)}},
     });
-    if let Some(diff) = p.get("diff").and_then(|diff| diff_item(diff, cwd)) {
+    if let Some(diff) = p.get("diff").and_then(|diff| diff_item(diff, names)) {
         params["toolCall"]["content"] = json!([diff]);
     }
     params
 }
 
 /// A `{path, old_text, new_text}` as ACP's diff content; `None` when its path has no absolute form.
-fn diff_item(diff: &Value, cwd: Option<&std::path::Path>) -> Option<Value> {
+fn diff_item(diff: &Value, names: &ClientNames) -> Option<Value> {
     let mut item = json!({
         "type": "diff",
-        "path": absolute_path(diff.get("path")?.as_str()?, cwd)?,
+        "path": names.shown(diff.get("path")?.as_str()?)?,
         "newText": diff.get("new_text").cloned().unwrap_or(json!("")),
     });
     if let Some(old) = diff.get("old_text").filter(|old| !old.is_null()) {
@@ -2436,5 +2510,48 @@ mod tests {
         assert_eq!(servers[0].transport, "stdio");
         assert_eq!(servers[1].transport, "http");
         assert!(mcp_servers_from_acp(&json!([{"name": "bad"}])).is_err());
+    }
+
+    /// ACP names files as the client does. A file that only the sandbox has is no place the client could open.
+    #[test]
+    fn files_in_a_sandbox_have_the_clients_names() {
+        let folders = vec![
+            ("/src".to_string(), "/home/me/project".to_string()),
+            ("/src/lib".to_string(), "/home/me/lib".to_string()),
+        ];
+        let start = event(
+            kind::TOOL_START,
+            1,
+            json!({"id": "c", "name": "read", "kind": "read", "title": "read", "arguments": {}, "locations": [
+                {"path": "a.txt"}, {"path": "/src/lib/b"}, {"path": "/srcs/c"}, {"path": "/src/../etc/hosts"}]}),
+        );
+        let mut mapper = Mapper::live()
+            .with_cwd(Some("/src/x/.."))
+            .in_sandbox(Some(folders.clone()));
+        let update = update_of(&mut mapper, &start);
+        let paths: Vec<&Value> = update["locations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| &l["path"])
+            .collect();
+        let own = |path: &str| {
+            std::path::Path::new(path)
+                .components()
+                .collect::<std::path::PathBuf>()
+        };
+        assert_eq!(
+            paths,
+            [
+                &json!(own("/home/me/project/a.txt")),
+                &json!(own("/home/me/lib/b"))
+            ]
+        );
+        let names = ClientNames {
+            cwd: Some("/src".into()),
+            sandbox: Some(folders),
+        };
+        assert_eq!(names.shown("/tmp/x").unwrap(), "/tmp/x");
+        assert_eq!(names.shown("/src").unwrap(), "/home/me/project");
     }
 }

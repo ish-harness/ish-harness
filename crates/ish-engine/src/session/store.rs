@@ -111,6 +111,9 @@ pub struct SessionState {
     /// What the start options asked for as the sandbox; `None`: what the settings say.
     #[serde(default)]
     pub sandbox: Option<SandboxMode>,
+    /// The session this one is a copy of, once the model was told that the files are in that one's sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_of_files: Option<String>,
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
     /// The permission rules kept for this session.
@@ -219,6 +222,11 @@ impl ClientSet {
 }
 
 impl SessionState {
+    /// The folders the session works in, its working folder first.
+    pub(crate) fn all_folders(&self) -> Vec<String> {
+        self.cwd.iter().chain(&self.folders).cloned().collect()
+    }
+
     /// Replace the conversation by one that does not go on from it (a compaction).
     pub(crate) fn rewrite_history(&mut self, history: Vec<Value>) {
         self.history = history;
@@ -305,6 +313,7 @@ impl Default for SessionState {
             title: None,
             title_source: None,
             forked_from: None,
+            told_of_files: None,
             checkpoint_files: CheckpointFiles::default(),
             closed_reason: None,
             context_archives: BTreeMap::new(),
@@ -1240,6 +1249,10 @@ impl SessionStore {
         state.queue = Default::default();
         // The copy takes as much of the window, and has cost nothing yet.
         state.cost = Default::default();
+        state.forked_from = Some(ForkedFrom {
+            session_id: id.to_string(),
+            checkpoint_id: None,
+        });
         let state_json = saved_json(&state)?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",

@@ -11,8 +11,8 @@ use crate::CoreRunner;
 use futures::FutureExt;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
-    kind, payload, tool_locations, ContentPart, Mode, PermissionResolved, RefusedBy, SessionMeter,
-    StopReason, ToolKind, TurnSource, TurnStart, UiError,
+    kind, payload, tool_locations, ContentPart, ForkedFiles, Mode, PermissionResolved, RefusedBy,
+    SessionMeter, StopReason, ToolKind, TurnSource, TurnStart, UiError,
 };
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::Redactor;
@@ -117,6 +117,8 @@ struct Opening {
     parts: Vec<ContentPart>,
     message: Result<ChatMessage, crate::CoreRunnerError>,
     system_prompt: Option<String>,
+    /// A copy of a session has none of the files that one's sandbox holds.
+    files_stay_behind: bool,
     origin: TurnOrigin,
 }
 
@@ -151,8 +153,16 @@ impl Opening {
         let agent = agent.as_ref().ok().and_then(|agent| agent.as_ref().ok());
         let limits = agent.and_then(|agent| agent.model.resolved_limits().image_limits);
         let system_prompt = agent.and_then(|agent| agent.system_prompt.clone());
+        let files_stay_behind =
+            agent.is_some_and(|agent| agent.config.files.forked() == ForkedFiles::SandboxNotCopied);
         let parts = masked_parts(parts.to_vec(), &masker);
-        Self::prepared(parts, limits, system_prompt, masker)
+        let opening = Self::prepared(parts, limits, system_prompt, masker);
+        async move {
+            Self {
+                files_stay_behind,
+                ..opening.await
+            }
+        }
     }
 
     async fn prepared(
@@ -180,6 +190,7 @@ impl Opening {
             parts: given,
             message,
             system_prompt,
+            files_stay_behind: false,
             origin: TurnOrigin::default(),
         }
     }
@@ -200,7 +211,18 @@ impl Opening {
                     state.rewrite_history(std::iter::once(system).chain(rest).collect());
                 }
             }
-            state.history.push(json!(message));
+            let copied = state.forked_from.as_ref().map(|from| &from.session_id);
+            if self.files_stay_behind && copied != state.told_of_files.as_ref() {
+                state.told_of_files = copied.cloned();
+                let mut message = message.clone();
+                let note = MessagePart::Text {
+                    text: super::apart::FORK_NOTE.into(),
+                };
+                message.content.insert(0, note);
+                state.history.push(json!(message));
+            } else {
+                state.history.push(json!(message));
+            }
         }
         events.push((
             kind::TURN_START.to_string(),
@@ -633,7 +655,7 @@ fn read_small(path: &std::path::Path) -> Option<String> {
 fn text_before(session: &Session, path: &str) -> Option<String> {
     match session.factory().files() {
         SessionFiles::Machine => read_small(&resolve(session.cwd().as_deref(), path)),
-        SessionFiles::Sandbox(_) | SessionFiles::Several => None,
+        SessionFiles::Sandbox(_) | SessionFiles::Several(_) => None,
     }
 }
 
@@ -649,7 +671,7 @@ fn edit_diff(session: &Session, path: &str, old_text: &Option<String>) -> Option
             let change = sandbox.take_change(session.id(), cwd.as_deref(), path)?;
             (change.old_text, change.new_text)
         }
-        SessionFiles::Several => return None,
+        SessionFiles::Several(_) => return None,
     };
     (old_text.as_ref() != Some(&new_text))
         .then(|| json!({"path": path, "old_text": old_text, "new_text": new_text}))
