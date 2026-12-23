@@ -13,7 +13,7 @@ use ish_data_plane::events::{
 };
 use ish_data_plane::types::ChatMessage;
 use ish_engine::session::commands::{
-    help_text, parse_terminal, terminal_commands, Command, Terminal, TerminalCall,
+    help_text, parse_terminal, terminal_commands, BuiltIn, Command, Terminal, TerminalCall,
     WorkspaceCommands,
 };
 use ish_engine::session::{LoadOptions, Session, SessionHost, TurnHandle};
@@ -200,7 +200,8 @@ impl TerminalSession<'_> {
                     self.own_command(command, &arguments, &*workspace).await?;
                 }
                 Some(TerminalCall::Command(call))
-                    if matches!(call.command, Command::BuiltIn(_)) =>
+                    // (`/plan` may bring a task, which is read like any prompt.)
+                    if matches!(call.command, Command::BuiltIn(command) if command != BuiltIn::Plan) =>
                 {
                     let cancel = self.shared.interrupts.begin_turn();
                     self.turn(line.to_string(), &cancel).await;

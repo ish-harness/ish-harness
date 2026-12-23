@@ -127,9 +127,9 @@ of `POST /api/sessions`. A command is sent like any other prompt or queued messa
 | --- | --- |
 | `/undo` | What it put back: the session's checkpoint of the latest turn that is shown, files and conversation. The same restore as `restore_checkpoint` with `both`, so it can be taken back too |
 | `/compact [what the summary must keep]` | What the compaction saved; the same as `compact(instructions=)` |
-| `/plan` | The plan that was presented, and the steps the agent works through |
+| `/plan [task]` | Alone: the session is in the mode `plan` from then on; the plan that was presented, and the steps the agent works through. With a task: the model's answer to it, in that mode |
 | `/context` | The entries of the context store |
-| `/status` | The folder, mode, model, messages and background jobs |
+| `/status` | The folders, mode, model, sandbox, trust of the folders' settings, messages, background jobs, waiting messages and cost |
 | `/skills` | The skills |
 | `/<skill> [what to do with it]` | The model's answer: a skill is a prompt for the model |
 

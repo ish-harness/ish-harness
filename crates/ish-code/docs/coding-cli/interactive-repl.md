@@ -35,12 +35,12 @@ Input that is not a terminal is read the same way: the line after a prompt answe
 | :--- | :--- |
 | `/help` | Show available REPL commands and shortcuts |
 | `/model` | Show the selected model; changing models requires restarting with `--model` |
-| `/plan` | Show the current structured plan |
+| `/plan [task]` | Enter plan mode and show the current plan; with a task, start planning it |
 | `/compact [instructions]` | Replace the older conversation with a summary |
 | `/<skill> [request]` | With `--skills`: start a turn that uses this workspace skill (a built-in command of the same name wins) |
 | `/undo` | Put the workspace's files and the conversation back as they were before the latest agent turn |
 | `/clear` | Start a new conversation; the one before stays stored |
-| `/status` | Show the workspace, mode, model, message count and running background jobs |
+| `/status` | Show the workspace, mode, model, sandbox, trust, message count, background jobs, waiting messages and cost |
 | `/history` | Show the conversation history |
 | `/context` / `/skills` | Inspect loaded workspace context and skills |
 | `/exit` (`/quit`, `/q`) | Exit the coding REPL |

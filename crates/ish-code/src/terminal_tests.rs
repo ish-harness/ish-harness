@@ -629,7 +629,7 @@ async fn only_text_and_skills_reach_the_model() {
         "/exit: ".to_string(),
         "/review [what to do with the skill]: Does review\n".into(),
         format!("Workspace: {}\nMode: auto\n", workspace.display()),
-        "Messages: 0\nBackground jobs: 0\n".into(),
+        "Messages: 0\nBackground jobs: 0\nWaiting messages: 0\nCost: $0.0000\n".into(),
         "No plan yet.\n".into(),
         "mode: \"auto\"\n".into(),
         "review: Does review\n".into(),

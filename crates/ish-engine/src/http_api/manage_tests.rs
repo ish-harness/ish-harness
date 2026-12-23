@@ -3,7 +3,7 @@
 
 use super::tests::{api_with, create, json, request, serve_policy, sse};
 use super::*;
-use crate::session::commands::tests::{served, WithWorkspace, ANSWERS};
+use crate::session::commands::tests::{on_any_machine, served, WithWorkspace, ANSWERS};
 use crate::session::tests::{call, host_with, response, FixedTool, ScriptModel, TestFactory};
 use ish_data_plane::events::JobInfo;
 use std::time::Duration;
@@ -341,7 +341,8 @@ async fn every_command_is_run_by_a_prompt() {
         assert_eq!(start["payload"]["command"], name);
         let end = &events.last().unwrap()["payload"];
         assert_eq!(end["stop_reason"], "end_turn", "{line}");
-        assert_eq!(end["result"]["content"], answer, "{line}");
+        let said = end["result"]["content"].as_str().unwrap();
+        assert_eq!(on_any_machine(said), answer, "{line}");
     }
     assert!(model.seen.lock().is_empty());
     prompt(&api, &id, "/review it").await;

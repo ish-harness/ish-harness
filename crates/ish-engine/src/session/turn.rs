@@ -1393,7 +1393,11 @@ impl Session {
     ) -> Result<(Message, u64), UiError> {
         let (begins, skill) = match self.asked(&parts) {
             Asked::Text => (TurnOrigin::prompt(), None),
-            Asked::Skill { name, parts } => (TurnOrigin::prompt().command(&name), Some(parts)),
+            Asked::Prompt { name, parts, mode } => {
+                // before the agent is built, which has the tools of the mode
+                mode.map_or(Ok(()), |mode| self.enter(mode))?;
+                (TurnOrigin::prompt().command(&name), Some(parts))
+            }
             Asked::BuiltIn { command, arguments } => {
                 self.turn_owner.lock().origin = origin;
                 let mut turn = self.command_turn(parts, TurnOrigin::prompt(), command, arguments);
@@ -1453,7 +1457,13 @@ impl Session {
                     let begins = TurnOrigin::queued(&message);
                     let (begins, skill) = match self.asked(&message.parts) {
                         Asked::Text => (begins, None),
-                        Asked::Skill { name, parts } => (begins.command(&name), Some(parts)),
+                        Asked::Prompt { name, parts, mode } => {
+                            // (`Err`: the session is closed or cannot be stored)
+                            if mode.is_some_and(|mode| self.enter(mode).is_err()) {
+                                return;
+                            }
+                            (begins.command(&name), Some(parts))
+                        }
                         Asked::BuiltIn { command, arguments } => {
                             let parts = message.parts.clone();
                             let turn = self.command_turn(parts, begins, command, arguments);

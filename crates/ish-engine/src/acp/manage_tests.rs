@@ -2,7 +2,7 @@
 //! it started and their output, and the search over all sessions.
 
 use super::test_support::{setup, MockClient, Options};
-use crate::session::commands::tests::{served, ANSWERS};
+use crate::session::commands::tests::{on_any_machine, served, ANSWERS};
 use crate::session::tests::{call, response, FixedTool};
 use ish_data_plane::events::JobInfo;
 use serde_json::{json, Value};
@@ -340,7 +340,7 @@ async fn every_command_is_offered_with_its_hint_and_run_by_a_prompt() {
         // (The status starts with the folder, which every session has here.)
         let folder = format!("Workspace: {}\n", tmp());
         let new = said()[before..].replace(&folder, "");
-        assert_eq!(new, answer, "{line}");
+        assert_eq!(on_any_machine(&new), answer, "{line}");
     }
     assert!(s.model.seen.lock().is_empty());
     client.prompt(&id, "/review it").await.unwrap();
