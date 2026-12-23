@@ -17,7 +17,7 @@ ISH_NATIVE_LIBRARY unset (so the library the wheel bundles is the one loaded):
    request: verification happens, the first call did not pass by skipping it.
 
 Any other outcome, or a child that does not finish within --timeout seconds, fails with a message. On macOS and Windows the
-library uses the platform TLS stack, which does not read SSL_CERT_FILE: there only --server-only (steps 1 and 2) is meaningful.
+library uses the platform TLS stack, to which ish adds the roots SSL_CERT_FILE names (scripts/smoke_ish_binary.py proves it there).
 --library PATH runs the children with ISH_NATIVE_LIBRARY=PATH instead of the bundled library (for a local try of a build).
 """
 

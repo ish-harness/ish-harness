@@ -130,7 +130,8 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ish code settings --format json` prints what a run would do, with a `file:line` source for each entry.
 - `ish code settings` also records retries, timeouts, `preserve_thinking`, parallel tool calls and image limits. Trajectory step metrics include reasoning and cache-write tokens.
 - `--trajectory` writes an ATIF trajectory, atomically after every step. `--log-dir` keeps logs in files. `--isolated` states that the run is inside a container.
-- The `ish` binary trusts the system's root certificates beside its built-in ones, and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
+- The `ish` binary trusts the system's root certificates (on Linux beside its built-in ones), and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
+  On macOS and Windows the SDKs' libraries trust the named ones too, beside the system's.
 - `ish code login` stores the provider's API key in the macOS Keychain or the Windows Credential Manager, on other systems in a file only its owner can read; `ish code logout` removes it. A stored key is used only for the provider and address it was entered for, and a variable wins over it.
 - `ish code serve-acp` offers sign-in in a terminal, `auth/status`, `auth/status_update` and `logout`, and a `model` option per session (`--models` or `ISH_MODELS`).
 - The interactive session is a session of ish's session store: `--resume ID` goes on with it after a restart, `/clear` starts a new one and keeps the old one stored, and permissions, questions of the agent and plans (`--mode plan`) are answered at the prompt.

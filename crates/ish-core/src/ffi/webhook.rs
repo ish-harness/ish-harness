@@ -87,7 +87,7 @@ impl Webhook {
 
     fn client(&self, target: &ssrf::ValidatedHttpTarget) -> Result<reqwest::Client, String> {
         ssrf::pin_builder(
-            reqwest::Client::builder()
+            ish_models::transport::client_builder()?
                 .timeout(self.timeout)
                 .redirect(reqwest::redirect::Policy::none()),
             target,

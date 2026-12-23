@@ -238,7 +238,8 @@ impl HttpTransport {
         // The whole of each request is bounded by its caller; here a connection may take the
         // request limit to open, and stay silent for as long as the longest request may take
         // (a tool call answered with one JSON body sends nothing until it is done).
-        let mut builder = reqwest::Client::builder()
+        let mut builder = ish_models::transport::client_builder()
+            .map_err(|error| format!("Failed to build HTTP client: {error}"))?
             .connect_timeout(timeouts.request)
             .read_timeout(timeouts.longest())
             .redirect(reqwest::redirect::Policy::none());

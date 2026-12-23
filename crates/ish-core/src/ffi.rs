@@ -6071,7 +6071,7 @@ fn ish_invoke_json_unmutated(
                 let request = run_on_shared_ffi_runtime_no_enter(async move {
                     // The request carries the bearer key, so a redirect is never followed: it is
                     // a final error naming its status and target (see `redirect_refusal`).
-                    let client = reqwest::Client::builder()
+                    let client = ish_models::transport::client_builder()?
                         .timeout(std::time::Duration::from_secs_f64(
                             timeout.clamp(0.001, 86400.0),
                         ))
@@ -7426,7 +7426,7 @@ fn ish_invoke_json_unmutated(
                 let timeout_seconds = otel_exporter_timeout_seconds(&args);
                 // The headers can hold API keys, so an export never follows a redirect: the
                 // export ends there and logs `redirect_refusal`'s error (see lifecycle.rs).
-                let client = reqwest::Client::builder()
+                let client = ish_models::transport::client_builder()?
                     .timeout(std::time::Duration::from_secs_f64(timeout_seconds))
                     .default_headers(header_map)
                     .redirect(reqwest::redirect::Policy::none())

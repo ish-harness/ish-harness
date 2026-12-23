@@ -397,7 +397,7 @@ async fn get_with_validated_redirects(
     for redirect_count in 0..=options.max_redirects {
         let target = validated_target(url, options.allow_private_hosts, timeout).await?;
         let client = super::ssrf::pin_builder(
-            reqwest::Client::builder()
+            ish_models::transport::client_builder()?
                 .timeout(timeout)
                 .user_agent(&options.user_agent)
                 // Environment-configured proxies can resolve the destination

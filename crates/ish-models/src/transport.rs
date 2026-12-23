@@ -117,7 +117,7 @@ pub fn http_client_for(connect_timeout_seconds: f64) -> Result<Client, String> {
     if let Some(client) = shared.clients.get(&key) {
         return Ok(client.clone());
     }
-    let client = Client::builder()
+    let client = client_builder()?
         .connect_timeout(Duration::from_secs_f64(seconds))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -136,7 +136,49 @@ pub fn http_client_for(connect_timeout_seconds: f64) -> Result<Client, String> {
     Ok(client)
 }
 
-/// The variables that name the root certificates to trust in place of the system's.
+/// What every HTTPS client of ish is built from: it also trusts the root certificates `SSL_CERT_FILE` and
+/// `SSL_CERT_DIR` name. rustls and OpenSSL read the two variables themselves, in place of the system's roots. The
+/// stacks of macOS and Windows do not, so there the named roots are added to the system's; every check stays.
+/// The error says that the variables name certificates none of which can be used.
+pub fn client_builder() -> Result<reqwest::ClientBuilder, String> {
+    #[allow(unused_mut)]
+    let mut builder = Client::builder();
+    #[cfg(all(feature = "native-tls", any(windows, target_os = "macos")))]
+    for root in added_roots(&|name| std::env::var_os(name))? {
+        builder = builder.add_root_certificate(root);
+    }
+    Ok(builder)
+}
+
+/// The usable certificates of the files and folders [`ROOT_VARIABLES`] name, found by the reader the rustls builds
+/// use. One that cannot be used is left out, as there, unless none can.
+#[cfg(all(feature = "native-tls", any(windows, target_os = "macos")))]
+fn added_roots(env: EnvOs<'_>) -> Result<Vec<reqwest::Certificate>, String> {
+    let mut roots = Vec::new();
+    let mut unusable = None;
+    let mut read = |file: Option<&Path>, folder: Option<&Path>| {
+        for der in rustls_native_certs::load_certs_from_paths(file, folder).certs {
+            match reqwest::Certificate::from_der(&der) {
+                Ok(root) => roots.push(root),
+                Err(error) => unusable = Some(transport_error_text(&error)),
+            }
+        }
+    };
+    for (name, value) in named_roots(env) {
+        match name {
+            "SSL_CERT_DIR" => std::env::split_paths(&value)
+                .filter(|folder| !folder.as_os_str().is_empty())
+                .for_each(|folder| read(None, Some(&folder))),
+            _ => read(Some(Path::new(&value)), None),
+        }
+    }
+    match unusable {
+        Some(error) if roots.is_empty() => Err(no_client(&error, env)),
+        _ => Ok(roots),
+    }
+}
+
+/// The variables that name root certificates to trust.
 const ROOT_VARIABLES: [&str; 2] = ["SSL_CERT_FILE", "SSL_CERT_DIR"];
 
 type EnvOs<'a> = &'a dyn Fn(&str) -> Option<OsString>;
@@ -162,17 +204,21 @@ fn no_client(error: &str, env: EnvOs<'_>) -> String {
 }
 
 /// One line that says which of `SSL_CERT_FILE` and `SSL_CERT_DIR` gives no certificate (it cannot
-/// be read, or holds none): the calls then trust the built-in roots alone. `None` when there is
-/// nothing to say, and in a build that does not read them.
+/// be read, or holds none): the calls then trust the built-in roots alone (on macOS and
+/// Windows the system's). `None` when there is nothing to say, and in a build that does not read them.
 pub fn root_certificates_warning(env: EnvOs<'_>) -> Option<String> {
     // with both stacks compiled in, `native-tls` is the one used
-    if !cfg!(feature = "rustls-tls-native-roots") || cfg!(feature = "native-tls") {
-        return None;
+    if cfg!(feature = "native-tls") {
+        return cfg!(any(windows, target_os = "macos"))
+            .then(|| without_certificates(env, "the system's"))
+            .flatten();
     }
-    without_certificates(env)
+    cfg!(feature = "rustls-tls-native-roots")
+        .then(|| without_certificates(env, "the built-in ones"))
+        .flatten()
 }
 
-fn without_certificates(env: EnvOs<'_>) -> Option<String> {
+fn without_certificates(env: EnvOs<'_>, left: &str) -> Option<String> {
     let has_one = |path: &Path| {
         std::fs::read(path).is_ok_and(|text| {
             let mark = b"-----BEGIN CERTIFICATE-----";
@@ -193,7 +239,7 @@ fn without_certificates(env: EnvOs<'_>) -> Option<String> {
         .collect();
     (!empty.is_empty()).then(|| {
         format!(
-            "{} gives no root certificate: HTTPS trusts the built-in ones only",
+            "{} gives no root certificate: HTTPS trusts {left} only",
             empty.join(" and ")
         )
     })
@@ -844,10 +890,13 @@ mod tests {
             std::fs::write(path(name).join("one.0"), held).unwrap();
         }
         let told = |file: Option<PathBuf>, dir: Option<PathBuf>| {
-            without_certificates(&|name| {
-                let set = if name == "SSL_CERT_FILE" { &file } else { &dir };
-                set.clone().map(Into::into)
-            })
+            without_certificates(
+                &|name| {
+                    let set = if name == "SSL_CERT_FILE" { &file } else { &dir };
+                    set.clone().map(Into::into)
+                },
+                "the system's",
+            )
         };
         assert_eq!(told(None, None), None);
         assert_eq!(told(Some(path("full/one.0")), Some(path("full"))), None);
@@ -866,6 +915,53 @@ mod tests {
             let text = told(None, Some(path(dir))).unwrap();
             assert!(text.starts_with("SSL_CERT_DIR"), "{text}");
         }
+    }
+
+    /// macOS and Windows read neither variable themselves: what they name is read here.
+    #[cfg(all(feature = "native-tls", any(windows, target_os = "macos")))]
+    #[test]
+    fn the_named_roots_are_added_where_the_system_does_not_read_them() {
+        // a self-signed certificate whose key is gone
+        const ROOT: &str = "\
+-----BEGIN CERTIFICATE-----
+MIIBZjCCAQygAwIBAgIUBzRaJs4oxx1QXLm02rqnqCpY1Y8wCgYIKoZIzj0EAwIw
+GDEWMBQGA1UEAwwNaXNoIHRlc3Qgcm9vdDAgFw0yNjEyMjMyMzIzNTJaGA8yMTI2
+MTEyOTIzMjM1MlowGDEWMBQGA1UEAwwNaXNoIHRlc3Qgcm9vdDBZMBMGByqGSM49
+AgEGCCqGSM49AwEHA0IABCMLNLXpKrccFetYfzejMtKv76KtAkwFKivS+uQgObXt
+zfq0hdUNckHN/2xsM0WyT4qPl5srquLB31xK4kTLTBGjMjAwMB0GA1UdDgQWBBSp
+e50h3XSNDr7l3jq7RyUkYAWcsDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMC
+A0gAMEUCIQCYvTQYtOSeGygzBXcrPFPaTevW5Fp+pC7zywF5X92MMAIgAgBF1SkH
+IM6UxT4p2hYfGzbSNvLtlRf7Ou7ZpFHlLYo=
+-----END CERTIFICATE-----
+";
+        const BROKEN: &str =
+            "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n";
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = folder.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let root = write("roots/0a1b2c3d.0", ROOT);
+        let broken = write("broken.pem", BROKEN);
+        let both = write("both.pem", &format!("{BROKEN}{ROOT}"));
+        let count = |variable: &str, value: OsString| {
+            added_roots(&|name| (name == variable).then(|| value.clone())).map(|roots| roots.len())
+        };
+        assert_eq!(count("OTHER", "x".into()), Ok(0));
+        assert_eq!(count("SSL_CERT_FILE", root.clone().into()), Ok(1));
+        assert_eq!(count("SSL_CERT_FILE", both.into()), Ok(1));
+        let missing = folder.path().join("missing");
+        assert_eq!(count("SSL_CERT_FILE", missing.clone().into()), Ok(0));
+        let folders = [missing, root.parent().unwrap().to_path_buf()];
+        let folders = std::env::join_paths(folders).unwrap();
+        assert_eq!(count("SSL_CERT_DIR", folders), Ok(1));
+        let error = count("SSL_CERT_FILE", broken.into()).unwrap_err();
+        assert!(
+            error.contains("SSL_CERT_FILE") && error.contains("broken.pem"),
+            "{error}"
+        );
     }
 
     #[test]

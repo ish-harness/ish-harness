@@ -167,8 +167,9 @@ exit statuses.
 - `--models ID[,ID]` (repeatable) or `ISH_MODELS` names more models of the same provider that an ACP
   session can be switched to.
 
-- For HTTPS the `ish` binary trusts its built-in root certificates and the system's. `SSL_CERT_FILE` (a PEM file) or
-  `SSL_CERT_DIR` names other ones to trust in place of the system's, such as a company proxy's.
+- For HTTPS the released `ish` binary trusts the system's root certificates, on Linux beside its built-in ones. `SSL_CERT_FILE` (a
+  PEM file) or `SSL_CERT_DIR` names other ones to trust, such as a company proxy's: on Linux in place of the system's, on
+  macOS and Windows beside them.
 
 ### Sign in
 

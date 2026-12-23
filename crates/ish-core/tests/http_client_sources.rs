@@ -1,0 +1,60 @@
+//! Every HTTPS client of the shipped crates is built from `ish_models::transport::client_builder`: one made
+//! another way would not trust the roots `SSL_CERT_FILE` and `SSL_CERT_DIR` name on macOS and Windows.
+
+use std::path::{Path, PathBuf};
+
+fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, out);
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_client_starts_from_the_builder_that_reads_the_named_roots() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut found = Vec::new();
+    let mut clients = 0;
+    for name in [
+        "ish-caps",
+        "ish-cli",
+        "ish-code",
+        "ish-core",
+        "ish-engine",
+        "ish-models",
+        "ish-server",
+    ] {
+        let mut files = Vec::new();
+        sources(&crates.join(name).join("src"), &mut files);
+        assert!(!files.is_empty(), "{name}");
+        for file in files {
+            if file
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with("tests")
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            // the unit tests at the end of a file reach servers of their own
+            let text = text.split("#[cfg(test)]\nmod ").next().unwrap();
+            clients += text.matches("client_builder()?").count();
+            clients += text.matches("transport::client_builder()\n").count();
+            for (index, line) in text.lines().enumerate() {
+                let made = ["Client::builder()", "Client::new()", "ClientBuilder::new()"]
+                    .iter()
+                    .any(|made| line.contains(made));
+                if made && !line.contains("let mut builder = Client::builder();") {
+                    found.push(format!("{}:{}: {line}", file.display(), index + 1));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    assert_eq!(clients, 6, "the clients this test sees");
+}
