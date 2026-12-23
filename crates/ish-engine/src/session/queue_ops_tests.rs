@@ -677,3 +677,23 @@ async fn a_copys_log_tells_of_no_message_that_waits_in_the_source() {
     let delivered = |e: &&CoreEvent| e.payload["change"] == "delivered";
     assert_eq!(events.iter().filter(delivered).count(), 2);
 }
+
+/// A delete takes the waiting messages of the session with it, rows and all.
+#[tokio::test]
+async fn a_deleted_session_leaves_no_row_of_its_queue() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let _go = model.hold(0);
+    enqueue(&session, "first", "m1").await;
+    asked(&model, 1).await;
+    enqueue(&session, "second", "m2").await;
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    let rows = || -> i64 {
+        let count = "SELECT COUNT(*) FROM ui_queue WHERE session_id=?1";
+        conn.query_row(count, [session.id()], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(rows(), 2);
+    world.host.delete_session(session.id()).await.unwrap();
+    assert_eq!(rows(), 0);
+}

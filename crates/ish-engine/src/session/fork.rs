@@ -44,6 +44,8 @@ use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreErr
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
+use tokio_util::sync::CancellationToken;
+
 use ish_data_plane::events::{
     kind, limits, payload, CoreEvent, QueueChange, QueueChanged, SessionForked, TitleSource,
 };
@@ -423,6 +425,18 @@ impl SessionStore {
         new_id: &str,
         point: ForkPoint<'_>,
     ) -> Result<Copied, StoreError> {
+        self.fork_until(id, new_id, point, &CancellationToken::new())
+    }
+
+    /// [`Self::fork`], given up between two pieces once `stop` is cancelled: nothing of the copy
+    /// stays.
+    pub(super) fn fork_until(
+        &self,
+        id: &str,
+        new_id: &str,
+        point: ForkPoint<'_>,
+        stop: &CancellationToken,
+    ) -> Result<Copied, StoreError> {
         // A failure from here on removes the folders again.
         let roots = super::open_mark::output_roots(self);
         let kept = roots.each_ref().map(|root| root.as_deref());
@@ -480,8 +494,8 @@ impl SessionStore {
         let now = Self::now_ms();
         let logged = (&jobs, &queue);
         let (copied, written) =
-            self.copy_events((id, new_id), before, logged, &outputs, &renames)?;
-        let indexed = self.copy_index((id, new_id), before)?;
+            self.copy_events((id, new_id), before, logged, &outputs, &renames, stop)?;
+        let indexed = self.copy_index((id, new_id), before, stop)?;
 
         let conn = self.conn.lock();
         // The write lock first (waiting up to the busy timeout): a deferred transaction that reads and
@@ -544,6 +558,7 @@ impl SessionStore {
         (jobs, queue): (&LoggedJobs, &LoggedQueue),
         outputs: &ForkedOutputs,
         renames: &Renames,
+        stop: &CancellationToken,
     ) -> Result<(u64, u64), StoreError> {
         let (mut last, mut written) = (0, 0);
         loop {
@@ -588,7 +603,7 @@ impl SessionStore {
                     }
                     tx.commit()?;
                 }
-                pause(self, new_id, started)?;
+                pause(self, new_id, started, stop)?;
             }
             last = end;
         }
@@ -600,6 +615,7 @@ impl SessionStore {
         &self,
         (id, new_id): (&str, &str),
         before: u64,
+        stop: &CancellationToken,
     ) -> Result<Option<u64>, StoreError> {
         let (mut after, mut copied) = (0, 0);
         loop {
@@ -618,7 +634,7 @@ impl SessionStore {
                 }
                 tx.commit()?;
             }
-            pause(self, new_id, started)?;
+            pause(self, new_id, started, stop)?;
         }
     }
 
@@ -730,9 +746,18 @@ impl ForkPoint<'_> {
 
 /// Between two pieces of a copy: stand back for as long as the piece took, so that a writer of
 /// another process, which only looks now and then, finds the store free.
-fn pause(_store: &SessionStore, _new_id: &str, started: Instant) -> Result<(), StoreError> {
+fn pause(
+    _store: &SessionStore,
+    _new_id: &str,
+    started: Instant,
+    stop: &CancellationToken,
+) -> Result<(), StoreError> {
     #[cfg(test)]
     tests::piece_copied(_store, _new_id)?;
+    if stop.is_cancelled() {
+        let gone = "the copy was given up: nobody waits for it";
+        return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, gone).into());
+    }
     let spent = started.elapsed();
     std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
     Ok(())

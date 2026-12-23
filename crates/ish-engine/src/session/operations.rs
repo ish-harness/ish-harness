@@ -10,6 +10,7 @@ use ish_data_plane::events::{
     QueuedMessage, RestoreRequest, Rule, SessionChanges, SetTrust, UiError,
 };
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
@@ -147,13 +148,16 @@ impl SessionHost {
         let session_id = uuid::Uuid::new_v4().to_string();
         let (host, source) = (self.clone(), id.to_string());
         let (copy, checkpoint) = (session_id.clone(), checkpoint_id.map(str::to_string));
+        // a caller that stops waiting stops the copy
+        let stop = CancellationToken::new();
+        let _gone = stop.clone().drop_guard();
         let copied = tokio::task::spawn_blocking(move || {
             host.known(&source)?;
             let point = match &checkpoint {
                 Some(id) => ForkPoint::Checkpoint(id),
                 None => ForkPoint::Whole,
             };
-            (host.store().fork(&source, &copy, point)).map_err(ui_store_error)
+            (host.store().fork_until(&source, &copy, point, &stop)).map_err(ui_store_error)
         });
         let copied = copied.await.map_err(|_| shutting_down())?;
         match copied? {
