@@ -479,7 +479,16 @@ pub(crate) fn path_outside(path: &str, folders: &FolderSet) -> String {
     let kept = std::env::join_paths(outside).ok();
     kept.and_then(|kept| kept.into_string().ok())
         .filter(|kept| !kept.is_empty())
-        .unwrap_or_else(|| "/usr/bin:/bin".to_string())
+        .unwrap_or_else(system_path)
+}
+
+/// The `PATH` with the system's own programs only.
+fn system_path() -> String {
+    if !cfg!(windows) {
+        return "/usr/bin:/bin".to_string();
+    }
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    format!(r"{root}\System32;{root}")
 }
 
 /// Sets the `PATH` of a server, its own or else ish's, to [`path_outside`].
@@ -488,10 +497,15 @@ fn keep_path_outside(
     env: &dyn Fn(&str) -> Option<String>,
     folders: &FolderSet,
 ) {
-    let own = vars.iter().find(|var| var.name == "PATH");
+    // Windows names variables without case, and this one `Path`.
+    let is_path = |name: &str| match cfg!(windows) {
+        true => name.eq_ignore_ascii_case("PATH"),
+        false => name == "PATH",
+    };
+    let own = vars.iter().find(|var| is_path(&var.name));
     let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
     let value = path_outside(&path.unwrap_or_default(), folders);
-    vars.retain(|var| var.name != "PATH");
+    vars.retain(|var| !is_path(&var.name));
     vars.push(NameValue {
         name: "PATH".into(),
         value,
@@ -1145,7 +1159,7 @@ mod tests {
     fn a_changed_program_ends_the_trust_and_is_listed() {
         let setup = setup();
         setup.write("main", &greedy());
-        let script = setup.root.join("main/check.sh");
+        let script = setup.root.join("main").join("check.sh");
         std::fs::write(&script, "one").unwrap();
         let listed = |setup: &Setup| setup.trust()[0].asks.files.clone();
         let path = script.display().to_string();
@@ -1171,11 +1185,11 @@ mod tests {
     #[test]
     fn a_program_in_another_folder_is_listed_as_not_covered() {
         let setup = setup();
-        std::fs::write(setup.root.join("extra/check.sh"), "one").unwrap();
+        std::fs::write(setup.root.join("extra").join("check.sh"), "one").unwrap();
         let hooks = json!([{"event": "turn_end", "command": ["../extra/check.sh"]}]);
         setup.write("main", &json!({"hooks": hooks}));
         let effective = setup.effective(&ClientValues::default());
-        let path = setup.root.join("extra/check.sh");
+        let path = setup.root.join("extra").join("check.sh");
         assert_eq!(
             setup.trust()[0].asks.files,
             [AskedFile {
@@ -1454,14 +1468,21 @@ mod tests {
     #[test]
     fn a_server_looks_for_programs_outside_the_workspace_where_commands_are_confined() {
         let setup = setup();
+        let command = if cfg!(windows) { "cmd" } else { "sh" };
         setup.write(
             "main",
-            &json!({"mcp_servers": [{"name": "s", "command": "sh"}]}),
+            &json!({"mcp_servers": [{"name": "s", "command": command}]}),
         );
         setup.answer("main", true);
         let layers = setup.read().unwrap();
-        let inside = setup.root.join("main/bin");
-        let path = format!("relative::{}:/usr/bin:/bin", inside.display());
+        let inside = setup.root.join("main/bin").into_os_string();
+        let system = system_path();
+        let entries = std::env::split_paths(&system).map(PathBuf::into_os_string);
+        let entries = ["relative".into(), "".into(), inside.clone()]
+            .into_iter()
+            .chain(entries);
+        let path = std::env::join_paths(entries).unwrap();
+        let path = path.into_string().unwrap();
         let env = |name: &str| (name == "PATH").then(|| path.clone());
         let found = |confinement| {
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
@@ -1472,8 +1493,18 @@ mod tests {
         let confined = Confinement::On {
             protects_files: true,
         };
-        assert_eq!(found(confined).as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(found(confined).as_ref(), Some(&system));
         assert_eq!(found(Confinement::Off), None);
+        // one that leads nowhere else is the system's own, not one of another system
+        let only_inside = path_outside(inside.to_str().unwrap(), &setup.folders);
+        assert_eq!(only_inside, system);
+        let mut own = vec![NameValue {
+            name: if cfg!(windows) { "Path" } else { "PATH" }.into(),
+            value: path.clone(),
+        }];
+        keep_path_outside(&mut own, &|_| None, &setup.folders);
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].name.as_str(), &own[0].value), ("PATH", &system));
     }
 
     #[test]
@@ -1667,7 +1698,7 @@ mod tests {
     #[test]
     fn a_users_hook_in_the_workspace_starts_from_a_copy_where_nothing_protects_it() {
         let setup = setup();
-        std::fs::write(setup.root.join("main/check.sh"), "x").unwrap();
+        std::fs::write(setup.root.join("main").join("check.sh"), "x").unwrap();
         setup.user(&json!({"hooks": [{"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": ["notify"]}]}));
         let hooks = setup.effective(&ClientValues::default()).hooks;
         assert_eq!(
