@@ -2212,19 +2212,48 @@ async fn confinement_after<F: std::future::Future>(
     files
 }
 
-/// Settings that are read again in the middle of a turn and want more confinement hold for the next command.
+/// The settings change during a turn: the running turn keeps its value, and the next one has the new one.
 #[tokio::test]
-async fn stricter_settings_hold_for_the_next_command_of_a_running_turn() {
+async fn settings_that_change_during_a_turn_hold_from_the_next_one() {
     if !ish_caps::confine::status().files {
-        eprintln!("not run here: stricter_settings_hold_for_the_next_command_of_a_running_turn");
+        eprintln!("not run here: settings_that_change_during_a_turn_hold_from_the_next_one");
         return;
     }
     let work = work();
+    work.write(
+        "data/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let during = confinement_after(&work, &session, || async {
+        work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+        session.read_settings().unwrap();
+    })
+    .await;
+    assert_eq!(
+        (&during[0]["network"], &during[1]["network"]),
+        (&json!("allowed"), &json!("allowed"))
+    );
+    let next = work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(
+        next.of("tool_start")[0]["confinement"]["network"],
+        "enforced"
+    );
+}
+
+/// The option the client sets itself holds for the next command of the turn that runs.
+#[tokio::test]
+async fn the_sandbox_the_client_sets_holds_for_the_next_command() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: the_sandbox_the_client_sets_holds_for_the_next_command");
+        return;
+    }
+    let option = crate::session::sandbox_option(SandboxMode::Off);
+    let work = work_with(Vec::new(), vec![option]);
     work.write("data/settings.json", &json!({"sandbox": "off"}));
     let session = work.start(Some("ask"), true).await;
     let files = confinement_after(&work, &session, || async {
-        work.write("data/settings.json", &json!({"sandbox": "workspace"}));
-        session.trust().await.unwrap();
+        drop(session.set_config("sandbox", json!("workspace")).unwrap());
     })
     .await;
     assert_eq!(
@@ -2233,11 +2262,41 @@ async fn stricter_settings_hold_for_the_next_command_of_a_running_turn() {
     );
 }
 
-/// Trust that is taken back takes back what the folder's file allowed, for the next command too.
+/// A stricter value reaches no process that runs already: a job keeps what it was started with.
 #[tokio::test]
-async fn trust_taken_back_holds_for_the_next_command_of_a_running_turn() {
+async fn a_job_that_was_started_before_keeps_its_confinement() {
     if !ish_caps::confine::status().files {
-        eprintln!("not run here: trust_taken_back_holds_for_the_next_command_of_a_running_turn");
+        eprintln!("not run here: a_job_that_was_started_before_keeps_its_confinement");
+        return;
+    }
+    let work = work();
+    work.write("data/settings.json", &json!({"sandbox": "off"}));
+    let session = work.start(Some("auto"), true).await;
+    let (go, late) = (work.root.join("main/go"), work.root.join("late"));
+    let job = format!(
+        "(while [ ! -e go ]; do sleep 0.05; done; touch {}) >/dev/null 2>&1 &",
+        late.display()
+    );
+    work.bash(&session, &job, "").await;
+    work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+    session.read_settings().unwrap();
+    let next = work.bash(&session, "ls", "").await;
+    assert_eq!(next.of("tool_start")[0]["confinement"]["files"], "enforced");
+    std::fs::write(&go, "").unwrap();
+    for _ in 0..200 {
+        if late.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(late.exists());
+}
+
+/// Trust that is taken back takes back what the folder's file allowed, from the next turn.
+#[tokio::test]
+async fn trust_taken_back_during_a_turn_holds_from_the_next_one() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: trust_taken_back_during_a_turn_holds_from_the_next_one");
         return;
     }
     let work = work();
@@ -2264,6 +2323,11 @@ async fn trust_taken_back_holds_for_the_next_command_of_a_running_turn() {
     .await;
     assert_eq!(
         (&files[0]["network"], &files[1]["network"]),
-        (&json!("allowed"), &json!("enforced"))
+        (&json!("allowed"), &json!("allowed"))
+    );
+    let next = work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(
+        next.of("tool_start")[0]["confinement"]["network"],
+        "enforced"
     );
 }

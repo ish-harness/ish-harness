@@ -223,8 +223,6 @@ impl Session {
         if added {
             self.read_settings()?;
             self.sandbox_changed();
-            #[cfg(test)]
-            self.settings.joined.lock().push("sandbox changed".into());
         }
         Ok(view)
     }
@@ -245,8 +243,6 @@ impl Session {
         })?;
         self.read_settings()?;
         self.sandbox_changed();
-        #[cfg(test)]
-        self.settings.joined.lock().push("sandbox changed".into());
         Ok(view)
     }
 }

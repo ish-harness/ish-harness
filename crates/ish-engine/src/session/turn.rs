@@ -1202,7 +1202,7 @@ impl Session {
             return;
         }
         // What a folder holds may have changed since the last look.
-        self.sandbox_changed();
+        self.sandbox_look();
         // The first run gets the message as its prompt, a later one goes on from the conversation.
         let mut prompted = true;
         let mut spent = None;

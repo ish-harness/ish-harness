@@ -219,20 +219,8 @@ impl Session {
     }
 
     fn wanted_sandbox(&self, state: &SessionState) -> Wanted {
-        // What the settings files say now where that is stricter than what the running turn began with, at once; a
-        // looser value holds from the next turn.
-        let of_turn = self.sandbox_of_settings(state.unconfined_allowed);
-        let of_now = self
-            .settings_read()
-            .and_then(|read| read.sandbox_mode(state.unconfined_allowed));
-        let of_settings = [of_turn, of_now]
-            .into_iter()
-            .flatten()
-            .min_by_key(|mode| match mode {
-                SandboxMode::Workspace => 0,
-                SandboxMode::WorkspaceNetwork => 1,
-                SandboxMode::Off => 2,
-            });
+        // (a running turn keeps the value it began with; a new one holds from its end)
+        let of_settings = self.sandbox_of_settings(state.unconfined_allowed);
         let own_files = self.settings_own_files();
         let mut settled = self.sandbox.settled.lock();
         let mut wanted = wanted(
@@ -256,9 +244,16 @@ impl Session {
     }
 
     /// Makes the sandbox what the session's state says now: for its next command, and in the log when that is a change.
-    /// Called as a turn starts and after each change of the folders, the working folder, the sandbox or `interactive`,
-    /// with none of the session's locks held.
+    /// Called after each change of the mode, the folders, the working folder, the settings or `interactive`, with none of
+    /// the session's locks held.
     pub(crate) fn sandbox_changed(&self) {
+        #[cfg(test)]
+        self.settings.joined.lock().push("sandbox changed".into());
+        self.sandbox_look();
+    }
+
+    /// [`Self::sandbox_changed`] where nothing is known to have changed: as a turn starts.
+    pub(super) fn sandbox_look(&self) {
         let mut announced = self.sandbox.announced.lock();
         let state = self.state.lock().clone();
         let wanted = self.wanted_sandbox(&state);
@@ -282,7 +277,7 @@ impl Session {
     #[cfg_attr(not(test), allow(dead_code))] // the restore calls it
     pub(crate) fn say_sandbox_again(&self) {
         *self.sandbox.announced.lock() = None;
-        self.sandbox_changed();
+        self.sandbox_look();
     }
 
     /// The turn that starts now has `tools`.

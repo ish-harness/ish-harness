@@ -1370,7 +1370,6 @@ impl SessionHost {
             }
             Ok::<_, UiError>(())
         });
-        session.sandbox_changed();
         session.adopt_jobs().await;
         session.spawn_job_listener();
         Box::pin(session.open_servers(stop)).await;
