@@ -378,6 +378,8 @@ impl Session {
         )?;
         self.learn_secrets(&read);
         let read = Arc::new(read);
+        let sandbox = |read: &InForce| read.effective.as_ref().map(|e| e.sandbox);
+        let mut confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
         if !read
@@ -395,6 +397,12 @@ impl Session {
                 }
                 Ok(())
             })?;
+            // (the mode is one of them)
+            confinement = true;
+        }
+        drop(_reading);
+        if confinement {
+            self.sandbox_changed();
         }
         self.tell_trust();
         Ok(read)
@@ -533,7 +541,9 @@ impl Session {
 
     /// The sandbox that the settings files of the running turn want; `None`: they are not read.
     pub(crate) fn sandbox_of_settings(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
-        let turn = self.settings.turn.lock().clone();
+        // A running turn keeps what it began with; between turns what was read last counts.
+        let running = self.settings.turn_id.lock().is_some();
+        let turn = self.settings.turn.lock().clone().filter(|_| running);
         let read = turn.or_else(|| self.settings_read())?;
         read.sandbox_mode(unconfined_allowed)
     }

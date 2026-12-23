@@ -1355,6 +1355,8 @@ impl SessionHost {
             .lock()
             .insert(id.to_string(), session.clone());
         session.apply_interrupted_rules();
+        // The mode, the folders, the working folder and `interactive` are those of this load.
+        session.sandbox_changed();
         // The state as it was loaded, with what the log and every client are told about it: a
         // choice of the client that no longer holds. A store that refuses it is in the host's log.
         let _ = session.commit(|state, events| {
@@ -2575,6 +2577,7 @@ impl Session {
             self.control_at("changing");
             Ok::<_, UiError>(())
         })?;
+        self.sandbox_changed();
         Ok(())
     }
 

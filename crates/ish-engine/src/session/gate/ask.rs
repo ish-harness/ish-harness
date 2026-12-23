@@ -106,15 +106,13 @@ impl Session {
             Policy::Pass
         };
         loop {
-            let (reason, answers) = match self.decision(call, &policy).map_err(unreadable)? {
+            let answers = match self.decision(call, &policy).map_err(unreadable)? {
                 Decision::Run { .. } => break,
                 Decision::Refuse { by, message } => return Err(refusal(call, by, message)),
-                Decision::Ask {
-                    reason, answers, ..
-                } => (reason, answers),
+                Decision::Ask { answers, .. } => answers,
             };
             let change = self.change_of(call).await;
-            self.put(call, reason, answers, change.as_ref()).await?;
+            self.put(call, answers, change.as_ref()).await?;
             // Another program wrote the file while the user looked at the change: this is another change.
             let still = change.is_none_or(|c| c.preview.is_current(&c.sandbox, &c.path));
             if still {
@@ -157,7 +155,6 @@ impl Session {
     async fn put(
         &self,
         call: &GatedCall<'_>,
-        reason: Reason,
         answers: Vec<Answer>,
         change: Option<&Change>,
     ) -> Result<(), Refusal> {
