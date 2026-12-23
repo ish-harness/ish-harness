@@ -47,7 +47,7 @@ pub(crate) fn of_store(path: &[u8], store: &[u8]) -> bool {
         && path.strip_prefix(store).is_some_and(|rest| {
             let beside = |end: &&str| relative(rest, end.as_bytes()).is_some();
             matches!(rest, b"" | b"-wal" | b"-shm" | b"-journal")
-                || [".open", ".mcp", ".copies"].iter().any(|end| beside(&end))
+                || [".open", ".mcp", ".copies"].iter().any(beside)
         })
 }
 

@@ -165,7 +165,7 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
             return match call {
                 MutatingCall::Edit { .. } if !removed => Err(note),
                 MutatingCall::Edit { edits, .. } => {
-                    let mut out = Shown::default();
+                    let mut out = Shown::preview();
                     for edit in edits {
                         out.line("@@ a replacement @@");
                         for line in lines_of(&edit.old_string) {
@@ -178,7 +178,7 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
                     Ok(undescribed(note, out.text, out.cut))
                 }
                 MutatingCall::Write { content, .. } => {
-                    let mut out = Shown::default();
+                    let mut out = Shown::preview();
                     out.line("@@ the whole file is replaced @@");
                     for line in lines_of(content) {
                         out.marked('+', line);
@@ -198,7 +198,7 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
                 let MutatingCall::Write { content, .. } = call else {
                     return Err("the file is not valid UTF-8; edit works on text files.".into());
                 };
-                let mut out = Shown::default();
+                let mut out = Shown::preview();
                 out.line("@@ the whole file is replaced @@");
                 for line in lines_of(content) {
                     out.marked('+', line);
@@ -226,7 +226,11 @@ fn preview(call: &MutatingCall, path: PathBuf, current: Current) -> Result<Chang
         Some(old) if *old == new_text => ChangeKind::Unchanged,
         Some(_) => ChangeKind::Modify,
     };
-    let difference = difference(old_text.as_deref().unwrap_or(""), &new_text);
+    let difference = difference(
+        old_text.as_deref().unwrap_or(""),
+        &new_text,
+        Shown::preview(),
+    );
     let small = old_text.as_ref().map_or(0, String::len) + new_text.len() <= PREVIEW_MAX_TEXT_BYTES;
     Ok(ChangePreview {
         path,
@@ -251,16 +255,31 @@ fn lines_of(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Text that stops growing at the limit.
-#[derive(Default)]
 struct Shown {
     text: String,
     cut: bool,
     full: bool,
+    max_bytes: usize,
+    max_line_chars: usize,
 }
 
 impl Shown {
+    fn new(max_bytes: usize, max_line_chars: usize) -> Self {
+        Self {
+            text: String::new(),
+            cut: false,
+            full: false,
+            max_bytes,
+            max_line_chars,
+        }
+    }
+
+    fn preview() -> Self {
+        Self::new(PREVIEW_MAX_DIFF_BYTES, PREVIEW_MAX_LINE_CHARS)
+    }
+
     fn line(&mut self, line: &str) {
-        if self.full || self.text.len() + line.len() + 1 > PREVIEW_MAX_DIFF_BYTES {
+        if self.full || self.text.len() + line.len() + 1 > self.max_bytes {
             self.full = true;
             self.cut = true;
             return;
@@ -276,7 +295,7 @@ impl Shown {
             None => (line, false),
         };
         let mut shown = String::from(mark);
-        match body.char_indices().nth(PREVIEW_MAX_LINE_CHARS) {
+        match body.char_indices().nth(self.max_line_chars) {
             Some((at, _)) => {
                 shown.push_str(&body[..at]);
                 shown.push('…');
@@ -352,12 +371,31 @@ fn steps(old: &[&str], new: &[&str]) -> Vec<Step> {
     out
 }
 
-fn difference(old: &str, new: &str) -> Difference {
+/// The unified-diff hunks from one text to another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineDiff {
+    /// Every line whole; `None` when they take more than the bytes allowed.
+    pub hunks: Option<String>,
+    pub added: usize,
+    pub removed: usize,
+}
+
+/// The difference between two texts line by line, as hunks that `git apply` takes.
+pub fn line_diff(old: &str, new: &str, max_bytes: usize) -> LineDiff {
+    let found = difference(old, new, Shown::new(max_bytes, usize::MAX));
+    LineDiff {
+        hunks: (!found.shown.cut).then_some(found.shown.text),
+        added: found.added,
+        removed: found.removed,
+    }
+}
+
+fn difference(old: &str, new: &str, shown: Shown) -> Difference {
     let old: Vec<&str> = lines_of(old).collect();
     let new: Vec<&str> = lines_of(new).collect();
     let steps = steps(&old, &new);
     let mut result = Difference {
-        shown: Shown::default(),
+        shown,
         added: steps.iter().filter(|s| **s == Step::Add).count(),
         removed: steps.iter().filter(|s| **s == Step::Remove).count(),
         hidden: false,
@@ -693,5 +731,23 @@ mod tests {
             }
             assert_eq!((i, built), (old.len(), new));
         }
+    }
+
+    #[test]
+    fn a_line_diff_is_whole_or_says_that_it_is_too_long() {
+        let long = "x".repeat(PREVIEW_MAX_LINE_CHARS * 2);
+        let new = format!("a\n{long}\n");
+        let hunks = format!("@@ -1,2 +1,2 @@\n a\n-b\n+{long}\n");
+        let whole = LineDiff {
+            hunks: Some(hunks.clone()),
+            added: 1,
+            removed: 1,
+        };
+        assert_eq!(line_diff("a\nb\n", &new, hunks.len()), whole);
+        let cut = LineDiff {
+            hunks: None,
+            ..whole
+        };
+        assert_eq!(line_diff("a\nb\n", &new, hunks.len() - 1), cut);
     }
 }

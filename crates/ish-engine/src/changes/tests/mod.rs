@@ -8,7 +8,9 @@ mod reviewed;
 mod rules;
 mod undo;
 
-use super::journal::write_rows;
+use super::diff::SessionChanges;
+use super::restore::RestoredFile;
+use super::tracker::Cleared;
 use super::*;
 use crate::session::store::{SessionOwner, SessionState, SessionStore};
 use ish_data_plane::events::{ContentPart, RecordReason, RestoreScope};
@@ -183,6 +185,16 @@ impl Space {
     }
 }
 
+impl SessionChanges {
+    /// The diffs of all files, one after another.
+    pub(super) fn combined_diff(&self) -> String {
+        self.files
+            .iter()
+            .filter_map(|file| file.diff.as_deref())
+            .collect()
+    }
+}
+
 impl ChangeTracker {
     /// A prompt.
     pub(super) fn turn(&self) -> i64 {
@@ -210,7 +222,7 @@ impl ChangeTracker {
         let (store, session) = self.inner.lock().unwrap().journal.place();
         move |writes| {
             store
-                .write(false, |conn| write_rows(conn, &session, writes))
+                .write(false, |conn| write_rows(conn, &session, writes, 7))
                 .map_err(|error| error.to_string())
         }
     }
@@ -236,7 +248,7 @@ impl ChangeTracker {
     }
 
     pub(super) fn unwatched(&self) -> Vec<(Vec<u8>, String)> {
-        self.prepare_turn().unwrap().unwatched
+        self.recording().unwrap().unwatched
     }
 
     /// A `write` call of the session.

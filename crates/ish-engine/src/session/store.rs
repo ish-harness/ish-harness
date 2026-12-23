@@ -986,7 +986,8 @@ impl SessionStore {
                 }
                 write_history(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
-                crate::changes::write_rows(&tx, id, &state.checkpoint_writes)?;
+                let first = events.first().map_or(0, |event| event.sequence);
+                crate::changes::write_rows(&tx, id, &state.checkpoint_writes, first)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {

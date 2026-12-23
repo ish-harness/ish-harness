@@ -48,6 +48,7 @@ mod git;
 mod journal;
 mod objects;
 mod paths;
+mod reasons;
 mod restore;
 mod scan;
 mod spot;
@@ -55,15 +56,16 @@ mod spot;
 mod tests;
 mod tracker;
 
-pub(crate) use diff::{ChangedFile, FileStatus, SessionChanges};
-pub(crate) use journal::{checkpoint_id, write_rows, CheckpointWrite, NewCheckpoint, RestoreMark};
-pub(crate) use objects::{Notice, NoticeCode};
-pub(crate) use restore::{
-    Action, Decision, Outcome, PlannedFile, Report, RestoredFile, Restoring, Selection,
+pub(crate) use diff::{ChangedFile, FileStatus};
+pub(crate) use journal::{
+    checkpoint_id, has_record, workspaces, write_rows, CheckpointWrite, NewCheckpoint,
 };
+pub(crate) use objects::{Notice, NoticeCode};
+pub(crate) use reasons::word;
+pub(crate) use restore::{Action, Decision, Outcome, PlannedFile, Report, Restoring, Selection};
 pub(crate) use tracker::{
-    recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, Cleared,
-    CommandWatch, FileWatch,
+    recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, CommandWatch,
+    FileWatch, Prepared, Recording,
 };
 
 use serde::{Deserialize, Serialize};

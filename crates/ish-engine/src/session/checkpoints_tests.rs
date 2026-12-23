@@ -1,0 +1,946 @@
+//! Checkpoints, going back and changed files through a session: what is stored with what, what
+//! the operations answer, and what another session and a restart make of it.
+
+use super::store::SessionStore;
+use super::tests::{call, response, text, ScriptModel, TestFactory};
+use super::*;
+use crate::changes::{self, hooks, write_rows, ChangeTracker, CheckpointWrite};
+use crate::types::ModelResponse;
+use ish_data_plane::events::{
+    Attribution, ChangeStatus, ChangesRequest, CheckpointSource, Checkpoints, DiffOmitted,
+    LeftReason, PreviewRequest, RecordReason, RecordedFiles, RestoreAction, RestoreReadiness,
+    RestoreRequest, RestoreScope,
+};
+use std::path::{Path, PathBuf};
+
+/// A file tool: `{path, content}`, relative to its folder.
+struct Write(PathBuf);
+
+#[async_trait]
+impl ToolBackend for Write {
+    fn name(&self) -> &str {
+        "write"
+    }
+    fn description(&self) -> &str {
+        "writes a file"
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        let path = self.0.join(arguments["path"].as_str().ok_or("path")?);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| error.to_string())?;
+        let content = arguments["content"].as_str().unwrap_or_default();
+        std::fs::write(path, content).map_err(|error| error.to_string())?;
+        Ok("written".into())
+    }
+    fn delegable_path(&self, path: &str) -> Option<Result<PathBuf, String>> {
+        Some(Ok(match path {
+            "." => self.0.clone(),
+            path => self.0.join(path),
+        }))
+    }
+}
+
+/// A command that writes the files of `write` and deletes those of `delete`, and waits for
+/// `gate` when it is told to.
+struct Bash {
+    folder: PathBuf,
+    started: Arc<tokio::sync::Notify>,
+    gate: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl ToolBackend for Bash {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "runs a command"
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        if arguments["wait"] == true {
+            self.started.notify_one();
+            self.gate.notified().await;
+        }
+        for (path, content) in arguments["write"].as_object().into_iter().flatten() {
+            std::fs::write(self.folder.join(path), content.as_str().unwrap()).unwrap();
+        }
+        for path in arguments["delete"].as_array().into_iter().flatten() {
+            std::fs::remove_file(self.folder.join(path.as_str().unwrap())).unwrap();
+        }
+        Ok("ran".into())
+    }
+    fn delegable_path(&self, path: &str) -> Option<Result<PathBuf, String>> {
+        Some(Ok(self.folder.join(path)))
+    }
+}
+
+/// An agent whose keys are known.
+struct Keyed(Arc<TestFactory>);
+
+impl SessionFactory for Keyed {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        self.0.config_options(context)
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.0.build_turn(build)
+    }
+    fn secrets(&self) -> Vec<String> {
+        vec![KEY.into()]
+    }
+}
+
+const KEY: &str = "k-4f1d9a77c2e8b6035d";
+
+/// A workspace, a store, and one host over both.
+struct Bench {
+    dir: tempfile::TempDir,
+    root: PathBuf,
+    model: Arc<ScriptModel>,
+    host: SessionHost,
+    started: Arc<tokio::sync::Notify>,
+    gate: Arc<tokio::sync::Notify>,
+}
+
+fn host_over(
+    bench: &Path,
+    root: &Path,
+    model: &Arc<ScriptModel>,
+) -> (SessionHost, [Arc<tokio::sync::Notify>; 2]) {
+    let (started, gate): (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) = Default::default();
+    let tools: Vec<Arc<dyn ToolBackend>> = vec![
+        Arc::new(Write(root.into())),
+        Arc::new(Bash {
+            folder: root.into(),
+            started: started.clone(),
+            gate: gate.clone(),
+        }),
+    ];
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&bench.join("store/sessions.db")).unwrap()),
+        factory: Arc::new(Keyed(TestFactory::new(model.clone(), tools))),
+        jobs: Arc::new(NoJobs),
+    });
+    (host, [started, gate])
+}
+
+/// A turn that makes one call.
+fn calls(name: &str, arguments: Value) -> [ModelResponse; 2] {
+    [
+        response(None, vec![call("c1", name, arguments)]),
+        response(Some("done"), vec![]),
+    ]
+}
+
+fn write(path: &str, content: &str) -> [ModelResponse; 2] {
+    calls("write", json!({"path": path, "content": content}))
+}
+
+fn bash(path: &str, content: &str) -> [ModelResponse; 2] {
+    calls("bash", json!({"write": {path: content}}))
+}
+
+impl Bench {
+    fn new(script: impl IntoIterator<Item = [ModelResponse; 2]>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let base = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let root = base.join("work");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(base.join("store")).unwrap();
+        let model = ScriptModel::new(script.into_iter().flatten().collect());
+        let (host, [started, gate]) = host_over(&base, &root, &model);
+        Self {
+            dir,
+            root,
+            model,
+            host,
+            started,
+            gate,
+        }
+    }
+
+    async fn session(&self) -> Arc<Session> {
+        let options = SessionOptions {
+            cwd: Some(self.root.to_string_lossy().into_owned()),
+            ..SessionOptions::default()
+        };
+        self.host.start_session(options).await.unwrap()
+    }
+
+    fn put(&self, name: &str, content: &str) {
+        std::fs::write(self.root.join(name), content).unwrap();
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.root.join(name)).ok()
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.root.join(name).to_string_lossy().into_owned()
+    }
+
+    /// Another process opens the store.
+    async fn restart(mut self) -> Self {
+        self.host.shutdown().await;
+        self.again();
+        self
+    }
+
+    fn again(&mut self) {
+        let base = ish_data_plane::paths::canonicalize(self.dir.path()).unwrap();
+        // the old host lets go of the store first
+        (self.host, [self.started, self.gate]) = host_over(&base, &self.root, &self.model);
+    }
+
+    fn copies(&self) -> usize {
+        let copies = self.host.store().copies().unwrap();
+        std::fs::read_dir(copies).map_or(0, Iterator::count)
+    }
+
+    fn events(&self, id: &str) -> Vec<CoreEvent> {
+        self.host.stored_events(id, 0).unwrap()
+    }
+
+    fn last(&self, id: &str, kind: &str) -> Value {
+        let found = self
+            .events(id)
+            .into_iter()
+            .rfind(|event| event.kind == kind);
+        found.unwrap_or_else(|| panic!("no {kind}")).payload
+    }
+}
+
+/// Run a turn; its events.
+async fn turn(session: &Arc<Session>, prompt: &str) -> Vec<CoreEvent> {
+    let mut turn = session.prompt(text(prompt)).await.unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = turn.next().await {
+        events.push(event);
+    }
+    events
+}
+
+fn restore(scope: RestoreScope) -> RestoreRequest {
+    RestoreRequest {
+        restore: scope,
+        include_command_changes: false,
+        paths: None,
+    }
+}
+
+fn preview(scope: RestoreScope) -> PreviewRequest {
+    PreviewRequest {
+        restore: scope,
+        paths: None,
+    }
+}
+
+fn changes_since(checkpoint_id: Option<&str>) -> ChangesRequest {
+    ChangesRequest {
+        checkpoint_id: checkpoint_id.map(str::to_string),
+        diff: true,
+    }
+}
+
+fn ids(list: &Checkpoints) -> Vec<&str> {
+    let ids = list.checkpoints.iter();
+    ids.map(|checkpoint| checkpoint.checkpoint_id.as_str())
+        .collect()
+}
+
+fn users(session: &Arc<Session>) -> Vec<String> {
+    let history = session.history();
+    let users = history.iter().filter(|message| message["role"] == "user");
+    users
+        .map(|message| message["content"].to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn every_turn_has_a_checkpoint_and_says_what_it_changed() {
+    let bench = Bench::new([write("a.txt", "one\n"), bash("b.txt", "two\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let first = turn(&session, "first prompt").await;
+    let kinds: Vec<&str> = first.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds[..2], ["turn_start", "checkpoint_created"]);
+    assert_eq!(kinds[kinds.len() - 2..], ["files_changed", "turn_end"]);
+    let created = &first[1].payload;
+    assert_eq!(created["checkpoint_id"], "cp-1");
+    assert_eq!(created["number"], 1);
+    assert_eq!(created["source"], "turn");
+    assert_eq!(created["turn_id"], first[0].payload["turn_id"]);
+    assert_eq!(created["files"], "available");
+    let changed = &first[kinds.len() - 2].payload;
+    assert_eq!(changed["turn_id"], first[0].payload["turn_id"]);
+    assert_eq!(
+        changed["files"],
+        json!([{"path": bench.path("a.txt"), "status": "modified", "attribution": "tool"}])
+    );
+    let second = turn(&session, "second prompt").await;
+    let changed = second.iter().find(|event| event.kind == "files_changed");
+    assert_eq!(
+        changed.unwrap().payload["files"],
+        json!([{"path": bench.path("b.txt"), "status": "added", "attribution": "command"}])
+    );
+    // a turn that changes nothing says nothing
+    let third = turn(&session, "third prompt").await;
+    assert!(third.iter().all(|event| event.kind != "files_changed"));
+
+    let id = session.id().to_string();
+    let before = session.checkpoints().await.unwrap();
+    assert_eq!(ids(&before), ["cp-3", "cp-2", "cp-1"]);
+    assert_eq!(before.files, RecordedFiles::Available);
+    let last = &before.checkpoints[2];
+    assert_eq!(last.prompt_preview, "first prompt");
+    assert_eq!((last.number, last.changed_files), (1, 1));
+    assert_eq!(last.source, CheckpointSource::Turn);
+    assert!(before.files_bytes > 0);
+    assert_eq!(
+        bench.host.info(&id).unwrap().files_bytes,
+        before.files_bytes
+    );
+
+    // the same after a restart
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    assert_eq!(session.checkpoints().await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn files_go_back_and_forth_and_the_conversation_stays() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("new/b.txt", "made\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let plan = session
+        .preview_checkpoint("cp-1", preview(RestoreScope::Files))
+        .await
+        .unwrap();
+    let planned: Vec<_> = plan
+        .files
+        .iter()
+        .map(|file| (file.path.clone(), file.action, file.state))
+        .collect();
+    assert_eq!(
+        planned,
+        [
+            (
+                bench.path("a.txt"),
+                RestoreAction::Restore,
+                RestoreReadiness::Ready
+            ),
+            (
+                bench.root.join("new").join("b.txt").display().to_string(),
+                RestoreAction::Delete,
+                RestoreReadiness::Ready
+            ),
+        ]
+    );
+    assert!(plan
+        .files
+        .iter()
+        .all(|file| file.folder == bench.path("").trim_end_matches(['/', '\\'])));
+    assert_eq!(plan.conversation, None);
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+
+    let done = session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(done.undo_checkpoint_id, "cp-3");
+    let files = done.files.clone().unwrap();
+    assert_eq!(files.restored, [bench.path("a.txt")]);
+    assert_eq!(files.deleted.len(), 1);
+    assert!(files.left.is_empty() && files.failed.is_empty());
+    assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+    assert!(!bench.root.join("new").exists());
+    assert_eq!(users(&session).len(), 2);
+    let id = session.id().to_string();
+    assert_eq!(bench.last(&id, "checkpoint_restored"), json!(done));
+    let created = bench.last(&id, "checkpoint_created");
+    assert_eq!(created["source"], "restore");
+    assert_eq!(created["checkpoint_id"], "cp-3");
+
+    // the restore is undone by its own checkpoint, also after a restart
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let done = session
+        .restore_checkpoint("cp-3", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(done.files.unwrap().restored.len(), 2);
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+    assert_eq!(bench.read("new/b.txt").unwrap(), "made\n");
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(ids(&list), ["cp-4", "cp-3", "cp-2", "cp-1"]);
+    assert_eq!(list.checkpoints[0].source, CheckpointSource::Restore);
+}
+
+#[tokio::test]
+async fn the_conversation_goes_back_and_forth_and_the_files_stay() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    let second = turn(&session, "second").await;
+    let start = second[0].sequence;
+    let whole = session.history();
+    let plan = session
+        .preview_checkpoint("cp-2", preview(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    let said = plan.conversation.unwrap();
+    assert_eq!((said.turns, said.from_sequence), (1, start));
+    assert_eq!(plan.files, []);
+
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(done.files, None);
+    let said = done.conversation.unwrap();
+    assert_eq!((said.turns, said.from_sequence), (1, start));
+    assert_eq!(said.prompt, text("second"));
+    assert_eq!(users(&session).len(), 1);
+    assert_eq!(bench.read("a.txt").unwrap(), "two\n");
+    let shown = |session: &Arc<Session>| {
+        let view =
+            ish_data_plane::events::history_view_visible(&bench.events(&id), &session.undone());
+        view.iter()
+            .filter(|event| event.kind == "turn_start")
+            .count()
+    };
+    assert_eq!(shown(&session), 1);
+
+    // the model is asked with the conversation of then
+    turn(&session, "third").await;
+    let asked = bench.model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("first") && asked.contains("third") && !asked.contains("second"));
+    assert_eq!(shown(&session), 2);
+
+    // and back to the whole one, without what came after
+    let done = session
+        .restore_checkpoint(
+            &done.undo_checkpoint_id,
+            restore(RestoreScope::Conversation),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.conversation.unwrap().turns, 1);
+    assert_eq!(session.history(), whole);
+    assert_eq!(shown(&session), 2);
+
+    // the turns that are hidden count for nobody
+    let plan = session
+        .preview_checkpoint("cp-1", preview(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(plan.conversation.unwrap().turns, 2);
+}
+
+#[tokio::test]
+async fn the_conversation_that_went_back_is_the_stored_one() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(done.files.unwrap().restored, [bench.path("a.txt")]);
+    let left = session.history();
+    let undone = session.undone();
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    assert_eq!(session.history(), left);
+    assert_eq!(session.undone(), undone);
+    session
+        .restore_checkpoint(&done.undo_checkpoint_id, restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(users(&session).len(), 2);
+    assert_eq!(bench.read("a.txt").unwrap(), "two\n");
+}
+
+#[tokio::test]
+async fn what_a_command_changed_goes_back_only_when_it_is_asked_for() {
+    let bench = Bench::new([bash("a.txt", "command\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    turn(&session, "go").await;
+    let plan = session
+        .preview_checkpoint("cp-1", preview(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(plan.files[0].state, RestoreReadiness::Uncertain);
+    let done = session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let files = done.files.unwrap();
+    assert_eq!(files.left[0].reason, LeftReason::Uncertain);
+    assert_eq!(bench.read("a.txt").unwrap(), "command\n");
+    // nothing changed, and the restore has its checkpoint all the same
+    assert_eq!(done.undo_checkpoint_id, "cp-2");
+    let request = RestoreRequest {
+        include_command_changes: true,
+        ..restore(RestoreScope::Files)
+    };
+    session.restore_checkpoint("cp-1", request).await.unwrap();
+    assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+}
+
+#[tokio::test]
+async fn what_the_user_changed_since_stays() {
+    let bench = Bench::new([write("a.txt", "agent\n")]);
+    let session = bench.session().await;
+    turn(&session, "go").await;
+    bench.put("a.txt", "user\n");
+    bench.put("mine.txt", "user\n");
+    let done = session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let left = done.files.unwrap().left;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].path, bench.path("a.txt"));
+    assert_eq!(left[0].reason, LeftReason::Conflict);
+    assert_eq!(bench.read("a.txt").unwrap(), "user\n");
+    assert_eq!(bench.read("mine.txt").unwrap(), "user\n");
+}
+
+/// Two sessions of one host work in one folder at the same time.
+#[tokio::test]
+async fn another_sessions_changes_stay_and_are_its_own() {
+    let bench = Bench::new([]);
+    // one model answers both, each time what was given to it last
+    let arguments = json!({"wait": true, "write": {"ours.txt": "ours\n"}});
+    let [wait, _] = calls("bash", arguments);
+    bench.model.push([wait]);
+    let (ours, theirs) = (bench.session().await, bench.session().await);
+    let running = tokio::spawn({
+        let ours = ours.clone();
+        async move { turn(&ours, "wait").await }
+    });
+    bench.started.notified().await;
+    bench.model.push(write("theirs.txt", "theirs\n"));
+    turn(&theirs, "write").await;
+    bench.gate.notify_one();
+    running.await.unwrap();
+    let names = |changes: ish_data_plane::events::SessionChanges| -> Vec<String> {
+        changes.files.into_iter().map(|file| file.path).collect()
+    };
+    let listed = ours.changes(changes_since(None)).await.unwrap();
+    assert_eq!(names(listed), [bench.path("ours.txt")]);
+    let listed = theirs.changes(changes_since(None)).await.unwrap();
+    assert_eq!(names(listed), [bench.path("theirs.txt")]);
+    let request = RestoreRequest {
+        include_command_changes: true,
+        ..restore(RestoreScope::Files)
+    };
+    ours.restore_checkpoint("cp-1", request).await.unwrap();
+    assert_eq!(bench.read("theirs.txt").unwrap(), "theirs\n");
+}
+
+#[tokio::test]
+async fn nothing_goes_back_while_a_turn_runs_and_no_turn_starts_meanwhile() {
+    let bench = Bench::new([calls("bash", json!({"wait": true}))]);
+    let session = bench.session().await;
+    let running = tokio::spawn({
+        let session = session.clone();
+        async move { turn(&session, "wait").await }
+    });
+    bench.started.notified().await;
+    let refused = session.restore_checkpoint("cp-1", restore(RestoreScope::Files));
+    assert_eq!(refused.await.unwrap_err().code, UiErrorCode::TurnRunning);
+    let refused = session.clear_checkpoint_files(None);
+    assert_eq!(refused.await.unwrap_err().code, UiErrorCode::TurnRunning);
+    // looking is allowed
+    assert_eq!(session.checkpoints().await.unwrap().checkpoints.len(), 1);
+    session.changes(changes_since(None)).await.unwrap();
+    bench.gate.notify_one();
+    running.await.unwrap();
+    // the slot is free again after a restore, refused or not
+    for id in ["cp-9", "cp-1"] {
+        let _ = session
+            .restore_checkpoint(id, restore(RestoreScope::Files))
+            .await;
+        assert!(!session.turn_running());
+    }
+    turn(&session, "goes on").await;
+}
+
+#[tokio::test]
+async fn what_does_not_fit_is_refused() {
+    let bench = Bench::new([write("a.txt", "agent\n")]);
+    bench.put("other.txt", "user\n");
+    let session = bench.session().await;
+    turn(&session, "go").await;
+    for id in [
+        "cp-2",
+        "cp-0",
+        "cp-01",
+        "cp-",
+        "1",
+        "",
+        "cp-99999999999999999999",
+    ] {
+        let refused = session.restore_checkpoint(id, restore(RestoreScope::Files));
+        let error = refused.await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::ItemNotFound, "{id}");
+        assert_eq!(error.details, json!({"kind": "checkpoint", "id": id}));
+        let refused = session.preview_checkpoint(id, preview(RestoreScope::Files));
+        assert_eq!(refused.await.unwrap_err().code, UiErrorCode::ItemNotFound);
+        let refused = session.clear_checkpoint_files(Some(id));
+        assert_eq!(refused.await.unwrap_err().code, UiErrorCode::ItemNotFound);
+        let refused = session.changes(changes_since(Some(id)));
+        assert_eq!(refused.await.unwrap_err().code, UiErrorCode::ItemNotFound);
+    }
+    let with = |scope, paths: &[&str]| RestoreRequest {
+        paths: Some(paths.iter().map(|path| path.to_string()).collect()),
+        ..restore(scope)
+    };
+    for request in [
+        with(RestoreScope::Files, &["a.txt", "other.txt"]),
+        with(RestoreScope::Files, &[]),
+        with(RestoreScope::Conversation, &["a.txt"]),
+    ] {
+        let refused = session.restore_checkpoint("cp-1", request.clone());
+        let error = refused.await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{request:?}");
+    }
+    assert_eq!(bench.read("a.txt").unwrap(), "agent\n");
+    assert_eq!(session.checkpoints().await.unwrap().checkpoints.len(), 1);
+    let done = session
+        .restore_checkpoint("cp-1", with(RestoreScope::Files, &["a.txt"]))
+        .await
+        .unwrap();
+    assert_eq!(done.files.unwrap().deleted, [bench.path("a.txt")]);
+}
+
+#[tokio::test]
+async fn cleared_copies_free_their_space_and_the_conversation_still_goes_back() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let before = session.checkpoints().await.unwrap().files_bytes;
+    let cleared = session.clear_checkpoint_files(None).await.unwrap();
+    assert_eq!(cleared.checkpoints_cleared, 2);
+    assert!(cleared.freed_bytes > 0 && cleared.freed_bytes <= before);
+    let event = bench.last(&id, "checkpoints_changed");
+    assert_eq!(event["cleared_through"], 2);
+    assert_eq!(event["freed_bytes"], cleared.freed_bytes);
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(list.files_bytes, before - cleared.freed_bytes);
+    for checkpoint in &list.checkpoints {
+        assert_eq!(checkpoint.files, RecordedFiles::Unavailable);
+        assert_eq!(checkpoint.reason, Some(RecordReason::Cleared));
+    }
+    let refused = session.restore_checkpoint("cp-1", restore(RestoreScope::Both));
+    let error = refused.await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable);
+    assert_eq!(error.details["reason"], "cleared");
+    assert_eq!(users(&session).len(), 2);
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(users(&session).len(), 0);
+}
+
+#[tokio::test]
+async fn the_list_of_changed_files_has_their_diffs() {
+    let bench = Bench::new([
+        write("a.txt", "one\n"),
+        calls(
+            "bash",
+            json!({"write": {"bin": "\0\u{1}", ".env": "TOKEN=x\n"}, "delete": ["gone.txt"]}),
+        ),
+    ]);
+    bench.put("a.txt", "zero\n");
+    bench.put("gone.txt", "gone\n");
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    assert!(!changes.truncated);
+    assert_eq!(changes.since.checkpoint_id, None);
+    let file = |name: &str| {
+        let path = bench.path(name);
+        let found = changes.files.iter().find(|file| file.path == path);
+        found
+            .unwrap_or_else(|| panic!("{name}: {changes:?}"))
+            .clone()
+    };
+    let a = file("a.txt");
+    assert_eq!(
+        (a.status, a.attribution),
+        (ChangeStatus::Modified, Attribution::Tool)
+    );
+    assert!(a.certain && a.current && !a.binary);
+    assert_eq!((a.additions, a.deletions), (Some(1), Some(1)));
+    assert!(a.diff.unwrap().ends_with("-zero\n+one\n"));
+    let gone = file("gone.txt");
+    assert_eq!(
+        (gone.status, gone.attribution),
+        (ChangeStatus::Deleted, Attribution::Command)
+    );
+    assert!(!gone.certain);
+    let binary = file("bin");
+    assert_eq!(binary.status, ChangeStatus::Added);
+    assert!(binary.binary && binary.diff.is_none());
+    assert_eq!(binary.diff_omitted, Some(DiffOmitted::Binary));
+    let env = file(".env");
+    assert!(env.diff.is_none() && env.diff_omitted.is_some());
+
+    let quiet = session
+        .changes(ChangesRequest {
+            checkpoint_id: Some("cp-2".into()),
+            diff: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(quiet.files.len(), 3);
+    assert!(quiet
+        .files
+        .iter()
+        .all(|file| file.diff.is_none() && file.diff_omitted.is_none()));
+    bench.put("a.txt", "user\n");
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    assert!(
+        !changes
+            .files
+            .iter()
+            .find(|file| file.path == bench.path("a.txt"))
+            .unwrap()
+            .current
+    );
+}
+
+/// The key of the agent is in a prompt, in a file it writes and in a file it changes.
+#[tokio::test]
+async fn a_known_key_is_in_no_answer_and_no_row() {
+    let with_key = format!("key = {KEY}\n");
+    let bench = Bench::new([write("a.txt", &with_key), write("a.txt", "none\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, &format!("use {KEY}")).await;
+    turn(&session, "again").await;
+    let mut said = vec![
+        json!(session.checkpoints().await.unwrap()),
+        json!(session.changes(changes_since(None)).await.unwrap()),
+        json!(session.changes(changes_since(Some("cp-2"))).await.unwrap()),
+    ];
+    let done = session.restore_checkpoint("cp-1", restore(RestoreScope::Conversation));
+    said.push(json!(done.await.unwrap()));
+    said.push(json!(bench.events(&id)));
+    let said = json!(said).to_string();
+    assert!(!said.contains(KEY), "{said}");
+    bench.host.shutdown().await;
+    let mut folders = vec![bench.dir.path().join("store")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                let found = bytes.windows(KEY.len()).any(|part| part == KEY.as_bytes());
+                assert!(!found, "{}", path.display());
+            }
+        }
+    }
+}
+
+/// The row of a checkpoint and what is said of it are stored with the start of its turn, or
+/// nothing is.
+#[tokio::test]
+async fn a_turn_that_is_not_stored_leaves_no_checkpoint() {
+    let bench = Bench::new([]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    bench
+        .host
+        .store()
+        .write(false, |conn| {
+            conn.execute_batch(
+                "CREATE TRIGGER refused BEFORE INSERT ON ui_events WHEN NEW.kind='checkpoint_created' BEGIN SELECT RAISE(ABORT,'refused'); END",
+            )
+        })
+        .unwrap();
+    assert!(session.prompt(text("go")).await.is_err());
+    assert!(!changes::has_record(bench.host.store(), &id));
+    assert_eq!(bench.events(&id).len(), 0);
+}
+
+#[tokio::test]
+async fn without_a_folder_the_conversation_still_goes_back() {
+    let model = ScriptModel::new(vec![]);
+    let (host, _) = super::tests::host_with(TestFactory::new(model, vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    turn(&session, "first").await;
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(list.files, RecordedFiles::Unavailable);
+    assert_eq!(list.reason, Some(RecordReason::FolderMissing));
+    let refused = session.restore_checkpoint("cp-1", restore(RestoreScope::Files));
+    assert_eq!(
+        refused.await.unwrap_err().details["reason"],
+        "folder_missing"
+    );
+    session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(users(&session).len(), 0);
+}
+
+#[tokio::test]
+async fn a_deleted_session_leaves_no_copies() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    assert_eq!(bench.copies(), 1);
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_eq!(bench.copies(), 0);
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+}
+
+/// The process dies while a restore replaces `sub/a.txt`, whose folder `then` changes.
+async fn cut_short(then: impl FnOnce(&Path)) -> (Bench, String) {
+    let bench = Bench::new([write("sub/a.txt", "one\n")]);
+    std::fs::create_dir(bench.root.join("sub")).unwrap();
+    bench.put("sub/a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    drop(session);
+    let bench = bench.restart().await;
+    let store = bench.host.store().clone();
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let folders = [bench.root.clone()];
+        let tracker =
+            ChangeTracker::open(&store, &id, &folders, changes::Limits::default()).unwrap();
+        hooks::set(Some(Box::new(|step, _| assert_ne!(step, "noted", "died"))));
+        let mut add = |row: changes::NewCheckpoint| {
+            let write = [CheckpointWrite::Add(Box::new(row))];
+            store
+                .write(false, |conn| write_rows(conn, &id, &write, 99))
+                .map_err(|error| error.to_string())
+        };
+        let selection = changes::Selection {
+            paths: None,
+            include_command_changes: false,
+        };
+        let mut restoring = changes::Restoring {
+            scope: RestoreScope::Files,
+            add: &mut add,
+        };
+        tracker
+            .restore_files(1, &selection, &mut restoring)
+            .map(drop)
+    }));
+    hooks::set(None);
+    assert!(died.is_err());
+    then(&bench.root);
+    (bench, id)
+}
+
+#[tokio::test]
+async fn a_restore_that_was_cut_short_is_told_and_finished() {
+    let (bench, id) = cut_short(|_| {}).await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let list = session.checkpoints().await.unwrap();
+    let open = list.checkpoints[0].restore_incomplete.clone().unwrap();
+    assert_eq!(open.checkpoint_id, "cp-1");
+    assert_eq!(open.paths.len(), 1);
+    let refused = session.clear_checkpoint_files(None);
+    assert_eq!(refused.await.unwrap_err().code, UiErrorCode::InvalidRequest);
+    let done = session
+        .restore_checkpoint("cp-1", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(done.undo_checkpoint_id, "cp-2");
+    assert_eq!(bench.read("sub/a.txt").unwrap(), "zero\n");
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(list.checkpoints[0].restore_incomplete, None);
+}
+
+#[tokio::test]
+async fn a_load_says_which_file_a_cut_short_restore_lost_sight_of() {
+    let (bench, id) = cut_short(|root| {
+        std::fs::rename(root.join("sub"), root.join("moved")).unwrap();
+    })
+    .await;
+    bench.host.load_session(&id, None).await.unwrap();
+    let warning = bench.last(&id, "warning");
+    assert_eq!(warning["code"], "restore_cut_short");
+    assert_eq!(
+        warning["path"],
+        bench.root.join("sub").join("a.txt").display().to_string()
+    );
+    assert!(warning["message"]
+        .as_str()
+        .unwrap()
+        .contains(".ish-restore-"));
+}
+
+#[tokio::test]
+async fn a_delete_that_would_lose_a_file_is_refused() {
+    let (bench, id) = cut_short(|root| {
+        // what stands where the folder was does not say what became of the file
+        std::fs::rename(root.join("sub"), root.join("moved")).unwrap();
+        std::fs::write(root.join("sub"), "a file").unwrap();
+    })
+    .await;
+    for _ in 0..2 {
+        let error = bench.host.delete_session(&id).await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::Unavailable);
+        assert_eq!(error.details["reason"], "restore_incomplete");
+        assert!(bench.host.summary(&id).is_ok());
+        assert_eq!(bench.copies(), 1);
+    }
+    std::fs::remove_file(bench.root.join("sub")).unwrap();
+    let deleted = bench.host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings.len(), 1);
+    assert!(deleted.warnings[0].contains("sub"));
+    assert_eq!(bench.copies(), 0);
+    assert!(bench.host.summary(&id).is_err());
+}
+
+/// Without a place for the copies the turn runs, and that nothing is recorded is said once.
+#[tokio::test]
+async fn a_record_that_cannot_be_kept_stops_no_turn() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    bench
+        .host
+        .store()
+        .write(false, |conn| {
+            conn.execute_batch("DROP TABLE ui_file_changes")
+        })
+        .unwrap();
+    for prompt in ["first", "second"] {
+        let events = turn(&session, prompt).await;
+        assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
+    }
+    assert_eq!(bench.read("a.txt").unwrap(), "two\n");
+    let warnings: Vec<_> = bench
+        .events(&id)
+        .into_iter()
+        .filter(|event| event.kind == "warning")
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].payload["code"], "change_recording_stopped");
+}

@@ -3,6 +3,7 @@
 //! call, the `after_tool` hooks, the change record again; then the call's `tool_end`.
 
 use super::GateRule;
+use crate::session::checkpoints::CallChange;
 use crate::session::{plan, Session};
 use ish_data_plane::events::RefusedBy;
 use parking_lot::Mutex;
@@ -10,22 +11,25 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// A call of a tool that goes through a session's gate.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct GatedCall<'a> {
     /// The id of the call; empty for a tool that is called outside the loop.
     pub(crate) id: &'a str,
     pub(crate) tool: &'a str,
     pub(crate) arguments: &'a Value,
     pub(crate) rule: GateRule,
+    /// The one file the call changes, when it is a call of a file tool.
+    pub(crate) file: Option<std::path::PathBuf>,
 }
 
 /// A call that was let through. It is handed to [`Session::after_call`] with the call's result;
 /// one that is dropped instead was cancelled.
 pub(crate) struct CallRecord {
-    #[allow(dead_code)] // for the hooks and the change record
+    #[allow(dead_code)] // for the hooks
     pub(crate) id: String,
     #[allow(dead_code)]
     pub(crate) tool: String,
+    change: Option<CallChange>,
 }
 
 /// Why a call does not run.
@@ -81,10 +85,10 @@ impl Session {
             self.record_refusal(call, &refusal);
             return Err(refusal);
         }
-        // (Here the change record of the call is opened.)
         Ok(CallRecord {
             id: call.id.to_string(),
             tool: call.tool.to_string(),
+            change: self.open_change(call).await,
         })
     }
 
@@ -101,8 +105,9 @@ impl Session {
     }
 
     /// The call has its result, which the model gets after this.
-    pub(crate) async fn after_call(&self, _record: CallRecord, _result: Result<String, String>) {
-        // (Here run the `after_tool` hooks; then the change record of the call is closed.)
+    pub(crate) async fn after_call(&self, record: CallRecord, _result: Result<String, String>) {
+        // (Here run the `after_tool` hooks.)
+        self.close_change(record.change).await;
     }
 
     fn mode_allows(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {

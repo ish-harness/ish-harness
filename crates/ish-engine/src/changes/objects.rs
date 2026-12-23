@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-const HOLDS_SECRET: &str = "it holds a secret (the value of a known key), which is never copied";
+pub(crate) const HOLDS_SECRET: &str =
+    "it holds a secret (the value of a known key), which is never copied";
 /// How much of a file is read at once.
 pub(crate) const PIECE: usize = 1024 * 1024;
 
@@ -23,6 +24,7 @@ pub(crate) const DISK_FULL: &str = "the disk is full or nearly full";
 pub struct Notice {
     pub code: NoticeCode,
     pub message: String,
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -148,6 +150,7 @@ impl Objects {
                     "the copies of files this session changed take more than {} MiB; they are kept until the session is deleted or clear_checkpoint_files removes them",
                     self.warn_at / (1024 * 1024)
                 ),
+                path: None,
             });
         }
     }
@@ -175,6 +178,7 @@ impl Objects {
             self.notices.lock().push(Notice {
                 code: NoticeCode::CheckpointFilesPartial,
                 message: "copying the workspace's files before a command takes long: the rest is copied before the next commands; until then, what a command changes in a file not copied yet is listed and cannot be restored".into(),
+                path: None,
             });
         }
     }
@@ -185,15 +189,17 @@ impl Objects {
             self.notices.lock().push(Notice {
                 code: NoticeCode::CheckpointFilesPartial,
                 message: "the file system of the workspace does not tell when a file changed: its files are read again before and after every command, and there is no time for all of them; what a command changes in a file that was not read is listed and cannot be restored".into(),
+                path: None,
             });
         }
     }
 
     /// What became of a file whose restore was cut short is to be said.
-    pub(crate) fn cut_short(&self, message: String) {
+    pub(crate) fn cut_short(&self, message: String, path: String) {
         self.notices.lock().push(Notice {
             code: NoticeCode::RestoreCutShort,
             message,
+            path: Some(path),
         });
     }
 
@@ -215,6 +221,7 @@ impl Objects {
                 message: format!(
                     "{DISK_FULL}: until there is space, files the session changes are not copied and cannot be restored"
                 ),
+                path: None,
             });
         }
         DISK_FULL.into()

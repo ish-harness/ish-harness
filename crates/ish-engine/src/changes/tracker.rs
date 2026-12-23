@@ -1,15 +1,17 @@
 //! The tracker of one session: what its calls changed, call by call.
 
+use super::diff::FileStatus;
 use super::journal::{
     self, now_ms, Change, CheckpointRow, CheckpointWrite, FilesMark, Journal, NewCheckpoint,
     RestoreMark, Unwatched,
 };
 use super::objects::{hash, Notice, Objects, DISK_FULL};
+use super::restore::{chains, Chain};
 use super::scan::{look, scan, Entry, Keep, Scan, Seen, View, TOO_SLOW};
 use super::spot::Spot;
 use super::{git, paths, ContentId, Limits, Source, State};
 use crate::session::store::SessionStore;
-use ish_data_plane::events::RecordReason;
+use ish_data_plane::events::{Attribution, RecordReason};
 use parking_lot::{Mutex, MutexGuard};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -46,6 +48,7 @@ pub struct Checkpoint {
     /// How many files were changed from here to the next checkpoint.
     pub files: usize,
     /// The bytes of the copies that were first made for these changes.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub files_bytes: u64,
     /// Files that changed from here to the next checkpoint cannot go back. `cleared`: the user had
     /// their copies removed; `forked`: they stayed with the session this one was copied from;
@@ -53,6 +56,8 @@ pub struct Checkpoint {
     pub unavailable: Option<RecordReason>,
     /// Commands whose changes are not known, with the reason.
     pub unknown: Vec<String>,
+    /// What was not watched while its commands ran.
+    pub(crate) unwatched: Unwatched,
     /// Of a restore that was cut short: what was asked for. The same restore, run again,
     /// finishes it.
     pub(crate) open: Option<RestoreMark>,
@@ -61,6 +66,7 @@ pub struct Checkpoint {
     pub incomplete: Vec<String>,
     /// Of a restore that was cut short and then given up (another restore or a turn followed):
     /// the files it did not get to, which stay as they were.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub interrupted: Vec<String>,
     pub(crate) row: CheckpointRow,
 }
@@ -70,6 +76,20 @@ pub(crate) struct Prepared {
     pub(crate) checkpoint: NewCheckpoint,
     /// What else is to be written with it.
     pub(crate) writes: Vec<CheckpointWrite>,
+    pub(crate) recording: Recording,
+}
+
+/// One file a turn changed.
+pub(crate) struct TurnFile {
+    pub(crate) path: String,
+    pub(crate) status: FileStatus,
+    pub(crate) attribution: Attribution,
+}
+
+/// How much of what a session changes can be recorded now.
+pub(crate) struct Recording {
+    /// Nothing, for this reason.
+    pub(crate) unavailable: Option<RecordReason>,
     /// What the latest look at the workspace left out, with the reason.
     pub(crate) unwatched: Unwatched,
     /// There is no space for copies.
@@ -287,13 +307,61 @@ impl ChangeTracker {
         // a restore that was cut short is not finished once the files change again
         let (_, writes) = live.journal.end_restores(None)?;
         let seq = live.next_checkpoint()?;
-        let last = live.last.as_ref();
         Ok(Prepared {
             checkpoint: NewCheckpoint::new(seq, live.files_mark(), None),
             writes,
-            unwatched: last.map_or_else(Vec::new, |last| last.unwatched.clone()),
-            disk_full: self.inner.objects.no_space(),
+            recording: self.inner.recording(&live)?,
         })
+    }
+
+    pub(crate) fn recording(&self) -> Result<Recording, String> {
+        self.inner.recording(&*self.inner.lock()?)
+    }
+
+    /// The files the session changed since checkpoint `since`, by path. No file is read.
+    pub(crate) fn changed_files(&self, since: i64) -> Result<Vec<TurnFile>, String> {
+        let mut live = self.inner.lock()?;
+        self.inner.catch_up(&mut live)?;
+        let mut chains = chains(live.journal.changes(since)?);
+        chains.retain(|chain| !chain.first.same(&chain.last));
+        let file = |chain: &Chain| TurnFile {
+            path: paths::from_stored(&chain.path).display().to_string(),
+            status: chain.status(),
+            attribution: chain.attribution(),
+        };
+        Ok(chains.iter().map(file).collect())
+    }
+
+    /// The checkpoint of turn `turn_id`, while it is the last one.
+    pub(crate) fn checkpoint_of(&self, turn_id: &str) -> Result<Option<i64>, String> {
+        let last = self.inner.lock()?.journal.checkpoints()?.pop();
+        Ok(last
+            .filter(|row| row.turn_id.as_deref() == Some(turn_id))
+            .map(|row| row.seq))
+    }
+
+    /// A folder of the session to name where it is not known which.
+    pub(crate) fn first_folder(&self) -> Result<Option<String>, String> {
+        let live = self.inner.lock()?;
+        Ok(live
+            .stored_folders
+            .first()
+            .map(|folder| paths::shown(folder)))
+    }
+
+    /// The first of `named` that the session did not change since checkpoint `since`.
+    pub(crate) fn not_changed(
+        &self,
+        since: i64,
+        named: &[PathBuf],
+    ) -> Result<Option<PathBuf>, String> {
+        let mut live = self.inner.lock()?;
+        self.inner.catch_up(&mut live)?;
+        let changes = live.journal.changes(since)?;
+        let known: HashSet<Vec<u8>> = changes.into_iter().map(|change| change.path).collect();
+        let is_known = |path: &Path| paths::stored(path).is_some_and(|path| known.contains(&path));
+        let unknown = |path: &&PathBuf| !is_known(&paths::settled(path)) && !is_known(path);
+        Ok(named.iter().find(unknown).cloned())
     }
 
     /// Checkpoint `seq` was written: what the session does from now on belongs to it.
@@ -309,9 +377,10 @@ impl ChangeTracker {
 
     /// The session closes: what its calls did until now is recorded, and nothing after that.
     pub(crate) fn close(&self) -> Result<(), String> {
-        let mut live = self.inner.lock()?;
+        let ended = self.inner.lock().map(drop);
+        let mut live = self.inner.live.lock();
         live.closed = true;
-        live.journal.forget_files()
+        ended.and(live.journal.forget_files())
     }
 
     /// The prompt checkpoint `seq` stands before.
@@ -352,7 +421,14 @@ impl ChangeTracker {
                 .insert(change.path);
         }
         let mut unknown: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+        let mut unwatched: BTreeMap<i64, Unwatched> = BTreeMap::new();
         for command in live.journal.commands(0, false)? {
+            let gaps = unwatched.entry(command.checkpoint).or_default();
+            for gap in command.unwatched {
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
             if let Some(why) = command.unknown {
                 unknown.entry(command.checkpoint).or_default().push(why);
             }
@@ -387,6 +463,7 @@ impl ChangeTracker {
                     .unavailable()
                     .or_else(|| full.contains(&row.seq).then_some(RecordReason::DiskFull)),
                 unknown: unknown.remove(&row.seq).unwrap_or_default(),
+                unwatched: unwatched.remove(&row.seq).unwrap_or_default(),
                 incomplete: shown(open.get(&row.seq).map_or(&[], |mark| &mark.files)),
                 open: open.remove(&row.seq),
                 interrupted: shown(row.restore.as_ref().map_or(&[], |mark| &mark.interrupted)),
@@ -718,6 +795,21 @@ impl Inner {
             }
         }
         Ok(live)
+    }
+
+    fn recording(&self, live: &Live) -> Result<Recording, String> {
+        let unwatched = match &live.last {
+            Some(last) => last.unwatched.clone(),
+            None => {
+                let command = live.journal.commands(0, false)?.pop();
+                command.map_or_else(Vec::new, |command| command.unwatched)
+            }
+        };
+        Ok(Recording {
+            unavailable: live.files_mark().unavailable,
+            unwatched,
+            disk_full: self.objects.no_space(),
+        })
     }
 
     /// Copies nothing names any more go: a process ended while it removed them, or before it
@@ -1194,7 +1286,7 @@ impl Inner {
             if change.source == Source::Restore {
                 super::restore::recover(&self.limits, &self.objects, &live.journal, &change)?
                     .into_iter()
-                    .for_each(|note| self.objects.cut_short(note));
+                    .for_each(|note| self.objects.cut_short(note, paths::shown(&change.path)));
                 continue;
             }
             let path = paths::from_stored(&change.path);

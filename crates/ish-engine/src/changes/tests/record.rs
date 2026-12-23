@@ -1503,7 +1503,6 @@ fn a_checkpoint_keeps_what_it_stands_before() {
     let second = tracker
         .begin_with(|new| {
             new.turn_id = Some("t2".into());
-            new.before_sequence = 7;
             new.history = (1, 4);
             new.undone = vec![(2, 3)];
             new.prompt.clone_from(&prompt);

@@ -34,8 +34,6 @@ regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-# The line diffs of a session's changed files.
-similar.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

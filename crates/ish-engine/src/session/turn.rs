@@ -1,6 +1,7 @@
 //! One turn of a session: build the agent, run the loop with the session's cancellation token,
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
+use super::checkpoints::{Before, TurnCheckpoint};
 use super::gate::GatedTool;
 use super::queue::{Delivery, HoldReason, QueueError, QueueState, QueuedMessage};
 use super::store::SessionState;
@@ -102,7 +103,7 @@ pub(super) enum Message {
 }
 
 /// What building an agent gave. A factory that panics fails its turn like any panic in it.
-type Built = std::thread::Result<Result<TurnAgent, UiError>>;
+pub(super) type Built = std::thread::Result<Result<TurnAgent, UiError>>;
 
 pub(super) struct StartedTurn {
     turn_id: String,
@@ -185,7 +186,13 @@ impl Opening {
     }
 
     /// Start the turn in `state`: the message is in the conversation as the turn starts.
-    fn record(&self, state: &mut SessionState, events: &mut Vec<(String, Value)>) {
+    fn record(
+        &self,
+        state: &mut SessionState,
+        events: &mut Vec<(String, Value)>,
+        checkpoint: Option<&TurnCheckpoint>,
+    ) {
+        let before = Before::of(state);
         if let Ok(message) = &self.message {
             let first = state.history.first();
             let first = first.and_then(|first| serde_json::from_value(first.clone()).ok());
@@ -212,6 +219,9 @@ impl Opening {
                 command: self.origin.command.clone(),
             }),
         ));
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.record(&self.turn_id, &self.parts, before, state, events);
+        }
     }
 
     fn started(self, agent: Built) -> StartedTurn {
@@ -943,13 +953,15 @@ impl Session {
         let masker = self.hider();
         let mut opening = Opening::new(&agent, &parts, masker).await;
         opening.turn_id = turn_id;
+        let checkpoint = self.prepare_checkpoint(&agent).await;
         let (_, events) = self.commit(|state, events| {
             if cancel.is_cancelled() {
                 return Err(prompt_cancelled());
             }
-            opening.record(state, events);
+            opening.record(state, events, checkpoint.as_ref());
             Ok(())
         })?;
+        self.checkpoint_begun(checkpoint.as_ref()).await;
         let started = Box::new(opening.started(agent));
         Ok((Message::Started(started), events[0].sequence))
     }
@@ -972,6 +984,7 @@ impl Session {
                     let refused = input_refusal(&agent, &message.parts);
                     let masker = self.hider();
                     let opening = Opening::new(&agent, &message.parts, masker).await;
+                    let checkpoint = self.prepare_checkpoint(&agent).await;
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
                         if slot.cancel.is_cancelled() || !state.queue.take(&message) {
@@ -980,13 +993,14 @@ impl Session {
                         if refused.is_some() {
                             return Ok(false);
                         }
-                        opening.record(state, events);
+                        opening.record(state, events, checkpoint.as_ref());
                         Ok(true)
                     });
                     match start {
                         Ok((false, _)) => continue,
                         Ok((true, _)) => {
                             *begun.lock() = Some(opening.turn_id.clone());
+                            self.checkpoint_begun(checkpoint.as_ref()).await;
                             self.run_turn(opening.started(agent), slot).await;
                         }
                         Err(_) => {}
@@ -1124,7 +1138,8 @@ impl Session {
                     failure: Some(failure),
                     ..TurnOutcome::new(StopReason::Error)
                 },
-            );
+            )
+            .await;
             return;
         }
         // The first run gets the message as its prompt, a later one goes on from the conversation.
@@ -1145,7 +1160,8 @@ impl Session {
                             failure: Some(failure),
                             ..TurnOutcome::new(StopReason::Error)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
             };
@@ -1161,7 +1177,8 @@ impl Session {
                         partial_text: leg.text,
                         ..TurnOutcome::new(StopReason::Error)
                     },
-                );
+                )
+                .await;
                 return;
             }
             match (leg.outcome, leg.rebuild) {
@@ -1203,7 +1220,8 @@ impl Session {
                             conversation: Some((history, leg.points)),
                             ..TurnOutcome::new(reason)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
                 (Err(error), _) => {
@@ -1223,7 +1241,7 @@ impl Session {
                         outcome.failure = Some(failure);
                     }
                     outcome.partial_text = leg.text;
-                    self.end_turn(&turn_id, outcome);
+                    self.end_turn(&turn_id, outcome).await;
                     return;
                 }
             }
@@ -1395,8 +1413,8 @@ impl Session {
     }
 
     /// Record how a turn ended. In one write: its conversation, what it cost, what the end does to
-    /// the queue, and `turn_end`.
-    fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+    /// the queue, the files it changed, and `turn_end`.
+    async fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
         let TurnOutcome {
             reason,
             failure,
@@ -1404,6 +1422,7 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
+        let files = self.files_changed(turn_id).await;
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
             json!({"content": partial_text, "stop_reason": reason.as_str(), "tool_calls_count": 0})
@@ -1471,6 +1490,9 @@ impl Session {
                 state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
                 state.set_meter(self.meter.read());
                 state.queue.turn_ended(reason);
+                if let Some(files) = files {
+                    files.record(state, events);
+                }
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())
             });

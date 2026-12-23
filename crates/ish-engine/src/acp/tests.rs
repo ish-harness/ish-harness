@@ -2942,6 +2942,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
                     tool: "bash",
                     arguments: &json!({}),
                     rule: crate::session::gate::GateRule::plain(false),
+                    file: None,
                 };
                 session.before_call(&call).await.map(drop)
             },

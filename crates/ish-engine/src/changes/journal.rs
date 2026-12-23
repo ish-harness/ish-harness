@@ -168,7 +168,6 @@ pub(crate) struct OpenRestore {
 pub(crate) struct NewCheckpoint {
     pub(crate) seq: i64,
     pub(crate) turn_id: Option<String>,
-    pub(crate) before_sequence: u64,
     pub(crate) history: (i64, usize),
     pub(crate) undone: Vec<(u64, u64)>,
     pub(crate) prompt: Vec<ContentPart>,
@@ -181,7 +180,6 @@ impl NewCheckpoint {
         Self {
             seq,
             turn_id: None,
-            before_sequence: 0,
             history: (0, 0),
             undone: Vec::new(),
             prompt: Vec::new(),
@@ -246,16 +244,18 @@ fn json(value: &impl Serialize) -> rusqlite::Result<String> {
     serde_json::to_string(value).map_err(conversion)
 }
 
-/// Writes what goes with a session's state and events, in their transaction.
+/// Writes what goes with a session's state and events, in their transaction. `first`: the
+/// sequence of the first of these events, which is where a checkpoint stands.
 pub(crate) fn write_rows(
     conn: &Connection,
     session: &str,
     writes: &[CheckpointWrite],
+    first: u64,
 ) -> rusqlite::Result<()> {
     for write in writes {
         match write {
             CheckpointWrite::Add(new) => {
-                let sequence = i64::try_from(new.before_sequence).unwrap_or(i64::MAX);
+                let sequence = i64::try_from(first).unwrap_or(i64::MAX);
                 let source = if new.restore.is_some() {
                     "restore"
                 } else {
@@ -313,6 +313,30 @@ pub(crate) fn fork_rows(
         params![from, to, through, RecordReason::Forked.as_str()],
     )
     .map(|_| ())
+}
+
+/// Whether a session has a checkpoint, and so a record of what it changed.
+pub(crate) fn has_record(store: &SessionStore, session: &str) -> bool {
+    store
+        .read(|conn| {
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ui_checkpoints WHERE session_id=?1)",
+                [session],
+                |row| row.get(0),
+            )
+        })
+        // to find out why it cannot be read is up to the one who reads it
+        .unwrap_or(true)
+}
+
+/// The folders the tools of a session worked in when it made its last checkpoint.
+pub(crate) fn workspaces(store: &Arc<SessionStore>, session: &str) -> Result<Vec<PathBuf>, String> {
+    let last = Journal::open(store, session).checkpoints()?.pop();
+    let folders = last.map_or_else(Vec::new, |last| last.files.workspaces);
+    Ok(folders
+        .iter()
+        .map(|folder| super::paths::from_stored(folder))
+        .collect())
 }
 
 /// Who runs a command: this process, by pid and start time.
@@ -457,7 +481,7 @@ impl Journal {
         if writes.is_empty() {
             return Ok(());
         }
-        self.write(|conn| write_rows(conn, &self.session, writes))
+        self.write(|conn| write_rows(conn, &self.session, writes, 0))
     }
 
     /// A restore to checkpoint `to` decided on `files`, and on the conversation: they are open in

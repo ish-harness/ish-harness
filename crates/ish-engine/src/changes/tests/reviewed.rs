@@ -563,30 +563,6 @@ fn no_filter_is_run() {
     }
 }
 
-/// The texts read to find renamed files are bounded together.
-#[test]
-fn renamed_files_are_looked_for_in_a_bounded_number_of_texts() {
-    let space = plain();
-    let limits = Limits {
-        diff_file_bytes: 16,
-        ..Limits::default()
-    };
-    for at in 0..40 {
-        space.write(&format!("old/{at}"), format!("{at:02}{}", "x".repeat(200)));
-    }
-    let tracker = space.tracker_with("s", limits);
-    tracker.turn();
-    tracker.command(|| {
-        std::fs::remove_dir_all(space.root.join("old")).unwrap();
-        for at in 0..40 {
-            space.write(&format!("new/{at}"), format!("{at:02}{}", "y".repeat(200)));
-        }
-    });
-    assert_eq!(tracker.changes(None).unwrap().files.len(), 80);
-    let read = super::super::diff::TEXTS_READ.get();
-    assert!(read > 0 && read <= 2 * 256 * 16, "{read}");
-}
-
 /// A local server's key may be a common word: files that hold it are kept like any other.
 #[test]
 fn a_short_key_makes_no_file_secret() {

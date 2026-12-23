@@ -1,5 +1,6 @@
 //! Going back to a checkpoint: what would happen to each file, and doing it.
 
+use super::diff::FileStatus;
 use super::journal::{
     now_ms, Change, CheckpointRow, CheckpointWrite, Journal, NewCheckpoint, OpenRestore,
     RestoreMark,
@@ -9,7 +10,7 @@ use super::scan::{look, look_in, Keep, TOO_SLOW};
 use super::spot::{Folder, Spot};
 use super::tracker::{ChangeTracker, Inner, Live};
 use super::{flush, git, hooks, paths, Certainty, ContentId, Limits, Source, State};
-use ish_data_plane::events::{RecordReason, RestoreScope};
+use ish_data_plane::events::{Attribution, RecordReason, RestoreScope};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -113,6 +114,8 @@ pub struct RestoredFile {
     pub certainty: Certainty,
     /// It was as it was at the checkpoint before this restore, which did nothing to it.
     pub already: bool,
+    /// It is not there now.
+    pub absent: bool,
 }
 
 /// What a restore did.
@@ -124,6 +127,8 @@ pub struct Report {
     pub notes: Vec<String>,
     /// The checkpoint that undoes this restore; `None` when there was nothing to do.
     pub checkpoint: Option<i64>,
+    /// A repository's HEAD is not where it was at the checkpoint.
+    pub head_moved: bool,
 }
 
 /// What a restore of files is part of, and how its checkpoint is written.
@@ -152,6 +157,8 @@ pub(super) struct Chain {
     /// Which changes there are: by the session's calls, and by it is unclear whom.
     calls: bool,
     unclear: bool,
+    /// Someone else may have made one of them.
+    others: bool,
     /// Another session may have made one of them.
     pub(super) shared: Option<String>,
     pub(super) checkpoints: BTreeSet<i64>,
@@ -193,6 +200,7 @@ pub(super) fn chains(changes: Vec<Change>) -> Vec<Chain> {
             broken: false,
             calls: false,
             unclear: false,
+            others: false,
             shared: None,
             checkpoints: BTreeSet::new(),
             folders: BTreeSet::new(),
@@ -206,6 +214,10 @@ pub(super) fn chains(changes: Vec<Change>) -> Vec<Chain> {
         chain.unclear |= matches!(certainty, Certainty::Unclear { .. });
         chain.calls |= matches!(change.source, Source::FileTool | Source::Command);
         chain.broken |= chain.unclear && chain.calls;
+        chain.others |= matches!(
+            change.source,
+            Source::Overlap | Source::Interrupted | Source::OtherSession
+        );
         chain.last = after;
         chain.last_ms = change.started_ms;
         chain.checkpoints.insert(change.checkpoint);
@@ -221,6 +233,26 @@ pub(super) fn chains(changes: Vec<Change>) -> Vec<Chain> {
         }
     }
     chains.into_values().collect()
+}
+
+impl Chain {
+    pub(super) fn status(&self) -> FileStatus {
+        match (&self.first, &self.last) {
+            (_, State::Absent) => FileStatus::Deleted,
+            (State::Absent | State::Unknown(_), _) => FileStatus::Created,
+            _ => FileStatus::Modified,
+        }
+    }
+
+    pub(super) fn attribution(&self) -> Attribution {
+        if self.broken || self.others {
+            Attribution::Mixed
+        } else if self.certainty == Certainty::Certain {
+            Attribution::Tool
+        } else {
+            Attribution::Command
+        }
+    }
 }
 
 /// The folder of a file, and its path in it, as they are shown.
@@ -342,7 +374,7 @@ impl ChangeTracker {
         let items = self.inner.plan(&live, checkpoint, selection)?;
         Ok(Plan {
             files: items.into_iter().map(|item| item.file).collect(),
-            notes: notes(&live, checkpoint)?,
+            notes: notes(&live, checkpoint)?.0,
         })
     }
 
@@ -365,8 +397,10 @@ impl ChangeTracker {
         }
         self.inner.catch_up(&mut live)?;
         let mut items = self.inner.plan(&live, checkpoint, selection)?;
+        let (notes, head_moved) = notes(&live, checkpoint)?;
         let mut report = Report {
-            notes: notes(&live, checkpoint)?,
+            notes,
+            head_moved,
             ..Report::default()
         };
         let mut open = live.journal.open_restores()?;
@@ -437,9 +471,10 @@ impl ChangeTracker {
     }
 }
 
-/// What going back leaves as it is.
-fn notes(live: &Live, checkpoint: i64) -> Result<Vec<String>, String> {
+/// What going back leaves as it is, and whether a repository's HEAD moved.
+fn notes(live: &Live, checkpoint: i64) -> Result<(Vec<String>, bool), String> {
     let mut notes = Vec::new();
+    let mut moved = false;
     let mut seen = BTreeSet::new();
     let commands = live.journal.commands(checkpoint, false)?;
     let mut first: BTreeMap<String, (String, String)> = BTreeMap::new();
@@ -469,6 +504,7 @@ fn notes(live: &Live, checkpoint: i64) -> Result<Vec<String>, String> {
         };
         let now = git::head(&repo.top);
         if now != head {
+            moved = true;
             notes.push(format!(
                 "HEAD of {folder} moved from {head} to {now}: commits and branch changes are not undone"
             ));
@@ -478,7 +514,7 @@ fn notes(live: &Live, checkpoint: i64) -> Result<Vec<String>, String> {
             ));
         }
     }
-    Ok(notes)
+    Ok((notes, moved))
 }
 
 impl Inner {
@@ -771,6 +807,7 @@ impl Inner {
                 outcome,
                 certainty: item.file.certainty,
                 already,
+                absent: matches!(item.chain.first, State::Absent),
             });
         }
         if removing {

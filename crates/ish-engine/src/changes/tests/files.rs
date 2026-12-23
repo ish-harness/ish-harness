@@ -97,15 +97,14 @@ fn a_combined_diff_takes_the_workspace_back_and_forth() {
         changes.files.iter().all(|f| f.omitted.is_none()),
         "{changes:#?}"
     );
-    assert!(
-        patch
-            .contains("similarity index 100%\nrename from moved.txt\nrename to sub/moved to.txt\n"),
-        "{patch}"
-    );
-    assert_eq!(
-        file(&changes, "edited then.txt").old_path.unwrap(),
-        "edited.txt"
-    );
+    // a file that moved is one deleted and one created
+    for (from, to) in [
+        ("moved.txt", "sub/moved to.txt"),
+        ("edited.txt", "edited then.txt"),
+    ] {
+        assert_eq!(file(&changes, from).status, FileStatus::Deleted);
+        assert_eq!(file(&changes, to).status, FileStatus::Created);
+    }
     assert_eq!(patch.matches("\\ No newline at end of file").count(), 3);
     // two changes far apart are two hunks
     assert_eq!(
@@ -133,8 +132,8 @@ fn a_diff_is_what_git_prints() {
     let changes = tracker.changes(None).unwrap();
     assert_eq!(
         changes.combined_diff(),
-        "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n\
-         diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+n\n"
+        "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +1,2 @@\n a\n+b\n\
+         diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,1 @@\n+n\n"
     );
     let a = file(&changes, "a.txt");
     assert_eq!((a.added, a.removed), (Some(1), Some(0)));
@@ -237,10 +236,8 @@ fn a_binary_file_is_listed_without_its_bytes() {
             format!("diff --git a/{name} b/{name}\nBinary files a/{name} and b/{name} differ\n")
         );
     }
-    let renamed = file(&changes, "sub/same.bin");
-    assert_eq!(renamed.status, FileStatus::Renamed);
-    apply(&space.root, &renamed.diff.unwrap(), &["-R"]).unwrap();
-    assert!(space.root.join("same.bin").exists());
+    assert_eq!(file(&changes, "same.bin").status, FileStatus::Deleted);
+    assert_eq!(file(&changes, "sub/same.bin").status, FileStatus::Created);
 }
 
 #[test]
@@ -319,25 +316,17 @@ fn several_folders_are_told_apart() {
     assert!(single.starts_with("diff --git"), "{single}");
     tracker.command(|| {
         two.write("a.txt", "two\n");
-        // the same bytes gone here and new there are no rename: no diff holds both folders
         std::fs::rename(one.root.join("sub/b.txt"), two.root.join("b.txt")).unwrap();
     });
     let changes = tracker.changes(None).unwrap();
-    assert!(changes
-        .files
-        .iter()
-        .all(|f| f.status != FileStatus::Renamed));
-    let patch = changes.combined_diff();
-    let mut parts: Vec<&str> = patch.split("# folder: ").skip(1).collect();
-    assert_eq!(parts.len(), 2, "{patch}");
     for space in [&one, &two] {
         let name = space.root.to_string_lossy().replace('\\', "/");
-        let at = parts
-            .iter()
-            .position(|part| part.starts_with(&name))
-            .unwrap();
-        let (_, diff) = parts.remove(at).split_once('\n').unwrap();
-        apply(&space.root, diff, &["-R"]).unwrap();
+        let mut changes = changes.clone();
+        changes
+            .files
+            .retain(|file| file.folder.as_ref() == Some(&name));
+        assert_eq!(changes.files.len(), 2);
+        apply(&space.root, &changes.combined_diff(), &["-R"]).unwrap();
         assert_eq!(space.read("a.txt").unwrap(), "a\n");
     }
 }

@@ -23,7 +23,6 @@ rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 uuid = { version = "1.8", features = ["v4", "fast-rng"] }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
-similar = { version = "3.3", default-features = false, features = ["text"] }
 hex = "0.4"
 dashmap = "6.0"
 parking_lot = "0.12"
