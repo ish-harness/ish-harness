@@ -6,6 +6,7 @@
 //! string>, "details": <JSON object>}`: a failure Rust has no more specific code for carries
 //! [`UNCLASSIFIED`], so no host defaults `code` or type-checks `details`.
 
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -69,6 +70,80 @@ pub(crate) fn normalize(raw: &str) -> Value {
     let mut envelope = Value::Object(envelope);
     finish_failure(&mut envelope);
     envelope
+}
+
+/// Whether `raw` is a success envelope, which [`normalize`] answers as it is. The whole text is read and nothing of it is kept: text that
+/// is not JSON is no envelope.
+pub(crate) fn is_success(raw: &str) -> bool {
+    serde_json::from_str::<SuccessEnvelope>(raw).is_ok_and(|envelope| envelope.0)
+}
+
+/// A JSON object read for its `ok` alone: whether that is `true` (the last one when it is written twice).
+struct SuccessEnvelope(bool);
+
+impl<'de> Deserialize<'de> for SuccessEnvelope {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Members;
+        impl<'de> Visitor<'de> for Members {
+            type Value = SuccessEnvelope;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an envelope")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<Self::Value, A::Error> {
+                let mut success = false;
+                while let Some(name) = members.next_key::<std::borrow::Cow<'de, str>>()? {
+                    let value = members.next_value::<Checked>()?;
+                    if name == "ok" {
+                        success = value.0;
+                    }
+                }
+                Ok(SuccessEnvelope(success))
+            }
+        }
+        deserializer.deserialize_map(Members)
+    }
+}
+
+/// Any JSON value, read as `Value` reads it (strings are decoded, so a lone surrogate is refused) and dropped; holds whether it is `true`.
+struct Checked(bool);
+
+impl<'de> Deserialize<'de> for Checked {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct AnyValue;
+        impl<'de> Visitor<'de> for AnyValue {
+            type Value = Checked;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_bool<E>(self, value: bool) -> Result<Checked, E> {
+                Ok(Checked(value))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Checked, E> {
+                Ok(Checked(false))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Checked, E> {
+                Ok(Checked(false))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Checked, E> {
+                Ok(Checked(false))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Checked, E> {
+                Ok(Checked(false))
+            }
+            fn visit_unit<E>(self) -> Result<Checked, E> {
+                Ok(Checked(false))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Checked, A::Error> {
+                while items.next_element::<Checked>()?.is_some() {}
+                Ok(Checked(false))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<Checked, A::Error> {
+                while members.next_entry::<Checked, Checked>()?.is_some() {}
+                Ok(Checked(false))
+            }
+        }
+        deserializer.deserialize_any(AnyValue)
+    }
 }
 
 /// Whether `value` has JSON kind `kind` (a JSON Schema type keyword): an integer is a number without a fraction
@@ -188,6 +263,50 @@ mod tests {
         let nul: Value = serde_json::from_str(NUL_BYTE_ENVELOPE).unwrap();
         assert_eq!(nul["code"], UNCLASSIFIED);
         assert!(catalogue()["codes"].get(UNCLASSIFIED).is_some());
+    }
+
+    #[test]
+    fn a_success_envelope_is_told_as_a_full_read_tells_it() {
+        let deep = |depth: usize| {
+            format!(
+                r#"{{"ok":true,"data":{}{}}}"#,
+                "[".repeat(depth),
+                "]".repeat(depth)
+            )
+        };
+        let texts = [
+            r#"{"ok":true}"#,
+            r#" {"data":{"a":[1,-2,0.5,1e3,12345678901234567890123,1e999,null,"\u00e9\ud83d\ude00"]},"ok":true} "#,
+            r#"{"\u006fk":true,"data":1}"#,
+            r#"{"ok":false,"ok":true}"#,
+            r#"{"ok":true,"ok":false,"error":"x"}"#,
+            r#"{"ok":false,"error":"x"}"#,
+            r#"{"ok":1}"#,
+            r#"{"ok":"true"}"#,
+            r#"{"ok":[true]}"#,
+            r#"{"data":{"ok":true}}"#,
+            r#"[true]"#,
+            r#"true"#,
+            "",
+            r#"{"ok":true,"data":"\ud800"}"#,
+            r#"{"ok":true,"data":"\x"}"#,
+            r#"{"ok":true,"data":01}"#,
+            r#"{"ok":true,"data":NaN}"#,
+            r#"{"ok":true,}"#,
+            r#"{"ok":true} x"#,
+            &deep(100),
+            &deep(1000),
+        ];
+        for text in texts {
+            let read = serde_json::from_str::<Value>(text).ok();
+            let expected = read
+                .as_ref()
+                .is_some_and(|v| v.is_object() && v["ok"] == true);
+            assert_eq!(is_success(text), expected, "{text}");
+            if expected {
+                assert_eq!(normalize(text), read.unwrap(), "{text}");
+            }
+        }
     }
 
     #[test]
