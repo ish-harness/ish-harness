@@ -183,6 +183,12 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         Ok((merged, hosts))
     }}
 
+    /// The agent's own members as Rust's request for them: one layer through `agent.request.layer`, as every SDK sends it.
+    pub(crate) fn own_request(&self) -> Result<Json, Error> {{
+        let layers = serde_json::json!({{"layers": [self.wire()?]}});
+        Ok(native_call(crate::ops::AGENT_REQUEST_LAYER, &encode(&layers)?)?["request"].take())
+    }}
+
     pub(crate) fn run_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {{
         let (merged, hosts) = self.request_for(prompt, &request)?;
         let (composed, routes, mask) = compose(merged, &hosts)?;
@@ -238,7 +244,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         if validate:
             out.append(f'''    /// Checks the agent's members early (`{validate["call"]["op"]}`): Rust refuses what a run would refuse.
     pub fn validate(&self) -> Result<(), Error> {{
-        let (merged, _) = self.request_for(None, &AgentRunRequest::new())?;
+        let merged = self.own_request()?;
         native_call({json.dumps(validate["call"]["op"])}, &encode(&serde_json::json!({{{json.dumps(validate["call"]["members_key"])}: merged}}))?).map(|_| ())
     }}
 

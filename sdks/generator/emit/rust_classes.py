@@ -379,7 +379,7 @@ class ClassesMixin:
             fixed.append(f"{json.dumps(key)}: {json.dumps(value)}")
         if call["kind"] == "self_request" and call.get("members_key") and c["name"] == "Agent":
             # the agent's own members, exactly what `validate` sends, under the request member the description names
-            fixed.append(f"{json.dumps(call['members_key'])}: self.request_for(None, &AgentRunRequest::new())?.0")
+            fixed.append(f"{json.dumps(call['members_key'])}: self.own_request()?")
         if not rows and not fixed:
             return "", "payload"
         if self.sets_own_members(c, m):
