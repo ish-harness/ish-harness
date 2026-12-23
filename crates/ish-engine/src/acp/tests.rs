@@ -1379,7 +1379,10 @@ async fn a_failing_model_is_a_model_failure_error_and_the_session_survives() {
             )
         })
         .collect();
-    assert_eq!(ext, [("turn_start", 1), ("error", 2)]);
+    assert_eq!(
+        ext,
+        [("turn_start", 1), ("checkpoint_created", 2), ("error", 3)]
+    );
     // the next prompt runs (and fails the same way): the session and the server are alive
     let again = client.prompt(&id, "y").await.unwrap_err();
     assert_eq!(error_code(&again), (-32603, "model_failure".to_string()));
@@ -3083,6 +3086,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
                     tool: "bash",
                     arguments: &json!({}),
                     rule: crate::session::gate::GateRule::plain(false),
+                    file: None,
                 };
                 session.before_call(&call).await.map(drop)
             },

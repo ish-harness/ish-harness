@@ -1173,6 +1173,10 @@ fn session_checks(c: &mut Checks) {
         "ish-data-plane::RestoredConversation",
         &["session.restore_checkpoint response conversation"],
     );
+    c.data::<events::RestoredCounts>(
+        "ish-data-plane::RestoredCounts",
+        &["session.restore_checkpoint response files counts"],
+    );
     c.data::<events::RestoredFiles>(
         "ish-data-plane::RestoredFiles",
         &["session.restore_checkpoint response files"],
@@ -1834,11 +1838,11 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "part of a session's stored record of changes",
     ),
     (
-        "ish-engine::ChangedFile",
+        "ish-engine::ChangeDetail",
         "part of a session's stored record of changes",
     ),
     (
-        "ish-engine::Checkpoint",
+        "ish-engine::ChangedFile",
         "part of a session's stored record of changes",
     ),
     (
@@ -1850,7 +1854,7 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "part of a session's stored record of changes",
     ),
     (
-        "ish-engine::Cleared",
+        "ish-engine::CommandDetail",
         "part of a session's stored record of changes",
     ),
     (
@@ -1875,6 +1879,10 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     ("ish-engine::Entry", "an entry of a stored count"),
     (
         "ish-engine::FileStatus",
+        "part of a session's stored record of changes",
+    ),
+    (
+        "ish-engine::FilesMark",
         "part of a session's stored record of changes",
     ),
     ("ish-engine::ForkedFrom", "part of a session's stored state"),
@@ -1963,6 +1971,10 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "part of a session's stored record of changes",
     ),
     (
+        "ish-engine::RestoreMark",
+        "part of a session's stored record of changes",
+    ),
+    (
         "ish-engine::RestoredFile",
         "part of a session's stored record of changes",
     ),
@@ -2022,10 +2034,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::TrustStatus",
         "a settings file as Rust reads it; session.trust answers FolderTrust",
     ),
-    (
-        "ish-engine::Unavailable",
-        "part of a session's stored record of changes",
-    ),
     // Checked by another test.
     (
         "ish-core::AgentDefinition",
@@ -2068,6 +2076,10 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-engine::PlanStep",
         "plan.steps renames two members: the definitions test below",
+    ),
+    (
+        "ish-engine::Why",
+        "part of a session's stored record of changes",
     ),
     (
         "ish-models::BilledTokens",

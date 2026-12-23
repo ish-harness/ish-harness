@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
@@ -101,6 +102,10 @@ pub struct CheckpointFiles {
     pub notice_sent: bool,
 }
 
+/// Rows of checkpoints on their way into the store.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CheckpointWrites(pub(crate) Vec<crate::changes::CheckpointWrite>);
+
 /// The state saved with a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
@@ -141,6 +146,10 @@ pub struct SessionState {
     /// The sequences a restore hides, as `(first, last)`.
     #[serde(default)]
     pub undone: Vec<(u64, u64)>,
+    /// The files that went back without the conversation, which the next message to the model
+    /// names. Sorted, with secrets masked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored_files: Vec<String>,
     /// Messages that wait for a turn or for the running one. They have rows of their own
     /// (`ui_queue`); the state holds why they are held.
     #[serde(default, rename = "queue_held", with = "super::queue::held")]
@@ -162,6 +171,9 @@ pub struct SessionState {
     pub forked_from: Option<ForkedFrom>,
     #[serde(default)]
     pub checkpoint_files: CheckpointFiles,
+    /// Rows of checkpoints to be written with this state; empty once it is.
+    #[serde(skip)]
+    pub checkpoint_writes: CheckpointWrites,
     /// Set when the session was closed, to why: `closed`, `deleted`, `idle`, `server_closed` or
     /// `store_failed`.
     #[serde(default)]
@@ -298,6 +310,7 @@ impl Default for SessionState {
             history: Vec::new(),
             history_epoch: 0,
             undone: Vec::new(),
+            restored_files: Vec::new(),
             queue: super::queue::QueueState::default(),
             context: Default::default(),
             cost: Default::default(),
@@ -306,6 +319,7 @@ impl Default for SessionState {
             title_source: None,
             forked_from: None,
             checkpoint_files: CheckpointFiles::default(),
+            checkpoint_writes: CheckpointWrites::default(),
             closed_reason: None,
             context_archives: BTreeMap::new(),
             agent_name: None,
@@ -373,6 +387,8 @@ pub struct SessionOwner {
 pub struct SessionStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    /// Where the sessions of a store in memory keep copies of files: gone with the store.
+    temporary: OnceLock<Option<tempfile::TempDir>>,
     warnings: Vec<ish_data_plane::types::Warning>,
     /// How long one try of a write waits for a lock ([`Self::retry_busy`]).
     busy_step_ms: AtomicU64,
@@ -812,6 +828,7 @@ impl SessionStore {
         Ok(Self {
             conn: Mutex::new(conn),
             path,
+            temporary: OnceLock::new(),
             warnings: warning.into_iter().collect(),
             busy_step_ms: AtomicU64::new(BUSY_STEP.as_millis() as u64),
             busy_limit_ms: AtomicU64::new(BUSY_LIMIT.as_millis() as u64),
@@ -835,6 +852,59 @@ impl SessionStore {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// The folder of the copies of files that the sessions changed: `<store file>.copies`. `None`
+    /// when a store in memory cannot have one.
+    pub(crate) fn copies(&self) -> Option<PathBuf> {
+        let Some(path) = &self.path else {
+            let made = self.temporary.get_or_init(|| {
+                let mut folder = tempfile::Builder::new();
+                folder.prefix("ish-session-files-").tempdir().ok()
+            });
+            return made.as_ref().map(|folder| folder.path().to_path_buf());
+        };
+        let mut file = self.file().unwrap_or_else(|| path.clone()).into_os_string();
+        file.push(".copies");
+        Some(PathBuf::from(file))
+    }
+
+    /// The file of the store, whatever way it was named; `None` for a store in memory.
+    pub(crate) fn file(&self) -> Option<PathBuf> {
+        ish_storage::private_fs::database_file(self.path.as_ref()?)
+            .ok()
+            .flatten()
+    }
+
+    /// Run `work` in a write transaction of its own, again when another process held the store.
+    /// `flushed`: it is on the disk when this returns, with all that was written before.
+    pub(crate) fn write<T>(
+        &self,
+        flushed: bool,
+        mut work: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.retry_busy(&|| None, |conn| {
+            if flushed {
+                conn.pragma_update(None, "synchronous", "FULL")?;
+            }
+            let written =
+                rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+                    .and_then(|tx| {
+                        let done = work(&tx)?;
+                        tx.commit().map(|()| done)
+                    });
+            if flushed {
+                conn.pragma_update(None, "synchronous", "NORMAL")?;
+            }
+            written
+        })
+    }
+
+    pub(crate) fn read<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        work(&self.conn.lock())
     }
 
     pub fn now_ms() -> i64 {
@@ -934,6 +1004,8 @@ impl SessionStore {
                 }
                 write_history(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
+                let first = events.first().map_or(0, |event| event.sequence);
+                crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {

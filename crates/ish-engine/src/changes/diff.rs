@@ -5,37 +5,22 @@
 //! them, so `git apply` takes them (but for one of a binary file, which only says that it differs).
 
 use super::objects::Objects;
+use super::reasons::{Fault, Why};
 use super::restore::{chains, place, Chain};
-use super::scan::is_still;
-use super::scan::{look, Keep};
-use super::tracker::ChangeTracker;
+use super::scan::{is_still, look, Keep, Seen};
+use super::spot::Spot;
+use super::tracker::{no_checkpoint, ChangeTracker};
 use super::{paths, Certainty, ContentId, Limits, State};
+use ish_data_plane::events::{Attribution, RecordReason};
 use ish_data_plane::redact::Redactor;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-/// Lines around a change.
-const CONTEXT: usize = 3;
-/// How long the comparison of one file, and of all files together, may take.
-const FILE_TIME: Duration = Duration::from_millis(500);
+/// How long the comparison of all files together may take.
 const ALL_TIME: Duration = Duration::from_secs(5);
 /// A file this many times longer than the diff text allowed for it is not compared.
 const COMPARED: u64 = 16;
-/// The most pairs of a deleted and a created file that are compared to find a renamed one.
-const MOST_PAIRS: usize = 2_500;
-/// The texts read to find renamed files take no more than this many times the diff text of one
-/// file: 64 MiB.
-const RENAME_TEXTS: usize = 256;
-/// The share of lines, in percent, a renamed file keeps at least.
-const ALIKE: usize = 50;
-
-#[cfg(test)]
-thread_local! {
-    /// The bytes read to find renamed files.
-    pub(crate) static TEXTS_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
 /// What became of a file from its first change to its last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,7 +28,6 @@ pub enum FileStatus {
     Created,
     Modified,
     Deleted,
-    Renamed,
 }
 
 /// One file a session changed.
@@ -53,13 +37,12 @@ pub struct ChangedFile {
     pub folder: Option<String>,
     /// Its path in the folder, with `/`; the whole path outside.
     pub path: String,
-    /// Of a renamed file: its earlier path.
-    pub old_path: Option<String>,
     pub status: FileStatus,
     pub certainty: Certainty,
+    pub attribution: Attribution,
     /// Something else changed the file between two changes of the session: the diff holds that too.
     pub mixed: bool,
-    /// The file is not as the session left it any more.
+    /// The file is not as the session left it any more, or there was no time to find out.
     pub changed_since: bool,
     pub binary: bool,
     /// Lines added and removed; `None` without a diff.
@@ -69,8 +52,9 @@ pub struct ChangedFile {
     pub diff: Option<String>,
     /// The diff holds `[redacted]` in place of a secret: it cannot be applied.
     pub masked: bool,
-    /// Why there is no diff text, or not all of it.
-    pub omitted: Option<String>,
+    /// Why there is no diff text, or not all of it. `None` without a text: git would print none,
+    /// since only permissions changed that it does not keep.
+    pub omitted: Option<Why>,
     /// The checkpoints whose turns changed it.
     pub checkpoints: Vec<i64>,
 }
@@ -79,84 +63,94 @@ pub struct ChangedFile {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SessionChanges {
     pub files: Vec<ChangedFile>,
+    /// There are more files than were asked for.
+    pub truncated: bool,
     /// Commands whose changes are not known, with the reason.
-    pub unknown: Vec<String>,
+    pub unknown: Vec<Why>,
     /// Folders in which something a command changed is not recorded, one entry each, with the
     /// reason: they are not watched, or git ignores some of their files.
-    pub not_recorded: Vec<(String, String)>,
+    pub not_recorded: Vec<(String, Why)>,
+}
+
+/// What [`ChangeTracker::changes`] is to tell.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Asked {
+    /// The most files.
+    pub(crate) files: usize,
+    /// With the text of their diffs; without it only the lines are counted.
+    pub(crate) diff: bool,
 }
 
 /// A file the session changed, before its diff is made.
 struct Pair {
-    /// The chain of the file, and of a renamed file's earlier path.
-    new: Chain,
-    old: Option<Chain>,
+    chain: Chain,
     changed_since: bool,
 }
 
 impl Pair {
     fn before(&self) -> &State {
-        self.old.as_ref().map_or(&self.new.first, |old| &old.first)
+        &self.chain.first
     }
 
     fn after(&self) -> &State {
-        &self.new.last
+        &self.chain.last
     }
 }
 
 impl ChangeTracker {
     /// The files the session changed since `since` (a checkpoint; `None`: since it began), by
     /// path.
-    pub fn changes(&self, since: Option<i64>) -> Result<SessionChanges, String> {
+    ///
+    /// Only the journal is asked under the tracker's lock: the files are read and compared while
+    /// the session's calls go on, within a time all of them share.
+    pub(crate) fn changes(
+        &self,
+        since: Option<i64>,
+        asked: Asked,
+    ) -> Result<SessionChanges, Fault> {
         let inner = &self.inner;
         let since = since.unwrap_or(0);
-        let (pairs, folders, unknown, not_recorded) = {
+        let (journal, folders) = {
             let mut live = inner.lock()?;
             inner.catch_up(&mut live)?;
-            if since != 0
-                && !live
-                    .journal
-                    .checkpoints()?
-                    .iter()
-                    .any(|row| row.seq == since)
-            {
-                return Err(format!("the session has no checkpoint {since}"));
-            }
-            let mut pairs = Vec::new();
-            for chain in chains(live.journal.changes(since)?) {
-                if chain.first.same(&chain.last) {
-                    continue;
-                }
-                // while no call of the session can change it
-                let path = paths::from_stored(&chain.path);
-                let (now, seen) = look(&path, &inner.limits, &inner.objects, Keep::No);
-                pairs.push(Pair {
-                    changed_since: !is_still(&now, seen, &chain.last),
-                    new: chain,
-                    old: None,
-                });
-            }
-            let mut unknown = BTreeSet::new();
-            let mut not_recorded = BTreeMap::new();
-            for command in live.journal.commands(since, false)? {
-                unknown.extend(command.unknown);
-                let heads: BTreeMap<String, serde_json::Value> =
-                    serde_json::from_str(&command.heads).unwrap_or_default();
-                for (path, why) in command.unwatched {
-                    not_recorded.insert(paths::shown(&path), why);
-                }
-                for folder in heads.into_keys() {
-                    not_recorded.entry(folder).or_insert_with(|| {
-                        "commands are not watched in the files git ignores".into()
-                    });
+            (live.journal.clone(), live.stored_folders.clone())
+        };
+        if since != 0 && !journal.checkpoints()?.iter().any(|row| row.seq == since) {
+            return Err(no_checkpoint(since));
+        }
+        let mut chains = chains(journal.changes(since)?);
+        chains.retain(|chain| !chain.first.same(&chain.last));
+        chains.sort_by_cached_key(|chain| place(&chain.path, &folders));
+        let truncated = chains.len() > asked.files;
+        chains.truncate(asked.files);
+        let mut unknown: Vec<Why> = Vec::new();
+        let mut not_recorded: Vec<(String, Why)> = Vec::new();
+        let mut watched = BTreeSet::new();
+        for command in journal.commands(since, false)? {
+            unknown.extend(command.unknown.filter(|why| !unknown.contains(why)));
+            let gaps = command.unwatched.into_iter();
+            for gap in gaps.map(|(path, why)| (paths::shown(&path), why)) {
+                if !not_recorded.contains(&gap) {
+                    not_recorded.push(gap);
                 }
             }
-            (
-                pairs,
-                live.stored_folders.clone(),
-                unknown,
-                not_recorded.into_iter().collect(),
-            )
+            let heads: BTreeMap<String, serde_json::Value> =
+                serde_json::from_str(&command.heads).unwrap_or_default();
+            watched.extend(heads.into_keys());
+        }
+        for folder in watched {
+            if !not_recorded.iter().any(|(path, _)| *path == folder) {
+                let why = "commands are not watched in the files git ignores";
+                not_recorded.push((folder, Why::known(RecordReason::Ignored, why)));
+            }
+        }
+        not_recorded.sort_by(|a, b| a.0.cmp(&b.0));
+        // what the last look at the workspace knows of them
+        let known: Vec<Option<Seen>> = {
+            let live = inner.lock()?;
+            let view = live.last.as_ref().map(|last| &last.view);
+            let known = |chain: &Chain| view?.get(&chain.path)?.proof_of(&chain.last);
+            chains.iter().map(known).collect()
         };
         let mut maker = Maker {
             objects: &inner.objects,
@@ -165,37 +159,22 @@ impl ChangeTracker {
             masker: inner.objects.text_masker(),
             began: Instant::now(),
             bytes: 0,
+            texts: asked.diff,
         };
-        let mut pairs = maker.renames(pairs);
-        pairs.sort_by_cached_key(|pair| place(&pair.new.path, &folders));
+        let pairs: Vec<Pair> = chains
+            .into_iter()
+            .zip(known)
+            .map(|(chain, known)| Pair {
+                changed_since: !maker.is_there_still(&chain, known),
+                chain,
+            })
+            .collect();
         Ok(SessionChanges {
             files: pairs.iter().map(|pair| maker.file(pair)).collect(),
-            unknown: unknown.into_iter().collect(),
+            truncated,
+            unknown,
             not_recorded,
         })
-    }
-}
-
-impl SessionChanges {
-    /// The diffs of all files, one after another. When the files lie in several folders, a line
-    /// names the folder before its files: the paths of a diff start at the folder.
-    pub fn combined_diff(&self) -> String {
-        let folders: BTreeSet<_> = self.files.iter().map(|file| &file.folder).collect();
-        let mut text = String::new();
-        let mut last = None;
-        for file in &self.files {
-            let Some(diff) = &file.diff else {
-                continue;
-            };
-            if folders.len() > 1 && last != Some(&file.folder) {
-                // on one line, whatever the folder is called
-                let folder = file.folder.as_deref().unwrap_or("(outside)");
-                text.push_str(&format!("# folder: {}\n", quoted(folder.as_bytes())));
-                last = Some(&file.folder);
-            }
-            text.push_str(diff);
-        }
-        text
     }
 }
 
@@ -214,6 +193,8 @@ struct Maker<'a> {
     began: Instant,
     /// The diff text made so far.
     bytes: usize,
+    /// The text is wanted, and not only how many lines changed.
+    texts: bool,
 }
 
 /// A diff of one file: its text, and what is said beside it.
@@ -223,13 +204,13 @@ struct Made {
     counts: Option<(usize, usize)>,
     binary: bool,
     masked: bool,
-    omitted: Option<String>,
+    omitted: Option<Why>,
 }
 
 impl Made {
-    fn omitted(why: impl Into<String>) -> Self {
+    fn omitted(why: Why) -> Self {
         Self {
-            omitted: Some(why.into()),
+            omitted: Some(why),
             ..Self::default()
         }
     }
@@ -243,29 +224,6 @@ fn git_mode(state: &State) -> Option<&'static str> {
         State::Link { .. } => Some("120000"),
         _ => None,
     }
-}
-
-/// The lines of a text, as git counts them: each ends at `\n` only.
-fn lines(text: &str) -> Vec<&str> {
-    text.split_inclusive('\n').collect()
-}
-
-/// How many lines, in percent, two texts have in common.
-fn likeness(a: &str, b: &str) -> usize {
-    let (a, b) = (lines(a), lines(b));
-    let most = a.len().max(b.len());
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for line in &a {
-        *counts.entry(line).or_default() += 1;
-    }
-    let mut shared = 0usize;
-    for line in &b {
-        if let Some(left) = counts.get_mut(line).filter(|left| **left > 0) {
-            *left -= 1;
-            shared += 1;
-        }
-    }
-    (shared * 100).checked_div(most).unwrap_or(0)
 }
 
 /// A name as git prints it: in quotes when it holds a character that would end or bend the line.
@@ -302,124 +260,38 @@ fn on_line(name: &str) -> String {
     }
 }
 
+fn longer(what: &str, limit: usize) -> Why {
+    let why = format!("{what} longer than {} KiB", limit.div_ceil(1024));
+    Why::new(RecordReason::TooLarge, why)
+}
+
 impl Maker<'_> {
-    /// Joins a deleted file and a created one of the same folder that hold the same, or nearly.
-    fn renames(&self, mut pairs: Vec<Pair>) -> Vec<Pair> {
-        let folder = |pair: &Pair| paths::folder_of(&pair.new.path, self.folders);
-        let deleted = |pair: &Pair| {
-            git_mode(&pair.new.first).is_some() && matches!(pair.new.last, State::Absent)
-        };
-        let created = |pair: &Pair| {
-            matches!(pair.new.first, State::Absent) && git_mode(&pair.new.last).is_some()
-        };
-        let mut gone: Vec<usize> = (0..pairs.len()).filter(|at| deleted(&pairs[*at])).collect();
-        let mut made: Vec<usize> = (0..pairs.len()).filter(|at| created(&pairs[*at])).collect();
-        // (deleted, created)
-        let mut joined: Vec<(usize, usize)> = Vec::new();
-
-        // the same bytes; the same file name first
-        let mut by_content: HashMap<(Option<&Vec<u8>>, &str), Vec<usize>> = HashMap::new();
-        for at in &gone {
-            if let State::File {
-                id: ContentId::Sha(name),
-                size: 1..,
-                ..
-            } = &pairs[*at].new.first
-            {
-                by_content
-                    .entry((folder(&pairs[*at]), name))
-                    .or_default()
-                    .push(*at);
-            }
-        }
-        made.retain(|at| {
-            let State::File {
-                id: ContentId::Sha(name),
-                ..
-            } = &pairs[*at].new.last
-            else {
-                return true;
-            };
-            let Some(from) = by_content.get_mut(&(folder(&pairs[*at]), name.as_str())) else {
-                return true;
-            };
-            let last_part = |at: usize| {
-                let path = &pairs[at].new.path;
-                path.rsplit(|byte| *byte == b'/').next().map(<[u8]>::to_vec)
-            };
-            let wanted = last_part(*at);
-            let nth = from.iter().position(|from| last_part(*from) == wanted);
-            if from.is_empty() {
-                return true;
-            }
-            joined.push((from.remove(nth.unwrap_or(0)), *at));
-            false
-        });
-        gone.retain(|at| !joined.iter().any(|(from, _)| from == at));
-
-        // most lines the same
-        if gone.len().saturating_mul(made.len()) <= MOST_PAIRS {
-            // without all of them a renamed file is listed as a deleted and a created one
-            let mut room = self.limits.diff_file_bytes.saturating_mul(RENAME_TEXTS) as u64;
-            let mut texts = |list: &[usize], first: bool| -> BTreeMap<usize, String> {
-                let mut texts = BTreeMap::new();
-                for at in list {
-                    let chain = &pairs[*at].new;
-                    let state = if first { &chain.first } else { &chain.last };
-                    let State::File { size, .. } = state else {
-                        continue;
-                    };
-                    if self.late() || *size > room {
-                        break;
-                    }
-                    if let Ok(Side::Text(text)) = self.side(state) {
-                        room -= *size;
-                        #[cfg(test)]
-                        TEXTS_READ.set(TEXTS_READ.get() + *size);
-                        texts.insert(*at, text);
-                    }
-                }
-                texts
-            };
-            let (from, to) = (texts(&gone, true), texts(&made, false));
-            let mut alike = Vec::new();
-            for (a, before) in &from {
-                for (b, after) in &to {
-                    if folder(&pairs[*a]) != folder(&pairs[*b]) || self.late() {
-                        continue;
-                    }
-                    let percent = likeness(before, after);
-                    if percent >= ALIKE {
-                        alike.push((percent, *a, *b));
-                    }
-                }
-            }
-            alike.sort_by_key(|(percent, a, b)| (std::cmp::Reverse(*percent), *a, *b));
-            for (_, a, b) in alike {
-                if !joined.iter().any(|(from, to)| *from == a || *to == b) {
-                    joined.push((a, b));
-                }
-            }
-        }
-
-        let mut slots: Vec<Option<Pair>> = pairs.drain(..).map(Some).collect();
-        for (from, to) in joined {
-            if let (Some(from), Some(to)) = (slots[from].take(), slots[to].as_mut()) {
-                to.changed_since |= from.changed_since;
-                to.old = Some(from.new);
-            }
-        }
-        slots.into_iter().flatten().collect()
+    fn late(&self) -> bool {
+        #[cfg(test)]
+        let most = super::hooks::ALL_TIME.get().unwrap_or(ALL_TIME);
+        #[cfg(not(test))]
+        let most = ALL_TIME;
+        self.began.elapsed() > most
     }
 
-    fn late(&self) -> bool {
-        self.began.elapsed() > ALL_TIME
+    /// Whether a file is as the session left it. `known`: how it looked when that was read last.
+    fn is_there_still(&self, chain: &Chain, known: Option<Seen>) -> bool {
+        let path = paths::from_stored(&chain.path);
+        if known.is_some() && Spot::at_path(&path).kind().ok().map(|(_, seen)| seen) == known {
+            return true;
+        }
+        if self.late() {
+            return false;
+        }
+        super::hooks::at("compared", &path);
+        let (now, seen) = look(&path, self.limits, self.objects, Keep::No);
+        is_still(&now, seen, &chain.last)
     }
 
     /// What a file held; the error says why it is not compared.
-    fn side(&self, state: &State) -> Result<Side, String> {
+    fn side(&self, state: &State) -> Result<Side, Why> {
         if let Some(why) = state.uncopied() {
-            return Err(why.to_string());
+            return Err(why.clone());
         }
         let bytes = match state {
             State::File {
@@ -428,7 +300,10 @@ impl Maker<'_> {
                 ..
             } => {
                 if *size > (self.limits.diff_file_bytes as u64).saturating_mul(COMPARED) {
-                    return Err("it is too large to be compared".into());
+                    return Err(Why::known(
+                        RecordReason::TooLarge,
+                        "it is too large to be compared",
+                    ));
                 }
                 self.objects.get(name)?
             }
@@ -445,38 +320,16 @@ impl Maker<'_> {
     }
 
     fn file(&mut self, pair: &Pair) -> ChangedFile {
-        let (folder, path) = place(&pair.new.path, self.folders);
+        let (folder, path) = place(&pair.chain.path, self.folders);
         let made = self.diff(pair);
-        let chains = || std::iter::once(&pair.new).chain(&pair.old);
-        let status = match (&pair.old, pair.before(), pair.after()) {
-            (Some(_), _, _) => FileStatus::Renamed,
-            (_, _, State::Absent) => FileStatus::Deleted,
-            (_, State::Absent | State::Unknown(_), _) => FileStatus::Created,
-            _ => FileStatus::Modified,
-        };
-        // the less certain of the two halves of a rename
-        let certainty = chains()
-            .map(|chain| &chain.certainty)
-            .max_by_key(|certainty| match certainty {
-                Certainty::Certain => 0,
-                Certainty::DuringCommand => 1,
-                Certainty::Unclear { .. } => 2,
-            })
-            .cloned()
-            .unwrap_or(Certainty::Certain);
-        let checkpoints: BTreeSet<i64> = chains()
-            .flat_map(|chain| chain.checkpoints.iter().copied())
-            .collect();
+        let chain = &pair.chain;
         ChangedFile {
             folder,
             path,
-            old_path: pair
-                .old
-                .as_ref()
-                .map(|old| place(&old.path, self.folders).1),
-            status,
-            certainty,
-            mixed: chains().any(|chain| chain.broken),
+            status: chain.status(),
+            certainty: chain.certainty.clone(),
+            attribution: chain.attribution(),
+            mixed: chain.broken,
             changed_since: pair.changed_since,
             binary: made.binary,
             added: made.counts.map(|(added, _)| added),
@@ -484,21 +337,31 @@ impl Maker<'_> {
             diff: made.text,
             masked: made.masked,
             omitted: made.omitted,
-            checkpoints: checkpoints.into_iter().collect(),
+            checkpoints: chain.checkpoints.iter().copied().collect(),
         }
     }
 
     fn diff(&mut self, pair: &Pair) -> Made {
         if self.late() {
-            return Made::omitted("comparing the changed files took too long");
+            return Made::omitted(Why::known(
+                RecordReason::TooSlow,
+                "comparing the changed files took too long",
+            ));
         }
         let mut made = self.compare(pair);
+        if !self.texts {
+            made.text = None;
+            return made;
+        }
         if let (Some(text), Some(masker)) = (&mut made.text, &self.masker) {
             let shown = masker.mask(text);
             if shown != *text {
                 *text = shown;
                 made.masked = true;
-                made.omitted = Some("a secret in it is masked: the diff cannot be applied".into());
+                made.omitted = Some(Why::known(
+                    RecordReason::Secret,
+                    "a secret in it is masked: the diff cannot be applied",
+                ));
             }
         }
         if let Some(text) = &made.text {
@@ -513,7 +376,7 @@ impl Maker<'_> {
             if let Some((what, limit)) = why {
                 made.text = None;
                 made.masked = false;
-                made.omitted = Some(format!("{what} longer than {} KiB", limit.div_ceil(1024)));
+                made.omitted = Some(longer(what, limit));
             }
         }
         made
@@ -521,18 +384,13 @@ impl Maker<'_> {
 
     fn compare(&self, pair: &Pair) -> Made {
         let (before, after) = (pair.before(), pair.after());
-        let mut chains = std::iter::once(&pair.new).chain(&pair.old);
-        if chains.any(|chain| paths::holds_credentials(&chain.path)) {
+        let path = &pair.chain.path;
+        if paths::holds_credentials(path) {
             return Made::omitted(paths::CREDENTIALS);
         }
-        let name = |chain: &Chain| -> Vec<u8> {
-            paths::folder_of(&chain.path, self.folders)
-                .and_then(|folder| paths::relative(&chain.path, folder))
-                .unwrap_or(&chain.path)
-                .to_vec()
-        };
-        let new = name(&pair.new);
-        let old = pair.old.as_ref().map_or_else(|| new.clone(), name);
+        let name = paths::folder_of(path, self.folders)
+            .and_then(|folder| paths::relative(path, folder))
+            .unwrap_or(path);
         // Nothing to compare: the same bytes, whether they are kept or not.
         let same = match (before, after) {
             (State::File { id, .. }, State::File { id: other, .. }) => id == other,
@@ -551,54 +409,45 @@ impl Maker<'_> {
         if there(before) && there(after) && is_link(before) != is_link(after) {
             // git takes a file that became a link for one deleted and one created
             let gone = section(
-                &old,
-                &old,
+                name,
                 (git_mode(before), None),
-                None,
                 &a,
                 &Side::Absent,
+                self.limits.diff_file_bytes,
             );
-            let came = section(&new, &new, (None, git_mode(after)), None, &Side::Absent, &b);
+            let came = section(
+                name,
+                (None, git_mode(after)),
+                &Side::Absent,
+                &b,
+                self.limits.diff_file_bytes,
+            );
             return Made {
                 counts: gone
                     .counts
                     .zip(came.counts)
                     .map(|((a, b), (c, d))| (a + c, b + d)),
                 binary: gone.binary || came.binary,
+                omitted: gone.omitted.or(came.omitted),
                 text: gone.text.zip(came.text).map(|(gone, came)| gone + &came),
                 ..Made::default()
             };
         }
-        let alike = pair.old.as_ref().map(|_| match (&a, &b) {
-            _ if same => 100,
-            // never 100: that would say that nothing else changed
-            (Side::Text(a), Side::Text(b)) => likeness(a, b).min(99),
-            _ => 0,
-        });
         let modes = (git_mode(before), git_mode(after));
-        let mut made = section(&old, &new, modes, alike, &a, &b);
-        if made.text.is_none() && made.omitted.is_none() {
-            if let (State::File { mode, .. }, State::File { mode: now, .. }) = (before, after) {
-                made.omitted = Some(format!(
-                    "only its permissions changed, from {mode:03o} to {now:03o}"
-                ));
-            }
-        }
-        made
+        section(name, modes, &a, &b, self.limits.diff_file_bytes)
     }
 }
 
 /// The diff of one file: header lines and hunks. No text when git would print nothing.
 fn section(
-    old: &[u8],
-    new: &[u8],
+    name: &[u8],
     modes: (Option<&str>, Option<&str>),
-    alike: Option<usize>,
     a: &Side,
     b: &Side,
+    limit: usize,
 ) -> Made {
-    let old_name = quoted(&[b"a/", old].concat());
-    let new_name = quoted(&[b"b/", new].concat());
+    let old_name = quoted(&[b"a/", name].concat());
+    let new_name = quoted(&[b"b/", name].concat());
     let mut head = String::new();
     match modes {
         (None, Some(mode)) => head.push_str(&format!("new file mode {mode}\n")),
@@ -607,13 +456,6 @@ fn section(
             head.push_str(&format!("old mode {was}\nnew mode {is}\n"));
         }
         _ => {}
-    }
-    if let Some(percent) = alike {
-        head.push_str(&format!(
-            "similarity index {percent}%\nrename from {}\nrename to {}\n",
-            quoted(old),
-            quoted(new)
-        ));
     }
     let from = if modes.0.is_some() {
         &*old_name
@@ -635,8 +477,14 @@ fn section(
             Side::Text(text) => text.clone(),
             _ => String::new(),
         };
-        let (hunks, added, removed) = hunks(&text(a), &text(b));
-        counts = Some((added, removed));
+        let diff = ish_caps::change_preview::line_diff(&text(a), &text(b), limit);
+        counts = Some((diff.added, diff.removed));
+        let Some(hunks) = diff.hunks else {
+            return Made {
+                counts,
+                ..Made::omitted(longer("its diff is", limit))
+            };
+        };
         if !hunks.is_empty() {
             body = format!("--- {}\n+++ {}\n{hunks}", on_line(from), on_line(to));
         }
@@ -649,49 +497,4 @@ fn section(
         binary,
         ..Made::default()
     }
-}
-
-/// The hunks between two texts, and how many lines they add and remove.
-fn hunks(a: &str, b: &str) -> (String, usize, usize) {
-    use similar::ChangeTag;
-    let (a, b) = (lines(a), lines(b));
-    let diff = similar::TextDiff::configure()
-        .timeout(FILE_TIME)
-        .diff_slices(&a, &b);
-    let (mut text, mut added, mut removed) = (String::new(), 0, 0);
-    for group in diff.grouped_ops(CONTEXT) {
-        let (Some(first), Some(last)) = (group.first(), group.last()) else {
-            continue;
-        };
-        // an empty range is named by the line before it
-        let range = |start: usize, end: usize| match end - start {
-            0 => format!("{start},0"),
-            1 => format!("{}", start + 1),
-            length => format!("{},{length}", start + 1),
-        };
-        text.push_str(&format!(
-            "@@ -{} +{} @@\n",
-            range(first.old_range().start, last.old_range().end),
-            range(first.new_range().start, last.new_range().end)
-        ));
-        for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
-            text.push(match change.tag() {
-                ChangeTag::Equal => ' ',
-                ChangeTag::Delete => {
-                    removed += 1;
-                    '-'
-                }
-                ChangeTag::Insert => {
-                    added += 1;
-                    '+'
-                }
-            });
-            let line: &str = change.value();
-            text.push_str(line);
-            if !line.ends_with('\n') {
-                text.push_str("\n\\ No newline at end of file\n");
-            }
-        }
-    }
-    (text, added, removed)
 }

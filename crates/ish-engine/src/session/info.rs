@@ -208,6 +208,7 @@ fn described(
         created_at: rfc3339(summary.created_ms),
         updated_at: rfc3339(summary.updated_ms),
         last_sequence: summary.last_sequence,
+        hidden: state.undone.clone(),
         turn_running: live.turn_running,
         queue_held: state.queue.held().is_some(),
         pending: live.pending,
