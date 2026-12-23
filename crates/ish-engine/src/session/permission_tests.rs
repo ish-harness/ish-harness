@@ -54,7 +54,11 @@ impl SessionFactory for Factory {
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let sandbox = ish_caps::LocalSandbox::new(build.cwd.unwrap());
-        let mut tools = sandbox.coding_tools(&Default::default()).tools;
+        let selection = ish_caps::coding_tools::ToolSelection {
+            grep: true,
+            ..Default::default()
+        };
+        let mut tools = sandbox.coding_tools(&selection).tools;
         tools.retain(|tool| self.apps.iter().all(|app| app.name() != tool.name()));
         if self.helper {
             let model: Arc<dyn ModelBackend> = self.model.lock().clone();
@@ -953,6 +957,32 @@ async fn a_turn_keeps_the_sandbox_it_began_with() {
     }
     work.bash(&session, "ls", "allow_once").await;
     assert_eq!(now(&session), SandboxMode::Workspace);
+}
+
+/// ish's settings and store lie in the folder of this session.
+#[tokio::test]
+async fn a_search_leaves_out_the_own_files_of_ish_in_the_folder() {
+    let work = work();
+    work.write("data/settings.json", &json!({"planner": true}));
+    std::fs::write(work.root.join("main/notes"), "the planner\n").unwrap();
+    let options = SessionOptions {
+        mode: Some("auto".into()),
+        cwd: Some(work.path("")),
+        settings: SettingsChange {
+            settings_files: Some(true),
+            ..asking()
+        },
+        ..SessionOptions::default()
+    };
+    let session = work.host.start_session(options).await.unwrap();
+    let search = json!({"pattern": "planner"});
+    let turn = work.turn(&session, "grep", search, "").await;
+    assert!(turn.result().contains("notes"), "{}", turn.result());
+    assert!(
+        !turn.result().contains("settings.json"),
+        "{}",
+        turn.result()
+    );
 }
 
 /// A store that takes the write but keeps nothing.
