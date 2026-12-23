@@ -348,7 +348,8 @@ mod tests {
         let parts = json!([{"type": "text", "text": "a"}]);
         for route in ROUTES {
             // of its own: some operations change the session
-            let id = create(&api, json!({"mode": "auto"})).await;
+            let options = json!({"mode": "auto", "settings_files": true});
+            let id = create(&api, options).await;
             let segments = route.path.iter().map(|segment| match *segment {
                 member if member.starts_with('{') => "/x".to_string(),
                 fixed => format!("/{fixed}"),
