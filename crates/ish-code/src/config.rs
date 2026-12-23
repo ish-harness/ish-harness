@@ -1,6 +1,7 @@
 //! Configuration of a headless `ish code` run: every flag and its `ISH_*` variable (the flag wins), validation, the
 //! `--isolated` check and the model-limits lookup.
 
+use crate::credentials::{Credentials, Place, Secret};
 use std::path::{Path, PathBuf};
 
 /// Provider wire API (`--provider-api`).
@@ -61,6 +62,8 @@ pub struct RawFlags {
     pub api_key_env: Option<String>,
     pub provider_api: Option<String>,
     pub effort: Option<String>,
+    /// The other models a session may be switched to (`--models`, repeatable).
+    pub models: Vec<String>,
     pub context_window: Option<String>,
     pub max_output_tokens: Option<String>,
     pub images: Option<String>,
@@ -68,6 +71,22 @@ pub struct RawFlags {
     pub isolated: Option<IsolatedFlag>,
     pub trajectory: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
+}
+
+/// Where the provider key of a run comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeySource {
+    Variable(String),
+    Stored(Place),
+}
+
+impl std::fmt::Display for KeySource {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Variable(name) => write!(out, "the variable {name}"),
+            Self::Stored(place) => write!(out, "stored by `ish code login` in {place}"),
+        }
+    }
 }
 
 /// Where a model limit came from (reported in the settings record).
@@ -97,7 +116,11 @@ pub struct RunSettings {
     pub base_url: String,
     pub base_url_explicit: bool,
     pub api_key_env: Option<String>,
-    pub api_key: String,
+    pub api_key: Secret,
+    /// Where `api_key` was taken from; `None` when there is none, or it was not looked up.
+    pub key_source: Option<KeySource>,
+    /// The other models a session may be switched to (`--models` / `ISH_MODELS`).
+    pub models: Vec<String>,
     /// `None`: no effort field is sent.
     pub effort: Option<String>,
     /// The window in force: the caller's, else the model-limits table's, else unknown.
@@ -197,24 +220,43 @@ impl RunSettings {
         };
         // ish-setting: api_key_env
         let api_key_env = pick(&raw.api_key_env, env, "ISH_API_KEY_ENV");
-        let api_key = match api_key_env.as_deref() {
+        let mut api_key = match api_key_env.as_deref() {
             Some(name) => env(name).filter(|v| !v.is_empty()).unwrap_or_default(),
             None => ish_models::config::default_api_key_with(provider_api.provider(), env),
         };
-        if require_key {
-            if api_key.is_empty() {
-                if let Some(name) = api_key_env.as_deref() {
-                    return Err(format!(
-                        "--api-key-env names {name}, which is not set (the key itself is never a flag)"
-                    ));
-                }
+        let mut key_source = (!api_key.is_empty()).then(|| {
+            KeySource::Variable(match api_key_env.as_deref() {
+                Some(name) => name.to_string(),
+                None => ish_models::config::api_key_env_names(provider_api.provider())
+                    .iter()
+                    .find(|name| env(name).is_some_and(|value| value == api_key))
+                    .map(|name| name.to_string())
+                    .unwrap_or_default(),
+            })
+        });
+        // A key of `ish code login` comes after the variables, and is read only for a run.
+        if require_key && api_key.is_empty() {
+            let config_dir = raw.config_dir.as_deref();
+            let stored =
+                Credentials::of(config_dir, env).read(provider_api.provider(), &base_url)?;
+            if let Some((key, place)) = stored {
+                api_key = key.to_string();
+                key_source = Some(KeySource::Stored(place));
+            }
+        }
+        if require_key && api_key.is_empty() {
+            if let Some(name) = api_key_env.as_deref() {
+                return Err(format!(
+                    "--api-key-env names {name}, which is not set (the key itself is never a flag); \
+                     set it, or run `ish code login`"
+                ));
             }
             if let Some(error) = ish_models::config::missing_api_key_error(
                 provider_api.provider(),
                 &base_url,
                 &api_key,
             ) {
-                return Err(error);
+                return Err(format!("{error}, or run `ish code login`"));
             }
         }
         // ish-setting: effort
@@ -256,6 +298,19 @@ impl RunSettings {
                 None => (None, LimitSource::Unknown),
             },
         };
+        // ish-setting: models
+        let listed = if raw.models.is_empty() {
+            pick(&None, env, "ISH_MODELS").into_iter().collect()
+        } else {
+            raw.models.clone()
+        };
+        let models = listed
+            .iter()
+            .flat_map(|ids| ids.split(','))
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect();
         let caller_images = match pick(&raw.images, env, "ISH_IMAGES").as_deref() {
             Some("on") => Some(true),
             Some("off") => Some(false),
@@ -313,7 +368,9 @@ impl RunSettings {
             base_url,
             base_url_explicit,
             api_key_env,
-            api_key,
+            api_key: Secret::new(api_key),
+            key_source,
+            models,
             effort,
             context_window,
             context_window_source,
@@ -329,6 +386,31 @@ impl RunSettings {
             trajectory,
             log_dir,
         })
+    }
+}
+
+impl RunSettings {
+    /// These settings for a session switched to another model than the one they were given for.
+    /// The caller's window, reply limit and image flag describe that model: what the table knows
+    /// about this one wins over them, and they stay where it knows nothing.
+    pub fn for_other_model(mut self) -> Self {
+        let table = known_model_limits(&self.model);
+        if table.context_window.is_some() {
+            self.caller_context_window = None;
+            self.context_window = table.context_window;
+            self.context_window_source = LimitSource::Table;
+        }
+        if table.max_output_tokens.is_some() {
+            self.caller_max_output_tokens = None;
+            self.max_output_tokens = table.max_output_tokens;
+            self.max_output_tokens_source = LimitSource::Table;
+        }
+        if let Some(images) = table.images {
+            self.caller_images = None;
+            self.images = images;
+            self.images_source = LimitSource::Table;
+        }
+        self
     }
 }
 
@@ -452,6 +534,33 @@ mod tests {
         assert_eq!(s.max_output_tokens, Some(99));
         assert!(s.images && s.caller_images == Some(true));
         assert_eq!(s.images_source, LimitSource::Caller);
+    }
+
+    #[test]
+    fn the_callers_limits_are_not_put_on_another_model_the_table_knows() {
+        let env = env_of(&[("ISH_BASE_URL", "http://127.0.0.1:1/v1")]);
+        let of = |model: &str| {
+            let raw = RawFlags {
+                model: Some(model.into()),
+                context_window: Some("1234".into()),
+                max_output_tokens: Some("99".into()),
+                images: Some("off".into()),
+                ..RawFlags::default()
+            };
+            RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), false)
+                .unwrap()
+                .for_other_model()
+        };
+        let table = known_model_limits("gpt-4o-mini");
+        assert!(table.context_window.is_some());
+        let known = of("gpt-4o-mini");
+        assert_eq!(known.context_window, table.context_window);
+        assert_eq!(known.caller_context_window, None);
+        assert_eq!(known.max_output_tokens, table.max_output_tokens);
+        assert_eq!(Some(known.images), table.images);
+        let unknown = of("no-such-model-xyz");
+        assert_eq!(unknown.context_window, Some(1234));
+        assert_eq!(unknown.caller_max_output_tokens, Some(99));
     }
 
     #[test]

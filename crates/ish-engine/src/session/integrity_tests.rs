@@ -357,6 +357,7 @@ impl SessionFactory for Defined {
             value_type: "enum".into(),
             value: json!(self.model),
             allowed_values: self.models.iter().map(|m| json!(m)).collect(),
+            category: None,
         });
         options
     }
@@ -1701,11 +1702,11 @@ async fn a_running_turn_keeps_the_mark_after_its_host_is_dropped() {
         .expect("the call runs")
         .unwrap();
     drop(host);
-    assert!(super::prune::OpenMark::take(&store, &id).is_err());
+    assert!(super::open_mark::OpenMark::take(&store, &id).is_err());
     release.send(()).unwrap();
     while turn.next().await.is_some() {}
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while super::prune::OpenMark::take(&store, &id).is_err() {
+    while super::open_mark::OpenMark::take(&store, &id).is_err() {
         assert!(std::time::Instant::now() < deadline, "the mark stayed");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

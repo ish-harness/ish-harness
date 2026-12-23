@@ -230,6 +230,8 @@ pub fn ish(home: &Path) -> Command {
         .env("PATH", std::env::var("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("STUB_KEY", "stub-secret")
+        // never the credential store of whoever runs the tests
+        .env("ISH_CREDENTIAL_STORE", "file")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

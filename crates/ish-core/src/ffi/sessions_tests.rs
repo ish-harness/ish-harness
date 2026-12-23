@@ -261,17 +261,17 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
         .map(|option| option["key"].as_str().unwrap())
         .collect();
     assert!(
-        keys.contains(&"model") && keys.contains(&"reasoning_effort"),
+        keys.contains(&"model") && keys.contains(&"effort"),
         "{keys:?}"
     );
     let changed = data(
         "session.set_config",
-        json!({"handle": handle, "key": "reasoning_effort", "value": "high"}),
+        json!({"handle": handle, "key": "effort", "value": "high"}),
     );
     assert_eq!(changed["option"]["value"], "high");
     let invalid = failure(
         "session.set_config",
-        json!({"handle": handle, "key": "reasoning_effort", "value": "sideways"}),
+        json!({"handle": handle, "key": "effort", "value": "sideways"}),
     );
     assert_eq!(invalid["code"], "invalid_option_value", "{invalid}");
     let unknown = failure(

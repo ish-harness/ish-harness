@@ -1,27 +1,15 @@
-//! Pruning of a host's stored sessions, and the marks that say a session is open in some process.
+//! The marks that say a session is open in some process.
 //!
 //! A store file is shared: several processes keep sessions in it (one `serve-acp` per editor
 //! window, programs that use the SDKs). A session open in a process holds the exclusive lock of
 //! its mark file, `<store file>.open/<session id>`, until it closes (a delete: until the session's
 //! rows are gone); the operating system drops the lock when the process ends, however it ends.
-//! Pruning deletes a session only when that lock is free, so a session open anywhere is never
-//! deleted, and a session left by a process that was killed can be.
+//! A session is loaded, and so deleted, only by the process that gets that lock: one that is open
+//! elsewhere is neither, and one left by a process that was killed is both.
 
 use super::store::SessionStore;
-use super::{ui_store_error, SessionHost};
-use ish_data_plane::events::UiError;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
-use std::time::Duration;
-
-/// What [`SessionHost::prune_sessions`] keeps.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PrunePolicy {
-    /// A session last used longer ago than this is deleted.
-    pub max_age: Duration,
-    /// Of the agent's sessions, this many most recently used ones are kept.
-    pub keep: usize,
-}
 
 /// The folder of the mark files of `store`; `None` for a store in memory, which no other process
 /// can open.
@@ -90,20 +78,6 @@ impl OpenMark {
     }
 }
 
-/// Whether no process has session `id` open. A session that cannot be marked is not known to be
-/// closed everywhere: it counts as open.
-fn closed_everywhere(store: &SessionStore, id: &str) -> bool {
-    marks_dir(store).is_none()
-        || mark_file(store, id).is_some_and(|file| {
-            let free = file.try_lock().is_ok();
-            if free {
-                // not left to the close of the file (see [`OpenMark`])
-                let _ = file.unlock();
-            }
-            free
-        })
-}
-
 /// Remove the mark file of a session that is not in the store: ids are not used again.
 pub(crate) fn remove_mark(store: &SessionStore, id: &str) {
     if let Some(folder) = marks_dir(store).filter(|_| plain(id)) {
@@ -111,79 +85,18 @@ pub(crate) fn remove_mark(store: &SessionStore, id: &str) {
     }
 }
 
-impl SessionHost {
-    /// Delete the stored sessions this host's agent made that no process has open and that were
-    /// last used more than `policy.max_age` ago or are not among the agent's `policy.keep` most
-    /// recently used sessions. A deleted session goes as with [`SessionHost::delete_session`]: its
-    /// recorded background jobs end, its log and state are removed and the factory removes what it
-    /// kept for it. Sessions of other agents in the same store are left alone, and so is every
-    /// session open in this process or in another one (it still counts as one of the kept).
-    /// Returns the ids of the deleted sessions.
-    pub async fn prune_sessions(&self, policy: PrunePolicy) -> Result<Vec<String>, UiError> {
-        let store = &self.inner.store;
-        let owner = self.inner.factory.agent_info().0;
-        let owned = store.owned_by(&owner).map_err(ui_store_error)?;
-        let age = i64::try_from(policy.max_age.as_millis()).unwrap_or(i64::MAX);
-        let oldest = SessionStore::now_ms().saturating_sub(age);
-        let mut deleted = Vec::new();
-        for (rank, (id, updated_ms)) in owned.into_iter().enumerate() {
-            if rank < policy.keep && updated_ms >= oldest {
-                continue;
-            }
-            // no load of this id starts while it is being decided and deleted
-            let _load_guard = self.inner.lock_session(&id).await;
-            if self.inner.live.lock().contains_key(&id) {
-                continue;
-            }
-            if !closed_everywhere(store, &id) {
-                continue;
-            }
-            // the delete loads the session, which takes the mark: one opened elsewhere since
-            // refuses that
-            if self.delete_session_locked(&id).await.is_ok() {
-                deleted.push(id.clone());
-            }
-        }
-        self.sweep_marks();
-        Ok(deleted)
-    }
-
-    /// Remove the mark files of sessions that are no longer in the store (deleted some other way).
-    fn sweep_marks(&self) {
-        let store = &self.inner.store;
-        let Some(folder) = marks_dir(store) else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(id) = name.to_str().filter(|id| plain(id)) else {
-                continue;
-            };
-            if !matches!(store.exists(id), Ok(false)) {
-                continue;
-            }
-            if closed_everywhere(store, id) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{
-        ClientOrigin, NoJobs, SessionFactory, SessionHostConfig, SessionState, TurnAgent, TurnBuild,
+        ClientOrigin, NoJobs, SessionFactory, SessionHost, SessionHostConfig, SessionState,
+        TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::SessionOptions;
+    use ish_data_plane::events::{SessionOptions, UiError};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
-
-    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    use std::time::Duration;
 
     /// An agent with a name, which records the sessions it was told were deleted.
     struct Named {
@@ -232,19 +145,6 @@ mod tests {
         id
     }
 
-    /// Set when session `id` was last used.
-    fn last_used(db: &Path, id: &str, ago: Duration) {
-        let at = SessionStore::now_ms() - ago.as_millis() as i64;
-        let changed = rusqlite::Connection::open(db)
-            .unwrap()
-            .execute(
-                "UPDATE ui_sessions SET updated_ms=?2 WHERE id=?1",
-                rusqlite::params![id, at],
-            )
-            .unwrap();
-        assert_eq!(changed, 1, "{id}");
-    }
-
     /// The ids in the store, once the sessions in `deleted` have left it.
     async fn remaining(host: &SessionHost, deleted: &[String]) -> Vec<String> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -271,70 +171,45 @@ mod tests {
         ids
     }
 
+    /// A delete removes the one session, whatever agent made the others in the store.
     #[tokio::test]
-    async fn sessions_are_pruned_by_age_and_by_count_and_only_the_agents_own() {
+    async fn a_delete_removes_that_session_and_leaves_every_other() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("sessions.db");
         let (ours, factory) = host(Some(&db), "agent-a");
         let (theirs, their_factory) = host(Some(&db), "agent-b");
-        let mut aged = Vec::new();
-        for days in [1, 2, 3, 40] {
-            let id = closed(&ours).await;
-            last_used(&db, &id, DAY * days);
-            aged.push(id);
-        }
-        // as old as the oldest: another agent's session, and one no agent is named for
+        let gone = closed(&ours).await;
+        let kept = closed(&ours).await;
+        let open = started(&ours).await;
         let other = closed(&theirs).await;
-        last_used(&db, &other, DAY * 40);
-        SessionStore::open(&db)
-            .unwrap()
-            .create_session("unnamed", &SessionState::default())
-            .unwrap();
-        last_used(&db, "unnamed", DAY * 40);
-
-        let policy = PrunePolicy {
-            max_age: DAY * 30,
-            keep: 2,
-        };
-        let deleted = ours.prune_sessions(policy).await.unwrap();
-        // the one past the age, and the third most recent one
-        assert_eq!(sorted(deleted.clone()), sorted(aged[2..].to_vec()));
-        assert_eq!(
-            sorted(factory.deleted.lock().clone()),
-            sorted(deleted.clone())
-        );
+        ours.delete_session(&gone).await.unwrap();
+        assert_eq!(*factory.deleted.lock(), std::slice::from_ref(&gone));
         assert!(their_factory.deleted.lock().is_empty());
-        let kept = remaining(&ours, &deleted).await;
-        assert_eq!(
-            sorted(kept),
-            sorted(vec![
-                aged[0].clone(),
-                aged[1].clone(),
-                other,
-                "unnamed".to_string()
-            ])
+        let left = remaining(&ours, std::slice::from_ref(&gone)).await;
+        assert_eq!(sorted(left), sorted(vec![kept, open, other]));
+        assert!(
+            ours.stored_events(&gone, 0).is_err(),
+            "the log of {gone} is kept"
         );
-        for id in &deleted {
-            assert!(
-                ours.stored_events(id, 0).is_err(),
-                "the log of {id} is kept"
-            );
-            assert!(!dir.path().join("sessions.db.open").join(id).exists());
-        }
-        // nothing more to prune
-        assert!(ours.prune_sessions(policy).await.unwrap().is_empty());
+        assert!(!mark_path(&db, &gone).exists());
+        assert!(ours.delete_session(&gone).await.is_err());
     }
 
     #[tokio::test]
-    async fn a_session_open_here_or_in_another_process_is_never_pruned() {
+    async fn a_session_open_in_another_process_is_not_deleted() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("sessions.db");
         let (here, _) = host(Some(&db), "agent-a");
         // the same agent in another process: its own connection and its own file handles
         let (there, _) = host(Some(&db), "agent-a");
-        let open_here = started(&here).await;
-        let open_there = started(&there).await;
-        let closed_here = closed(&here).await;
+        let open = started(&there).await;
+        let error = here.delete_session(&open).await.expect_err("refused");
+        assert!(error.message.contains("is open in"), "{}", error.message);
+        assert!(!there.session(&open).unwrap().is_closed());
+        assert!(mark_path(&db, &open).exists());
+        // once it is closed there, it can go
+        there.close_session(&open).await.unwrap();
+        here.delete_session(&open).await.unwrap();
         // left by a process that was killed: stored as never closed, open nowhere
         let state = SessionState {
             agent_name: Some("agent-a".into()),
@@ -344,61 +219,46 @@ mod tests {
             .unwrap()
             .create_session("orphan", &state)
             .unwrap();
-        for id in [&open_here, &open_there, &closed_here, &"orphan".to_string()] {
-            last_used(&db, id, DAY * 400);
-        }
-        let none = PrunePolicy {
-            max_age: DAY,
-            keep: 0,
-        };
-        let deleted = here.prune_sessions(none).await.unwrap();
-        assert_eq!(
-            sorted(deleted.clone()),
-            sorted(vec![closed_here, "orphan".to_string()])
-        );
-        let kept = remaining(&here, &deleted).await;
-        assert_eq!(
-            sorted(kept),
-            sorted(vec![open_here.clone(), open_there.clone()])
-        );
-        assert!(!here.session(&open_here).unwrap().is_closed());
-        assert!(!there.session(&open_there).unwrap().is_closed());
-        // the other process sees it the same way
-        assert!(there.prune_sessions(none).await.unwrap().is_empty());
-        // once it is closed there, it can go
-        there.close_session(&open_there).await.unwrap();
-        let deleted = here.prune_sessions(none).await.unwrap();
-        assert_eq!(deleted, [open_there]);
-        assert_eq!(
-            remaining(&here, &deleted).await,
-            std::slice::from_ref(&open_here)
-        );
-        let marks: Vec<String> = std::fs::read_dir(dir.path().join("sessions.db.open"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(marks, [open_here]);
+        here.delete_session("orphan").await.unwrap();
+        let deleted = [open, "orphan".to_string()];
+        assert!(remaining(&here, &deleted).await.is_empty());
     }
 
     /// Closed is closed: a caller that still holds the session object does not keep it from
-    /// being pruned.
+    /// being deleted.
     #[tokio::test]
-    async fn a_closed_session_still_held_by_a_caller_is_pruned() {
+    async fn a_closed_session_still_held_by_a_caller_is_deleted() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("sessions.db");
         let (here, _) = host(Some(&db), "agent-a");
+        let (there, _) = host(Some(&db), "agent-a");
         let id = started(&here).await;
         let held = here.session(&id).unwrap();
         held.close().await;
-        let deleted = here
-            .prune_sessions(PrunePolicy {
-                max_age: DAY,
-                keep: 0,
-            })
-            .await
-            .unwrap();
-        assert_eq!(deleted, [id]);
+        there.delete_session(&id).await.unwrap();
+        assert!(remaining(&here, &[id]).await.is_empty());
         drop(held);
+    }
+
+    /// The idle limit closes a session, it does not delete it.
+    #[tokio::test]
+    async fn a_session_closed_for_being_idle_loads_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("sessions.db");
+        let (host, factory) = host(Some(&db), "agent-a");
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let said = serde_json::json!({"role": "user", "content": "kept"});
+        session.state.lock().history.push(said.clone());
+        let id = session.id().to_string();
+        drop(session);
+        let session = host.session(&id).unwrap();
+        assert!(session.close_if_idle(Duration::ZERO).await);
+        drop(session);
+        let closed = host.summary(&id).unwrap().closed_reason;
+        assert_eq!(closed.as_deref(), Some("idle"));
+        let loaded = host.load_session(&id, None).await.unwrap();
+        assert_eq!(loaded.session.state.lock().history, [said]);
+        assert!(factory.deleted.lock().is_empty());
     }
 
     /// The owner a store records may be a process this one cannot see (another pid namespace
@@ -418,22 +278,6 @@ mod tests {
         // closed there, it loads here
         there.close_session(&id).await.unwrap();
         here.load_session(&id, None).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn in_a_store_in_memory_an_open_session_is_kept() {
-        let (host, _) = host(None, "agent-a");
-        let open = started(&host).await;
-        let shut = closed(&host).await;
-        let deleted = host
-            .prune_sessions(PrunePolicy {
-                max_age: DAY,
-                keep: 0,
-            })
-            .await
-            .unwrap();
-        assert_eq!(deleted, [shut]);
-        assert_eq!(remaining(&host, &deleted).await, [open]);
     }
 
     fn owner_rows(db: &Path, id: &str) -> i64 {

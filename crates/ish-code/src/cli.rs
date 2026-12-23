@@ -28,6 +28,10 @@ pub struct Options {
     pub db: Option<String>,
     pub flags: RawFlags,
     pub format: String,
+    /// `serve-acp --login`: the client runs the server's command line this way to sign in.
+    pub login: bool,
+    /// `--check`: try the key with one model call before `login` stores it.
+    pub check: bool,
 }
 
 /// Splits `--flag=value` into the flag and its value.
@@ -67,6 +71,8 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         db: None,
         flags: RawFlags::default(),
         format: "json".into(),
+        login: false,
+        check: false,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = split_flag(&arg);
@@ -85,6 +91,9 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             "--api-key-env" => out.flags.api_key_env = Some(value("--api-key-env")?),
             "--provider-api" => out.flags.provider_api = Some(value("--provider-api")?),
             "--effort" => out.flags.effort = Some(value("--effort")?),
+            "--models" => out.flags.models.push(value("--models")?),
+            "--login" => out.login = true,
+            "--check" => out.check = true,
             "--context-window" => out.flags.context_window = Some(value("--context-window")?),
             "--max-output-tokens" => {
                 out.flags.max_output_tokens = Some(value("--max-output-tokens")?)
@@ -163,6 +172,15 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                 }
                 prompt = Some(operand.to_string());
             }
+            // not repeated: it may be the key
+            _ if matches!(out.command.as_str(), "login" | "logout" | "status")
+                && !flag.starts_with('-') =>
+            {
+                return Err(format!(
+                    "{} takes no argument but flags; `ish code login` asks for the key",
+                    out.command
+                ))
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -175,12 +193,28 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             Some(_) => {}
         }
     }
+    if out.login && out.command != "serve-acp" {
+        return Err("--login is only supported by serve-acp".into());
+    }
+    if out.check && !(out.command == "login" || out.login) {
+        return Err("--check is only supported by login".into());
+    }
     out.prompt = prompt;
     Ok(out)
 }
 
 /// The subcommands of `ish code` (`code` is the interactive session, the default).
-const COMMANDS: &[&str] = &["code", "run", "settings", "eval", "serve-acp", "serve-mcp"];
+const COMMANDS: &[&str] = &[
+    "code",
+    "run",
+    "settings",
+    "eval",
+    "serve-acp",
+    "serve-mcp",
+    "login",
+    "logout",
+    "status",
+];
 
 /// Agent options of an invocation (the `coding` preset plus the opt-in toggles).
 pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOptions {
@@ -904,6 +938,8 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         }
         "run" => return headless::run(options).await,
         "settings" => return headless::print_settings(&options),
+        "login" | "logout" | "status" => return crate::login::run(&options).await,
+        "serve-acp" if options.login => return crate::login::run(&options).await,
         "serve-acp" => {
             return match crate::acp::serve_stdio(&options).await {
                 Ok(()) => 0,
@@ -971,6 +1007,12 @@ pub async fn run_with_model(
 }
 
 pub const HELP: &str = "ish code [code] | run <prompt> | run --task-file <path|-> | settings | eval <jsonl> | serve-acp | serve-mcp
+                 login [--check] | logout | status
+
+Sign-in: `ish code login` asks for the provider and its key and stores it (macOS Keychain, Windows Credential Manager,
+  the Secret Service of a Linux desktop, else a file only you can read) for the provider's address; `logout` removes it;
+  `status` says where the key comes from. A variable wins over a stored key. `serve-acp ... --login` is the same login,
+  as ACP clients start it.
 
 Headless task run (no prompts, all tools auto-run, task text passed as written):
   ish code run --task-file TASK.md --workspace DIR --model MODEL --output-format json
@@ -983,6 +1025,7 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --api-key-env NAME            ISH_API_KEY_ENV (the name of the variable holding the key)
   --provider-api API            ISH_PROVIDER_API: chat-completions, responses, anthropic, gemini
   --effort VALUE                ISH_EFFORT
+  --models ID[,ID]              ISH_MODELS (more models a session can be switched to; repeatable)
   --context-window N            ISH_CONTEXT_WINDOW
   --max-output-tokens N         ISH_MAX_OUTPUT_TOKENS
   --images on|off               ISH_IMAGES

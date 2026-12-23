@@ -3,7 +3,7 @@
 
 use crate::os_sandbox::ProcessLimits;
 use async_trait::async_trait;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -238,6 +238,21 @@ pub(crate) fn same_variable(a: &str, b: &str) -> bool {
     }
 }
 
+/// Provider keys ish holds without having read them from the environment (a stored sign-in).
+static HELD_KEYS: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+
+/// From now on [`child_environment`] treats `key` as the value of a provider key variable: no
+/// child process inherits a variable that holds it.
+pub fn withhold_provider_key(key: &str) {
+    let key = key.trim();
+    if key.chars().count() >= MIN_SECRET_VALUE_CHARS {
+        HELD_KEYS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key.to_string());
+    }
+}
+
 /// The environment a child process of ish inherits (B.0): the `bash` tool's (see
 /// [`shell_environment`]) and a stdio MCP server's. `host` is the process environment,
 /// `provider_key_vars` names more provider key variables besides [`STANDARD_SECRET_VARIABLES`],
@@ -279,6 +294,11 @@ pub fn child_environment(
             secrets.push((value, true));
         }
     }
+    let held = HELD_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    secrets.extend(held.iter().map(|key| (key.as_str(), false)));
     let holds_secret = |value: &str| {
         secrets.iter().any(|(secret, whole)| {
             if *whole {
@@ -805,6 +825,18 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_held_provider_key_is_removed_by_value_whatever_the_variable_is_called() {
+        let key = "held-provider-key-7d1f0a92c4";
+        let host = BTreeMap::from([
+            ("PATH".to_string(), "/bin".to_string()),
+            ("A_COPY".to_string(), format!("Bearer {key}")),
+        ]);
+        super::withhold_provider_key(&format!(" {key} "));
+        let child = super::child_environment(&host, true, &[], &[]);
+        assert_eq!(child.keys().collect::<Vec<_>>(), ["PATH"]);
     }
 
     #[test]

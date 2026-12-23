@@ -9,9 +9,10 @@ mod delegate;
 pub mod gate;
 pub mod jobs;
 pub mod mcp;
+mod open_mark;
 #[cfg(test)]
 pub(crate) mod process_jobs;
-mod prune;
+mod sign_in;
 pub mod store;
 pub mod supervised_jobs;
 mod turn;
@@ -20,10 +21,10 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
-pub use prune::PrunePolicy;
+pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
-    default_store_path, ClientSet, JobRecord, SessionOwner, SessionState, SessionStore,
-    SessionSummary,
+    default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
+    SessionStore, SessionSummary,
 };
 pub use supervised_jobs::SupervisedJobs;
 pub use turn::{current_scope, forward_child_event, SessionScope};
@@ -101,6 +102,10 @@ pub trait SessionFactory: Send + Sync {
     /// The credential environment variables the provider reads (ACP `authMethods`).
     fn auth_env_names(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// The program's own sign-in, when it has one.
+    fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
+        None
     }
     /// `(name, version)` for ACP `agentInfo`.
     fn agent_info(&self) -> (String, String) {
@@ -248,7 +253,7 @@ impl HostInner {
     /// records who owns its log; the exclusive lock on its mark file holds against a process the
     /// row cannot be checked for (another pid namespace), and the system drops it when the
     /// process ends, however it ends.
-    fn claim_open(&self, id: &str) -> Result<Option<prune::OpenMark>, UiError> {
+    fn claim_open(&self, id: &str) -> Result<Option<open_mark::OpenMark>, UiError> {
         let open_in = |whom: String, pid: Option<i64>| {
             UiError::invalid_request(format!(
                 "session '{id}' is open in {whom}: close it there first"
@@ -257,7 +262,7 @@ impl HostInner {
         };
         // The mark first: a load the mark refuses must not take the row of the owner it cannot
         // see, whose writes would be refused from then on.
-        let Ok(mark) = prune::OpenMark::take(&self.store, id) else {
+        let Ok(mark) = open_mark::OpenMark::take(&self.store, id) else {
             let holder = self.store.holder(id).map_err(ui_store_error)?;
             return Err(match holder {
                 Some(holder) if holder.pid == this_process().0 => open_in(
@@ -293,13 +298,13 @@ impl HostInner {
 struct Claimed {
     host: Arc<HostInner>,
     id: String,
-    mark: Option<prune::OpenMark>,
+    mark: Option<open_mark::OpenMark>,
     runtime: tokio::runtime::Handle,
     kept: bool,
 }
 
 impl Claimed {
-    fn keep(mut self) -> Option<prune::OpenMark> {
+    fn keep(mut self) -> Option<open_mark::OpenMark> {
         self.kept = true;
         self.mark.take()
     }
@@ -655,13 +660,13 @@ impl SessionHost {
             let (_life, _keep) = (life, keep);
             // nobody has the id yet: a session that cannot be owned is not stored. The mark comes
             // first, as for a load.
-            let created = match prune::OpenMark::take(&inner.store, &id) {
+            let created = match open_mark::OpenMark::take(&inner.store, &id) {
                 Ok(mark) => inner
                     .store
                     .create_session_owned(&id, &state, &inner.owner)
                     .map(|()| mark)
                     .map_err(|error| {
-                        prune::remove_mark(&inner.store, &id);
+                        open_mark::remove_mark(&inner.store, &id);
                         ui_store_error(error)
                     }),
                 Err(()) => Err(UiError::invalid_request(format!(
@@ -844,7 +849,7 @@ impl SessionHost {
         };
         let Some(state) = self.inner.store.load_state(id).map_err(ui_store_error)? else {
             // deleted elsewhere just now
-            prune::remove_mark(&self.inner.store, id);
+            open_mark::remove_mark(&self.inner.store, id);
             return Err(UiError::session_not_found(id));
         };
         if mcp_servers.is_none() {
@@ -1074,11 +1079,6 @@ impl SessionHost {
             session.closing.cancel();
         }
         let _load_guard = self.inner.lock_session(id).await;
-        self.delete_session_locked(id).await
-    }
-
-    /// `delete_session` for a caller that already holds the load lock of `id`.
-    async fn delete_session_locked(&self, id: &str) -> Result<(), UiError> {
         let live = self.inner.live.lock().get(id).cloned();
         let session = match live {
             Some(session) => session,
@@ -1107,7 +1107,7 @@ impl SessionHost {
             self.inner.give_back(id, &session.runtime);
             return Err(ui_store_error(error));
         }
-        prune::remove_mark(&self.inner.store, id);
+        open_mark::remove_mark(&self.inner.store, id);
         session.open_mark.lock().take();
         // the stored MCP results go once the rows are gone: a refused delete keeps both
         if let Err(error) = session.mcp_outputs.remove() {
@@ -1191,7 +1191,7 @@ pub struct Session {
     pub(crate) host: Arc<HostInner>,
     id: String,
     /// Says "open in this process" to every process that shares the store, until the session closes.
-    open_mark: Mutex<Option<prune::OpenMark>>,
+    open_mark: Mutex<Option<open_mark::OpenMark>>,
     pub(crate) state: Mutex<SessionState>,
     /// Held by one save at a time, from taking the state to writing it: saves land in the order they took it.
     save: Mutex<()>,
@@ -1302,7 +1302,7 @@ impl Session {
         id: String,
         state: SessionState,
         last_sequence: u64,
-        mark: Option<prune::OpenMark>,
+        mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
         let mcp_outputs = Arc::new(ish_caps::mcp::McpOutputStore::for_session(&id));
         let (seq_tx, _) = watch::channel(last_sequence);

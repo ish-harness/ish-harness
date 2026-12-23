@@ -14,6 +14,9 @@
 //!   prompt waiting for it;
 //! * the client's `fs` / `terminal` capabilities are used only when `initialize` advertised them.
 
+mod auth;
+#[cfg(test)]
+mod auth_tests;
 mod client;
 mod link;
 mod pump;
@@ -49,7 +52,7 @@ pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Clone)]
 pub struct AcpServerConfig {
     pub host: SessionHost,
-    /// The credential variables the provider reads, plus `ish code --api-key-env`: one `env_var`
+    /// The credential variables the provider reads, plus `ish code --api-key-env`: one `env_var:`
     /// auth method each.
     pub auth_env_names: Vec<String>,
     pub env_lookup: EnvLookup,
@@ -403,6 +406,9 @@ const LIST_PAGE: usize = 100;
 type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
 pub(crate) struct Server {
+    sign_in: Option<Arc<dyn crate::session::SignIn>>,
+    /// The sign-in status the client knows of ([`Server::report_auth`]).
+    auth_reported: Mutex<Option<Value>>,
     host: SessionHost,
     auth_env_names: Vec<String>,
     env_lookup: EnvLookup,
@@ -510,10 +516,12 @@ fn require_object(params: &Value) -> Result<(), RpcError> {
 impl Server {
     fn new(config: AcpServerConfig, link: Link) -> Self {
         Self {
+            sign_in: config.host.factory().sign_in(),
             host: config.host,
             auth_env_names: config.auth_env_names,
             env_lookup: config.env_lookup,
             link,
+            auth_reported: Mutex::new(None),
             answer_wait: config.answer_wait,
             caps: Mutex::new(ClientCaps::default()),
             initialized: AtomicBool::new(false),
@@ -566,7 +574,15 @@ impl Server {
             );
         }
         match name.as_str() {
-            method::INITIALIZE => self.answer(&id, self.initialize(&params)),
+            method::INITIALIZE => {
+                self.answer(&id, self.initialize(&params));
+                self.report_auth();
+            }
+            method::AUTHENTICATE | method::AUTH_STATUS | method::LOGOUT
+                if self.sign_in.is_some() =>
+            {
+                self.account_request(id, name, params)
+            }
             method::AUTHENTICATE => self.answer(&id, self.authenticate(&params)),
             method::SESSION_SET_MODE => self.answer(&id, self.set_mode(&params)),
             method::SESSION_SET_CONFIG_OPTION => self.answer(&id, self.set_config_option(&params)),
@@ -577,6 +593,7 @@ impl Server {
                 tokio::spawn(async move {
                     let result = server.session_new(&params).await;
                     server.answer(&id, result);
+                    server.report_auth();
                 });
             }
             method::SESSION_LOAD => {
@@ -647,39 +664,20 @@ impl Server {
         };
         self.initialized.store(true, Ordering::SeqCst);
         let (name, version) = self.host.factory().agent_info();
+        // only a client that says it can run one is offered a terminal sign-in
+        let terminal = self
+            .sign_in
+            .as_ref()
+            .filter(|_| flag("/auth/terminal"))
+            .map(|sign_in| sign_in.terminal());
         // whatever version the client asks for, ish speaks protocol version 1
         Ok(mapping::initialize_result(
             &name,
             &version,
             &self.auth_env_names,
+            terminal.as_ref(),
+            self.sign_in.is_some(),
         ))
-    }
-
-    fn authenticate(&self, params: &Value) -> Result<Value, RpcError> {
-        require_object(params)?;
-        let method_id = string_param(params, "methodId")?;
-        if self.auth_env_names.is_empty() {
-            return Ok(json!({}));
-        }
-        let Some(name) = self
-            .auth_env_names
-            .iter()
-            .find(|name| format!("env_var:{name}") == method_id)
-        else {
-            return Err(RpcError::invalid_params(format!(
-                "unknown authentication method '{method_id}'"
-            )));
-        };
-        let set = (self.env_lookup)(name).is_some_and(|value| !value.is_empty());
-        if set {
-            Ok(json!({}))
-        } else {
-            Err(rpc(UiError::new(
-                UiErrorCode::AuthRequired,
-                format!("authentication required: set the environment variable {name}"),
-            )
-            .with_details(json!({"variables": self.auth_env_names}))))
-        }
     }
 
     // ----- sessions -----
@@ -949,6 +947,7 @@ impl Server {
         }
         let server = self.clone();
         tokio::spawn(async move {
+            server.report_auth();
             let started = server
                 .start_prompt(&params, parts, starting.cancel.clone())
                 .await;

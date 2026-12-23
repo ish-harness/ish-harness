@@ -512,6 +512,7 @@ Classes.g/EventBus: public void Dispose()
 Classes.g/Fleet: public Fleet(IReadOnlyList<Ish.Harness.Subagent> subagents, string? dbPath = default, long? maxConcurrency = default, string? sqliteSynchronous = default)
 Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Subagent> Subagents { get; internal set; } = default!
 Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Types.AsyncJob> List()
+Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Types.Warning>? Warnings()
 Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetCancelResponse Cancel(string jobId)
 Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetDrainResponse Drain(double? timeoutSeconds = default)
 Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetLaunchResponse Launch(string subagentName, string prompt)
@@ -844,6 +845,7 @@ Classes.g/RemoteAgent: public string? ApiKey { get; set; }
 Classes.g/RemoteAgent: public string? Url { get; set; }
 Classes.g/RemoteAgent: public void Close()
 Classes.g/RemoteAgent: public void Dispose()
+Classes.g/Sandbox: public IReadOnlyList<Ish.Harness.Types.Warning>? CloseWarnings()
 Classes.g/Sandbox: public IReadOnlyList<string>? SecretEnvVars { get; internal set; }
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxAssessResponse AssessProfile(object profile, object capabilities)
 Classes.g/Sandbox: public Ish.Harness.Types.SandboxProcessFormatResponse ProcessOutputText(long? exitCode = default, string? stderr = default, string? stdout = default, string? style = default, bool? timedOut = default, double? timeoutSeconds = default, string? errorType = default, string? errorMessage = default)
@@ -991,6 +993,7 @@ Classes.g/Trace: public static Task<string> FormatAsync(Ish.Harness.Types.TraceP
 Classes.g/Trace: public static string Format(Ish.Harness.Types.TraceParentFields context)
 Classes.g/Web: public static Task<string> FetchPageAsync(string url, Cancellation? cancellation = default, long? maxChars = default, double? timeoutSeconds = default, bool? allowPrivateHosts = default, long? maxRedirects = default, string? userAgent = default, long? maxResponseBytes = default, CancellationToken cancellationToken = default)
 Classes.g/Web: public static string FetchPage(string url, Cancellation? cancellation = default, long? maxChars = default, double? timeoutSeconds = default, bool? allowPrivateHosts = default, long? maxRedirects = default, string? userAgent = default, long? maxResponseBytes = default)
+Classes.g/Workflow: public IReadOnlyList<Ish.Harness.Types.Warning>? Warnings()
 Classes.g/Workflow: public Ish.Harness.Types.PersistenceWorkflowStepsResponse Steps()
 Classes.g/Workflow: public Ish.Harness.Types.WalMode? Mode { get; internal set; }
 Classes.g/Workflow: public Ish.Harness.Types.WalOverflowPolicy? OverflowPolicy { get; internal set; }
@@ -1498,6 +1501,7 @@ TopTypes.g/ModelConfig: public long? RetryAttempts { get; set; }
 TopTypes.g/ModelConfig: public long? SseMaxLineBytes { get; set; }
 TopTypes.g/ModelConfig: public object? ExtraBody { get; set; }
 TopTypes.g/ModelConfig: public object? ExtraHeaders { get; set; }
+TopTypes.g/ModelConfig: public override string ToString()
 TopTypes.g/ModelConfig: public static ModelConfig FromName(string value)
 TopTypes.g/ModelConfig: public string? ApiKey { get; set; }
 TopTypes.g/ModelConfig: public string? BaseUrl { get; set; }
@@ -1736,6 +1740,7 @@ Types.g/AgentRunRequest: public object? DataPlanePolicy { get; set; }
 Types.g/AgentRunRequest: public object? Delegation { get; set; }
 Types.g/AgentRunRequest: public object? ModelConfig { get; set; }
 Types.g/AgentRunRequest: public object? StructuredOutputSchema { get; set; }
+Types.g/AgentRunRequest: public override string ToString()
 Types.g/AgentRunRequest: public string? CatalogFormat { get; set; }
 Types.g/AgentRunRequest: public string? CheckpointRunId { get; set; }
 Types.g/AgentRunRequest: public string? ContextDefaultKey { get; set; }
@@ -1878,8 +1883,10 @@ Types.g/ApprovalResumeBeginRequest: public string? Feedback { get; set; }
 Types.g/ApprovalResumeBeginResponse: public long Revision { get; set; }
 Types.g/ApprovalResumeBeginResponse: public object Plan { get; set; } = default!
 Types.g/ApprovalResumeBeginResponse: public object Snapshot { get; set; } = default!
+Types.g/ApprovalResumeBeginResponse: public override string ToString()
 Types.g/ApprovalResumeBeginResponse: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeFinishRequest: public object? Status { get; set; }
+Types.g/ApprovalResumeFinishRequest: public override string ToString()
 Types.g/ApprovalResumeFinishRequest: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeFinishRequest: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeFinishResponse: public bool Finished { get; set; }
@@ -1903,6 +1910,7 @@ Types.g/ApprovalResumePersistReapprovalRequest: public Ish.Harness.Types.Identif
 Types.g/ApprovalResumePersistReapprovalRequest: public Ish.Harness.Types.RunSpent? Spent { get; set; }
 Types.g/ApprovalResumePersistReapprovalRequest: public object? InheritedSourceData { get; set; }
 Types.g/ApprovalResumePersistReapprovalRequest: public object? SourceData { get; set; }
+Types.g/ApprovalResumePersistReapprovalRequest: public override string ToString()
 Types.g/ApprovalResumePersistReapprovalRequest: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumePersistReapprovalRequest: public string PreviousSnapshotId { get; set; } = default!
 Types.g/ApprovalResumePersistReapprovalRequest: public string? SnapshotId { get; set; }
@@ -1912,6 +1920,7 @@ Types.g/ApprovalResumePersistReapprovalResponse: public string SnapshotId { get;
 Types.g/ApprovalResumeSaveProgressRequest: public IReadOnlyList<Ish.Harness.Types.ChatMessage> History { get; set; } = default!
 Types.g/ApprovalResumeSaveProgressRequest: public bool? Approved { get; set; }
 Types.g/ApprovalResumeSaveProgressRequest: public long ExpectedRevision { get; set; }
+Types.g/ApprovalResumeSaveProgressRequest: public override string ToString()
 Types.g/ApprovalResumeSaveProgressRequest: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeSaveProgressRequest: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSaveProgressResponse: public bool Saved { get; set; }
@@ -1926,6 +1935,7 @@ Types.g/ApprovalResumeSessionBeginResponse: public bool Finished { get; set; }
 Types.g/ApprovalResumeSessionBeginResponse: public long Revision { get; set; }
 Types.g/ApprovalResumeSessionBeginResponse: public object Plan { get; set; } = default!
 Types.g/ApprovalResumeSessionBeginResponse: public object Snapshot { get; set; } = default!
+Types.g/ApprovalResumeSessionBeginResponse: public override string ToString()
 Types.g/ApprovalResumeSessionBeginResponse: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeSessionBeginResponse: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSessionFinishRequest: public Ish.Harness.Types.ResumeFinishStatus? Status { get; set; }
@@ -1958,6 +1968,7 @@ Types.g/ApprovalResumeSessionStateResponse: public bool Finished { get; set; }
 Types.g/ApprovalResumeSessionStateResponse: public long Revision { get; set; }
 Types.g/ApprovalResumeSessionStateResponse: public object Plan { get; set; } = default!
 Types.g/ApprovalResumeSessionStateResponse: public object Snapshot { get; set; } = default!
+Types.g/ApprovalResumeSessionStateResponse: public override string ToString()
 Types.g/ApprovalResumeSessionStateResponse: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeSessionStateResponse: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSettleRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -1967,6 +1978,7 @@ Types.g/ApprovalResumeSettleRequest: public Ish.Harness.Types.RunSpent? Spent { 
 Types.g/ApprovalResumeSettleRequest: public Ish.Harness.Types.ToolInvocation? Action { get; set; }
 Types.g/ApprovalResumeSettleRequest: public object? InheritedSourceData { get; set; }
 Types.g/ApprovalResumeSettleRequest: public object? SourceData { get; set; }
+Types.g/ApprovalResumeSettleRequest: public override string ToString()
 Types.g/ApprovalResumeSettleRequest: public string ClaimToken { get; set; } = default!
 Types.g/ApprovalResumeSettleRequest: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSettleRequest: public string? NextSnapshotId { get; set; }
@@ -2065,6 +2077,7 @@ Types.g/AsyncJobsCallbackResultRequest: public string? Result { get; set; }
 Types.g/AsyncJobsCallbackResultResponse: public Ish.Harness.Types.JobStatus Status { get; set; } = default!
 Types.g/AsyncJobsCallbackResultResponse: public bool Updated { get; set; }
 Types.g/AsyncJobsCallbackResultResponse: public object? Job { get; set; }
+Types.g/AsyncJobsCancelClaimedRequest: public override string ToString()
 Types.g/AsyncJobsCancelClaimedRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsCancelClaimedRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsCancelClaimedRequest: public string WorkerId { get; set; } = default!
@@ -2074,6 +2087,7 @@ Types.g/AsyncJobsCancelResponse: public Ish.Harness.Types.AsyncJob? Job { get; s
 Types.g/AsyncJobsClaimRequest: public double LeaseSeconds { get; set; }
 Types.g/AsyncJobsClaimRequest: public string WorkerId { get; set; } = default!
 Types.g/AsyncJobsClaimResponse: public object? Job { get; set; }
+Types.g/AsyncJobsCompleteClaimedRequest: public override string ToString()
 Types.g/AsyncJobsCompleteClaimedRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsCompleteClaimedRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsCompleteClaimedRequest: public string Result { get; set; } = default!
@@ -2086,6 +2100,7 @@ Types.g/AsyncJobsCreateRequest: public string? DbPath { get; set; }
 Types.g/AsyncJobsCreateRequest: public string? SqliteSynchronous { get; set; }
 Types.g/AsyncJobsCreateResponse: public IReadOnlyList<Ish.Harness.Types.Warning> Warnings { get; set; } = default!
 Types.g/AsyncJobsCreateResponse: public string? SqliteSynchronous { get; set; }
+Types.g/AsyncJobsFailClaimedRequest: public override string ToString()
 Types.g/AsyncJobsFailClaimedRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsFailClaimedRequest: public string Error { get; set; } = default!
 Types.g/AsyncJobsFailClaimedRequest: public string JobId { get; set; } = default!
@@ -2110,11 +2125,13 @@ Types.g/AsyncJobsReconcileRequest: public Ish.Harness.Types.TerminalStatus Outco
 Types.g/AsyncJobsReconcileRequest: public string Detail { get; set; } = default!
 Types.g/AsyncJobsReconcileRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsReconcileResponse: public Ish.Harness.Types.AsyncJob? Job { get; set; }
+Types.g/AsyncJobsReleaseRequest: public override string ToString()
 Types.g/AsyncJobsReleaseRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsReleaseRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsReleaseRequest: public string WorkerId { get; set; } = default!
 Types.g/AsyncJobsReleaseResponse: public bool Released { get; set; }
 Types.g/AsyncJobsRenewRequest: public double LeaseSeconds { get; set; }
+Types.g/AsyncJobsRenewRequest: public override string ToString()
 Types.g/AsyncJobsRenewRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsRenewRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsRenewRequest: public string WorkerId { get; set; } = default!
@@ -2126,6 +2143,7 @@ Types.g/AsyncJobsToolActionResponse: public Ish.Harness.Types.JobAction Action {
 Types.g/AsyncJobsToolActionResponse: public bool? CancelCallback { get; set; }
 Types.g/AsyncJobsToolActionResponse: public object? Job { get; set; }
 Types.g/AsyncJobsToolActionResponse: public string Text { get; set; } = default!
+Types.g/AsyncJobsUpdateClaimedRequest: public override string ToString()
 Types.g/AsyncJobsUpdateClaimedRequest: public string ClaimToken { get; set; } = default!
 Types.g/AsyncJobsUpdateClaimedRequest: public string JobId { get; set; } = default!
 Types.g/AsyncJobsUpdateClaimedRequest: public string Message { get; set; } = default!
@@ -2312,6 +2330,7 @@ Types.g/ConfigOption: public Ish.Harness.Types.ConfigValueType ValueType { get; 
 Types.g/ConfigOption: public object Value { get; set; } = default!
 Types.g/ConfigOption: public string Key { get; set; } = default!
 Types.g/ConfigOption: public string Name { get; set; } = default!
+Types.g/ConfigOption: public string? Category { get; set; }
 Types.g/ConfigOption: public string? Description { get; set; }
 Types.g/ConfigValueType: public ConfigValueType(string value)
 Types.g/ConfigValueType: public bool Equals(ConfigValueType other)
@@ -2521,6 +2540,7 @@ Types.g/ControlPlaneStartRequest: public long? DecisionsRateLimit { get; set; }
 Types.g/ControlPlaneStartRequest: public long? DefaultRateLimit { get; set; }
 Types.g/ControlPlaneStartRequest: public long? MaxBodyBytes { get; set; }
 Types.g/ControlPlaneStartRequest: public long? Port { get; set; }
+Types.g/ControlPlaneStartRequest: public override string ToString()
 Types.g/ControlPlaneStartRequest: public string? AdminApiKey { get; set; }
 Types.g/ControlPlaneStartRequest: public string? BlobDir { get; set; }
 Types.g/ControlPlaneStartRequest: public string? CorsOrigin { get; set; }
@@ -2530,6 +2550,7 @@ Types.g/ControlPlaneStartRequest: public string? UiDir { get; set; }
 Types.g/ControlPlaneStartRequest: public string? Workspace { get; set; }
 Types.g/ControlPlaneStartResult: public IReadOnlyList<Ish.Harness.Types.Warning> Warnings { get; set; } = default!
 Types.g/ControlPlaneStartResult: public long Port { get; set; }
+Types.g/ControlPlaneStartResult: public override string ToString()
 Types.g/ControlPlaneStartResult: public string Address { get; set; } = default!
 Types.g/ControlPlaneStartResult: public string DatabasePath { get; set; } = default!
 Types.g/ControlPlaneStartResult: public string Host { get; set; } = default!
@@ -3090,6 +3111,7 @@ Types.g/EventsCreateResponse: public Ish.Harness.Types.TopicGrammar Grammar { ge
 Types.g/EventsCreateResponse: public long? DiagnosticCapacity { get; set; }
 Types.g/EventsCreateResponse: public long? SubscriptionBuffer { get; set; }
 Types.g/EventsDurableMailboxAckRequest: public long Seq { get; set; }
+Types.g/EventsDurableMailboxAckRequest: public override string ToString()
 Types.g/EventsDurableMailboxAckRequest: public string LeaseToken { get; set; } = default!
 Types.g/EventsDurableMailboxAckResponse: public bool Acknowledged { get; set; }
 Types.g/EventsDurableMailboxClaimRequest: public double? LeaseSeconds { get; set; }
@@ -3461,6 +3483,7 @@ Types.g/HttpServerOptions: public long? MaxBodyBytes { get; set; }
 Types.g/HttpServerOptions: public long? MaxConnections { get; set; }
 Types.g/HttpServerOptions: public long? Port { get; set; }
 Types.g/HttpServerOptions: public long? WebhookMaxRedirects { get; set; }
+Types.g/HttpServerOptions: public override string ToString()
 Types.g/HttpServerOptions: public string? AuthToken { get; set; }
 Types.g/HttpServerOptions: public string? Host { get; set; }
 Types.g/HttpServerOptions: public string? PublicBaseUrl { get; set; }
@@ -3595,6 +3618,7 @@ Types.g/LineSlice: public string Content { get; set; } = default!
 Types.g/LineSlice: public string Key { get; set; } = default!
 Types.g/MailboxClaim: public Ish.Harness.Types.MailboxMessage Message { get; set; } = default!
 Types.g/MailboxClaim: public double LeaseUntil { get; set; }
+Types.g/MailboxClaim: public override string ToString()
 Types.g/MailboxClaim: public string LeaseToken { get; set; } = default!
 Types.g/MailboxMessage: public Ish.Harness.Types.MessageClass Class { get; set; } = default!
 Types.g/MailboxMessage: public double Timestamp { get; set; }
@@ -3747,6 +3771,7 @@ Types.g/McpServerSpec: public IReadOnlyList<Ish.Harness.Types.NameValue>? Header
 Types.g/McpServerSpec: public IReadOnlyList<string>? Args { get; set; }
 Types.g/McpServerSpec: public Ish.Harness.Types.McpTransport Transport { get; set; } = default!
 Types.g/McpServerSpec: public double? Timeout { get; set; }
+Types.g/McpServerSpec: public override string ToString()
 Types.g/McpServerSpec: public string Name { get; set; } = default!
 Types.g/McpServerSpec: public string? Command { get; set; }
 Types.g/McpServerSpec: public string? Url { get; set; }
@@ -3815,6 +3840,7 @@ Types.g/McpTransportRequestResponse: public object Result { get; set; } = defaul
 Types.g/McpTransportStartHttpRequest: public IReadOnlyDictionary<string, string>? Headers { get; set; }
 Types.g/McpTransportStartHttpRequest: public double? Timeout { get; set; }
 Types.g/McpTransportStartHttpRequest: public long? MaxCatalogPages { get; set; }
+Types.g/McpTransportStartHttpRequest: public override string ToString()
 Types.g/McpTransportStartHttpRequest: public string Url { get; set; } = default!
 Types.g/McpTransportStartHttpRequest: public string? ClientName { get; set; }
 Types.g/McpTransportStartHttpRequest: public string? ClientVersion { get; set; }
@@ -3823,6 +3849,7 @@ Types.g/McpTransportStartRequest: public IReadOnlyDictionary<string, string>? En
 Types.g/McpTransportStartRequest: public IReadOnlyDictionary<string, string>? Headers { get; set; }
 Types.g/McpTransportStartRequest: public double? Timeout { get; set; }
 Types.g/McpTransportStartRequest: public long? MaxCatalogPages { get; set; }
+Types.g/McpTransportStartRequest: public override string ToString()
 Types.g/McpTransportStartRequest: public string? ClientName { get; set; }
 Types.g/McpTransportStartRequest: public string? ClientVersion { get; set; }
 Types.g/McpTransportStartRequest: public string? Command { get; set; }
@@ -3834,6 +3861,7 @@ Types.g/McpTransportStartStdioRequest: public IReadOnlyDictionary<string, string
 Types.g/McpTransportStartStdioRequest: public IReadOnlyList<string> Command { get; set; } = default!
 Types.g/McpTransportStartStdioRequest: public double? Timeout { get; set; }
 Types.g/McpTransportStartStdioRequest: public long? MaxCatalogPages { get; set; }
+Types.g/McpTransportStartStdioRequest: public override string ToString()
 Types.g/McpTransportStartStdioRequest: public string? ClientName { get; set; }
 Types.g/McpTransportStartStdioRequest: public string? ClientVersion { get; set; }
 Types.g/McpTransportStartStdioRequest: public string? Cwd { get; set; }
@@ -3930,6 +3958,7 @@ Types.g/ModelConfigRequest: public long? RetryAttempts { get; set; }
 Types.g/ModelConfigRequest: public long? SseMaxLineBytes { get; set; }
 Types.g/ModelConfigRequest: public object? ExtraBody { get; set; }
 Types.g/ModelConfigRequest: public object? ExtraHeaders { get; set; }
+Types.g/ModelConfigRequest: public override string ToString()
 Types.g/ModelConfigRequest: public string? ApiKey { get; set; }
 Types.g/ModelConfigRequest: public string? BaseUrl { get; set; }
 Types.g/ModelConfigRequest: public string? Model { get; set; }
@@ -3949,6 +3978,7 @@ Types.g/ModelDecideRequest: public double? Timeout { get; set; }
 Types.g/ModelDecideRequest: public long? MaxTokens { get; set; }
 Types.g/ModelDecideRequest: public long? RetryAttempts { get; set; }
 Types.g/ModelDecideRequest: public object? ExtraHeaders { get; set; }
+Types.g/ModelDecideRequest: public override string ToString()
 Types.g/ModelDecideRequest: public string Text { get; set; } = default!
 Types.g/ModelDecideRequest: public string? AnthropicVersion { get; set; }
 Types.g/ModelDecideRequest: public string? ApiKey { get; set; }
@@ -3995,6 +4025,7 @@ Types.g/ModelProvider: public double? Temperature { get; set; }
 Types.g/ModelProvider: public double? Timeout { get; set; }
 Types.g/ModelProvider: public long? RetryAttempts { get; set; }
 Types.g/ModelProvider: public long? SseMaxLineBytes { get; set; }
+Types.g/ModelProvider: public override string ToString()
 Types.g/ModelProvider: public string Model { get; set; } = default!
 Types.g/ModelProvider: public string? ApiKey { get; set; }
 Types.g/ModelProvider: public string? BaseUrl { get; set; }
@@ -4032,6 +4063,7 @@ Types.g/ModelProviderNormalizeRequest: public object? AnthropicPromptCaching { g
 Types.g/ModelProviderNormalizeRequest: public object? Store { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? StreamOptionsIncludeUsage { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? Temperature { get; set; }
+Types.g/ModelProviderNormalizeRequest: public override string ToString()
 Types.g/ModelProviderNormalizeRequest: public string Provider { get; set; } = default!
 Types.g/ModelProviderNormalizeRequest: public string? ApiKey { get; set; }
 Types.g/ModelProviderNormalizeRequest: public string? BaseUrl { get; set; }
@@ -4056,6 +4088,7 @@ Types.g/ModelProviderNormalizeResponse: public object? AnthropicPromptCaching { 
 Types.g/ModelProviderNormalizeResponse: public object? Store { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? StreamOptionsIncludeUsage { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? Temperature { get; set; }
+Types.g/ModelProviderNormalizeResponse: public override string ToString()
 Types.g/ModelProviderNormalizeResponse: public string BaseUrl { get; set; } = default!
 Types.g/ModelProviderNormalizeResponse: public string Model { get; set; } = default!
 Types.g/ModelProviderNormalizeResponse: public string? ApiKey { get; set; }
@@ -4089,6 +4122,7 @@ Types.g/ModelUsage: public long? CachedPromptTokens { get; set; }
 Types.g/ModelUsage: public long? ReasoningTokens { get; set; }
 Types.g/ModelUsage: public string? Model { get; set; }
 Types.g/ModelUsage: public string? Provider { get; set; }
+Types.g/NameValue: public override string ToString()
 Types.g/NameValue: public string Name { get; set; } = default!
 Types.g/NameValue: public string Value { get; set; } = default!
 Types.g/NodeKind: public NodeKind(string value)
@@ -4214,6 +4248,7 @@ Types.g/OtelExporterCreateRequest: public bool? Disabled { get; set; }
 Types.g/OtelExporterCreateRequest: public bool? ExportToMemory { get; set; }
 Types.g/OtelExporterCreateRequest: public bool? Genai { get; set; }
 Types.g/OtelExporterCreateRequest: public double? ExportTimeoutMs { get; set; }
+Types.g/OtelExporterCreateRequest: public override string ToString()
 Types.g/OtelExporterCreateRequest: public string? ApiKey { get; set; }
 Types.g/OtelExporterCreateRequest: public string? Endpoint { get; set; }
 Types.g/OtelExporterCreateRequest: public string? Preset { get; set; }
@@ -4225,6 +4260,7 @@ Types.g/OtelExporterCreateResponse: public bool Disabled { get; set; }
 Types.g/OtelExporterCreateResponse: public bool ExportToMemory { get; set; }
 Types.g/OtelExporterCreateResponse: public bool Genai { get; set; }
 Types.g/OtelExporterCreateResponse: public double ExportTimeout { get; set; }
+Types.g/OtelExporterCreateResponse: public override string ToString()
 Types.g/OtelExporterCreateResponse: public string Endpoint { get; set; } = default!
 Types.g/OtelExporterCreateResponse: public string ServiceName { get; set; } = default!
 Types.g/OtelExporterCreateResponse: public string TraceExportData { get; set; } = default!
@@ -4234,6 +4270,7 @@ Types.g/OtelExporterDescribeResponse: public bool Disabled { get; set; }
 Types.g/OtelExporterDescribeResponse: public bool ExportToMemory { get; set; }
 Types.g/OtelExporterDescribeResponse: public bool Genai { get; set; }
 Types.g/OtelExporterDescribeResponse: public double ExportTimeout { get; set; }
+Types.g/OtelExporterDescribeResponse: public override string ToString()
 Types.g/OtelExporterDescribeResponse: public string Endpoint { get; set; } = default!
 Types.g/OtelExporterDescribeResponse: public string ServiceName { get; set; } = default!
 Types.g/OtelExporterDescribeResponse: public string TraceExportData { get; set; } = default!
@@ -4271,12 +4308,14 @@ Types.g/OtelProjectRequest: public string? Mode { get; set; }
 Types.g/OtelProjectResponse: public object Projected { get; set; } = default!
 Types.g/OtelResolveExporterRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/OtelResolveExporterRequest: public IReadOnlyDictionary<string, string>? Headers { get; set; }
+Types.g/OtelResolveExporterRequest: public override string ToString()
 Types.g/OtelResolveExporterRequest: public string? ApiKey { get; set; }
 Types.g/OtelResolveExporterRequest: public string? Endpoint { get; set; }
 Types.g/OtelResolveExporterRequest: public string? LangfuseHost { get; set; }
 Types.g/OtelResolveExporterRequest: public string? Preset { get; set; }
 Types.g/OtelResolveExporterRequest: public string? SecretKey { get; set; }
 Types.g/OtelResolveExporterResponse: public IReadOnlyDictionary<string, string> Headers { get; set; } = default!
+Types.g/OtelResolveExporterResponse: public override string ToString()
 Types.g/OtelResolveExporterResponse: public string Endpoint { get; set; } = default!
 Types.g/OtlpScalar: public bool? BoolValue { get; set; }
 Types.g/OtlpScalar: public double? DoubleValue { get; set; }
@@ -4451,10 +4490,12 @@ Types.g/PersistenceSideEffectResolveStatusResponse: public Ish.Harness.Types.Sid
 Types.g/PersistenceSideEffectResolveStatusResponse: public object? Result { get; set; }
 Types.g/PersistenceSideEffectResolveStatusResponse: public string IntentId { get; set; } = default!
 Types.g/PersistenceSnapshotClaimResumeRequest: public long ExpectedRevision { get; set; }
+Types.g/PersistenceSnapshotClaimResumeRequest: public override string ToString()
 Types.g/PersistenceSnapshotClaimResumeRequest: public string ClaimToken { get; set; } = default!
 Types.g/PersistenceSnapshotClaimResumeRequest: public string SnapshotId { get; set; } = default!
 Types.g/PersistenceSnapshotClaimResumeResponse: public bool Claimed { get; set; }
 Types.g/PersistenceSnapshotFinishResumeRequest: public Ish.Harness.Types.ResumeFinishStatus Status { get; set; } = default!
+Types.g/PersistenceSnapshotFinishResumeRequest: public override string ToString()
 Types.g/PersistenceSnapshotFinishResumeRequest: public string ClaimToken { get; set; } = default!
 Types.g/PersistenceSnapshotFinishResumeRequest: public string SnapshotId { get; set; } = default!
 Types.g/PersistenceSnapshotFinishResumeResponse: public bool Finished { get; set; }
@@ -4472,6 +4513,7 @@ Types.g/PersistenceSnapshotReconcileResumeResponse: public bool Reconciled { get
 Types.g/PersistenceSnapshotSaveClaimedRequest: public double? UpdatedAt { get; set; }
 Types.g/PersistenceSnapshotSaveClaimedRequest: public long ExpectedRevision { get; set; }
 Types.g/PersistenceSnapshotSaveClaimedRequest: public object Payload { get; set; } = default!
+Types.g/PersistenceSnapshotSaveClaimedRequest: public override string ToString()
 Types.g/PersistenceSnapshotSaveClaimedRequest: public string ClaimToken { get; set; } = default!
 Types.g/PersistenceSnapshotSaveClaimedRequest: public string SnapshotId { get; set; } = default!
 Types.g/PersistenceSnapshotSaveClaimedRequest: public string? PayloadText { get; set; }
@@ -4654,6 +4696,7 @@ Types.g/RegisterScope: public static readonly RegisterScope Inherited
 Types.g/RegisterScope: public static readonly RegisterScope Source
 Types.g/RegisterScope: public string Value { get; }
 Types.g/RemoteAgentRunRequest: public double? Timeout { get; set; }
+Types.g/RemoteAgentRunRequest: public override string ToString()
 Types.g/RemoteAgentRunRequest: public string Prompt { get; set; } = default!
 Types.g/RemoteAgentRunRequest: public string Url { get; set; } = default!
 Types.g/RemoteAgentRunRequest: public string? ApiKey { get; set; }
@@ -4927,6 +4970,7 @@ Types.g/SandboxWasmExecuteRequest: public byte[] Module { get; set; } = default!
 Types.g/SandboxWasmExecuteRequest: public byte[]? Stdin { get; set; }
 Types.g/SandboxWasmExecuteRequest: public long? FuelLimit { get; set; }
 Types.g/SandboxWasmExecuteRequest: public object? Profile { get; set; }
+Types.g/SandboxWasmExecuteRequest: public override string ToString()
 Types.g/SandboxWasmExecuteResponse: public bool OutputTruncated { get; set; }
 Types.g/SandboxWasmExecuteResponse: public bool TimedOut { get; set; }
 Types.g/SandboxWasmExecuteResponse: public byte[] Stderr { get; set; } = default!
@@ -4973,6 +5017,7 @@ Types.g/SecurityFindForgedSecretRequest: public object Value { get; set; } = def
 Types.g/SecurityFindForgedSecretResponse: public string? Path { get; set; }
 Types.g/SecurityMaskerCreateRequest: public IReadOnlyList<string>? KnownSecrets { get; set; }
 Types.g/SecurityMaskerCreateRequest: public double? DefaultTtlSecs { get; set; }
+Types.g/SecurityMaskerCreateRequest: public override string ToString()
 Types.g/SecurityMaskerCreateRequest: public string? SessionId { get; set; }
 Types.g/SecurityMaskerCreateRequest: public string? TenantId { get; set; }
 Types.g/SecurityMaskerHasRequest: public string Token { get; set; } = default!
@@ -4986,10 +5031,12 @@ Types.g/SecurityMaskerMaskResponse: public string Text { get; set; } = default!
 Types.g/SecurityMaskerRegisterCapabilityRequest: public IReadOnlyList<string>? AllowedArgumentPaths { get; set; }
 Types.g/SecurityMaskerRegisterCapabilityRequest: public IReadOnlyList<string>? AllowedTargets { get; set; }
 Types.g/SecurityMaskerRegisterCapabilityRequest: public double? TtlSecs { get; set; }
+Types.g/SecurityMaskerRegisterCapabilityRequest: public override string ToString()
 Types.g/SecurityMaskerRegisterCapabilityRequest: public string Secret { get; set; } = default!
 Types.g/SecurityMaskerRegisterCapabilityRequest: public string? CallingPrincipal { get; set; }
 Types.g/SecurityMaskerRegisterCapabilityRequest: public string? Provenance { get; set; }
 Types.g/SecurityMaskerRegisterCapabilityResponse: public string Reference { get; set; } = default!
+Types.g/SecurityMaskerRegisterRequest: public override string ToString()
 Types.g/SecurityMaskerRegisterRequest: public string Secret { get; set; } = default!
 Types.g/SecurityMaskerRegisterRequest: public string? Provenance { get; set; }
 Types.g/SecurityMaskerRegisterResponse: public string Reference { get; set; } = default!
@@ -4998,6 +5045,7 @@ Types.g/SecurityMaskerResolveRequest: public string Token { get; set; } = defaul
 Types.g/SecurityMaskerResolveRequest: public string? ArgumentPath { get; set; }
 Types.g/SecurityMaskerResolveRequest: public string? Principal { get; set; }
 Types.g/SecurityMaskerResolveRequest: public string? TargetTool { get; set; }
+Types.g/SecurityMaskerResolveResponse: public override string ToString()
 Types.g/SecurityMaskerResolveResponse: public string Secret { get; set; } = default!
 Types.g/SecurityMaskerRevokeRequest: public string Token { get; set; } = default!
 Types.g/SecurityMaskerRevokeResponse: public bool Revoked { get; set; }
@@ -5135,6 +5183,7 @@ Types.g/ServerValidateRequestRequest: public Dictionary<string, JsonElement>? Ex
 Types.g/ServerValidateRequestRequest: public bool? HasContentLength { get; set; }
 Types.g/ServerValidateRequestRequest: public long? ContentLength { get; set; }
 Types.g/ServerValidateRequestRequest: public long? MaxBodyBytes { get; set; }
+Types.g/ServerValidateRequestRequest: public override string ToString()
 Types.g/ServerValidateRequestRequest: public string? AuthToken { get; set; }
 Types.g/ServerValidateRequestRequest: public string? Authorization { get; set; }
 Types.g/ServerValidateRequestRequest: public string? TransferEncoding { get; set; }
@@ -5165,6 +5214,7 @@ Types.g/SessionHttpServerOptions: public long? MaxBodyBytes { get; set; }
 Types.g/SessionHttpServerOptions: public long? MaxConnections { get; set; }
 Types.g/SessionHttpServerOptions: public long? MaxSessions { get; set; }
 Types.g/SessionHttpServerOptions: public long? Port { get; set; }
+Types.g/SessionHttpServerOptions: public override string ToString()
 Types.g/SessionHttpServerOptions: public string? AuthToken { get; set; }
 Types.g/SessionHttpServerOptions: public string? Host { get; set; }
 Types.g/SessionJobsResponse: public IReadOnlyList<Ish.Harness.Types.Job> Jobs { get; set; } = default!
@@ -5805,6 +5855,7 @@ Types.g/TraceContextChildResponse: public string? Tracestate { get; set; }
 Types.g/TraceContextFormatRequest: public Ish.Harness.Types.TraceParentFields Context { get; set; } = default!
 Types.g/TraceContextFormatResponse: public string Traceparent { get; set; } = default!
 Types.g/TraceContextParseHeadersRequest: public object Headers { get; set; } = default!
+Types.g/TraceContextParseHeadersRequest: public override string ToString()
 Types.g/TraceContextParseHeadersResponse: public Ish.Harness.Types.TraceContext? TraceContext { get; set; }
 Types.g/TraceContextParseHeadersResponse: public string TraceId { get; set; } = default!
 Types.g/TraceContextParseRequest: public string Traceparent { get; set; } = default!

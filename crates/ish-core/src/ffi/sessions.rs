@@ -33,11 +33,6 @@ pub(super) const EVENTS_PREFIX: &str = "session_events_";
 /// Prefix of a session HTTP server handle (`session.serve_http`).
 pub(super) const HTTP_PREFIX: &str = "session_http_";
 
-/// The reasoning efforts of the `reasoning_effort` session option.
-const EFFORTS: [&str; 9] = [
-    "default", "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
-];
-
 /// The host of one agent definition: the session store, the factory and the resources (skill
 /// catalogs, MCP transports) the definition's string members created.
 struct HostEntry {
@@ -271,22 +266,8 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     let mut factory =
         FnSessionFactory::new(move |build: &TurnBuild<'_>| build_turn(&prepared, registry, build));
     factory.options = vec![
-        ConfigOption {
-            key: "model".into(),
-            name: "Model".into(),
-            description: "The model the session's turns call.".into(),
-            value_type: "string".into(),
-            value: json!(model_name),
-            allowed_values: Vec::new(),
-        },
-        ConfigOption {
-            key: "reasoning_effort".into(),
-            name: "Reasoning effort".into(),
-            description: "How much the model reasons before it answers.".into(),
-            value_type: "enum".into(),
-            value: json!("default"),
-            allowed_values: EFFORTS.iter().map(|effort| json!(effort)).collect(),
-        },
+        ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
+        ConfigOption::effort("default"),
     ];
     factory.auth_env_names = auth_env_names;
     // The session's background jobs are the ones its turns' `bash` calls start under the agent's sandboxes'
@@ -380,7 +361,7 @@ fn build_turn_agent(
                     model.insert("name".into(), json!(name));
                 }
             }
-            if let Some(Value::String(effort)) = build.config.get("reasoning_effort") {
+            if let Some(Value::String(effort)) = build.config.get("effort") {
                 if effort != "default" {
                     model.insert("reasoning_effort".into(), json!(effort));
                 }

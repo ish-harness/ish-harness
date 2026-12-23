@@ -17,10 +17,12 @@ name = "ish"
 path = "src/main.rs"
 
 [features]
-default = ["rustls-tls"]
+default = ["rustls-tls", "rustls-tls-native-roots"]
 # The TLS stack: `rustls-tls` so `cargo install ish-cli` builds without OpenSSL and the release tarball is a static binary.
 native-tls = ["ish-caps/native-tls", "ish-code/native-tls", "ish-engine/native-tls", "ish-models/native-tls"]
 rustls-tls = ["ish-caps/rustls-tls", "ish-code/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls"]
+# The system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) are trusted beside the built-in ones: a company proxy's root is there.
+rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-code/rustls-tls-native-roots", "ish-engine/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 
 [dependencies]
 ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
@@ -32,3 +34,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true

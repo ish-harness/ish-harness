@@ -15,6 +15,8 @@ default = ["native-tls"]
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
 native-tls = ["reqwest/native-tls"]
 rustls-tls = ["reqwest/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
 
 [dependencies]
 async-trait.workspace = true

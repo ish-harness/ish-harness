@@ -23,6 +23,8 @@ Handles are built when they are constructed, with one construction rule per lang
 
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
+- A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.
+- Over ACP a free-text option of an agent, such as `model`, is a select that also takes any other text.
 - New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
 - The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.
 - `ModelUsage` types all 11 fields. Run results carry `stop_reason` and `background_jobs`. `StreamEvent.attempt` and the `stream_retry` event count attempts from 1.
@@ -57,6 +59,9 @@ Handles are built when they are constructed, with one construction rule per lang
 - Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
 - `ish code settings --format json` prints what a run would do, with a `file:line` source for each entry.
 - `--trajectory` writes an ATIF trajectory, atomically after every step. `--log-dir` keeps logs in files. `--isolated` states that the run is inside a container.
+- The `ish` binary trusts the system's root certificates beside its built-in ones, and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
+- `ish code login` stores the provider's API key in the system's credential store, or in a file only its owner can read where there is none; `ish code logout` removes it. A stored key is used only for the provider and address it was entered for, and a variable wins over it.
+- `ish code serve-acp` offers sign-in in a terminal, `auth/status`, `auth/status_update` and `logout`, and a `model` option per session (`--models` or `ISH_MODELS`).
 - `--mode ask` is refused by a headless run. Subagents, planning, skills and context tools are off by default.
 
 ### SDKs and packaging
