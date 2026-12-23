@@ -104,6 +104,8 @@ pub struct RunnerConfig {
     pub speculative_draft_model: Option<Arc<dyn ModelBackend>>,
     pub speculative_gate: String,
     pub artifact_barrier: Option<ArtifactBarrierConfig>,
+    /// Where the files are that the agent's tools change ([`crate::workplace`]).
+    pub files: crate::session::SessionFiles,
     pub data_plane_policy: Option<crate::permissions::NativeDataPlanePolicy>,
     pub data_plane_access_control: Option<Arc<dyn crate::permissions::DataPlaneAccessControl>>,
     pub async_data_plane_access_control:
@@ -1034,6 +1036,7 @@ impl Default for RunnerConfig {
             speculative_draft_model: None,
             speculative_gate: "read_only".to_string(),
             artifact_barrier: None,
+            files: Default::default(),
             data_plane_policy: None,
             data_plane_access_control: None,
             async_data_plane_access_control: None,
@@ -1359,6 +1362,7 @@ impl RunnerConfig {
                     .unwrap_or("read_only")
                     .to_string(),
                 artifact_barrier,
+                files: Default::default(),
                 data_plane_policy: pol,
                 data_plane_access_control: None,
                 async_data_plane_access_control: None,

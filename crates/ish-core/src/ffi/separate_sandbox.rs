@@ -4,8 +4,8 @@
 
 use super::{coded_error, invalid_argument, UniversalHandleRegistry};
 use crate::caps::backend::{
-    ContainerOptions, ContainerPlaces, EngineKind, FileError, Mount, SandboxPlaces, SeparateError,
-    SeparateSandbox, SeparateSettings, Upload,
+    ContainerOptions, EngineKind, FileError, Mount, SeparateError, SeparateSandbox,
+    SeparateSettings, Upload,
 };
 use crate::caps::Sandbox;
 use base64::engine::general_purpose::STANDARD;
@@ -195,41 +195,33 @@ pub(super) fn create(
 ) -> Result<Option<SeparateSandbox>, String> {
     let given = |name: &str| args.get(name).filter(|value| !value.is_null());
     let default_timeout = super::overrides::positive_f64(args, "default_timeout")?;
-    let (places, working_dir, folders): (Arc<dyn SandboxPlaces>, _, _) =
-        match (given("container"), given("backend_handle")) {
-            (None, None) => return Ok(None),
-            (Some(_), Some(_)) => {
-                return Err(invalid_argument(
-                    "container and backend are two kinds of sandbox: give one of them",
-                ))
-            }
-            (Some(container), None) => {
-                refuse_local_options(args, "with container")?;
-                let options = container_options(container, read_only)?;
-                let places = ContainerPlaces::new(options, &[]).map_err(invalid_argument)?;
-                let working_dir = places.options().working_dir.clone();
-                let targets = places.options().mounts.iter();
-                let folders = targets.map(|mount| mount.target.clone()).collect();
-                (Arc::new(places), working_dir, folders)
-            }
-            (None, Some(backend)) => {
-                refuse_local_options(args, "with backend")?;
-                let backend = backend
-                    .as_str()
-                    .ok_or_else(|| invalid_argument("backend must be a sandbox backend"))?;
-                let places = super::host_sandbox::backend_of(reg, backend)?;
-                let working_dir = places.working_dir.clone();
-                (Arc::new(places), working_dir, Vec::new())
-            }
-        };
-    let settings = SeparateSettings {
-        working_dir,
-        default_timeout,
-        folders,
+    let made = match (given("container"), given("backend_handle")) {
+        (None, None) => return Ok(None),
+        (Some(_), Some(_)) => {
+            return Err(invalid_argument(
+                "container and backend are two kinds of sandbox: give one of them",
+            ))
+        }
+        (Some(container), None) => {
+            refuse_local_options(args, "with container")?;
+            let options = container_options(container, read_only)?;
+            SeparateSandbox::in_container(options, &[], default_timeout)
+        }
+        (None, Some(backend)) => {
+            refuse_local_options(args, "with backend")?;
+            let backend = backend
+                .as_str()
+                .ok_or_else(|| invalid_argument("backend must be a sandbox backend"))?;
+            let places = super::host_sandbox::backend_of(reg, backend)?;
+            let settings = SeparateSettings {
+                working_dir: places.working_dir.clone(),
+                default_timeout,
+                folders: Vec::new(),
+            };
+            SeparateSandbox::new(Arc::new(places), settings)
+        }
     };
-    SeparateSandbox::new(places, settings)
-        .map(Some)
-        .map_err(invalid_argument)
+    made.map(Some).map_err(invalid_argument)
 }
 
 /// What `sandbox.create` answers for `sandbox`, its handle aside.

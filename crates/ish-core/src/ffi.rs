@@ -5085,12 +5085,10 @@ fn agent_parts(
         RunnerConfig::from_json(&args.to_string())
     };
     config.agent_name = agent_name.clone();
-    // The files a run has to write lie where its tools write them.
-    if let (Some(barrier), agent_request::WorkspaceRoot::Separate(sandbox)) = (
-        config.artifact_barrier.as_mut(),
-        agent_request::workspace_root(args, reg)?,
-    ) {
-        barrier.files = crate::barrier::ArtifactFiles::Elsewhere(Arc::new(sandbox));
+    if let agent_request::WorkspaceRoot::Separate(sandbox) =
+        agent_request::workspace_root(args, reg)?
+    {
+        crate::engine::workplace::set_files(&sandbox, &mut config);
     }
     config.data_plane_access_control = access_control;
     config.lifecycle_observer = calls.lifecycle.map(|(callback, release, user_data)| {

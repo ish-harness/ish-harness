@@ -17,6 +17,8 @@ pub struct AgentBuilder {
     config: RunnerConfig,
     instructions: String,
     tools: Vec<Arc<dyn ToolBackend>>,
+    /// The sandbox apart from this machine the agent works in.
+    apart: Option<ish_caps::backend::SeparateSandbox>,
     context: Option<ContextStore>,
     memory: Option<MemoryStore>,
     skills: Option<(SkillCatalog, Option<usize>)>,
@@ -30,6 +32,7 @@ impl AgentBuilder {
             config: RunnerConfig::default(),
             instructions: String::new(),
             tools: Vec::new(),
+            apart: None,
             context: None,
             memory: None,
             skills: None,
@@ -73,14 +76,21 @@ impl AgentBuilder {
     /// Attach the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`)
     /// bound to `sandbox`.
     pub fn sandbox(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
-        self.tools.extend(sandbox.into().agent_tools());
+        let sandbox = self.works_in(sandbox.into());
+        self.tools.extend(sandbox.agent_tools());
         self
     }
 
     /// Attach the built-in tools of [`sandbox`](Self::sandbox) plus restricted `eval_code`.
     pub fn sandbox_with_eval(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
-        self.tools.extend(sandbox.into().agent_tools_with_eval());
+        let sandbox = self.works_in(sandbox.into());
+        self.tools.extend(sandbox.agent_tools_with_eval());
         self
+    }
+
+    fn works_in(&mut self, sandbox: ish_caps::Sandbox) -> ish_caps::Sandbox {
+        self.apart = sandbox.separate().cloned();
+        sandbox
     }
 
     /// Attach shared JSON context and mount its model-callable Blackboard
@@ -111,7 +121,7 @@ impl AgentBuilder {
         self
     }
 
-    pub fn build(self) -> Result<Agent, String> {
+    pub fn build(mut self) -> Result<Agent, String> {
         let context = self.context.or_else(|| self.config.context_store.clone());
         let mut tools = self.tools;
         if let Some(context) = context {
@@ -159,7 +169,10 @@ impl AgentBuilder {
             }
         }
 
-        let system_prompt = assemble_system_prompt(&instructions, &[], &[], None);
+        let mut system_prompt = assemble_system_prompt(&instructions, &[], &[], None);
+        if let Some(sandbox) = &self.apart {
+            crate::workplace::work_apart(sandbox, &mut self.config, &mut system_prompt);
+        }
         let runner = CoreRunner::with_config(
             self.model,
             tools,

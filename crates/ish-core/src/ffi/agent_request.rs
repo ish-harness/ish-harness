@@ -614,11 +614,7 @@ pub(super) fn plan_agent_request_in_mode(
 
     let mut prompt = base_prompt(args, registry)?;
     if let WorkspaceRoot::Separate(sandbox) = workspace {
-        let note = sandbox.prompt_note();
-        if !prompt.contains(&note) {
-            prompt.push_str(crate::engine::presets::SYSTEM_PROMPT_SEPARATOR);
-            prompt.push_str(&note);
-        }
+        crate::engine::workplace::tell(&sandbox, &mut prompt);
     }
     let mut prompt_subagents: Vec<(String, String)> = native_subagents
         .iter()

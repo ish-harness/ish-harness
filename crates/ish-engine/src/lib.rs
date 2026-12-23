@@ -89,6 +89,7 @@ pub(crate) use batch::*;
 pub mod turn_loop;
 
 pub mod config;
+pub mod workplace;
 pub use config::*;
 
 mod data_plane;

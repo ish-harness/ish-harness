@@ -9,7 +9,8 @@ use super::engine::{Done, Engine, Facts, FILE_MAX_BYTES};
 use super::records::{Held, Records};
 use super::script::{self, quote};
 use super::{
-    BackendCommand, BackendError, BackendOutput, FileError, SandboxBackend, SandboxPlaces, Upload,
+    BackendCommand, BackendError, BackendOutput, FileError, SandboxBackend, SandboxPlaces,
+    SeparateSandbox, SeparateSettings, Upload,
 };
 use crate::file_tools::short_id;
 use async_trait::async_trait;
@@ -561,6 +562,25 @@ impl ContainerPlaces {
             return None;
         }
         self.places.lock().remove(&Some(session.to_string()))
+    }
+}
+
+impl SeparateSandbox {
+    /// A sandbox in containers made with `options`. `private` are folders and files of the caller no container gets, such
+    /// as where a program keeps the user's logins.
+    pub fn in_container(
+        options: ContainerOptions,
+        private: &[PathBuf],
+        default_timeout: Option<f64>,
+    ) -> Result<Self, String> {
+        let places = ContainerPlaces::new(options, private)?;
+        let options = places.options();
+        let settings = SeparateSettings {
+            working_dir: options.working_dir.clone(),
+            default_timeout,
+            folders: options.mounts.iter().map(|m| m.target.clone()).collect(),
+        };
+        SeparateSandbox::new(Arc::new(places), settings)
     }
 }
 
