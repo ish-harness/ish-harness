@@ -33835,7 +33835,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
-      "description": "A turn makes its checkpoint with its start and says at its end which files it changed. session.checkpoints lists it, session.changes gives the file with its diff, session.preview_checkpoint says what going back would do, and session.restore_checkpoint takes back the file, once the changes of calls that are no file tools are included, and the conversation; that restore has a checkpoint of its own, which undoes it. A checkpoint nobody made is item_not_found, paths with a restore of the conversation are invalid_argument, and after session.clear_checkpoint_files the files cannot go back: unavailable, reason cleared. The same in every SDK.",
+      "description": "A turn makes its checkpoint with its start and says at its end which files it changed. session.checkpoints lists it, session.changes gives the file the sandbox's write tool made, as a certain change with its diff, session.preview_checkpoint says what going back would do, and session.restore_checkpoint takes back the file and the conversation; that restore has a checkpoint of its own, which undoes it. A checkpoint nobody made is item_not_found, paths with a restore of the conversation are invalid_argument, and after session.clear_checkpoint_files the files cannot go back: unavailable, reason cleared. The same in every SDK.",
       "operation_sequence": [
         {
           "key": "sandbox",
@@ -34071,21 +34071,6 @@
           ]
         },
         {
-          "key": "left",
-          "operation": "session.restore_checkpoint",
-          "payload": {
-            "handle": "$ref:started.handle",
-            "checkpoint_id": "cp-1",
-            "restore": "files"
-          },
-          "fields": [
-            "undo_checkpoint_id",
-            "files.restored",
-            "files.deleted",
-            "files.left.0.reason"
-          ]
-        },
-        {
           "key": "paths_of_a_conversation",
           "operation": "session.restore_checkpoint",
           "payload": {
@@ -34122,8 +34107,7 @@
           "payload": {
             "handle": "$ref:started.handle",
             "checkpoint_id": "cp-1",
-            "restore": "both",
-            "include_command_changes": true
+            "restore": "both"
           },
           "fields": [
             "checkpoint_id",
@@ -34153,13 +34137,13 @@
           "operation": "session.restore_checkpoint",
           "payload": {
             "handle": "$ref:started.handle",
-            "checkpoint_id": "cp-3",
-            "restore": "both",
-            "include_command_changes": true
+            "checkpoint_id": "cp-2",
+            "restore": "both"
           },
           "fields": [
             "undo_checkpoint_id",
             "files.deleted",
+            "files.left",
             "conversation.turns"
           ]
         },

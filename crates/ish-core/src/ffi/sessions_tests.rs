@@ -2543,7 +2543,8 @@ fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// The answers of the operations that name an item the session does not have: one for each kind.
+/// The answers of the operations that name an item the session does not have, one for each kind,
+/// and of one that names files nobody recorded.
 /// An operation that is not built yet says so, and that is its answer here.
 pub(super) fn answers_for_missing_items() -> Vec<Value> {
     let model = Model::new("never asked");
@@ -2620,6 +2621,16 @@ pub(super) fn answers_for_missing_items() -> Vec<Value> {
         );
         answers.push(answer);
     }
+    // without a folder there are no files to go back
+    let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+    drain(turn["stream"].as_str().unwrap());
+    let answer = failure(
+        "session.restore_checkpoint",
+        json!({"handle": handle, "checkpoint_id": "cp-1", "restore": "files"}),
+    );
+    assert_eq!(answer["code"], "unavailable", "{answer}");
+    assert_eq!(answer["details"], json!({"reason": "folder_missing"}));
+    answers.push(answer);
     data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
     answers

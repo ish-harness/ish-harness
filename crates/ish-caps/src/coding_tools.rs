@@ -697,8 +697,10 @@ impl ToolBackend for CodingTool {
     }
 
     fn written_file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
+        let schema = &self.descriptor["parameters"];
+        let arguments = own_tool_arguments(self.name_str(), schema, arguments.clone()).ok()?;
         let operation = self.descriptor["operation"].as_str()?;
-        sandbox_written_file(operation, &self.sandbox, arguments)
+        sandbox_written_file(operation, &self.sandbox, &arguments)
     }
 
     /// `bash` gives a command another host runs its own default timeout (300 s unless the

@@ -10256,18 +10256,22 @@ mod host_subagent_run_tests {
         let (_, specs) = sandbox_tool_descriptors(&root, &names);
         assert_eq!(specs.len(), names.len());
         for spec in specs {
-            let tool = JsonOperationTool::from_spec(&spec, &[]).unwrap();
+            let tool = json_operation_tool(&spec, &[]).unwrap();
             let name = spec["name"].as_str().unwrap();
             assert_eq!(tool.workspace(), (name != "ls").then(|| root.clone()));
             let writes = matches!(name, "write" | "edit");
-            let mut arguments = json!({"path": "a.txt", "content": "x", "edits": []});
-            let known = spec["parameters"]["properties"].as_object().unwrap();
-            let given = arguments.as_object_mut().unwrap();
-            given.retain(|member, _| known.contains_key(member));
+            let mut arguments = match name {
+                "write" => json!({"path": "a.txt", "content": "x"}),
+                "bash" => json!({"command": "touch a.txt"}),
+                _ => json!({"path": "a.txt"}),
+            };
             let file = tool.written_file(&arguments);
             assert_eq!(file, writes.then(|| root.join("a.txt")), "{name}");
             if writes {
-                arguments["path"] = json!("../a.txt");
+                let path = arguments.as_object_mut().unwrap().remove("path");
+                arguments["file_path"] = path.unwrap();
+                assert_eq!(tool.written_file(&arguments), Some(root.join("a.txt")));
+                arguments["file_path"] = json!("../a.txt");
                 assert_eq!(tool.written_file(&arguments), None);
             }
         }
