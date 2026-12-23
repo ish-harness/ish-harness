@@ -6,9 +6,6 @@ on:
 permissions:
   actions: read
   contents: read
-concurrency:
-  group: cloud-bins-scratch
-  cancel-in-progress: true
 env:
   RUST_TOOLCHAIN: "1.100.1"
   CARGO_INCREMENTAL: '0'
@@ -50,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
       - name: Every script test
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+        run: python -m pip install -q pytest==9.1.1 && python -m pytest scripts -q
       - name: Build, package, check, start
         run: |
           set -euo pipefail

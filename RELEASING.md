@@ -4,9 +4,9 @@ One commit on `main` becomes one release. CI tests it and builds every package, 
 (`.github/workflows/release-all.yml`) prepares those same files, waits once for approval, and publishes them: the Rust crates to
 crates.io, the Python wheels and source distribution to PyPI, `Ish.Harness` to NuGet, the Java package to Maven Central, the npm
 package, the Go module tags, and a GitHub release with the `ish` binaries. The wheels, source distribution, npm tarball,
-NuGet package, jars, native libraries and `ish` archives are the files CI built and tested (a signed `ish` binary is signed
-during the release). Only the crates and the generated Go
-module commit are made during the release, from the same source commit.
+NuGet package, jars, native libraries and `ish` archives are the files CI built and tested (with the owner's certificates the
+macOS and Windows `ish` binaries are signed during the release). Only the crates and the generated Go module commit are made
+during the release, from the same source commit.
 
 ## What must be green
 
@@ -19,7 +19,9 @@ Nothing is published unless all of this holds for the exact commit:
    comparison of the four platform reports. The release looks up each of these jobs by name; a skipped, cancelled, failed or
    missing one stops the release.
 3. The CI run still holds every package artifact, and the prepared set passes its checks (names, versions, checksums, and the
-   native libraries inside the NuGet package and the jar).
+   native libraries inside the NuGet package and the jar). The six `ish` archives come from CI's `ish-release-tarball` job (Linux)
+   and from `.github/workflows/ish-binaries.yml`, which CI calls (macOS and Windows); each binary was started there on a runner of
+   its own system: `--version`, `code --help`, an ACP `initialize` over stdio and one tool call against a local stub model.
 4. A reviewer approves the `release-approval` environment.
 5. Each publishing job finds its registry either without this version or holding exactly the prepared files.
 
@@ -102,7 +104,7 @@ exported to a `.pfx`. For such a certificate the Windows branch of `scripts/sign
 tool instead.
 
 Without the secrets of a platform its binaries are published as CI built them (macOS: ad-hoc signed; Windows: unsigned), and
-the job summary and the release notes say so. With some but not all of a platform's secrets, or when signing or notarization
+the job summary, the release notes and the file listing of the release ("not signed" after the file's name) say so. With some but not all of a platform's secrets, or when signing or notarization
 fails, the release stops before anything is published. The signature is made before the published sha256. The job supervisor
 embedded in `ish` is not signed with these certificates.
 

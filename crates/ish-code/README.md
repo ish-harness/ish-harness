@@ -46,7 +46,9 @@ Expand-Archive $zip -DestinationPath "$env:LOCALAPPDATA\Programs\ish"
 Add the folder that holds `ish.exe` (`%LOCALAPPDATA%\Programs\ish\ish-<version>-x86_64-pc-windows-msvc`) to your `PATH`.
 The binary needs no Visual C++ redistributable. The `bash` tool needs Git for Windows.
 
-**Signing.** The release notes state for each macOS and Windows binary whether it is signed. When they say it is not:
+**Signing.** The macOS and Windows binaries are **not signed** with a Developer ID or Authenticode certificate, and the macOS
+ones are not notarized, unless the notes of a release say otherwise; its file listing marks each unsigned archive "not signed".
+The macOS binaries carry an ad-hoc signature, which lets them start but names no publisher. For an unsigned binary:
 
 - macOS marks a file downloaded with a browser and refuses to open it ("Apple could not verify" or "cannot be opened").
   After checking the sha256, remove the mark with `xattr -d com.apple.quarantine ./ish`, or allow it under System Settings,
