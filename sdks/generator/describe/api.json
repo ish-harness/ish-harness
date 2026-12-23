@@ -130578,6 +130578,16 @@
      "outcome": "not_found:{relative}"
     },
     {
+     "name": "environment_drive_relative_is_refused",
+     "environment": "C:ish_core.dll",
+     "outcome": "not_found:C:ish_core.dll"
+    },
+    {
+     "name": "environment_rooted_without_drive_is_refused",
+     "environment": "\\ish\\ish_core.dll",
+     "outcome": "not_found:\\ish\\ish_core.dll"
+    },
+    {
      "name": "environment_missing",
      "environment": "{missing}",
      "outcome": "not_found:{missing}"
