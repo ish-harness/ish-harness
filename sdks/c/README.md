@@ -179,6 +179,7 @@ The ABI does not expose Python objects. Host-language tools use the explicit `is
 | `ish_ffi_call_with_handlers` | Operations that call named host handlers |
 | `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_{run,stream}_completion`, `ish_ffi_agent_{run,stream}_completion_v2` | Completion-based callbacks |
 | `ish_ffi_callback_complete`, `_fail`, `_cancel`, `_chunk`, `_reject_async` | Answer a pending completion request |
+| `ish_ffi_pump_create`, `_spawn`, `_route`, `_next`, `_release`, `ish_ffi_session_id` | Take the requests of many calls on a thread of the caller's own; a session id names one call and is never given twice |
 | `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop` | Say which event loop a thread runs and which one serves a request: Rust refuses the request instead of a hang when a blocking call holds that loop and cannot end without it |
 | `ish_ffi_workflow_callback_step_run`, `ish_ffi_workflow_graph_run`, `ish_ffi_workflow_sequence_run` and their `_completion` forms | Workflows with host step callbacks |
 | `ish_ffi_persistence_open_connector` and its `_completion` form | Host-owned storage backend |
@@ -551,7 +552,7 @@ An `agent.run` request can make Rust call the host's tool callback under reserve
 - `__ish_host_subagent` runs a subagent listed in `host_subagents`. The host passes the `delegation` it receives unchanged to the nested run, and Rust enforces the depth limit and refuses cycles.
 - `__ish_host_persistence` is set by `host_persistence` (`true`, or `{"hooks": [...]}`). Rust calls the host's persistence hooks, `start_trace`, `get_session_history`, `log_span`, `end_trace` and `save_session_message`, with `{"hook": ..., ...fields}`. Rust decides when they run, the span ids (`sp_<type>_<trace>_<index>_<6 hex>`) and which failures are fatal. A stream closed early ends the trace with status `cancelled`.
 
-In completion mode, Rust sends `__ish_cancel {id, reason}` for each request it abandons, including requests still pending when the call returns. A run that is cancelled abandons in-flight read-only, unstaged host tools at once. It still waits for mutating and staged tools and for persistence hooks.
+In completion mode, Rust sends `__ish_cancel {id, reason}` for each request it abandons, including requests still pending when the call returns. A run that is cancelled abandons in-flight unstaged host tools at once when they are declared read-only (`read_only: true` and not `mutates: true`). It still waits up to 10 seconds for every other host tool, one that declares nothing included, and for persistence hooks.
 
 ### Agent HTTP server
 

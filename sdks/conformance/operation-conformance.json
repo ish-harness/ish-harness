@@ -105,6 +105,14 @@
       "rust",
       "typescript"
     ],
+    "agent.configuration": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "agent.host_runner.prepare": [
       "csharp",
       "go",
@@ -2259,14 +2267,7 @@
       "rust",
       "typescript"
     ],
-    "otel.export_payload": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.export_payload": [],
     "otel.exporter.create": [
       "csharp",
       "go",
@@ -2315,14 +2316,7 @@
       "rust",
       "typescript"
     ],
-    "otel.lifecycle_span": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.lifecycle_span": [],
     "otel.project": [
       "csharp",
       "go",
@@ -2331,14 +2325,7 @@
       "rust",
       "typescript"
     ],
-    "otel.resolve_exporter": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.resolve_exporter": [],
     "output.extract_structured_json": [
       "csharp",
       "go",
@@ -3419,6 +3406,14 @@
       "rust",
       "typescript"
     ],
+    "session.trajectory": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "skills.activate": [
       "csharp",
       "go",
@@ -3765,6 +3760,14 @@
       "typescript"
     ],
     "trace.context.parse_headers": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "trace.trajectory": [
       "csharp",
       "go",
       "java",

@@ -2233,20 +2233,14 @@ impl Session {
     ) -> Result<(), String> {
         // The call this is: the loop runs each call under its id; without one (a tool called
         // outside the loop), the first open call of this tool.
-        let running = crate::subagents::CURRENT_CALL
-            .try_with(|scope| scope.call_id.clone())
-            .ok();
+        let (running, shown) = crate::subagents::CURRENT_CALL
+            .try_with(|scope| (Some(scope.call_id.clone()), scope.shown(arguments)))
+            .unwrap_or_else(|_| (None, arguments.clone()));
         let call_id = running
             .clone()
             .filter(|id| self.in_flight.lock().iter().any(|c| &c.id == id));
         let outcome = self
-            .gate_call_inner(
-                tool,
-                arguments,
-                rule,
-                call_id.as_deref(),
-                running.as_deref(),
-            )
+            .gate_call_inner(tool, &shown, rule, call_id.as_deref(), running.as_deref())
             .await;
         if outcome.is_err() {
             let mut calls = self.in_flight.lock();
@@ -2288,6 +2282,7 @@ impl Session {
         Ok(())
     }
 
+    /// `arguments` is what the request may show: it is sent to clients and stored in the log.
     async fn gate_call_inner(
         &self,
         tool: &str,

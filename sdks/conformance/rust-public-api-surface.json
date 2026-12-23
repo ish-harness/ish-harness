@@ -1,6 +1,6 @@
 {
   "authority": "rustdoc JSON generated from every ish-* workspace library",
-  "complete_mapping": false,
+  "complete_mapping": true,
   "items": [
     {
       "crate": "ish_caps",
@@ -101985,9 +101985,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "66355ae40ca43134e7c5327e0f23c5cc2d0fae47c4fb4f8603467ff4a34ca975",
+      "id": "2b436b006e46fffbe9cf2fdc76b56c001a4d8f805948b4ff64d4d7d74d35c924",
       "kind": "enum",
-      "line": 319,
+      "line": 320,
       "name": "StopReason",
       "parent": null,
       "signature": {
@@ -102043,9 +102043,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "d75d64dba32085f4776a429d5b162619d44310c64b71c3ceaf65def354a0b2fd",
+      "id": "6b6921fb66694783b94ea6b38c153ee598d7b59ff820ca4d7c79bc8f6380bf45",
       "kind": "function",
-      "line": 330,
+      "line": 331,
       "name": "as_str",
       "parent": "StopReason",
       "signature": {
@@ -102086,9 +102086,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "8d18ccf9e8f155e7617aab258a6bd338fc9d301d4370bcee785579172dcc5c7a",
+      "id": "0c695318de27c1892465b9835aaa4a3e13de6b591cf1de5db06a167220dce7f0",
       "kind": "function",
-      "line": 135,
+      "line": 136,
       "name": "assistant",
       "parent": "ChatMessage",
       "signature": {
@@ -102184,9 +102184,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "483278e0e6f98995b87065f6571ddd66302d36340a6c82c7c1ae19b7df5d7cfc",
+      "id": "fde9bf33a0c2c4d63edcb48354bd58ec74c93b470dac67037cbd34e425c6093a",
       "kind": "function",
-      "line": 342,
+      "line": 343,
       "name": "default_true",
       "parent": null,
       "signature": {
@@ -102214,9 +102214,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "a87f83f0821f7245bf7728b46288d994b79e535625dac5490833e39e5eb70e18",
+      "id": "1dbe0cc51144387c63635a76e6fe4766911ce803add0da48346b6d850384b8f5",
       "kind": "function",
-      "line": 179,
+      "line": 180,
       "name": "has_text_or_image",
       "parent": "ChatMessage",
       "signature": {
@@ -102421,9 +102421,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "0ff50684a57d2ebccab317fd329526098e9fd09ec0120163b9fd27d70680233f",
+      "id": "dbba91181a79850187368d296771eaf61098d39c8fe35e23fdb50de277d4c1a6",
       "kind": "function",
-      "line": 307,
+      "line": 308,
       "name": "new",
       "parent": "Warning",
       "signature": {
@@ -102636,9 +102636,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "a32a71827e87338c2176309d8ce5ba7f10a74cfaba6faa91e260517954dd37de",
+      "id": "95055a44886556acf282b405a761c8b15d0fce520d8729fc10e859e1a8e16411",
       "kind": "function",
-      "line": 127,
+      "line": 128,
       "name": "system",
       "parent": "ChatMessage",
       "signature": {
@@ -102832,9 +102832,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "705c7cc4b8254cbe0c099205c0e8fcf7bd096cfae0893daecccdb6fcee7aadb8",
+      "id": "83dd82a0b595c3f99e9dcf1f5eb3e064b37a00d8de2a10beb230669151ba78fe",
       "kind": "function",
-      "line": 174,
+      "line": 175,
       "name": "text",
       "parent": "ChatMessage",
       "signature": {
@@ -102878,9 +102878,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "bcceab3bc53efa3fd05d2b5abbbb675fa4c77b34af696b9c41103bba94eb0d8d",
+      "id": "7946654405f7e50077390a3fbfb7f40d1864692c571cc93d58f481fcf7f1cdc4",
       "kind": "function",
-      "line": 139,
+      "line": 140,
       "name": "tool",
       "parent": "ChatMessage",
       "signature": {
@@ -103065,9 +103065,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "8318d1f339b3a9e0b719c07d142db77e373a2544deff7a17aa3d93e31d010125",
+      "id": "d556ff795c33edd918f75b1e577fb04dc9b69e01dba77fd397e08a192ee2891a",
       "kind": "function",
-      "line": 148,
+      "line": 149,
       "name": "tool_parts",
       "parent": "ChatMessage",
       "signature": {
@@ -103209,9 +103209,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "089f2e3b0410b8be4257d405678cbd91ccd137c3647e418f6ca7348d0da3c243",
+      "id": "55afee07021a8c5122a463b4a95d4a4359f6792d8e5cee28c8bbabf072367f4d",
       "kind": "function",
-      "line": 131,
+      "line": 132,
       "name": "user",
       "parent": "ChatMessage",
       "signature": {
@@ -103307,9 +103307,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "861d2b7544c316cabb63edd7f9ab2a35f6c223bd48b7645e796f7571c106d0c4",
+      "id": "60048cc0d5604913f70e376342ca589d2ca2901fa13ea4c1a98d39cb1400d21c",
       "kind": "function",
-      "line": 225,
+      "line": 226,
       "name": "validate",
       "parent": "CostRateProvenance",
       "signature": {
@@ -103378,9 +103378,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "9af0bdfeae235e4584b63c0c29f4d4c1e4e51979737753b8427e45c87ff2f0a3",
+      "id": "be9b7ca489fb0bde419fa97f223a32880ca0341d17217cbd6ef9167ff9075f30",
       "kind": "function",
-      "line": 163,
+      "line": 164,
       "name": "with_parts",
       "parent": "ChatMessage",
       "signature": {
@@ -103528,9 +103528,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "f380436c53d757e29ad18542cd583fd0aae36e7194d1ce57075a4041d210a6d6",
+      "id": "280989e89534874f607fdc477860583478002bc34d0df499b963c76e04468748",
       "kind": "struct",
-      "line": 263,
+      "line": 264,
       "name": "AgentResult",
       "parent": null,
       "signature": {
@@ -103647,9 +103647,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "3c076e4b329766ac4c5b32b59f1b0bb189b188be6253e1b57307873a91cbf0aa",
+      "id": "3f79cdd792318e63529cfb830cecf374d632d6e16075d61479bd8bbf1e5da8db",
       "kind": "struct",
-      "line": 218,
+      "line": 219,
       "name": "CostRateProvenance",
       "parent": null,
       "signature": {
@@ -103700,9 +103700,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "dcf30cf6b1ca68d6a7cf3ace2aaf5155c40a9e6f6602466506b95863a33f631a",
+      "id": "a264028c669d555d6879314f199fdaf3742b1f69e1a8f73e3a18da29d497e5e8",
       "kind": "struct",
-      "line": 189,
+      "line": 190,
       "name": "ModelResponse",
       "parent": null,
       "signature": {
@@ -103760,9 +103760,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "4d3d86db8411162736225cb21aed4863deaba4474d0429952c2d86e2a2d2a9cc",
+      "id": "b2dbd6de53a1d723afeb6e83ef9e370c62d562aef18dcc863b3c9f9e51a09788",
       "kind": "struct",
-      "line": 240,
+      "line": 241,
       "name": "ModelUsage",
       "parent": null,
       "signature": {
@@ -103819,9 +103819,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "d2800bf424fe1aec02c30e13c925bc5fd125f939dde1db342a30cf05b0eeed09",
+      "id": "859f3c75c4670ec68646860e7c4ef79147522c0e40c95026be51f4e595a9e592",
       "kind": "struct",
-      "line": 361,
+      "line": 362,
       "name": "StreamEvent",
       "parent": null,
       "signature": {
@@ -103927,9 +103927,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "94ff9671e4e5e21b9bd88f9836b2fdd5f2b71b8592d54fe155c13d6d5a95b569",
+      "id": "5fd6d08b56f55dd23df6df95385738ce1a208f39b67444061a68014f57645160",
       "kind": "struct",
-      "line": 347,
+      "line": 348,
       "name": "VerificationReport",
       "parent": null,
       "signature": {
@@ -103980,9 +103980,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "9d96e64dc0fcc1eb5e5f89c883554153d433a43fdc36c059b9e73c29d8cb6c51",
+      "id": "a685892f0d1387bab44157770b498fc2e836507a3aa9dd49004f274cce933f45",
       "kind": "struct",
-      "line": 301,
+      "line": 302,
       "name": "Warning",
       "parent": null,
       "signature": {
@@ -104052,9 +104052,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "f12a7e4579ee2c8254cb18815d3de32a50a79bab8d40c735144dd57f9339d7d1",
+      "id": "4e4fb9108e06d1b9817fee27c4ad7cf7ffcf854781f6bd0eca7fc25e6ef02769",
       "kind": "struct_field",
-      "line": 378,
+      "line": 379,
       "name": "attempt",
       "parent": "StreamEvent",
       "signature": {
@@ -104079,9 +104079,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "0d96403bc9f830ad78169c91358d00c6990960cb80867d2f542b0725c59846b6",
+      "id": "1b349d04784b07487b4805ba75123e97398f6fe63a62efc10e4eaf1a2437419e",
       "kind": "struct_field",
-      "line": 198,
+      "line": 199,
       "name": "cache_write_tokens",
       "parent": "ModelResponse",
       "signature": {
@@ -104092,9 +104092,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "59e8344dc1dba46f014908045e5960e9232b9749f31f66f2af5ca20a78f4f0e1",
+      "id": "fc842cc01053cc146b579ed20af3325a32462b22a789902c66dff039de98e251",
       "kind": "struct_field",
-      "line": 245,
+      "line": 246,
       "name": "cache_write_tokens",
       "parent": "ModelUsage",
       "signature": {
@@ -104105,9 +104105,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "1578f86bfe67485204e16f123183f9baa2322c426797705ac956bd1bd8d485c5",
+      "id": "9fd325895a2fdc0e38b9b62b09fed6313c4dcb22166c96f78a5d19c718ef1dfc",
       "kind": "struct_field",
-      "line": 243,
+      "line": 244,
       "name": "cached_prompt_tokens",
       "parent": "ModelUsage",
       "signature": {
@@ -104118,9 +104118,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "f43eeb0f9e61a205c7b0a8756c09c6eb573dd7b31ce3fa98f9d194dbf597700c",
+      "id": "a6aec3103e0b5e5c7e131c562c9e12b9afa8e7567c516ea311e1e5e4f1fa19f2",
       "kind": "struct_field",
-      "line": 195,
+      "line": 196,
       "name": "cached_prompt_tokens",
       "parent": "ModelResponse",
       "signature": {
@@ -104131,9 +104131,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "bb4f8ee5f1fb5e2186f22b796e40bef6a16cd3369c2da7195794e4706dd80b24",
+      "id": "d9298668846e13f2c7a3daf842202bd31e8412bfb45baad812f45300e0aec25f",
       "kind": "struct_field",
-      "line": 302,
+      "line": 303,
       "name": "code",
       "parent": "Warning",
       "signature": {
@@ -104147,11 +104147,11 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "2884d19e59e01052776ea6e9e17e4ff1fc0fd146dc6533698d55a2bc505a327a",
+      "id": "646fc122f49f4c85b9687ad078456217dbe8a283e962ef5a34ca87651a82b25e",
       "kind": "struct_field",
-      "line": 271,
+      "line": 247,
       "name": "completion_tokens",
-      "parent": "AgentResult",
+      "parent": "ModelUsage",
       "signature": {
         "primitive": "u64"
       },
@@ -104160,9 +104160,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "5700f1124eabdfd6d5995f744611a202428f3f74b850863a55007ce4f910eae9",
+      "id": "71336d427949b729c44d84837bda98aa412014b4e5bbd1bfccd944bd158e69dd",
       "kind": "struct_field",
-      "line": 199,
+      "line": 200,
       "name": "completion_tokens",
       "parent": "ModelResponse",
       "signature": {
@@ -104173,11 +104173,11 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "9cd78b5612e28467a56b410e0eb0cc1bc7f844420e882a5a634563daf6081739",
+      "id": "98463e9d606466e18bf58f684099823b4fba17838fbd468a5cc08e9b9e340264",
       "kind": "struct_field",
-      "line": 246,
+      "line": 272,
       "name": "completion_tokens",
-      "parent": "ModelUsage",
+      "parent": "AgentResult",
       "signature": {
         "primitive": "u64"
       },
@@ -104216,25 +104216,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "6cda4d2d29cae8395f2b834cc35112afbd088c030f046ee287ff19d2d1b421e1",
+      "id": "6eec0ddb50776d4f7a28e0116e12698d30dfa7c69b7c0d796dde7a7573b2eb2f",
       "kind": "struct_field",
-      "line": 265,
-      "name": "content",
-      "parent": "AgentResult",
-      "signature": {
-        "resolved_path": {
-          "args": null,
-          "path": "String"
-        }
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "fddb62cad337213499a8a7026df0ab87aeacc465ac2a0b307479f5c021343654",
-      "kind": "struct_field",
-      "line": 190,
+      "line": 191,
       "name": "content",
       "parent": "ModelResponse",
       "signature": {
@@ -104261,10 +104245,26 @@
     },
     {
       "crate": "ish_data_plane",
-      "documentation_present": true,
-      "id": "723e68fea3c7aec7aba2c6a1b9eb0c16fa32949ef6da780dec149a2e3fe93711",
+      "documentation_present": false,
+      "id": "b661b224d2b3428d99611b933c960b4f2c98bcf6e2ca6ff5b75c9a05c5e48641",
       "kind": "struct_field",
-      "line": 280,
+      "line": 266,
+      "name": "content",
+      "parent": "AgentResult",
+      "signature": {
+        "resolved_path": {
+          "args": null,
+          "path": "String"
+        }
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "2a64075d523891dfcc3b89c66e8350481cde8b90e8d69b5bb249f22654e688e2",
+      "kind": "struct_field",
+      "line": 281,
       "name": "cost_estimate_complete",
       "parent": "AgentResult",
       "signature": {
@@ -104275,9 +104275,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "c470e55303daed126bd9c641c04ade9a238f59b3028ced46a3593ff3f7bf84e1",
+      "id": "6780e5f77a1557ef54b262e1360284077692e8805af6bc440cc12f57c406469f",
       "kind": "struct_field",
-      "line": 277,
+      "line": 278,
       "name": "cost_is_estimate",
       "parent": "AgentResult",
       "signature": {
@@ -104288,9 +104288,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "7c8cd13819a9580ac14d49847d07360692615e865f153c71f230962ea4dfdd6c",
+      "id": "709c783b521c9f6e430830d21d896eba2174f28f62ce2c945949e431debec5e5",
       "kind": "struct_field",
-      "line": 211,
+      "line": 212,
       "name": "cost_rate_provenance",
       "parent": "ModelResponse",
       "signature": {
@@ -104318,9 +104318,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "bb33dc76ead24f8adbab44204e962a61161b64be4b6642f0773cbf397b83e182",
+      "id": "722a6e947fd76db1036862dc0b30cadd6ddd7c1844c53b01a5ac1f5b5ca47ed9",
       "kind": "struct_field",
-      "line": 259,
+      "line": 260,
       "name": "cost_rate_provenance",
       "parent": "ModelUsage",
       "signature": {
@@ -104348,9 +104348,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "b78b95e3c7b382943fce0ce264ee9baadf66ff09b92ec4c2bdac26b9af9a6194",
+      "id": "49786577536a9d852134842a9dc50733aa67d0f501190c253251683306c1401f",
       "kind": "struct_field",
-      "line": 363,
+      "line": 364,
       "name": "data",
       "parent": "StreamEvent",
       "signature": {
@@ -104364,9 +104364,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "c60a5785a98773d14437176849225d71e43975a46655ca1fca38b47eb10093ee",
+      "id": "68dcde2735f63cd1c788461d269952b62a8b64b30f53b4bf60e869abe34265f3",
       "kind": "struct_field",
-      "line": 281,
+      "line": 282,
       "name": "data",
       "parent": "AgentResult",
       "signature": {
@@ -104394,9 +104394,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "1a70136e33c1af7893108c5080879757c5dba6965e2b534b6102f7e175eb582d",
+      "id": "302e3205eff20cb78878d5e684f32c2395849cd960544c5513d2d1404264ce3c",
       "kind": "struct_field",
-      "line": 268,
+      "line": 269,
       "name": "duration_ms",
       "parent": "AgentResult",
       "signature": {
@@ -104407,36 +104407,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "3144aed59e3ff9a04d4f39a2da0cb9ecc2f29dc359ac0311a4d83c122d8d6d6c",
+      "id": "4a38b3f8bfd293c71fd7a7c1948422ce7e077f5b7353dca5798319fe2766de2b",
       "kind": "struct_field",
-      "line": 257,
-      "name": "estimated_cost_usd",
-      "parent": "ModelUsage",
-      "signature": {
-        "resolved_path": {
-          "args": {
-            "angle_bracketed": {
-              "args": [
-                {
-                  "type": {
-                    "primitive": "f64"
-                  }
-                }
-              ],
-              "constraints": []
-            }
-          },
-          "path": "Option"
-        }
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "e9a989a93273571beaa9e1a2a4e078403d009485b39281f91034b42443ec627d",
-      "kind": "struct_field",
-      "line": 209,
+      "line": 210,
       "name": "estimated_cost_usd",
       "parent": "ModelResponse",
       "signature": {
@@ -104461,9 +104434,36 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "de6a86ead526f3785f6e288a7c9b4f3fe7955c971a2b0618e01bb47c4021e90a",
+      "id": "74f720b7980e4e9a4798031a26b44e8bd141158cfa5073669ff5cf3e5847eab3",
       "kind": "struct_field",
-      "line": 365,
+      "line": 258,
+      "name": "estimated_cost_usd",
+      "parent": "ModelUsage",
+      "signature": {
+        "resolved_path": {
+          "args": {
+            "angle_bracketed": {
+              "args": [
+                {
+                  "type": {
+                    "primitive": "f64"
+                  }
+                }
+              ],
+              "constraints": []
+            }
+          },
+          "path": "Option"
+        }
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "e05e36d9f1fe60867a3f45f3ba7f271b3df78cdc8ff15713d4da395e64b9e0ce",
+      "kind": "struct_field",
+      "line": 366,
       "name": "event_id",
       "parent": "StreamEvent",
       "signature": {
@@ -104491,9 +104491,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "1deeb4225bfe1df2ccae30ea7dc9bf904f64e33074a29bba70d4a75208076183",
+      "id": "76632438e1d686ae445f2546c5a56b6338ea508018abd9308d78422e4d89c26d",
       "kind": "struct_field",
-      "line": 362,
+      "line": 363,
       "name": "event_type",
       "parent": "StreamEvent",
       "signature": {
@@ -104507,9 +104507,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "fdeed040931938b08bca9fb8cbad859f13b175e59d0348e0372bb162c1b0d95b",
+      "id": "0999cfcd8f4dd608a024cbd4c9c8262456a2ca431552790032c360d4f7662211",
       "kind": "struct_field",
-      "line": 355,
+      "line": 356,
       "name": "expected_artifacts",
       "parent": "VerificationReport",
       "signature": {
@@ -104537,9 +104537,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "cdc526dc5267ab7f4e28fa6a3e3f8525d12f012947169aea7d9777865dfb8959",
+      "id": "b913b58b8edb9c85f24e71a3bed0c28d06a15f1756272fff7f52fcc9d1d0d85e",
       "kind": "struct_field",
-      "line": 221,
+      "line": 222,
       "name": "expires_at_unix",
       "parent": "CostRateProvenance",
       "signature": {
@@ -104550,9 +104550,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "24e6f2583abd89952c7408e1227389712fe29cecd858357074e1272905c53f80",
+      "id": "aa6683441587bdbfdb1d077b9ef89ff70169ccf0a58662469538e70426929fdc",
       "kind": "struct_field",
-      "line": 266,
+      "line": 267,
       "name": "history",
       "parent": "AgentResult",
       "signature": {
@@ -104596,22 +104596,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "96cce8297e948daa7f92f55be8f41d0d058e54375552e34e74888d4b7bc83444",
+      "id": "b1e27bb82f6245bfcccbd0c3ed178fc639837b6b755624f65a278dc149d4016f",
       "kind": "struct_field",
-      "line": 251,
-      "name": "latency_ms",
-      "parent": "ModelUsage",
-      "signature": {
-        "primitive": "f64"
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "a7a33b29ba91020dce026a6d4a069ed77e31ce2caf24c9b1bb98620dfe3b8271",
-      "kind": "struct_field",
-      "line": 203,
+      "line": 204,
       "name": "latency_ms",
       "parent": "ModelResponse",
       "signature": {
@@ -104622,9 +104609,22 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "85c1580954eed48cb15190fedaff8b5ba56e7785d31c4a30bb38573589052bfc",
+      "id": "bab4896b2147562c436fd676936de63a2f10e897be796da192c2ad232d9b0e94",
       "kind": "struct_field",
-      "line": 303,
+      "line": 252,
+      "name": "latency_ms",
+      "parent": "ModelUsage",
+      "signature": {
+        "primitive": "f64"
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "3b349418a70b768d374438e6b0a7be0f6a656f6e60756799718b69b02c4b7436",
+      "kind": "struct_field",
+      "line": 304,
       "name": "message",
       "parent": "Warning",
       "signature": {
@@ -104638,9 +104638,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "4656177348d839b5d48d0496d611287efc815be6bce393828b219746067a025c",
+      "id": "805ef4f33327a5aa1621184302ff23c84d1866ff3c50ae95c70b1e65e17a5ca1",
       "kind": "struct_field",
-      "line": 357,
+      "line": 358,
       "name": "missing_artifacts",
       "parent": "VerificationReport",
       "signature": {
@@ -104668,9 +104668,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "368c7e16332f7ac82535812fbda8e8a84528aebe4e028b7ceb58367b49c9c848",
+      "id": "026f89523d890af37898be0e0b836b76e0c5492f3c646eb88fac247cca862bac",
       "kind": "struct_field",
-      "line": 207,
+      "line": 208,
       "name": "model",
       "parent": "ModelResponse",
       "signature": {
@@ -104698,9 +104698,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "a0c926f3d1ec7bd5c662289907b157cf8ad0c4c4967a275408ad720ddefc704f",
+      "id": "858f43051821f9a71c3d3f29ebe41e618707877cb77c59c741119b14aec1e6bf",
       "kind": "struct_field",
-      "line": 255,
+      "line": 256,
       "name": "model",
       "parent": "ModelUsage",
       "signature": {
@@ -104728,9 +104728,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "447b1542acd6d5189b2577f927141c72344245313b981bb25e3578864ebdedac",
+      "id": "4e0e4d1c04a327f0dcf65aefd05c24c3cf82e3aa96a6599d96a1c81829008a8f",
       "kind": "struct_field",
-      "line": 284,
+      "line": 285,
       "name": "model_usages",
       "parent": "AgentResult",
       "signature": {
@@ -104804,9 +104804,22 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "28fc3a16f44cb1b3a8cb8e36e2e457b96393057a70dc44a00634b56412ce67aa",
+      "id": "2462301931aa5171c50ec454d798e75c1c72aea0a5b46a329df53fd6ddf9524c",
       "kind": "struct_field",
-      "line": 241,
+      "line": 193,
+      "name": "prompt_tokens",
+      "parent": "ModelResponse",
+      "signature": {
+        "primitive": "u64"
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "a358a79891bd248a86acda64aecb2a0dfaa2e88bf4b4a02f45b3b1c9b8aa06d5",
+      "kind": "struct_field",
+      "line": 242,
       "name": "prompt_tokens",
       "parent": "ModelUsage",
       "signature": {
@@ -104817,9 +104830,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "385b17be46f3b44358be8fa4cd98339392757ed2ab1ca3cd204a6915477a3060",
+      "id": "fe02901ab6c47a35abba66083ceaa8eb501aa5842e98dac93bd7721779172e50",
       "kind": "struct_field",
-      "line": 270,
+      "line": 271,
       "name": "prompt_tokens",
       "parent": "AgentResult",
       "signature": {
@@ -104830,52 +104843,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "c89ec048a1c2145e64633b48de9ec86da115bb51d1bad4ba2749b4d4e2aec543",
+      "id": "9f5bfcd9349c648091b1611cd8e0ce885a433cf0d095b94c74f3a6e29a81c300",
       "kind": "struct_field",
-      "line": 192,
-      "name": "prompt_tokens",
-      "parent": "ModelResponse",
-      "signature": {
-        "primitive": "u64"
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "45300701cbf3b0eeec8d9fad20c3dffa34842dfa5cac45ad4de8bcc77b5a1921",
-      "kind": "struct_field",
-      "line": 205,
-      "name": "provider",
-      "parent": "ModelResponse",
-      "signature": {
-        "resolved_path": {
-          "args": {
-            "angle_bracketed": {
-              "args": [
-                {
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "String"
-                    }
-                  }
-                }
-              ],
-              "constraints": []
-            }
-          },
-          "path": "Option"
-        }
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "caec41b991b688628f4ab7bc4543501688ed3f663df5396ac7b0d2b9c8803d78",
-      "kind": "struct_field",
-      "line": 253,
+      "line": 254,
       "name": "provider",
       "parent": "ModelUsage",
       "signature": {
@@ -104903,9 +104873,39 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "287a8f780e93e5bb5c2f6a33cd935c58c302f2ca13dc59ff233dfe781138a1d9",
+      "id": "ce1d7a461968bed33bad2315420ce77479f959b3f5b5d51644e1a5daad4fbc73",
       "kind": "struct_field",
-      "line": 248,
+      "line": 206,
+      "name": "provider",
+      "parent": "ModelResponse",
+      "signature": {
+        "resolved_path": {
+          "args": {
+            "angle_bracketed": {
+              "args": [
+                {
+                  "type": {
+                    "resolved_path": {
+                      "args": null,
+                      "path": "String"
+                    }
+                  }
+                }
+              ],
+              "constraints": []
+            }
+          },
+          "path": "Option"
+        }
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "080fef340db237e17535faa76ac88c33a4ec985028f6278633c69d04c344134c",
+      "kind": "struct_field",
+      "line": 249,
       "name": "reasoning_tokens",
       "parent": "ModelUsage",
       "signature": {
@@ -104916,22 +104916,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "aa7642ef5e6fc2ccc356d3d3edd3dd156ab9c567c17a2833f0b13c3eff44acad",
+      "id": "7e366c8e0e7026cbb21445eca11275859ea640f8f545413081ca177a2a29ded3",
       "kind": "struct_field",
-      "line": 201,
-      "name": "reasoning_tokens",
-      "parent": "ModelResponse",
-      "signature": {
-        "primitive": "u64"
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "e299c0e4a779e7673182c47818bc8925c0f62ca7c35236116400609e3d6f4adc",
-      "kind": "struct_field",
-      "line": 273,
+      "line": 274,
       "name": "reasoning_tokens",
       "parent": "AgentResult",
       "signature": {
@@ -104942,9 +104929,22 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "6f08eada537dce6337561c4a7255f698a98d5e48f8b6607038c787515da15cbd",
+      "id": "af93dd6817a44544922ef49b274701b7bb0129988119fb69f77661d0842e7b11",
       "kind": "struct_field",
-      "line": 220,
+      "line": 202,
+      "name": "reasoning_tokens",
+      "parent": "ModelResponse",
+      "signature": {
+        "primitive": "u64"
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "b26fa368ee49e07f885a2adaddb794d20cf1ac5f667608f593531d16ccc666ea",
+      "kind": "struct_field",
+      "line": 221,
       "name": "revision",
       "parent": "CostRateProvenance",
       "signature": {
@@ -104974,9 +104974,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "56cdad6ed8e6201bdfafcab4820edfbbacb09016c007490e10f1ebd5090a764f",
+      "id": "56d3fd00d794a1d0ae369ee065e32cf980f013ffc936c8e138bb00fa8236f968",
       "kind": "struct_field",
-      "line": 371,
+      "line": 372,
       "name": "sequence",
       "parent": "StreamEvent",
       "signature": {
@@ -105001,9 +105001,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "dba2bd10c7320a4f33042775918fe5fc7e9810f9f46b31968e7860764b0489cb",
+      "id": "2340f1a85cc67084e5db52c3592cec8cc88c285e8280adb254339eedca6147ff",
       "kind": "struct_field",
-      "line": 369,
+      "line": 370,
       "name": "session_id",
       "parent": "StreamEvent",
       "signature": {
@@ -105031,9 +105031,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "01a68486031a5bbaeb6ae4afcba30a6d18b14a595d7fd6e9ffb12040b7834d75",
+      "id": "33c3f732d4aefb6b15ad568b5059a05b892321d41343d6fb86ead5ecd58ea5f5",
       "kind": "struct_field",
-      "line": 219,
+      "line": 220,
       "name": "source",
       "parent": "CostRateProvenance",
       "signature": {
@@ -105047,9 +105047,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "f57e5c77e62ddfb3bcffc9c0af9441244d49e9b09ec59d9e8c8322caa167e808",
+      "id": "b7f9604267cf16931e5be8776ffb6ffda16a81a583ca49adffb07ec3aaaf488c",
       "kind": "struct_field",
-      "line": 349,
+      "line": 350,
       "name": "status",
       "parent": "VerificationReport",
       "signature": {
@@ -105063,9 +105063,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "0aa9c8f57f4b7abd390d8c1c1290166db2832e39bf5d7e44a05d1170c27cf81f",
+      "id": "fb3d536d9592c3634dbbcacb0b07c01063a14c710727685c7187147e65222ba7",
       "kind": "struct_field",
-      "line": 291,
+      "line": 292,
       "name": "stop_reason",
       "parent": "AgentResult",
       "signature": {
@@ -105079,9 +105079,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "a636d6346dc99d4d7d92fc43f7c1d5be651042a97deb90bd3a16a66c013e9a3c",
+      "id": "63c80d463ae6280f8302df74bce4299811f4a5c6bdfc1afc14ed6cda523a3922",
       "kind": "struct_field",
-      "line": 351,
+      "line": 352,
       "name": "structured_output_configured",
       "parent": "VerificationReport",
       "signature": {
@@ -105092,9 +105092,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "dad951c863cec0d921d0282701798bac0ba76fb0bb361c46046a2dac70215b58",
+      "id": "537aad7ddac9f391536278593f85a58d2c059903658046ce3e6b8a8d14ae9210",
       "kind": "struct_field",
-      "line": 353,
+      "line": 354,
       "name": "structured_output_validated",
       "parent": "VerificationReport",
       "signature": {
@@ -105135,9 +105135,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "821b94c08589831955d9506d9a81c31a675b4cca2ded9d568b2a525c6f84dbfc",
+      "id": "3768f90bd8bce7f0153f0ad5b112d475fdb5eeb466844fc836314d10f24e24bb",
       "kind": "struct_field",
-      "line": 373,
+      "line": 374,
       "name": "tool_call_id",
       "parent": "StreamEvent",
       "signature": {
@@ -105209,9 +105209,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "f5c81721a0b402df6b94401045c192b2419459e8ec31d94e9888f723850ebb85",
+      "id": "ea61ec02c0a1f61da27072ed0d435b30b4d6429f21a5ead22cc2ba1ebda57e05",
       "kind": "struct_field",
-      "line": 191,
+      "line": 192,
       "name": "tool_calls",
       "parent": "ModelResponse",
       "signature": {
@@ -105239,9 +105239,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "473d53c150d8c65658ac50ea70a4da2f3d107adeac064be887ae158617fa86ba",
+      "id": "5328073072067ce339187463d7efe2d7ebe558bcceba5321e1fa40dad92103d1",
       "kind": "struct_field",
-      "line": 267,
+      "line": 268,
       "name": "tool_calls_count",
       "parent": "AgentResult",
       "signature": {
@@ -105252,9 +105252,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "243a744f2f539a8722ce317a3819f9e34cd56fa938e2e4a6d62474f4f1eab1bd",
+      "id": "60a7c0aacdcf4f36333f78df46083508b687573d9d5ab3f6f81b56319d1fd8ee",
       "kind": "struct_field",
-      "line": 274,
+      "line": 275,
       "name": "total_cost_usd",
       "parent": "AgentResult",
       "signature": {
@@ -105265,9 +105265,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "3622503f76c5bfe88903d4df42e7536515fc01d1704084febdb4dc0cd37e4f86",
+      "id": "4fe0a155123e4c3ce429f880b7bc282cdec70e1152fcc9308cbde1279c04a435",
       "kind": "struct_field",
-      "line": 249,
+      "line": 250,
       "name": "total_tokens",
       "parent": "ModelUsage",
       "signature": {
@@ -105278,22 +105278,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "6f42560d5fb367517dae0621f8bbfb06268173a98a8e97f43e4e100fb81ae633",
+      "id": "701371f8668a31fec6a8fc063ee4ae7f57d657d3d35cac83213b14ee1c700958",
       "kind": "struct_field",
-      "line": 269,
-      "name": "total_tokens",
-      "parent": "AgentResult",
-      "signature": {
-        "primitive": "u64"
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "b3efe2434df577cf20f2a26ed31d9bacba0bb167fbf8d2a6f031d5a2253ebd98",
-      "kind": "struct_field",
-      "line": 202,
+      "line": 203,
       "name": "total_tokens",
       "parent": "ModelResponse",
       "signature": {
@@ -105304,9 +105291,38 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "90d90d10e7882b857b96e29dd1b2884f2d73069ab6a53ce47241efc8521b7ca0",
+      "id": "89f220dc12eb3fffb5799faf2a8c4617d79dac944b0fd1b1de4382e36cf0f9de",
       "kind": "struct_field",
-      "line": 367,
+      "line": 270,
+      "name": "total_tokens",
+      "parent": "AgentResult",
+      "signature": {
+        "primitive": "u64"
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "112dfc2ce438f73fd4c9d4de0221e7d4f949737a95fffe678f6e8d77ac4c0b92",
+      "kind": "struct_field",
+      "line": 265,
+      "name": "trace_id",
+      "parent": "AgentResult",
+      "signature": {
+        "resolved_path": {
+          "args": null,
+          "path": "String"
+        }
+      },
+      "source": "crates/ish-data-plane/src/types.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "3d99f35a40ddcc8a23e7bc3a6eef393fb27898675861f85d26913c64f48aab45",
+      "kind": "struct_field",
+      "line": 368,
       "name": "trace_id",
       "parent": "StreamEvent",
       "signature": {
@@ -105333,26 +105349,10 @@
     },
     {
       "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "b6c1c51ed14c17852c48487b441f64c1c677825906edb068bfcdb53f2c7470cb",
-      "kind": "struct_field",
-      "line": 264,
-      "name": "trace_id",
-      "parent": "AgentResult",
-      "signature": {
-        "resolved_path": {
-          "args": null,
-          "path": "String"
-        }
-      },
-      "source": "crates/ish-data-plane/src/types.rs"
-    },
-    {
-      "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "8973669b2dd298a0c1e48495cd178628ee4a61c27b6d4c3748e36c8d78bd699f",
+      "id": "8e8c04862074afd51389f4dfba82f5e6d70ceb54d2197afcd92a77274b1b85c1",
       "kind": "struct_field",
-      "line": 287,
+      "line": 288,
       "name": "verification",
       "parent": "AgentResult",
       "signature": {
@@ -105366,9 +105366,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "81adabe14bd3dd17148c8fdbb6c2723d5822c9aa9834de0d6059265fe5fbd77a",
+      "id": "d2b65dd8d1b1096c5a28dc535ce6345f2e543e98c312c9af18fa8047d79c0d57",
       "kind": "struct_field",
-      "line": 294,
+      "line": 295,
       "name": "warnings",
       "parent": "AgentResult",
       "signature": {
@@ -105396,9 +105396,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "9bd85d4c29bfc310e6278dacfe95cd69d6b673516046cc72f20f2a451699615e",
+      "id": "ae3886a286ecf23cc3d9611f3138975a12caa2af5ab5d296429e305d81e51d4f",
       "kind": "variant",
-      "line": 326,
+      "line": 327,
       "name": "Cancelled",
       "parent": "StopReason",
       "signature": {
@@ -105410,9 +105410,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "0ff92b2d709f924d3c039c44781626953d4dffa092f430abb2c8b3535f698dd7",
+      "id": "8367413b26cc5b4ae076c18dc2654e40f45fe77aafa6142f1d5144e9464bcb3c",
       "kind": "variant",
-      "line": 322,
+      "line": 323,
       "name": "EmptyFinal",
       "parent": "StopReason",
       "signature": {
@@ -105424,9 +105424,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "b449dc38dd54038ff9c166c877e4ff523e7f4e58491b24187552ac1f4a657234",
+      "id": "0fa066aa1d9975ca4adf73a5c65bcfaf53499262eb459de5e9fa3ffb9a2afeb4",
       "kind": "variant",
-      "line": 321,
+      "line": 322,
       "name": "EndTurn",
       "parent": "StopReason",
       "signature": {
@@ -105460,9 +105460,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "7c8c8fc3ee12e64d478276bae0bc6913023eabd474e6903f01bcaff15aa96442",
+      "id": "67acbf917384a23f629f58bb600e72c753fc8aba8e0a9e8c1892f30ec6d96cf5",
       "kind": "variant",
-      "line": 324,
+      "line": 325,
       "name": "LengthError",
       "parent": "StopReason",
       "signature": {
@@ -105474,9 +105474,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "aaf49e07b8a4c8d587e57d380ea4ebda35b03ed158486e135f51a4c35dbdd801",
+      "id": "d6c9533aef9f306a6c7671eebb8adc05a2b9c26ed875a194fe0d0cd7e4e25b5c",
       "kind": "variant",
-      "line": 323,
+      "line": 324,
       "name": "MaxTurns",
       "parent": "StopReason",
       "signature": {
@@ -105512,9 +105512,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "26e1746dc73cbedf4c07fe7fb5280e149ed5c97b87177a625aa19ea4e1e43106",
+      "id": "9ac435a5acabe166de5b6bd3b0adac510d63d5155b89a084b8fa48f6a060109a",
       "kind": "variant",
-      "line": 325,
+      "line": 326,
       "name": "Refusal",
       "parent": "StopReason",
       "signature": {
@@ -969412,9 +969412,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "a6a24e173c4d9f2af41377a2d6d8e99dc71bb81e358fd39b3bb6c077233e3964",
+      "id": "c8a05a127efdbc04760f9a6860e1524dafb8b717ec22a1cdcc25b96cdf6a0179",
       "kind": "function",
-      "line": 831,
+      "line": 833,
       "name": "decide_anthropic",
       "parent": "DecisionsClient",
       "signature": {
@@ -969518,9 +969518,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "345d62df5e4fefb2366f1cc5fa71c4108b59f1f986db119c77cf2da61d7ac463",
+      "id": "e4e9980ac1be022420292de48ead04ece9a2a01ba9351c45837522fda2889b58",
       "kind": "function",
-      "line": 1223,
+      "line": 1225,
       "name": "decide_from_args",
       "parent": null,
       "signature": {
@@ -969589,9 +969589,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "df4bc20085e6157fc197d29479818227a184bc27ec5627caabd11029ea562a07",
+      "id": "d4c0fcf8d8ba6adedb753f9acb29952d871f431079df5625bce592db394977aa",
       "kind": "function",
-      "line": 1242,
+      "line": 1244,
       "name": "decide_from_args_async",
       "parent": null,
       "signature": {
@@ -969660,9 +969660,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "75b36cf8adfe0400eec0c614fb836e0cd9cc616cc370e8882e62f0b81c3123bd",
+      "id": "e9f6b4f8c9a719691496265d82fde7c42da6355ad21ff532d7588212ed9907be",
       "kind": "function",
-      "line": 1249,
+      "line": 1251,
       "name": "decide_from_args_reporting",
       "parent": null,
       "signature": {
@@ -969731,9 +969731,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "bce57fbbdf2a88a2b78fffcd25cdd1b200ff833ed5f97e5b8191781fe915f7ae",
+      "id": "48a418a407626e00357e1498e4bded6776275727301f246d51aa6482a890b21d",
       "kind": "function",
-      "line": 462,
+      "line": 464,
       "name": "decide_gemini",
       "parent": "DecisionsClient",
       "signature": {
@@ -969837,9 +969837,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "37ca567dbb1ff8f56f9e524204969520ec0df6b2be41c4645f7b85c3f5dd2aca",
+      "id": "9fee31b6e3a1e5ec89391e443c53b7476d1d4e18fe1ae8d0738fa4557eee09d5",
       "kind": "function",
-      "line": 548,
+      "line": 550,
       "name": "decide_jev",
       "parent": "DecisionsClient",
       "signature": {
@@ -969943,9 +969943,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "840ede4cfdd372afab3d6640b9c5e4bcce813d777dc3c8f689b8b54312e109cd",
+      "id": "0b09374616ce650700b232a088c637a11f5aac871ba08be5b14e7094362b6b93",
       "kind": "function",
-      "line": 321,
+      "line": 323,
       "name": "decide_openai",
       "parent": "DecisionsClient",
       "signature": {
@@ -970228,9 +970228,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "ef5834bdcb754313ccbce20d17a998baa6f8bb13f4944dcbcfd9456f34c93fad",
+      "id": "6573eb7cc15d5d7aef141b2fa1b2f0bf4d14dc078b9d43b60d9fd71d6a6e4d44",
       "kind": "function",
-      "line": 688,
+      "line": 690,
       "name": "parse_mock_response",
       "parent": "DecisionsClient",
       "signature": {
@@ -1025587,6 +1025587,6 @@
   ],
   "public_item_count": 17070,
   "schema_version": 2,
-  "surface_fingerprint": "5f534dd08c662a7d318741d0ef383a5cb1e93dced07107aca9ecdaea60f369b6",
+  "surface_fingerprint": "244d30a23d691573ffd90906bffad2945822ea7c46f04d6d8a69427dd94a1679",
   "unmapped_item_count": 0
 }

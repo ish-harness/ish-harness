@@ -17,6 +17,7 @@ internal static class PublicSurface
             "fleet_store_warnings" => FleetStoreWarnings(),
             "run_claim" => RunClaim(),
             "pulls" => Pulls().GetAwaiter().GetResult(),
+            "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
     }
@@ -70,6 +71,32 @@ internal static class PublicSurface
         var again = Evaluation.ReleaseRunClaim("run-1", persistence: persistence);
         Prepare().Dispose();
         return Js.Obj(("claimed", claimed), ("released", released.Released), ("run_id", released.RunId), ("released_again", again.Released), ("prepared_again", true));
+    }
+
+    private static JsonNode ConfigurationCallsNothing()
+    {
+        var called = new List<string>();
+        var agent = new Agent
+        {
+            ModelHandler = (request, _) =>
+            {
+                called.Add("model");
+                return request.Messages[^1].Role == "tool" ? new ModelResponse { Content = "done" } : new ModelResponse
+                {
+                    ToolCalls = [new ToolCall { Id = "call_1", Name = "lookup_order", Arguments = new JsonObject { ["order"] = "A1" } }],
+                };
+            },
+            Tools = [new Tool("lookup_order", "Look up an order by its number.", "order: string", (arguments, _) =>
+            {
+                called.Add($"lookup_order {Js.Str(arguments["order"])}");
+                return "shipped";
+            })],
+        };
+        var configuration = agent.Configuration();
+        var beforeTheRun = Js.Arr(called.ToArray<object?>());
+        agent.Run("Find order A1.");
+        return Js.Obj(("tools", Host.ToJson(configuration.Tools)), ("models", Host.ToJson(configuration.Models)), ("called", beforeTheRun),
+            ("called_by_a_run", Js.Arr(called.ToArray<object?>())));
     }
 
     private static async Task<JsonNode> Pulls()

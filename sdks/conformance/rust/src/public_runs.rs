@@ -115,6 +115,10 @@ fn tool(entry: &Value) -> Tool {
         Some(read_only) => tool.read_only(read_only),
         None => tool,
     };
+    let tool = match entry["mutates"].as_bool() {
+        Some(mutates) => tool.mutates(mutates),
+        None => tool,
+    };
     match entry["max_result_chars"].as_i64() {
         Some(limit) => tool.max_result_chars(limit),
         None => tool,

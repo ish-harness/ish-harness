@@ -258,7 +258,7 @@ export function loadNative(): Native {{
 
 /** What the loaded library offers Node itself, as a Node-API module: the address of the callback the sessions name, and the wake-up of this
  * environment's event loop, which ends with the environment. */
-export interface NodeSide {{ notify: bigint; watch(pump: number, wake: () => void): void }}
+export interface NodeSide {{ notify: bigint; watch(pump: number, wake: () => void): bigint }}
 
 export function nodeSide(): NodeSide {{
   const {{ path }} = loaded as Loaded;

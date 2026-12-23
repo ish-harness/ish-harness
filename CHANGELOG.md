@@ -34,6 +34,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The connect timeout of a model call is 30 s when `connect_timeout` is not set (15 s in 0.2.0).
 - C#: the members of a handle are read-only after construction, and many constructors and calls have new optional parameters between the old ones: name the optional arguments.
 - Rust: the readers `get_path`, `get_root_dir`, `get_node_id` and those of `OtelExporter` are named without `get_`, and `EvalRun::new` is gone: `Evaluation::prepare_run` returns an `EvalRun`.
+- Rust, for code built against 0.2.1 before its release (0.2.0 had none of these): `ish_code::atif` is `ish_engine::atif`; `read_only_foreign_tools` and `declares_read_only` of `ish_caps::coding_tools` and `DeclaredTool` and `read_only_external_tools` of `ish_engine::presets` are removed for `ToolBackend::declared_read_only`; `Preset::parse` returns a `Result`; `ish_models::images::omitted_note` takes the image's path.
 - `Agent.enable_circuit_breaker` and the `temperature` of `model.decide` are optional members in Go and Rust (`*bool`, `Option<bool>`).
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
 - A message without content is refused with `invalid_argument` unless it is an assistant message with tool calls. `context.compact_messages` takes `content` as a list of parts.
@@ -59,6 +60,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ModelUsage` types all 11 fields. Run results carry `stop_reason` and `background_jobs`. `StreamEvent.attempt` and the `stream_retry` event count attempts from 1.
 - New error codes `job_not_ended` and `chunk_refused`.
 - `next` of a stream and `Fleet.drain` take a cancellation and end with `stream_cancelled`. A cancelled or timed-out pull loses no event, and a cancelled drain leaves the jobs running.
+- Only a tool declared read-only (`read_only=True`) is dropped at once when its run is cancelled. A run waits up to 10 seconds for a tool that declares nothing, keeps its result, and never lets the draft model of `speculative_draft_model` call it in advance.
 - A run that is cancelled while its model answers ends as `cancelled`, with the usage of that answer. A tool that is waiting when its run is cancelled is always told; under load the notice could get lost.
 - `ModelFailureDetails.retry_after_seconds` is the wait a provider asked for, when a call failed because that wait is too long.
 - `Workflow.warnings()` and `Sandbox.close_warnings()` say what opening a workflow's store or closing a sandbox could not do.

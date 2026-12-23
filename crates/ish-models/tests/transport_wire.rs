@@ -217,31 +217,61 @@ async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
     }
 }
 
-/// The deadline also names the error when a limit of the last attempt is exactly as long.
+/// The deadline also names the error when a limit of the last attempt is exactly as long: while connecting, while waiting
+/// for the headers and while reading the reply.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_deadline_of_a_call_wins_over_a_headers_timeout_of_the_same_length() {
-    const CALLS: usize = 60;
+async fn the_deadline_of_a_call_wins_over_every_limit_of_the_same_length() {
+    // Accepts connections and never says a word: a TLS handshake there stays part of connecting.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let connecting = format!("https://{}/v1", silent.local_addr().unwrap());
     let late = || chat_stop("late").with_delay_headers(Duration::from_secs(5));
-    let server = StubServer::start((0..CALLS).map(|_| late()).collect()).await;
-    let transport = ish_models::TransportOptions {
-        headers_timeout: Some(0.3),
-        ..Default::default()
+    let stalled = || {
+        Reply::sse_slow(vec![
+            (b": waiting\n\n".to_vec(), Duration::ZERO),
+            (b"data: [DONE]\n\n".to_vec(), Duration::from_secs(5)),
+        ])
     };
-    let m = model("openai_chat", "gpt-4.1", &server)
-        .with_transport_options(transport)
-        .with_retry_attempts(0)
-        .with_timeout_seconds(0.3);
-    let messages = [user("hi")];
-    let options = opts();
-    let calls = (0..CALLS).map(|_| run(&m, &messages, &[], &options));
-    for (result, events) in futures::future::join_all(calls).await {
-        match result {
-            Err(ModelError::RequestTransport(text)) => {
-                assert_eq!(text, "request exceeded the configured deadline of 0.3 s")
+    const CALLS: usize = 60;
+    for (limit, reply) in [
+        ("connect_timeout", None),
+        ("headers_timeout", Some(&late as &dyn Fn() -> Reply)),
+        ("idle_timeout", Some(&stalled)),
+    ] {
+        let replies = (0..CALLS).filter_map(|_| reply.map(|reply| reply()));
+        let server = StubServer::start(replies.collect()).await;
+        let mut transport = ish_models::TransportOptions::default();
+        let mut m = model("openai_chat", "gpt-4.1", &server);
+        match limit {
+            "connect_timeout" => {
+                m = ish_models::ProviderModel::new(
+                    "openai_chat".into(),
+                    "gpt-4.1".into(),
+                    connecting.clone(),
+                    "test-key".into(),
+                    None,
+                );
+                transport.connect_timeout = Some(0.3);
             }
-            other => panic!("{other:?}"),
+            "headers_timeout" => transport.headers_timeout = Some(0.3),
+            _ => transport.idle_timeout = Some(0.3),
         }
-        assert!(retries(&events).is_empty());
+        let m = m
+            .with_transport_options(transport)
+            .with_retry_attempts(0)
+            .with_timeout_seconds(0.3);
+        let messages = [user("hi")];
+        let options = opts();
+        let calls = (0..CALLS).map(|_| run(&m, &messages, &[], &options));
+        for (result, events) in futures::future::join_all(calls).await {
+            match result {
+                Err(ModelError::RequestTransport(text)) => assert_eq!(
+                    text, "request exceeded the configured deadline of 0.3 s",
+                    "{limit}"
+                ),
+                other => panic!("{limit}: {other:?}"),
+            }
+            assert!(retries(&events).is_empty());
+        }
     }
 }
 

@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -36,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -72,6 +74,8 @@ final class SessionFunctions {
     final ArrayNode sessionCalls = arr();
     /** The session the function of {@code call_session} calls. */
     volatile AgentSession session;
+    /** What stands for the case's {@code secret} wherever the model can see it. */
+    volatile String token = "";
     final CountDownLatch started = new CountDownLatch(1);
     final CountDownLatch cancelled = new CountDownLatch(1);
     final CountDownLatch meeting = new CountDownLatch(2);
@@ -118,11 +122,12 @@ final class SessionFunctions {
             }
           }
         }
-        return name + " handled " + given;
+        return item.path("result").asText(name + " handled " + given);
       };
     }
 
-    /** The first entry of {@code model} whose {@code match} (and {@code requires}, when it has one) is in the messages answers. */
+    /** The first entry of {@code model} whose {@code match} (and {@code requires}, when it has one) is in the messages answers; an
+     * argument {@code $secret} is the token of the case's secret. */
     ModelResponse model(HostModelRequest request, io.github.ishharness.ModelChunks chunks) {
       String text = Host.toJson(request.getMessages()).toString();
       synchronized (this) {
@@ -138,12 +143,27 @@ final class SessionFunctions {
         List<ToolCall> toolCalls = new ArrayList<>();
         for (JsonNode call : entry.path("tool_calls")) {
           toolCalls.add(new ToolCall().withId(call.path("id").asText()).withName(call.path("name").asText())
-              .withArguments(call.path("arguments").deepCopy()));
+              .withArguments(given(call.path("arguments"))));
         }
         ModelResponse answer = new ModelResponse().withToolCalls(toolCalls);
         return entry.has("content") ? answer.withContent(entry.get("content").asText()) : answer;
       }
       throw new IllegalStateException("no model entry matches " + text);
+    }
+
+    private ObjectNode given(JsonNode arguments) {
+      ObjectNode given = arguments.deepCopy();
+      arguments.properties().forEach(argument -> {
+        if (argument.getValue().asText().equals("$secret")) {
+          given.put(argument.getKey(), token);
+        }
+      });
+      return given;
+    }
+
+    /** The messages of each model request. */
+    synchronized List<String> history() {
+      return requests.stream().map(request -> Host.toJson(request.getMessages()).toString()).toList();
     }
 
     synchronized Object decide(Object request) {
@@ -180,7 +200,21 @@ final class SessionFunctions {
         String name = item.path("name").asText();
         Tool tool = new Tool(name, item.path("description").asText(), "order: string", function(item))
             .withRequiresApproval(item.path("requires_approval").asBoolean());
-        tools.add(item.has("read_only") ? tool.withReadOnly(item.get("read_only").asBoolean()) : tool);
+        if (item.has("read_only")) {
+          tool = tool.withReadOnly(item.get("read_only").asBoolean());
+        }
+        if (item.has("mutates")) {
+          tool = tool.withMutates(item.get("mutates").asBoolean());
+        }
+        if (item.has("secret_inputs")) {
+          List<String> paths = new ArrayList<>();
+          item.get("secret_inputs").forEach(path -> paths.add(path.asText()));
+          tool = tool.withSecretInputs(paths);
+        }
+        if (item.has("max_result_chars")) {
+          tool = tool.withMaxResultChars(item.get("max_result_chars").asLong());
+        }
+        tools.add(tool);
       }
       return tools;
     }
@@ -208,6 +242,14 @@ final class SessionFunctions {
       }
       if (spec.has("on_event")) {
         agent = agent.withOnEvent(this::event);
+      }
+      if (spec.has("max_tool_result_chars")) {
+        agent = agent.withMaxToolResultChars(spec.get("max_tool_result_chars").asLong());
+      }
+      if (spec.has("operation_tools")) { // tools Rust runs itself, as descriptors
+        List<Object> descriptors = new ArrayList<>();
+        spec.get("operation_tools").forEach(descriptors::add);
+        agent = agent.withContextTools(descriptors);
       }
       if (spec.has("persistence_hooks")) {
         agent = agent.withPersistenceHooks(Map.of("start_trace", (arguments, cancellation) -> null));
@@ -407,12 +449,55 @@ final class SessionFunctions {
       session.close();
     }
     ObjectNode out = observed.report();
-    // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-    out.remove("tool_results");
     out.set("turns", answered);
     out.set("permissions", arr());
     out.put("function_cancelled", cancelled);
     return out;
+  }
+
+  /** One turn whose model gives the function the token of the case's {@code secret}: the calls the function got, and the places that show the
+   * secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the model's
+   * history. */
+  private static JsonNode driveSecret(JsonNode spec, String folder) throws IOException {
+    Observed observed = new Observed(spec);
+    List<String> events = new ArrayList<>();
+    List<String> questions = new ArrayList<>();
+    List<String> log = new ArrayList<>();
+    ArrayDeque<String> answers = new ArrayDeque<>();
+    idx(spec, "answers").forEach(answer -> answers.add(answer.asText()));
+    Path path = Path.of(folder, "sessions.db");
+    ObjectNode answered;
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(path.toString()));
+        SecretMasker masker = new SecretMasker(new SecretMaskerOptions())) {
+      observed.token = masker.register(spec.get("secret").asText());
+      Agent agent = observed.agent(store, spec.path("tools")).withSecretMasker(masker);
+      try (AgentSession session = agent.startSession(sessionOptions(spec))) {
+        AgentStream stream = session.prompt(spec.get("prompts").get(0).asText());
+        for (StreamEvent event : stream) {
+          JsonNode data = Host.toJson(event.getData());
+          boolean asked = event.getEventType().equals("permission_requested");
+          (asked ? questions : events).add(data.toString());
+          if (asked) {
+            session.answerPermission(data.path("request_id").asText(), PermissionOptionId.of(answers.remove()));
+          }
+        }
+        answered = outcome(stream::result);
+        try (SessionEventStream stored = session.events()) {
+          for (CoreEvent entry : stored) {
+            log.add(entry.getPayload().toString());
+            if (entry.getKind().value().equals("turn_end")) {
+              break;
+            }
+          }
+        }
+      }
+    }
+    Map<String, List<String>> places = new TreeMap<>(Map.of("events", events, "file", List.of(Files.readString(path, StandardCharsets.ISO_8859_1)),
+        "history", observed.history(), "log", log, "questions", questions));
+    Function<String, ArrayNode> shown = text -> arr(places.entrySet().stream()
+        .filter(place -> place.getValue().stream().anyMatch(item -> item.contains(text))).map(Map.Entry::getKey).toArray());
+    return obj("turn", answered, "calls", arr(observed.callsSoFar().toArray()), "secret_in", shown.apply(spec.get("secret").asText()),
+        "token_in", shown.apply(observed.token));
   }
 
   /** One agent, one session per prompt, both turns at once. */
@@ -519,7 +604,8 @@ final class SessionFunctions {
           loaded = load.has("cwd") ? agent.loadSession(started, new SessionLoadRequest().withCwd(load.get("cwd").asText()))
               : agent.loadSession(started);
         } catch (IshError error) {
-          boolean saysWhy = load.has("refusal") && error.getMessage().contains(load.get("refusal").asText());
+          boolean saysWhy = error.getMessage().startsWith(load.get("refusal").asText())
+              && error.getMessage().endsWith(load.path("advice").asText());
           loads.add(obj("refused", error.getCode(), "says_why", saysWhy));
           continue;
         }
@@ -547,7 +633,7 @@ final class SessionFunctions {
         try {
           started = agent.startSession(new SessionStartRequest().withOptions(new AgentSessionOptions().withCwd(cwd)));
         } catch (IshError error) {
-          sessions.add(obj("refused", error.getCode(), "names_the_cwd", error.getMessage().contains("'" + cwd + "'")));
+          sessions.add(obj("refused", error.getCode(), "names_the_cwd", error.getMessage().startsWith("cwd '" + cwd + "' ")));
           continue;
         }
         try (AgentSession session = started) {
@@ -693,6 +779,9 @@ final class SessionFunctions {
       }
       case "folders" -> {
         return driveFolders(spec, folder);
+      }
+      case "secret" -> {
+        return driveSecret(spec, folder);
       }
       case "moved_folder" -> {
         return driveMovedFolder(spec, folder);
