@@ -5,7 +5,7 @@
 
 Reads `crates` and `sdks` (or the folders given), the generated SDKs included, so run `sdks/generator/generate.py` first. A marker is what the
 language's own tools read: `#[deprecated]`, `@Deprecated` and `@deprecated`, `[Obsolete]`, Go's `Deprecated:` paragraph, Python's
-`DeprecationWarning`, and `"deprecated": true` in a schema. The word in prose, such as a model its provider calls deprecated, is none.
+`DeprecationWarning`, C's `deprecated` attribute, and `"deprecated": true` in a schema or a manifest. The word in prose, such as a model its provider calls deprecated, is none.
 
 Exit status: 0 no marker, 1 a marker, 2 the check proved nothing (a missing folder, or an SDK that is not generated).
 """
@@ -22,13 +22,14 @@ ROOT = Path(__file__).resolve().parents[2]
 SKIPPED = frozenset({"node_modules", "target", "dist", ".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache"})
 MARKERS = {
     ".rs": r"#!?\[\s*(?:cfg_attr\([^\]]*)?deprecated\b",
-    ".py": r"@(?:\w+\.)*deprecated\b|\b(?:Pending)?DeprecationWarning\b",
+    **dict.fromkeys((".py", ".pyi"), r"@(?:\w+\.)*deprecated\b|\b(?:Pending)?DeprecationWarning\b"),
     ".go": r"^\s*(?://|\*)?\s*Deprecated:",
-    ".cs": r"\[\s*(?:\w+:\s*)?(?:System\.)?Obsolete(?:Attribute)?\b",
+    ".cs": r"\[(?:\"(?:[^\"\\\n]|\\.)*\"|[^\]\"])*?\bObsolete(?:Attribute)?\s*[(,\]]",  # at any place of an attribute list
     ".java": r"@(?:java\.lang\.)?[Dd]eprecated\b",
-    **dict.fromkeys((".ts", ".mts", ".js", ".mjs"), r"@deprecated\b"),
+    **dict.fromkeys((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"), r"@deprecated\b"),
     ".json": r"\"deprecated\"\s*:(?!\s*false\b)",
-    ".h": r"\[\[deprecated\b|__attribute__\s*\(\(\s*(?:__)?deprecated|__declspec\(\s*deprecated",
+    **dict.fromkeys((".h", ".hpp", ".c", ".cc", ".cpp"), r"\[\[deprecated\b|__attribute__\s*\(\(\s*(?:__)?deprecated|__declspec\(\s*deprecated"),
+    ".toml": r"^\s*deprecated\s*=\s*(?!false\b)|\bstatus\s*=\s*\"deprecated\"",
 }
 # The generator writes all six languages, so the markers of each count in it.
 GENERATOR = ROOT / "sdks" / "generator"
@@ -54,7 +55,7 @@ def markers(path: Path) -> list[str]:
     pattern = ANY if path.is_relative_to(GENERATOR) else MARKERS[path.suffix]
     text = path.read_text(encoding="utf-8")
     lines = text.split("\n")
-    numbers = sorted({text.count("\n", 0, m.start() + len(m.group()) - len(m.group().lstrip())) for m in re.finditer(pattern, text, re.M)})
+    numbers = sorted({text.count("\n", 0, m.end() - 1) for m in re.finditer(pattern, text, re.M)})
     return [f"{path}:{number + 1}: {lines[number].strip()[:160]}" for number in numbers]
 
 

@@ -1981,6 +1981,13 @@ def test_an_interrupt_as_the_call_starts_does_not_leave_the_run_going(monkeypatc
     assert ended.wait(8) and woke == [True], "the run went on after the interrupt"
 
 
+def test_a_wait_during_which_the_cancelled_call_ends_reports_the_cancel(monkeypatch):
+    """The call can end, and its token be released, right after `wait` read it as cancelled: `wait` does not take the answer back."""
+    cancellation, answers = Cancellation(), iter([True])
+    monkeypatch.setattr(cancellation, "is_cancelled", lambda: next(answers, False))
+    assert cancellation.wait(0) is True
+
+
 def test_an_interrupt_between_two_waits_does_not_leave_the_run_going(monkeypatch):
     """Ctrl-C a second time before the first one's cancel took effect, and a third as the call goes back to its wait (`continue`)."""
     import inspect

@@ -20,6 +20,16 @@ import check_no_deprecated as cnd  # noqa: E402
     ("a.go", "// Old is the old one.\n//\n// Deprecated: use New.\nfunc Old() {}"),
     ("a.go", "/*\nDeprecated: use New.\n*/"),
     ("a.cs", '[Obsolete("use New")] public void Old() {}'),
+    ("a.cs", '[Serializable, Obsolete] public class Old {}'),
+    ("a.cs", '[Conditional("A]"),\n Obsolete("use New")] public void Old() {}'),
+    ("a.pyi", "@deprecated\ndef old(): ..."),
+    ("a.cjs", "/** @deprecated */"),
+    ("a.cts", "/** @deprecated */"),
+    ("a.tsx", "/** @deprecated */"),
+    ("a.c", "__attribute__((deprecated)) void old(void) {}"),
+    ("a.hpp", '[[deprecated("use new")]] void old();'),
+    ("a.toml", 'deprecated = "use new"'),
+    ("a.toml", '[badges]\nmaintenance = { status = "deprecated" }'),
     ("a.java", "@Deprecated(since = \"0.2.1\") public void old() {}"),
     ("a.java", "/** @deprecated use next() */"),
     ("a.json", '{"properties": {"old": {"deprecated": true}}}'),
@@ -39,6 +49,7 @@ def test_the_line_of_the_marker_is_named(tmp_path, capsys):
 
 def test_the_word_in_prose_or_data_is_no_marker(tmp_path):
     (tmp_path / "a.rs").write_text('// Claude Mythos Preview (deprecated)\nconst KEYS: [&str; 1] = ["deprecated"];', encoding="utf-8")
+    (tmp_path / "a.cs").write_text('var x = list[0]; // Obsolete, but only in words\nint Obsolete = 1;', encoding="utf-8")
     (tmp_path / "a.json").write_text('{"deprecated": false, "note": "deprecated"}', encoding="utf-8")
     (tmp_path / "a.go").write_text("// The deprecated relay range.\n", encoding="utf-8")
     assert cnd.main([str(tmp_path)]) == 0

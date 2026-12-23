@@ -122,6 +122,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### SDKs and packaging
 
+- `Cancellation.wait` no longer answers "not cancelled" at once when the cancelled call ends while it reads the state (Python, TypeScript, Java, C#, Rust). In TypeScript a cancel that arrived as the wait began could also reject it with a `ReferenceError`.
 - C# and Java: ish calls none of your functions once the process exits (`ProcessExit`, a JVM shutdown hook), as in Python. Before, a call that came while the JVM shut down could crash it. A run that is still alive at that point ends with the error `spawn_failed`, so an exit handler that waits for it does not hang (in Python too): let runs end before the process does.
 - A session that was started, but whose start then fails, is closed before the error is raised.
 - Debug text shows `<redacted>` for more members: model configurations, subagents, MCP servers with their URLs, `webhook_url`, and the agent inside session and run requests.
