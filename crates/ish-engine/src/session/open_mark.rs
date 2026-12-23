@@ -25,11 +25,16 @@ fn beside(store: &SessionStore, ending: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+/// The folder with the cut MCP results of each session of `store`; `None` for a store in memory.
+pub(crate) fn mcp_outputs_dir(store: &SessionStore) -> Option<PathBuf> {
+    beside(store, ".mcp")
+}
+
 /// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`, which nothing
 /// cleans but the delete of the session. A session of a store in memory ends with its process:
 /// it has a folder in the temporary folder.
 pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
-    match beside(store, ".mcp").filter(|_| plain(id)) {
+    match mcp_outputs_dir(store).filter(|_| plain(id)) {
         Some(folder) => McpOutputStore::for_session_in(folder, id),
         None => McpOutputStore::for_session(id),
     }

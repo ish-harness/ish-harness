@@ -240,16 +240,6 @@ impl SessionFactory for CodingSessionFactory {
             Some(crate::config::IsolatedFlag::Force | crate::config::IsolatedFlag::Detect)
         )
     }
-
-    /// Removes the deleted session's stored tool-output folder. Kept when the session's
-    /// background jobs outlive it (isolated), since their logs live there.
-    fn session_deleted(&self, id: &str) {
-        if self.end_jobs_on_close() {
-            if let Err(error) = ish_caps::LocalSandbox::remove_session_output_dir(id) {
-                eprintln!("ish code: could not remove the output folder of session {id}: {error}");
-            }
-        }
-    }
 }
 
 /// Where the host's job controller keeps background logs: in ish's per-user temp folder, so users who share

@@ -58,6 +58,9 @@ pub struct CodingAgentOptions {
     /// The job controller `bash` calls run under, shared by every turn of a session host so the host lists,
     /// ends and after a restart takes over the jobs of all of them. `None`: one of the agent's own.
     pub job_controller: Option<ish_caps::jobs::JobController>,
+    /// The agent's runs are the turns of one conversation: the messages a compaction replaced by a
+    /// summary stay readable in the turns after it. Off: each run stands alone.
+    pub one_conversation: bool,
 }
 
 // ish-setting: preset
@@ -149,6 +152,7 @@ impl Default for CodingAgentOptions {
             output_dir: None,
             full_tool_results: false,
             job_controller: None,
+            one_conversation: false,
         }
     }
 }
@@ -225,6 +229,7 @@ pub fn create_coding_agent(
     config.agent_name = "ish_coder".into();
     config.resolve_source_data_in_rust = true;
     config.full_tool_results = options.full_tool_results;
+    config.context_archives = options.one_conversation.then(Arc::default);
     if let Some(path) = options.database.as_deref() {
         let logger = SqliteWalLogger::open_with_options(
             Some(path),

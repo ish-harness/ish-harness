@@ -34,7 +34,7 @@ it ends; what a killed session left is removed after seven days.
 
 ## Other session commands
 
-- `/compact` — drop older turns, keeping the system messages and the most recent turns whole.
+- `/compact [instructions]` — have the model summarise the older conversation; the instructions say what the summary must keep.
 - `/clear` — reset active conversation messages.
 
 ## Programmatic checkpoints and state recovery

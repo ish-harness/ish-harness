@@ -22,21 +22,26 @@ applies your approval mode before it changes files or runs commands.
 | `/help` | Show available REPL commands and shortcuts |
 | `/model` | Show the selected model; changing models requires restarting with `--model` |
 | `/plan` | Show the current structured plan |
-| `/compact` | Drop older turns from the conversation |
+| `/compact [instructions]` | Replace the older conversation with a summary |
+| `/<skill> [request]` | With `--skills`: start a turn that uses this workspace skill (a built-in command of the same name wins) |
 | `/undo` | Put the workspace's files back as they were before the latest agent turn |
 | `/clear` | Clear active conversation history |
-| `/status` | Show the workspace and conversation message count |
+| `/status` | Show the workspace, mode, model, message count and running background jobs |
 | `/history` | Show the conversation history |
 | `/context` / `/skills` | Inspect loaded workspace context and skills |
 | `/exit` (`/quit`, `/q`) | Exit the coding REPL |
 
+A slash with any other name (`/usr/bin`, `/unknown`) is ordinary text for the model.
+
 ## Session compaction
 
-`/compact` shortens a long conversation: it keeps the leading system messages and the most recent turns, about the
-last 12 messages. The kept part always starts at one of your prompts, so a tool result is never kept without the
-assistant message that called the tool, and the latest turn is kept whole even when it is longer. Older turns are
-dropped, not summarised. Independently of `/compact`, a turn whose request nears the model's context window is
-compacted by the agent runtime, as in every SDK.
+`/compact` runs the agent runtime's compaction now: the model summarises the older conversation, and the summary and
+the latest messages take its place. Text after the command (`/compact keep the names of the failing tests`) says
+what the summary must keep. The command prints the size before and after and what the summary call used. The removed
+messages stay readable to the agent for the rest of the session. A conversation too short to gain from it is left as
+it is, without a model call, and when the summary fails or Ctrl-C cancels it the conversation is as it was.
+Independently of `/compact`, a turn whose request nears the model's context window is compacted the same way, as in
+every SDK.
 
 ## Ctrl-C and failed turns
 

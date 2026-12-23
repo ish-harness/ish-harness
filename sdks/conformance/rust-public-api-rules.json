@@ -1235,6 +1235,22 @@
     },
     {
       "crate": "ish_caps",
+      "source": "output_mask.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "output_fork.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
       "source": "jobs/",
       "link": {
         "kind": "operation_group",

@@ -619,7 +619,9 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         if step == 1 {
             store.delete_record(&id, "gone").unwrap();
         }
-        assert_eq!(store.exists(&id).unwrap(), step == 0);
+        // the files went first; the rows still tell of a delete to end, to nobody else
+        assert!(!store.exists(&id).unwrap());
+        assert_eq!(store.load_deleted(&id).unwrap().is_some(), step == 0);
         assert!(!store.all_events(&id).unwrap().is_empty());
         assert_eq!(
             store.unfinished_deletes().unwrap(),
@@ -637,9 +639,10 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         let error = host.load_session(&id, None).await.err().unwrap();
         assert_eq!(error.code, UiErrorCode::SessionNotFound, "{step}");
         assert!(!store.exists(&id).unwrap());
+        // removed in the background, from when the host is made
+        super::delete_tests::settle(|| store.unfinished_deletes().unwrap().is_empty()).await;
         assert!(store.all_events(&id).unwrap().is_empty(), "{step}");
-        assert_eq!(store.holder(&id).unwrap(), None);
-        assert!(store.unfinished_deletes().unwrap().is_empty());
+        super::delete_tests::settle(|| store.holder(&id).unwrap().is_none()).await;
         assert!(gone.iter().all(|folder| !folder.exists()), "{step}");
         assert!(left.iter().all(|folder| folder.exists()), "{step}");
         assert_eq!(store.all_events(&kept).unwrap().len(), 2);
@@ -670,7 +673,7 @@ async fn a_delete_that_still_runs_is_not_taken_over() {
     host.store().delete_record(&ids[1], owner).unwrap();
     let other = host_over(&db);
     assert_eq!(other.store().unfinished_deletes().unwrap().len(), 2);
-    assert!(host.store().exists(&ids[0]).unwrap());
+    assert!(host.store().load_deleted(&ids[0]).unwrap().is_some());
     for id in &ids {
         assert_eq!(host.store().all_events(id).unwrap().len(), 1);
         assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
@@ -715,6 +718,9 @@ impl SessionFactory for Refusing {
     }
 }
 
+/// A process that is left and of no job.
+const NO_JOBS_PROCESS: u32 = 4_242;
+
 /// Jobs none of which can be ended.
 struct Stubborn;
 
@@ -731,7 +737,7 @@ impl JobHost for Stubborn {
     fn end_all(&self, _session_id: &str) -> JobsEnded {
         JobsEnded {
             ended: Vec::new(),
-            left: vec![std::process::id()],
+            left: vec![std::process::id(), NO_JOBS_PROCESS],
         }
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
@@ -762,6 +768,7 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         tracking: None,
         control: None,
         procs: vec![(pid, start)],
+        log_path: None,
     };
     session.state.lock().jobs = vec![job("runs", start), job("gone", start + 1)];
     session.close().await;
@@ -774,8 +781,11 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         .map(|job| job.job_id.as_str())
         .collect();
     assert_eq!(left, ["runs"]);
-    assert_eq!(deleted.warnings.len(), 1);
-    assert!(deleted.warnings[0].contains(&pid.to_string()));
+    // the process of the job that runs is told with it, the other by a warning
+    assert_eq!(
+        deleted.warnings,
+        [format!("processes could not be ended: [{NO_JOBS_PROCESS}]")]
+    );
     assert!(!host.store().exists(&id).unwrap());
 }
 

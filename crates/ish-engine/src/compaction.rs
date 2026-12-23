@@ -62,6 +62,15 @@ about {text_budget_tokens} tokens. Reply with the merged summary only."
     )
 }
 
+/// What a user who asked for the compaction wants of the summary, as it is added to the
+/// instruction of each summary call. The same length in every call.
+fn wishes(request: Option<&str>) -> String {
+    match request.map(str::trim).filter(|wishes| !wishes.is_empty()) {
+        Some(wishes) => format!("\nThe user asks this of the summary:\n{wishes}"),
+        None => String::new(),
+    }
+}
+
 /// `text` cut to `head` + marker + `tail` characters when it exceeds `max`.
 pub fn head_tail_chars(text: &str, max: usize, head: usize, tail: usize, note: &str) -> String {
     let total = text.chars().count();
@@ -192,6 +201,10 @@ pub struct CompactionInput<'a> {
     pub thinking_budget: i64,
     /// Skip the model call: go straight to the deterministic compaction.
     pub deterministic_only: bool,
+    /// The user asked for this compaction, with these wishes for the summary (which may be
+    /// empty). The history then has room left: it is replaced only by a summary, never by a mere
+    /// pointer to the archive, and at most a quarter of it is kept verbatim.
+    pub request: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,6 +236,8 @@ pub enum CompactionError {
     ContextOverflow(String),
     /// A provider failure from the summary call.
     Model(crate::models::ModelError),
+    /// A compaction the user asked for got no usable summary: the history stays as it is.
+    NoSummary(String),
 }
 
 fn render_message(m: &ChatMessage) -> String {
@@ -453,8 +468,10 @@ pub async fn compact(
     let mut kind = CompactionKind::Summary;
     let mut summary_text: Option<String> = None;
 
+    let wishes = wishes(input.request);
+    let mut failed: Option<SummaryFailure> = None;
     if !input.deterministic_only {
-        let instruction = summary_instruction(sizes.text);
+        let instruction = summary_instruction(sizes.text) + &wishes;
         let instruction_tokens = instruction.len() as i64 + framing.per_message;
         // With no known window, a request that overflowed bounds it: the summary request after
         // it must be smaller than the request that was refused.
@@ -500,8 +517,9 @@ pub async fn compact(
                 .map(render_message)
                 .collect();
             let system_count = crate::counting::messages_upper_bound(&system, &framing);
-            let join_overhead =
-                system_count + join_instruction(sizes.text).len() as i64 + framing.per_message * 2;
+            let join_overhead = system_count
+                + (join_instruction(sizes.text).len() + wishes.len()) as i64
+                + framing.per_message * 2;
             let chunks = (cap - base - framing.per_message * 2 >= MIN_CHUNK_BYTES)
                 .then(|| plan_chunks(&pieces, base, cap, &framing))
                 // Too many calls: no summary call is made, the compaction is deterministic.
@@ -531,7 +549,7 @@ pub async fn compact(
                 for (n, chunk) in chunks.into_iter().enumerate() {
                     let mut messages = system.clone();
                     messages.push(ChatMessage::user(format!(
-                        "Part {} of {of} of an earlier conversation:\n\n{chunk}\n\n{}",
+                        "Part {} of {of} of an earlier conversation:\n\n{chunk}\n\n{}{wishes}",
                         n + 1,
                         summary_instruction(part_text)
                     )));
@@ -573,7 +591,7 @@ pub async fn compact(
                             .collect::<Vec<_>>()
                             .join("\n\n");
                         messages.push(ChatMessage::user(format!(
-                            "{joined}\n\n{}",
+                            "{joined}\n\n{}{wishes}",
                             join_instruction(sizes.text)
                         )));
                         // Each part's tokens are at most its bytes and at most `S + b` (its reply
@@ -616,6 +634,20 @@ pub async fn compact(
         if let Some(SummaryFailure::Error(error)) = failure.clone() {
             return Err(CompactionError::Model(error));
         }
+        failed = failure;
+    }
+    if input.request.is_some() && summary_text.is_none() {
+        let why = match failed {
+            Some(SummaryFailure::CutOff) => "the model's summary was cut off by its length limit",
+            Some(SummaryFailure::Overflow) => {
+                "the conversation does not fit the request for its summary"
+            }
+            Some(_) => "the model gave no summary",
+            None => "the conversation is too large to summarise",
+        };
+        return Err(CompactionError::NoSummary(format!(
+            "{why}: nothing was compacted"
+        )));
     }
 
     let deterministic = summary_text.is_none();
@@ -665,6 +697,10 @@ pub async fn compact(
         // Unknown window, overflow recovery: half the failed request's C
         // minus P and B.
         (t / 2 - p - b).max(0)
+    };
+    let kept_budget = match input.request {
+        Some(_) => kept_budget.min(input.current_count / 4),
+        None => kept_budget,
     };
 
     let first_kept = choose_kept(&turns, history, kept_budget, framing.per_message);
@@ -809,6 +845,7 @@ mod tests {
             tools_bytes: 500,
             thinking_budget: 0,
             deterministic_only: false,
+            request: None,
         }
     }
 
@@ -1080,6 +1117,102 @@ mod tests {
                         .as_deref(),
                     Some("SYSTEM")
                 );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_puts_its_wishes_in_every_summary_call_and_keeps_less() {
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        // one call
+        let (h, l, lay) = conversation(24, 4_000);
+        let current = l.current(&h).tokens;
+        let by_itself = compact(input(&h, lay, window, current), &l, &Fake::ok("short"))
+            .await
+            .unwrap();
+        let fake = Fake::ok("short");
+        let mut request = input(&h, lay, window, current);
+        request.request = Some("Keep the names of the files.");
+        let out = compact(request, &l, &fake).await.unwrap();
+        assert_eq!(out.kind, CompactionKind::Summary);
+        assert!(out.history.len() < by_itself.history.len());
+        let says = |call: &SummaryCall, what: &str| {
+            let last = call.messages.last().unwrap().text();
+            last.contains(what)
+        };
+        let first = fake.calls.lock().unwrap()[0].clone();
+        assert!(says(&first, "Keep the names of the files.") && says(&first, "Next step"));
+        // several, which still fit the window with the longest wishes
+        let (h, l, lay) = conversation(12, 20_000);
+        let fake = Fake::ok("part summary");
+        let mut request = input(&h, lay, window, 40_000);
+        let wishes = "Keep the names. ".repeat(250);
+        request.request = Some(&wishes);
+        let out = compact(request, &l, &fake).await.unwrap();
+        assert_eq!(out.kind, CompactionKind::Chunked);
+        for call in fake.calls.lock().unwrap().iter() {
+            assert!(says(call, wishes.trim()), "{:?}", call.role);
+            let bytes = crate::counting::messages_upper_bound(&call.messages, l.framing());
+            assert!(bytes + call.limit <= 32_768, "{bytes} + {}", call.limit);
+        }
+    }
+
+    /// Replies as long as each call allows, a byte for a token.
+    struct Wordy(Mutex<Vec<SummaryCall>>);
+
+    #[async_trait]
+    impl Summarizer for Wordy {
+        async fn summarize(&self, call: SummaryCall) -> SummaryReply {
+            let text = "w".repeat(call.limit as usize);
+            self.0.lock().unwrap().push(call);
+            SummaryReply {
+                text: Ok(text),
+                usage: None,
+                failed_attempts: Vec::new(),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_join_of_the_longest_parts_has_room_for_the_wishes() {
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let wishes = "Keep the names. ".repeat(250);
+        let mut joined = 0;
+        for turns in 2..14 {
+            let (h, l, lay) = conversation(turns, 20_000);
+            let wordy = Wordy(Mutex::new(Vec::new()));
+            let mut request = input(&h, lay, window, 40_000);
+            request.thinking_budget = 3_000;
+            request.request = Some(&wishes);
+            let _ = compact(request, &l, &wordy).await;
+            for call in wordy.0.lock().unwrap().iter() {
+                if matches!(call.role, SummaryRole::Join) {
+                    joined += 1;
+                    let bytes = crate::counting::messages_upper_bound(&call.messages, l.framing());
+                    let room = call.text_budget + call.thinking_budget;
+                    assert!(bytes + room <= 32_768, "{turns} turns: {bytes} + {room}");
+                }
+            }
+        }
+        assert!(joined > 0);
+    }
+
+    #[tokio::test]
+    async fn a_request_without_a_usable_summary_fails_and_says_why() {
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        for (turns, size, reply, why) in [
+            (24, 4_000, " ", "no summary"),
+            // more than a few calls could summarise
+            (120, 20_000, "part summary", "too large"),
+        ] {
+            let (h, l, lay) = conversation(turns, size);
+            let mut request = input(&h, lay, window, l.current(&h).tokens);
+            request.request = Some("");
+            match compact(request, &l, &Fake::ok(reply)).await {
+                Err(CompactionError::NoSummary(message)) => {
+                    assert!(message.contains(why), "{message}")
+                }
+                other => panic!("{other:?}"),
             }
         }
     }

@@ -73,7 +73,8 @@ fn stored_output(id: &str) -> PathBuf {
     folder
 }
 
-async fn settle(mut done: impl FnMut() -> bool) {
+/// Wait until `done`.
+pub(super) async fn settle(mut done: impl FnMut() -> bool) {
     for _ in 0..1_000 {
         if done() {
             return;
@@ -92,6 +93,15 @@ fn row(log: &std::path::Path) -> store::JobRecord {
 
 /// A close leaves the jobs of an isolated session running; its delete ends them and tells which
 /// processes are left.
+/// Look at what a delete left, as a host does that deletes another session.
+fn finish(host: &SessionHost, id: &str) {
+    let mark = host.inner.claim_open(id).unwrap();
+    let factory = host.factory();
+    host.inner.finish_delete(id, factory.as_ref()).unwrap();
+    drop(mark);
+    host.store().release(id, &host.inner.owner).unwrap();
+}
+
 #[tokio::test]
 async fn deleting_an_isolated_session_ends_its_jobs_and_names_what_is_left() {
     let jobs = Arc::new(Stubborn::default());
@@ -111,6 +121,7 @@ async fn deleting_an_isolated_session_ends_its_jobs_and_names_what_is_left() {
     let start = ish_caps::jobs::procid::start_time(pid).unwrap();
     state.jobs = vec![store::JobRecord {
         state: "orphaned".into(),
+        pid: i64::from(pid),
         procs: vec![(pid, start)],
         ..row(&folder.join("none.log"))
     }];
@@ -118,11 +129,10 @@ async fn deleting_an_isolated_session_ends_its_jobs_and_names_what_is_left() {
         "UPDATE ui_sessions SET state_json='{}'",
         serde_json::to_string(&state).unwrap()
     ));
-    let mut left = host.delete_session(&id).await.unwrap();
-    left.sort_unstable();
-    let mut expected = vec![4_242, pid];
-    expected.sort_unstable();
-    assert_eq!(left, expected);
+    let left = host.delete_session(&id).await.unwrap();
+    let pids: Vec<i64> = left.jobs_not_ended.iter().map(|job| job.pid).collect();
+    assert_eq!(pids, [i64::from(pid)]);
+    assert_eq!(left.warnings, ["processes could not be ended: [4242]"]);
     assert_eq!(*jobs.calls.lock(), ["cancel", "end"]);
     assert!(!folder.exists());
     // that process may go on writing: it is remembered, without anything else
@@ -157,9 +167,11 @@ async fn a_file_a_delete_could_not_remove_is_removed_later() {
     let host = host_at(&db);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
-    session.set_title("a name").unwrap();
+    host.set_title(&id, "a name").await.unwrap();
     session.state.lock().jobs = vec![row(&log)];
-    host.delete_session(&id).await.unwrap();
+    let deleted = host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings.len(), 1, "{:?}", deleted.warnings);
+    assert!(deleted.warnings[0].contains("could not be removed"));
     let kept = stub(host.store(), &id);
     assert_eq!(kept["jobs"][0]["log_path"], json!(log));
     assert!(!kept.to_string().contains("serve"), "{kept}");
@@ -169,7 +181,7 @@ async fn a_file_a_delete_could_not_remove_is_removed_later() {
     assert_eq!(error.code, UiErrorCode::SessionNotFound);
 
     // it still cannot be
-    host.inner.finish_delete(&id).unwrap();
+    finish(&host, &id);
     assert_eq!(stub(host.store(), &id), kept);
     std::fs::remove_dir(&log).unwrap();
     std::fs::write(&log, "written since").unwrap();
@@ -212,17 +224,23 @@ async fn the_log_of_a_process_that_was_left_is_removed_once_it_ended() {
     let id = session.id().to_string();
     session.state.lock().jobs = vec![store::JobRecord {
         state: "orphaned".into(),
+        pid: i64::from(pid),
         procs: vec![(pid, start)],
         ..row(&log)
     }];
-    assert_eq!(host.delete_session(&id).await.unwrap(), [pid]);
+    let left = host.delete_session(&id).await.unwrap().jobs_not_ended;
+    assert_eq!(left.len(), 1);
+    assert_eq!(
+        (left[0].pid, left[0].job_id.as_str()),
+        (i64::from(pid), "j1")
+    );
     let kept = stub(host.store(), &id);
     std::fs::write(&log, "written since").unwrap();
-    host.inner.finish_delete(&id).unwrap();
+    finish(&host, &id);
     assert_eq!(stub(host.store(), &id), kept);
     child.end();
     std::fs::write(&log, "written since").unwrap();
-    host.inner.finish_delete(&id).unwrap();
+    finish(&host, &id);
     assert!(!log.exists());
     assert!(host.store().unfinished_deletes().unwrap().is_empty());
 }
@@ -256,7 +274,17 @@ async fn the_logs_of_every_session_are_found() {
         }
     }
     logs.remove(1);
-    let mut found = host.store().job_logs().unwrap();
+    // a page at a time, however many sessions a page holds
+    let mut found = Vec::new();
+    let mut after = Some(String::new());
+    let mut pages = 0;
+    while let Some(from) = after {
+        let (page, next) = host.store().job_logs(&from, 1).unwrap();
+        found.extend(page);
+        after = next;
+        pages += 1;
+    }
+    assert!(pages >= 3, "{pages}");
     found.sort();
     assert_eq!(found, logs);
 }
@@ -370,9 +398,62 @@ async fn a_delete_that_still_runs_is_not_taken_over() {
     found.sort();
     ids.sort();
     assert_eq!(found, ids);
+    assert!(other.inner.unfinished(None).unwrap().is_empty());
+    // nor by the host itself, when it deletes another session
+    assert!(host.inner.unfinished(None).unwrap().is_empty());
     for id in &ids {
-        other.inner.finish_delete(id).unwrap();
         assert_eq!(host.store().all_events(id).unwrap().len(), 1);
         assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
     }
+}
+
+/// A session closed as deleted, which a crash left, is found by no one: only its delete opens it.
+#[tokio::test]
+async fn a_session_whose_delete_was_cut_short_is_not_loaded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let host = host_at(&db);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    drop(session);
+    host.store().execute_batch(&format!(
+        "UPDATE ui_sessions SET closed_reason='deleted', \
+         state_json=json_set(state_json, '$.closed_reason', 'deleted') WHERE id='{id}'"
+    ));
+    let error = host.load_session(&id, None).await.err().unwrap();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+    assert!(!host.store().exists(&id).unwrap());
+    assert!(host.list(&Default::default()).unwrap().sessions.is_empty());
+    assert!(host.summary(&id).is_err() && host.info(&id).is_err());
+    assert!(host.history(&id, Default::default()).is_err());
+    assert!(host.fork(&id, None).await.is_err());
+    assert!(host.set_title(&id, "x").await.is_err());
+    // the delete itself opens it, and ends it
+    host.delete_session(&id).await.unwrap();
+    assert!(host.store().unfinished_deletes().unwrap().is_empty());
+}
+
+/// What one delete could not remove is looked at again when the host deletes another session.
+#[tokio::test]
+async fn a_delete_looks_again_at_what_another_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    std::fs::create_dir(&log).unwrap();
+    let host = host_at(&dir.path().join("sessions.db"));
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        ids.push(session.id().to_string());
+        if ids.len() == 1 {
+            session.state.lock().jobs = vec![row(&log)];
+        }
+    }
+    host.delete_session(&ids[0]).await.unwrap();
+    assert_eq!(host.store().unfinished_deletes().unwrap(), ids[..1]);
+    std::fs::remove_dir(&log).unwrap();
+    std::fs::write(&log, "written since").unwrap();
+    host.delete_session(&ids[1]).await.unwrap();
+    settle(|| host.store().unfinished_deletes().unwrap().is_empty()).await;
+    assert!(!log.exists());
 }

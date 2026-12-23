@@ -11,8 +11,9 @@ use crate::CoreRunner;
 use futures::FutureExt;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
-    kind, payload, tool_locations, ContentPart, Mode, PermissionResolved, RefusedBy, SessionMeter,
-    StopReason, ToolKind, TurnSource, TurnStart, UiError,
+    kind, payload, tool_locations, CompactStatus, CompactionTrigger, ContentPart, Mode,
+    PermissionResolved, RefusedBy, SessionMeter, StopReason, ToolKind, TurnSource, TurnStart,
+    UiError,
 };
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::Redactor;
@@ -44,6 +45,10 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 pub struct SessionScope(Arc<Session>);
 
 impl SessionScope {
+    pub(super) fn of(session: &Arc<Session>) -> Self {
+        Self(session.clone())
+    }
+
     pub(crate) fn session(&self) -> &Arc<Session> {
         &self.0
     }
@@ -200,6 +205,11 @@ impl Opening {
                     state.rewrite_history(std::iter::once(system).chain(rest).collect());
                 }
             }
+            state.prompt_mark = Some(super::fork::PromptMark {
+                turn_id: self.turn_id.clone(),
+                epoch: state.history_epoch,
+                messages: state.history.len(),
+            });
             state.history.push(json!(message));
         }
         events.push((
@@ -212,6 +222,9 @@ impl Opening {
                 command: self.origin.command.clone(),
             }),
         ));
+        if self.origin.command.is_none() {
+            state.title_from(&self.parts, events);
+        }
     }
 
     fn started(self, agent: Built) -> StartedTurn {
@@ -401,7 +414,7 @@ impl SafePoints for TurnPoints {
 /// Hides secrets in the session's conversation: what the run's own masker knows gets its names, all
 /// else is redacted.
 #[derive(Clone)]
-struct Hider {
+pub(super) struct Hider {
     masker: Option<SecretMasker>,
     redactor: Redactor,
 }
@@ -456,6 +469,17 @@ fn drop_secret_reasoning(message: &mut ChatMessage, masker: &Hider) {
         }
         _ => true,
     });
+}
+
+/// A whole conversation as it is stored.
+pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Value> {
+    let stored = history.iter().map(|message| {
+        let mut message = message.clone();
+        mask_message(&mut message, masker);
+        drop_secret_reasoning(&mut message, masker);
+        json!(message)
+    });
+    stored.collect()
 }
 
 fn mask_value(value: &mut Value, masker: &Hider) {
@@ -651,7 +675,7 @@ impl Session {
 
     /// Loop event → core events `(kind, payload)`. `track` records the call for diffs and the
     /// permission gate (the session's own calls, not a subagent's).
-    fn translate(&self, event: StreamEvent, track: bool) -> Vec<(String, Value)> {
+    pub(super) fn translate(&self, event: StreamEvent, track: bool) -> Vec<(String, Value)> {
         let data = event.data;
         match event.event_type.as_str() {
             "token" | "thought" | "thinking" | "reasoning" => {
@@ -831,6 +855,14 @@ impl Session {
             }
             // the loop's final event: the session ends the turn itself with `turn_end`
             "done" | "approval_required" => Vec::new(),
+            // (a subagent's concerns no conversation a client shows)
+            kind::COMPACTION_STARTED => {
+                if track && self.compaction.lock().is_none() {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    self.start_compaction(&id, CompactionTrigger::Automatic);
+                }
+                Vec::new()
+            }
             other => {
                 if other == kind::USAGE {
                     self.usage_streamed.store(true, Ordering::SeqCst);
@@ -844,8 +876,9 @@ impl Session {
                     self.add_meter(&mut payload);
                 }
                 if other == kind::COMPACTION {
+                    let open = track.then(|| self.compaction.lock().take()).flatten();
                     if let Some(event) = payload.as_object_mut() {
-                        let id = uuid::Uuid::new_v4().to_string();
+                        let id = open.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                         event.entry("compaction_id").or_insert(json!(id));
                         event.entry("status").or_insert(json!("completed"));
                     }
@@ -1057,7 +1090,7 @@ impl Session {
         self.rebuild.store(true, Ordering::SeqCst);
     }
 
-    fn hider(&self) -> Hider {
+    pub(super) fn hider(&self) -> Hider {
         Hider {
             masker: self.masker.lock().clone(),
             redactor: self.redactor.clone(),
@@ -1069,7 +1102,7 @@ impl Session {
     }
 
     /// The agent for a turn that starts, or goes on, now.
-    fn build_agent(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
+    pub(super) fn build_agent(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
         self.rebuild.store(false, Ordering::SeqCst);
         let (mode, config, cwd, options, folders, settings, sandbox, unconfined_allowed) = {
             let state = self.state.lock();
@@ -1103,8 +1136,43 @@ impl Session {
         self.redactor.learn(self.factory().secrets());
         self.redactor
             .learn(masker.iter().flat_map(SecretMasker::known_secrets));
+        // What is read later of a job's output, and what stays of any output in files, is masked as
+        // this run masks its results.
+        let outputs = Arc::new(masker.clone().unwrap_or_default());
+        ish_caps::jobs::set_output_masker(&self.id, &outputs);
         *self.masker.lock() = masker;
+        if (self.output_masker.lock().replace(outputs.clone())).is_none() {
+            self.mask_earlier_outputs(outputs);
+        }
         Ok(agent)
+    }
+
+    /// The tools of a run of the session: those its agent has and the MCP servers', behind the
+    /// permission gate.
+    pub(super) async fn run_tools(
+        self: &Arc<Self>,
+        mut tools: Vec<Arc<dyn ToolBackend>>,
+    ) -> Vec<Arc<dyn ToolBackend>> {
+        // MCP tools get names that are unique and short enough for every provider
+        let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
+        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
+        let delegation = if self.factory().wraps_client_tools() {
+            self.client_backend()
+                .map(|client| super::delegate::Delegation {
+                    client,
+                    session_id: self.id.clone(),
+                    cwd: self.cwd(),
+                })
+        } else {
+            None
+        };
+        tools
+            .into_iter()
+            .map(|inner| {
+                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
+                    as Arc<dyn ToolBackend>
+            })
+            .collect()
     }
 
     /// Run a turn whose start is recorded; it always ends with exactly one `turn_end`.
@@ -1238,39 +1306,15 @@ impl Session {
         spent: Option<RunSpent>,
         slot: &Slot,
     ) -> Leg {
-        let (cwd, history_values, stored_archives) = {
+        let (history_values, stored_archives) = {
             let state = self.state.lock();
-            (
-                state.cwd.clone(),
-                state.history.clone(),
-                state.context_archives.clone(),
-            )
+            (state.history.clone(), state.context_archives.clone())
         };
         let mut history: Vec<ChatMessage> = history_values
             .into_iter()
             .filter_map(|value| serde_json::from_value(value).ok())
             .collect();
-        let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
-        // MCP tools get names that are unique and short enough for every provider
-        let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
-        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
-        let delegation = if self.factory().wraps_client_tools() {
-            self.client_backend()
-                .map(|client| super::delegate::Delegation {
-                    client,
-                    session_id: self.id.clone(),
-                    cwd: cwd.clone(),
-                })
-        } else {
-            None
-        };
-        let gated: Vec<Arc<dyn ToolBackend>> = tools
-            .into_iter()
-            .map(|inner| {
-                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
-                    as Arc<dyn ToolBackend>
-            })
-            .collect();
+        let gated = self.run_tools(agent.tools).await;
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
         // The session keeps its compaction archives: a summary in the stored history points at
         // them, and every turn can read them.
@@ -1373,6 +1417,11 @@ impl Session {
     /// Calls the loop started and never ended (a cancel aborted them): end them.
     pub(super) fn end_open_calls(&self, status: &str) {
         self.call_hooks.clear();
+        let compaction = match status {
+            "cancelled" => CompactStatus::Cancelled,
+            _ => CompactStatus::Failed,
+        };
+        self.end_compaction(compaction, "the turn ended before it was done");
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
         let how = match status {
             "failed" => "failed".to_string(),

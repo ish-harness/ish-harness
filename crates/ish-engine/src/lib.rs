@@ -86,6 +86,7 @@ pub mod batch;
 pub(crate) use batch::*;
 pub mod tool_results;
 pub mod turn_loop;
+pub use turn_loop::{CompactReport, CompactRequest};
 
 pub mod config;
 pub use config::*;

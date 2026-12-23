@@ -91,7 +91,7 @@ pub async fn call(
         "session.set_title" => {
             let title: String = members.required("title")?;
             members.end()?;
-            Ok(json!({ "title": host.set_title(id, &title)? }))
+            Ok(json!({ "title": host.set_title(id, &title).await? }))
         }
         "session.history" => answer(host.history(id, members.rest()?)?),
         "session.fork" => {

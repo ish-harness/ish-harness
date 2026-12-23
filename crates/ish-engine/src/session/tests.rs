@@ -5,7 +5,7 @@ use crate::models::ModelBackend;
 use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
 use futures::FutureExt;
-use ish_data_plane::events::{SettingsChange, StopReason};
+use ish_data_plane::events::{SearchRequest, SettingsChange, StopReason};
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
@@ -224,13 +224,13 @@ impl ToolBackend for WriteTool {
 }
 
 pub(crate) struct TestFactory {
-    pub model: Arc<ScriptModel>,
+    pub model: Arc<dyn ModelBackend>,
     pub tools: Vec<Arc<dyn ToolBackend>>,
     pub max_turns: usize,
 }
 
 impl TestFactory {
-    pub fn new(model: Arc<ScriptModel>, tools: Vec<Arc<dyn ToolBackend>>) -> Arc<Self> {
+    pub fn new(model: Arc<dyn ModelBackend>, tools: Vec<Arc<dyn ToolBackend>>) -> Arc<Self> {
         Arc::new(Self {
             model,
             tools,
@@ -1828,6 +1828,34 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     );
 }
 
+/// Who has the answer of a create or load has everything: nothing the host did for it is still
+/// held. On one thread, so that a task that lets go of something later has not run yet.
+#[tokio::test]
+async fn a_caller_with_its_session_can_end_the_host_and_load_it_in_another_at_once() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host_of = || {
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+            jobs: Arc::new(NoJobs),
+        })
+    };
+    let host = host_of();
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    drop((session, host));
+    for _ in 0..3 {
+        let host = host_of();
+        let loaded = host.load_session(&id, None).await;
+        let loaded = loaded.unwrap_or_else(|error| panic!("the host is gone: {error:?}"));
+        assert!(loaded.newly_live);
+        assert!(host.inner.load_locks.lock().is_empty(), "the lock is free");
+        let again = host.load_session(&id, None).await.unwrap();
+        assert!(Arc::ptr_eq(&loaded.session, &again.session));
+        assert!(host.inner.load_locks.lock().is_empty(), "the lock is free");
+    }
+}
+
 /// A host over an in-memory store with no live session, for tests of the load lock itself.
 fn lock_test_host() -> SessionHost {
     SessionHost::new(SessionHostConfig {
@@ -2032,6 +2060,7 @@ async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     };
     let _gate = save_gate::hold_next_save(session.id());
     // The earlier save: the job still runs; its write is held.
@@ -2077,6 +2106,7 @@ async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     }];
     session.save_state();
     let _gate = save_gate::hold_next_save(session.id());
@@ -2322,4 +2352,52 @@ async fn a_reader_gets_the_last_events_of_a_turn_that_a_close_cancels() {
     assert!(kinds.contains(&"tool_end"), "{kinds:?}");
     let end = rest.iter().find(|e| e.kind == "turn_end").unwrap();
     assert_eq!(end.payload["stop_reason"], "cancelled");
+}
+
+#[tokio::test]
+async fn a_deleted_session_leaves_nothing_whether_it_ran_a_turn_was_open_or_only_stored() {
+    for how in ["running", "open", "stored"] {
+        let release = Arc::new(tokio::sync::Notify::new());
+        let started = Arc::new(tokio::sync::Notify::new());
+        let model = ScriptModel::new(vec![
+            response(Some("the zebra answer"), vec![]),
+            response(None, vec![call("c1", "bash", json!({}))]),
+        ]);
+        let tool = Arc::new(WaitTool {
+            started: started.clone(),
+            release,
+        });
+        let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let id = session.id().to_string();
+        collect(session.prompt(text("find the zebra")).await.unwrap()).await;
+        let query = SearchRequest {
+            query: "zebra".into(),
+            ..Default::default()
+        };
+        let found = async || host.search(query.clone()).await.unwrap().results;
+        assert!(!found().await.is_empty());
+        if how == "running" {
+            let waits = started.notified();
+            drop(session.prompt(text("and wait")).await.unwrap());
+            waits.await;
+        } else if how == "stored" {
+            session.close().await;
+        }
+        drop(session);
+        host.delete_session(&id).await.unwrap();
+        assert!(found().await.is_empty(), "{how}");
+        assert!(host.list_sessions().unwrap().is_empty(), "{how}");
+        assert!(host.summary(&id).is_err(), "{how}");
+        assert!(host.inner.store.load_state(&id).unwrap().is_none(), "{how}");
+        for _ in 0..200 {
+            if host.inner.store.events_after(&id, 0, 1).unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(host.inner.store.events_after(&id, 0, 1).unwrap().is_empty());
+        let again = host.delete_session(&id).await.unwrap_err();
+        assert_eq!(again.code, UiErrorCode::SessionNotFound, "{how}");
+    }
 }

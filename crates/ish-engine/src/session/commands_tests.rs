@@ -324,7 +324,8 @@ async fn undo_and_compact_wait_for_the_running_turn() {
     assert_eq!(*bench.undone.lock(), 0);
     let compact = say(&mut commands, "/compact").await;
     assert!(
-        compact.starts_with("Not compacted, the conversation is as it was: a turn is running"),
+        compact
+            .starts_with("Not compacted, the conversation is as it was: a turn is already running"),
         "{compact}"
     );
     release.notify_one();

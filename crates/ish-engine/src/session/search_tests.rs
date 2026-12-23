@@ -1,8 +1,9 @@
+use super::super::fork::ForkPoint;
 use super::super::store::{SessionOwner, SessionState};
 use super::super::tests::{host_with, response, text, ScriptModel, TestFactory};
-use super::super::ForkPoint;
 use super::*;
 use crate::session::SessionOptions;
+use ish_data_plane::events::UiErrorCode;
 use serde_json::json;
 
 const AGENT: &str = "agent";
@@ -166,11 +167,11 @@ fn titles_prompts_and_replies_are_found_with_their_event() {
     );
     assert_eq!(found(&store, "nowhere"), []);
     let hit = page(&store, &query("lexer")).hits.remove(0);
-    assert_eq!(hit.event_id(), Some(CoreEvent::event_id_for("s", reply)));
+    assert_eq!(hit.sequence, Some(reply));
     assert_eq!(hit.title.as_deref(), Some("Parser rewrite"));
     assert_eq!(hit.cwd.as_deref(), Some("/w"));
-    assert_eq!(hit.time_ms, reply as i64);
-    assert_eq!(hit.snippet, "The lexer lost a newline.");
+    assert_eq!(hit.at.time_ms, reply as i64);
+    assert_eq!(hit.snippet.text, "The lexer lost a newline.");
     check(&store);
 }
 
@@ -366,7 +367,7 @@ fn other_scripts_and_code_are_found_by_any_part() {
         );
     }
     let page = page(&store, &query("ОШ"));
-    assert_eq!(page.hits[0].snippet, "Исправь ошибку входа");
+    assert_eq!(page.hits[0].snippet.text, "Исправь ошибку входа");
     check(&store);
 }
 
@@ -458,7 +459,7 @@ fn pages_hold_every_hit_once_the_newest_first() {
     for text in ["needle", "ee"] {
         let all = page(&store, &query(text));
         assert_eq!((all.hits.len(), all.next), (20, None));
-        let times: Vec<i64> = all.hits.iter().map(|hit| hit.time_ms).collect();
+        let times: Vec<i64> = all.hits.iter().map(|hit| hit.at.time_ms).collect();
         assert!(times.is_sorted_by(|a, b| a >= b));
         for limit in [1, 3, 7, 20] {
             let mut together = Vec::new();
@@ -926,9 +927,11 @@ fn a_fork_is_found_as_far_as_it_goes() {
     let second = log.prompt("needle two");
     log.end();
     store.fork("s", "whole", ForkPoint::Whole).unwrap();
-    store
-        .fork("s", "part", ForkPoint::BeforePrompt(second))
-        .unwrap();
+    store.execute_batch(&format!(
+        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json) \
+         VALUES ('s', 'c', 1, 'turn', 1, {second}, 0, 0, '[]', '[]', '[]')"
+    ));
+    store.fork("s", "part", ForkPoint::Checkpoint("c")).unwrap();
     let of = |id: &str| {
         let hits = found(&store, "needle");
         hits.into_iter().filter(|hit| hit.0 == id).count()
@@ -986,10 +989,19 @@ fn a_snippet_is_one_short_line_around_the_match() {
         "a ".repeat(100),
         "b ".repeat(200)
     );
-    let line = snippet(&text, &["NEEDLE".into()]);
+    let found = snippet(&text, &["NEEDLE".into(), "l n".into(), "\"b  b\"".into()]);
+    let line = found.text;
     assert!(line.contains("İstanbul needle b"), "{line}");
     assert!(line.starts_with('…') && line.ends_with('…'));
     assert!(line.chars().count() <= SNIPPET_BEFORE + SNIPPET_AFTER + 2);
+    // the two that overlap are one place, counted in characters
+    let [start, end] = found.matches[0];
+    let marked: String = line
+        .chars()
+        .skip(start as usize)
+        .take((end - start) as usize)
+        .collect();
+    assert_eq!((found.matches.len(), marked.as_str()), (1, "l needle"));
 }
 
 /// Nothing is told by the index that the stored rows do not hold: each text is in the row it names.
@@ -1033,16 +1045,21 @@ async fn a_host_searches_its_agents_sessions() {
         .unwrap()
         .finish()
         .await;
-    let page = host.search(&query("needle")).await.unwrap();
-    assert_eq!(page.hits.len(), 1);
-    assert_eq!(page.hits[0].session_id, session.id());
-    assert_eq!(page.hits[0].source, SearchSource::Reply);
+    let ask = |text: &str| SearchRequest {
+        query: text.into(),
+        ..Default::default()
+    };
+    let page = host.search(ask("needle")).await.unwrap();
+    assert_eq!(page.results.len(), 1);
+    assert_eq!(page.results[0].session_id, session.id());
+    assert_eq!(page.results[0].matches[0].kind, MatchKind::Reply);
     // the title is the first prompt
-    assert_eq!(host.search(&query("where")).await.unwrap().hits.len(), 2);
-    let error = host.search(&query(" ")).await.unwrap_err();
+    let page = host.search(ask("where")).await.unwrap();
+    assert_eq!((page.results.len(), page.results[0].matches.len()), (1, 2));
+    let error = host.search(ask(" ")).await.unwrap_err();
     assert_eq!(error.code, UiErrorCode::InvalidArgument);
     host.delete_session(session.id()).await.unwrap();
-    assert_eq!(host.search(&query("needle")).await.unwrap().hits, []);
+    assert_eq!(host.search(ask("needle")).await.unwrap().results, []);
 }
 
 /// Write to the log as a release without an index does: the index is not told.
@@ -1338,8 +1355,8 @@ fn found_in(store: &SessionStore, folder: &str) -> Vec<String> {
     ids
 }
 
-/// The folder asked for is taken as given and without its links; those of the sessions stay as
-/// they were stored.
+/// The folder asked for is taken as given and without its links, as the sessions' were when they were
+/// stored.
 #[cfg(unix)]
 #[test]
 fn only_the_folder_asked_for_is_taken_without_links() {
@@ -1358,14 +1375,17 @@ fn only_the_folder_asked_for_is_taken_without_links() {
     ] {
         Log::new(&store, id, &state(&text(&folder))).turn("needle", "x");
     }
-    assert_eq!(found_in(&store, &text(&real)), ["by real"]);
+    assert_eq!(found_in(&store, &text(&real)), ["by link", "by real"]);
     assert_eq!(found_in(&store, &text(&link)), ["by link", "by real"]);
     assert_eq!(
         found_in(&store, &text(&link.join("app"))),
         ["by link", "by real"]
     );
     // the folder above a link's end is not the one the link is in
-    assert_eq!(found_in(&store, &text(&link.join(".."))), ["by real"]);
+    assert_eq!(
+        found_in(&store, &text(&link.join(".."))),
+        ["by link", "by real"]
+    );
 }
 
 #[tokio::test]
@@ -1381,7 +1401,12 @@ async fn a_relative_folder_is_refused() {
             Err(QueryError::RelativeFolder),
             "{folder}"
         );
-        let error = host.search(&ask).await.unwrap_err();
+        let ask = SearchRequest {
+            query: "needle".into(),
+            cwd: Some(folder.into()),
+            ..Default::default()
+        };
+        let error = host.search(ask).await.unwrap_err();
         assert_eq!(error.code, UiErrorCode::InvalidArgument, "{folder}");
     }
 }
@@ -1436,11 +1461,14 @@ async fn a_search_does_not_hold_the_runtime_up() {
         let _ = released.recv_timeout(Duration::from_secs(10));
     });
     is_held.recv().unwrap();
-    let query = query("needle");
-    let mut search = std::pin::pin!(host.search(&query));
+    let query = SearchRequest {
+        query: "needle".into(),
+        ..Default::default()
+    };
+    let mut search = std::pin::pin!(host.search(query));
     assert!(futures::poll!(search.as_mut()).is_pending());
     release.send(()).unwrap();
-    assert_eq!(search.await.unwrap().hits, []);
+    assert_eq!(search.await.unwrap().results, []);
     holder.join().unwrap();
 }
 
@@ -1623,7 +1651,7 @@ fn an_index_failure_that_ends_the_transaction_fails_the_write_whole() {
         parent_tool_call_id: None,
         child_sequence: None,
     };
-    let stored = store.append_event_unless(&event, Some(&titled), "test", &|| None);
+    let stored = store.commit_unless("s", "test", &|| None, Some(&titled), &[event]);
     assert!(stored.is_err());
     assert_eq!(store.last_sequence("s").unwrap(), log.next - 1);
     assert_eq!(store.summary("s").unwrap().unwrap().title, None);
@@ -1771,4 +1799,87 @@ fn a_subagents_turn_start_is_not_the_turns() {
         json!({"result": {"content": "partial thought"}}),
     );
     assert_eq!(found(&store, "partial"), [at("s", "reply", said)]);
+}
+
+/// One page has as many sessions as asked for, each with its matches; the next goes on where it
+/// ended, and the pages together have every match once.
+#[tokio::test]
+async fn pages_of_sessions_have_every_match_once() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let store = host.store();
+    let mut logs: Vec<Log<'_>> = ["a", "b", "c"]
+        .map(|id| {
+            let agent_name = Some(host.factory().agent_info().0);
+            let state = SessionState {
+                agent_name,
+                ..state("/w")
+            };
+            Log::new(store, id, &state)
+        })
+        .into();
+    // times go up over all three: the newest are of c, b, a, c, ...
+    for turn in 0..4 {
+        for (n, log) in logs.iter_mut().enumerate() {
+            log.next = (turn * 3 + n + 1) as u64;
+            log.prompt("needle");
+        }
+    }
+    for limit in [1, 2, 3] {
+        let mut ask = SearchRequest {
+            query: "needle".into(),
+            limit: Some(limit),
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        loop {
+            let page = host.search(ask.clone()).await.unwrap();
+            assert!(page.results.len() as u64 <= limit && !page.indexing);
+            for result in page.results {
+                assert_eq!(result.cwd.as_deref(), Some("/w"));
+                seen.extend(result.matches.into_iter().map(|found| {
+                    assert_eq!(found.snippet.matches, [[0, 6]]);
+                    found.sequence.unwrap()
+                }));
+            }
+            ask.cursor = page.next_cursor;
+            if ask.cursor.is_none() {
+                break;
+            }
+        }
+        seen.sort_unstable();
+        assert_eq!(seen, (1..=12).collect::<Vec<u64>>(), "pages of {limit}");
+    }
+    for wrong in ["", "x", "1", "1.x"] {
+        let ask = SearchRequest {
+            query: "needle".into(),
+            cursor: Some(wrong.into()),
+            ..Default::default()
+        };
+        let error = host.search(ask).await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{wrong}");
+    }
+}
+
+/// A session is found by the real path of its folder, whichever way it was named when it began.
+#[cfg(unix)]
+#[test]
+fn a_session_in_a_linked_folder_is_found_by_its_real_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = ish_data_plane::paths::canonicalize(dir.path())
+        .unwrap()
+        .join("real");
+    let link = dir.path().join("link");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let store = memory();
+    let linked = link.to_string_lossy().into_owned();
+    Log::new(&store, "s", &state(&linked)).turn("needle", "x");
+    // the link leads elsewhere by now
+    std::fs::remove_file(&link).unwrap();
+    let found = found_in(&store, &real.to_string_lossy());
+    assert_eq!(found, ["s"]);
+    assert_eq!(
+        page(&store, &query("needle")).hits[0].cwd.as_deref(),
+        Some(linked.as_str())
+    );
 }

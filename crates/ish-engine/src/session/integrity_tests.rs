@@ -560,6 +560,7 @@ async fn ending_a_job_and_checking_recorded_jobs_run_off_the_runtime_threads() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     });
     session.end_job("j1").await.unwrap();
     session.state.lock().jobs[0].state = "running".into();
@@ -1086,7 +1087,8 @@ async fn a_load_ends_an_interrupted_turn_longer_than_a_page_of_the_store() {
     assert_eq!(largest(), STORED_PAGE);
     second.stored_history(&id).unwrap();
     assert_eq!(largest(), STORED_PAGE);
-    assert!(store.fork(&id, "copy").unwrap());
+    let forked = store.fork(&id, "copy", super::fork::ForkPoint::Whole);
+    assert_eq!(forked.unwrap(), super::fork::Copied::Made);
     assert!(largest() <= STORED_PAGE);
     let appended: Vec<(String, Value)> = second
         .stored_events(&id, before)

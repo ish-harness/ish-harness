@@ -1126,6 +1126,7 @@ mod tests {
             tracking: None,
             control: None,
             procs: Vec::new(),
+            log_path: None,
         };
         let reused = JobRecord {
             job_id: "b".into(),
