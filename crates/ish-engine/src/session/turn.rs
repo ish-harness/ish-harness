@@ -14,6 +14,7 @@ use ish_data_plane::events::{
     kind, tool_locations, ContentPart, Mode, StopReason, ToolKind, UiError,
 };
 use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -42,7 +43,7 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 pub struct SessionScope(Arc<Session>);
 
 impl SessionScope {
-    pub(super) fn session(&self) -> &Arc<Session> {
+    pub(crate) fn session(&self) -> &Arc<Session> {
         &self.0
     }
 
@@ -123,12 +124,12 @@ impl Opening {
     fn new(
         agent: &Built,
         parts: &[ContentPart],
-        masker: Option<SecretMasker>,
+        masker: Hider,
     ) -> impl std::future::Future<Output = Self> + Send + 'static {
         let agent = agent.as_ref().ok().and_then(|agent| agent.as_ref().ok());
         let limits = agent.and_then(|agent| agent.model.resolved_limits().image_limits);
         let system_prompt = agent.and_then(|agent| agent.system_prompt.clone());
-        let parts = masked_parts(parts.to_vec(), masker.as_ref());
+        let parts = masked_parts(parts.to_vec(), &masker);
         Self::prepared(parts, limits, system_prompt, masker)
     }
 
@@ -136,7 +137,7 @@ impl Opening {
         given: Vec<ContentPart>,
         limits: Option<ish_models::limits::ImageLimits>,
         system_prompt: Option<String>,
-        masker: Option<SecretMasker>,
+        masker: Hider,
     ) -> Self {
         let parts = message_parts(&given);
         let has_image = |part: &MessagePart| matches!(part, MessagePart::Image { .. });
@@ -149,9 +150,7 @@ impl Opening {
         };
         let message = parts.map(|parts| {
             let mut message = ChatMessage::with_parts("user", parts);
-            if let Some(masker) = &masker {
-                mask_message(&mut message, masker);
-            }
+            mask_message(&mut message, &masker);
             message
         });
         Self {
@@ -234,7 +233,7 @@ struct Leg {
 struct TurnPoints {
     session: Arc<Session>,
     /// The masker the run was built with.
-    masker: Option<SecretMasker>,
+    masker: Hider,
     archives: Arc<Mutex<BTreeMap<String, String>>>,
     kept: Mutex<Kept>,
     /// The steered messages as the loop was given them.
@@ -256,10 +255,8 @@ impl TurnPoints {
     /// step it belongs to, so the run keeps it, and one that holds a secret is not stored.)
     fn mask_new(&self, history: &mut [ChatMessage]) {
         let from = self.stored(history.len());
-        if let Some(masker) = &self.masker {
-            for message in &mut history[from..] {
-                mask_message(message, masker);
-            }
+        for message in &mut history[from..] {
+            mask_message(message, &self.masker);
         }
     }
 
@@ -277,9 +274,7 @@ impl TurnPoints {
         let from = self.stored(history.len());
         let new = history[from..].iter().map(|message| {
             let mut message = message.clone();
-            if let Some(masker) = &self.masker {
-                drop_secret_reasoning(&mut message, masker);
-            }
+            drop_secret_reasoning(&mut message, &self.masker);
             json!(message)
         });
         if self.kept.lock().rewritten {
@@ -320,10 +315,8 @@ impl SafePoints for TurnPoints {
             ..
         } = point;
         self.mask_new(history);
-        if let Some(masker) = &self.masker {
-            for (_, message) in &mut steers {
-                mask_message(message, masker);
-            }
+        for (_, message) in &mut steers {
+            mask_message(message, &self.masker);
         }
         let seen = std::mem::take(&mut *self.seen.lock());
         let stored = session.commit::<_, UiError>(|state, _events| {
@@ -376,23 +369,38 @@ impl SafePoints for TurnPoints {
     }
 }
 
+/// Hides secrets in the session's conversation: what the run's own masker knows gets its names, all
+/// else is redacted.
+#[derive(Clone)]
+struct Hider {
+    masker: Option<SecretMasker>,
+    redactor: Redactor,
+}
+
+impl Hider {
+    fn mask(&self, text: &str) -> String {
+        match &self.masker {
+            Some(masker) => self.redactor.mask(&masker.mask(text)),
+            None => self.redactor.mask(text),
+        }
+    }
+}
+
 /// What a user sent, with the secrets in its texts masked.
-fn masked_parts(mut parts: Vec<ContentPart>, masker: Option<&SecretMasker>) -> Vec<ContentPart> {
+fn masked_parts(mut parts: Vec<ContentPart>, masker: &Hider) -> Vec<ContentPart> {
     let texts = parts.iter_mut().filter_map(|part| match part {
         ContentPart::Text { text } => Some(text),
         ContentPart::Resource { text, .. } => text.as_mut(),
         _ => None,
     });
-    if let Some(masker) = masker {
-        for text in texts {
-            *text = masker.mask(text);
-        }
+    for text in texts {
+        *text = masker.mask(text);
     }
     parts
 }
 
 /// Mask the secrets in the text and the call arguments of a message.
-fn mask_message(message: &mut ChatMessage, masker: &SecretMasker) {
+fn mask_message(message: &mut ChatMessage, masker: &Hider) {
     for part in &mut message.content {
         if let MessagePart::Text { text } = part {
             *text = masker.mask(text);
@@ -404,7 +412,7 @@ fn mask_message(message: &mut ChatMessage, masker: &SecretMasker) {
 }
 
 /// Leave out reasoning that holds a secret: a provider refuses reasoning that was changed.
-fn drop_secret_reasoning(message: &mut ChatMessage, masker: &SecretMasker) {
+fn drop_secret_reasoning(message: &mut ChatMessage, masker: &Hider) {
     let clean = |text: &str| masker.mask(text) == text;
     message.content.retain(|part| match part {
         MessagePart::Reasoning {
@@ -421,7 +429,7 @@ fn drop_secret_reasoning(message: &mut ChatMessage, masker: &SecretMasker) {
     });
 }
 
-fn mask_value(value: &mut Value, masker: &SecretMasker) {
+fn mask_value(value: &mut Value, masker: &Hider) {
     match value {
         Value::String(text) => *text = masker.mask(text),
         Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
@@ -858,7 +866,7 @@ impl Session {
         if let Some(refused) = input_refusal(&agent, &parts) {
             return Err(refused);
         }
-        let masker = self.masker.lock().clone();
+        let masker = self.hider();
         let mut opening = Opening::new(&agent, &parts, masker).await;
         opening.turn_id = turn_id;
         let (_, events) = self.commit(|state, events| {
@@ -888,7 +896,7 @@ impl Session {
                 while let Some(message) = self.next_waiting(slot) {
                     let agent = self.build_agent_caught(&slot.cancel);
                     let refused = input_refusal(&agent, &message.parts);
-                    let masker = self.masker.lock().clone();
+                    let masker = self.hider();
                     let opening = Opening::new(&agent, &message.parts, masker).await;
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
@@ -937,7 +945,7 @@ impl Session {
         parts: Vec<ContentPart>,
         delivery: Delivery,
     ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, self.masker.lock().as_ref());
+        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
         self.change_queue(|queue| queue.add(parts, delivery))
     }
 
@@ -948,7 +956,7 @@ impl Session {
         parts: Vec<ContentPart>,
         seen: Option<&str>,
     ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, self.masker.lock().as_ref());
+        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
         self.change_queue(|queue| queue.edit(id, parts, seen))
     }
 
@@ -973,6 +981,13 @@ impl Session {
     #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
     pub(crate) fn rebuild_turn(&self) {
         self.rebuild.store(true, Ordering::SeqCst);
+    }
+
+    fn hider(&self) -> Hider {
+        Hider {
+            masker: self.masker.lock().clone(),
+            redactor: self.redactor.clone(),
+        }
     }
 
     fn build_agent_caught(&self, cancel: &CancellationToken) -> Built {
@@ -1002,7 +1017,11 @@ impl Session {
             cancel: cancel.clone(),
         };
         let agent = self.factory().build_turn(&build)?;
-        *self.masker.lock() = agent.config.secret_masker.clone();
+        let masker = agent.config.secret_masker.clone();
+        self.redactor.learn(self.factory().secrets());
+        self.redactor
+            .learn(masker.iter().flat_map(SecretMasker::known_secrets));
+        *self.masker.lock() = masker;
         Ok(agent)
     }
 
@@ -1176,7 +1195,7 @@ impl Session {
         let archives = Arc::new(Mutex::new(stored_archives));
         let points = Arc::new(TurnPoints {
             session: self.clone(),
-            masker: self.masker.lock().clone(),
+            masker: self.hider(),
             archives: archives.clone(),
             kept: Mutex::new(Kept {
                 messages: history.len(),
@@ -1271,6 +1290,7 @@ impl Session {
 
     /// Calls the loop started and never ended (a cancel aborted them): end them.
     pub(super) fn end_open_calls(&self, status: &str) {
+        self.call_hooks.clear();
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
         let how = match status {
             "failed" => "failed".to_string(),
@@ -1541,6 +1561,7 @@ mod attempt_tests {
 #[cfg(test)]
 mod masking_tests {
     use super::drop_secret_reasoning;
+    use super::{Hider, Redactor};
     use crate::types::{ChatMessage, MessagePart};
     use ish_data_plane::masking::SecretMasker;
 
@@ -1559,7 +1580,10 @@ mod masking_tests {
             MessagePart::text("the answer"),
         ];
         let kept = content[1..].to_vec();
-        let masker = SecretMasker::new(vec![secret.into()]);
+        let masker = Hider {
+            masker: Some(SecretMasker::new(vec![secret.into()])),
+            redactor: Redactor::default(),
+        };
         let mut message = ChatMessage::with_parts("assistant", content);
         drop_secret_reasoning(&mut message, &masker);
         assert_eq!(message.content, kept);

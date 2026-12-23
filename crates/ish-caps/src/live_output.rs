@@ -9,13 +9,12 @@
 //! What is shown is bounded in rate and in size ([`LiveLimits`]); when the command prints faster,
 //! the newest output is shown and the bytes left out are counted. It is valid UTF-8, line ends
 //! are `\n`, and secrets are masked as in the result, also one that arrives in pieces
-//! ([`StreamMasker`]).
+//! ([`StreamRedactor`]).
 //!
 //! The reader has a thread of its own, so a sink that is slow, stuck or panicking costs the
 //! command at most [`LAST_READ`] at its end.
 
-use ish_data_plane::masking::SecretMasker;
-use ish_data_plane::redact::StreamMasker;
+use ish_data_plane::redact::{Redactor, StreamRedactor};
 use parking_lot::{Condvar, Mutex};
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
@@ -80,8 +79,8 @@ pub trait LiveSink: Send + Sync {
 #[derive(Clone)]
 pub struct LiveOutput {
     pub sink: Arc<dyn LiveSink>,
-    /// The masker of the run, which also masks the result.
-    pub masker: Option<SecretMasker>,
+    /// The redactor of the session, which also masks the result.
+    pub redactor: Redactor,
     pub limits: LiveLimits,
 }
 
@@ -186,7 +185,7 @@ struct Reader {
     path: PathBuf,
     live: LiveOutput,
     control: Arc<Control>,
-    masker: StreamMasker,
+    redactor: StreamRedactor,
     /// The offset in the file up to which it was read.
     read: u64,
     /// Read bytes that are not decoded yet: an unfinished character, or a `\r` that may belong to
@@ -207,7 +206,7 @@ struct Reader {
 impl Reader {
     fn new(path: PathBuf, live: LiveOutput, control: Arc<Control>) -> Self {
         Self {
-            masker: StreamMasker::new(live.masker.clone(), "bash"),
+            redactor: StreamRedactor::new(&live.redactor),
             path,
             live,
             control,
@@ -275,16 +274,16 @@ impl Reader {
     /// Go on at `target`. The text just before it is read too: a secret that spans the place is
     /// then recognised, and none of it is shown.
     fn skip_to(&mut self, target: u64) {
-        let overlap = MIN_OVERLAP.max(self.masker.longest_secret() as u64);
+        let overlap = MIN_OVERLAP.max(self.redactor.longest_secret() as u64);
         let start = target.saturating_sub(overlap);
         if start <= self.read {
             return; // the overlap reaches back to what was read: nothing to skip
         }
         if self.resume.is_none() {
-            let held = self.masker.held() + self.undecoded.len();
+            let held = self.redactor.held() + self.undecoded.len();
             self.accounted = self.read.saturating_sub(held as u64);
         }
-        self.masker.discard();
+        self.redactor.discard();
         // Older output that still waited would only delay the newest.
         self.skipped += std::mem::take(&mut self.ready).len() as u64;
         self.undecoded.clear();
@@ -303,16 +302,16 @@ impl Reader {
             let (line, next) = rest.split_at(end);
             self.read += end as u64;
             let text = self.decode(line);
-            let _ = self.masker.push(&text);
+            let _ = self.redactor.push(&text);
             rest = next;
-            if self.read >= resume.from && self.masker.held() == 0 {
+            if self.read >= resume.from && self.redactor.held() == 0 {
                 self.skipped += self.read - self.accounted;
                 self.resume = None;
             }
         }
         self.read += rest.len() as u64;
         let text = self.decode(rest);
-        let text = self.masker.push(&text);
+        let text = self.redactor.push(&text);
         if self.resume.is_none() {
             self.ready.push_str(&text);
         }
@@ -355,9 +354,9 @@ impl Reader {
             return;
         }
         let rest = std::mem::take(&mut self.undecoded);
-        let text = self.masker.push(&String::from_utf8_lossy(&rest));
+        let text = self.redactor.push(&String::from_utf8_lossy(&rest));
         self.ready.push_str(&text);
-        let text = self.masker.finish();
+        let text = self.redactor.finish();
         self.ready.push_str(&text);
         self.keep_newest(self.live.limits.update_bytes);
     }
@@ -374,7 +373,7 @@ impl Reader {
     fn show(&mut self, last: bool) -> bool {
         let limits = self.live.limits;
         let room = limits.total_bytes.saturating_sub(self.shown);
-        let stopped = self.masker.is_stopped();
+        let stopped = self.redactor.is_stopped();
         let size = self.ready.len().min(limits.update_bytes);
         let limited = size > room || (stopped && size == self.ready.len());
         if size == 0 && !limited {
@@ -447,7 +446,7 @@ mod tests {
             let seen = Arc::new(Seen::default());
             let live = LiveOutput {
                 sink: seen.clone(),
-                masker: Some(SecretMasker::new(vec![SECRET.into(), TWO_LINES.into()])),
+                redactor: Redactor::new([SECRET.into(), TWO_LINES.into()]),
                 limits,
             };
             Self {
@@ -514,10 +513,7 @@ mod tests {
             assert_eq!(text(bench.tick()), "key ");
             bench.print(format!("{} end\n", &SECRET[cut..]).as_bytes());
             let rest = text(bench.tick());
-            assert!(
-                rest.starts_with("[SECRET:") && rest.ends_with("] end\n"),
-                "{rest}"
-            );
+            assert_eq!(rest, "[redacted] end\n");
         }
     }
 

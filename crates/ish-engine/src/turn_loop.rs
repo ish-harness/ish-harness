@@ -6,7 +6,7 @@ use crate::data_plane::{
 use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
-use crate::batch::{call_tool_parts_with_cancellation, ToolPartsCompletion};
+use crate::batch::ToolPartsCompletion;
 use crate::compaction::CompactionError;
 use crate::model_adapter::{classify_failure, reply_meta, FailureKind, ModelSummarizer};
 use crate::replies::{ReplyDecision, ReplyFacts, ReplyState};
@@ -2411,7 +2411,11 @@ impl CoreRunner {
                     (&empty_registers, &empty_registers)
                 };
                 let mut tool_call_arguments = tc.arguments.clone();
-                if self.config.sanitize_literal_arguments {
+                let ask_policy = self.config.sanitize_literal_arguments
+                    && target_tool_instance
+                        .before_policy(&tc.id, &tool_call_arguments)
+                        .await;
+                if ask_policy {
                     if let Some(control) = self.config.async_data_plane_access_control.as_deref() {
                         let sanitized = or_cancel!(
                             await_with_run_cancellation(
@@ -2669,7 +2673,7 @@ impl CoreRunner {
                     ) {
                         Ok(resolved) => {
                             args = resolved;
-                            if self.config.sanitize_literal_arguments {
+                            if ask_policy {
                                 if let Some(control) =
                                     self.config.async_data_plane_access_control.as_deref()
                                 {
@@ -3041,7 +3045,7 @@ impl CoreRunner {
                         match crate::subagents::CURRENT_CALL
                             .scope(
                                 call_scope.clone(),
-                                call_tool_parts_with_cancellation(
+                                self.call_tool_parts(
                                     target_tool_instance.clone(),
                                     args,
                                     Some(&source_data),

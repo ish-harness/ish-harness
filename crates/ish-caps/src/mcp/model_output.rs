@@ -308,6 +308,80 @@ impl McpOutputStore {
         }
         Ok(Some(path))
     }
+    /// `parts` of a result of `tool` as a model gets them ([`NativeMcpClient::cap_for_model`]), and
+    /// where their whole text is when it was cut: a file whose name begins with `stem`.
+    pub async fn cap(
+        self: Arc<Self>,
+        stem: &str,
+        tool: &str,
+        parts: Vec<MessagePart>,
+        reader: &str,
+    ) -> Result<(Vec<MessagePart>, Option<ToolOutputRecord>), String> {
+        // the length of the text as the model gets it: the parts and the newlines joining them
+        let texts = parts.iter().filter_map(|part| match part {
+            MessagePart::Text { text } => Some(text.chars().count() + 1),
+            _ => None,
+        });
+        let text_chars = texts.sum::<usize>().saturating_sub(1);
+        if text_chars <= crate::output_cap::OUTPUT_INLINE_LIMIT {
+            return Ok((parts, None));
+        }
+        let text = parts
+            .iter()
+            .filter_map(|part| match part {
+                MessagePart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let store = self;
+        let path = format!("{stem}-{}.out", uuid::Uuid::new_v4().simple());
+        let (tool, reader) = (tool.to_string(), reader.to_string());
+        let (view, stored) = tokio::task::spawn_blocking(move || {
+            let path = store.write(&path, text.as_bytes())?;
+            let view = marked_view(&text, path.as_deref(), &reader);
+            let record = path.map(|path| ToolOutputRecord {
+                tool,
+                raw_output_path: path,
+                raw_bytes: text.len() as u64,
+                truncated: true,
+                omitted_chars: text.chars().count()
+                    - crate::output_cap::OUTPUT_HEAD_CHARS
+                    - crate::output_cap::OUTPUT_TAIL_CHARS,
+                warnings: Vec::new(),
+            });
+            Ok::<_, String>((view, record))
+        })
+        .await
+        .map_err(|error| format!("could not store the tool result: {error}"))??;
+        let mut view = Some(MessagePart::text(view));
+        let parts = parts
+            .into_iter()
+            .filter_map(|part| match part {
+                MessagePart::Text { .. } => view.take(),
+                other => Some(other),
+            })
+            .collect();
+        Ok((parts, stored))
+    }
+
+    /// Whether a result is stored whose file name begins with `stem`.
+    pub fn holds(&self, stem: &str) -> bool {
+        let entries = self
+            .folder()
+            .and_then(|folder| std::fs::read_dir(folder).ok());
+        let mut names = entries.into_iter().flatten().flatten();
+        names.any(|entry| entry.file_name().to_string_lossy().starts_with(stem))
+    }
+
+    /// One page of a stored result: `arguments` are those of [`mcp_output_reader_schema`]. Only
+    /// files of this store's folder can be read. `None`: there is no such file.
+    pub async fn read(&self, reader: &str, arguments: Value) -> Option<Result<String, String>> {
+        let path = arguments.get("path").and_then(Value::as_str)?;
+        // a relative path names a file in the folder
+        self.folder().filter(|folder| folder.join(path).exists())?;
+        Some(self.sandbox.output_reader(reader).call(arguments).await)
+    }
 }
 
 /// The arguments of the reader of stored MCP results.
@@ -418,55 +492,11 @@ impl NativeMcpClient {
         reader: &str,
     ) -> Result<ModelToolOutput, String> {
         let ClientToolOutput { is_error, parts } = output;
-        // the length of the text as the model gets it: the parts and the newlines joining them
-        let texts = parts.iter().filter_map(|part| match part {
-            MessagePart::Text { text } => Some(text.chars().count() + 1),
-            _ => None,
-        });
-        let text_chars = texts.sum::<usize>().saturating_sub(1);
-        if text_chars <= crate::output_cap::OUTPUT_INLINE_LIMIT {
-            return Ok(ModelToolOutput {
-                is_error,
-                parts,
-                stored: None,
-            });
-        }
-        let text = parts
-            .iter()
-            .filter_map(|part| match part {
-                MessagePart::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let store = self.stored_outputs().clone();
-        let path = format!("{}-{}.out", file_stem(tool), uuid::Uuid::new_v4().simple());
-        let (tool, reader) = (tool.to_string(), reader.to_string());
-        let (view, stored) = tokio::task::spawn_blocking(move || {
-            let path = store.write(&path, text.as_bytes())?;
-            let view = marked_view(&text, path.as_deref(), &reader);
-            let record = path.map(|path| ToolOutputRecord {
-                tool,
-                raw_output_path: path,
-                raw_bytes: text.len() as u64,
-                truncated: true,
-                omitted_chars: text.chars().count()
-                    - crate::output_cap::OUTPUT_HEAD_CHARS
-                    - crate::output_cap::OUTPUT_TAIL_CHARS,
-                warnings: Vec::new(),
-            });
-            Ok::<_, String>((view, record))
-        })
-        .await
-        .map_err(|error| format!("could not store the MCP tool result: {error}"))??;
-        let mut view = Some(MessagePart::text(view));
-        let parts = parts
-            .into_iter()
-            .filter_map(|part| match part {
-                MessagePart::Text { .. } => view.take(),
-                other => Some(other),
-            })
-            .collect();
+        let (parts, stored) = self
+            .stored_outputs()
+            .clone()
+            .cap(&file_stem(tool), tool, parts, reader)
+            .await?;
         Ok(ModelToolOutput {
             is_error,
             parts,
@@ -480,23 +510,15 @@ impl NativeMcpClient {
         let Some(path) = arguments.get("path").and_then(Value::as_str) else {
             return Err("path is required".to_string());
         };
-        let stored = self.stored_outputs.get().filter(|store| {
-            // a relative path names a file in the folder
-            store
-                .folder()
-                .is_some_and(|folder| folder.join(path).exists())
-        });
-        let Some(store) = stored else {
-            return Err(format!(
-                "'{path}' is not a stored MCP tool result: it was removed (to make room, or \
-                 with its session), or another session stored it; call the tool again."
-            ));
-        };
-        store
-            .sandbox
-            .output_reader(MCP_OUTPUT_READER)
-            .call(arguments)
-            .await
+        let missing = format!(
+            "'{path}' is not a stored MCP tool result: it was removed (to make room, or \
+             with its session), or another session stored it; call the tool again."
+        );
+        match self.stored_outputs.get() {
+            Some(store) => store.read(MCP_OUTPUT_READER, arguments).await,
+            None => None,
+        }
+        .unwrap_or(Err(missing))
     }
 }
 

@@ -8,7 +8,7 @@ mod output_folder;
 use ish_caps::live_output::{
     with_live_output, LiveLimits, LiveOutput, LiveSink, LiveUpdate, LAST_READ,
 };
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,16 +36,16 @@ impl Seen {
 
 const SECRET: &str = "correct-horse-battery";
 
-fn live(sink: Arc<dyn LiveSink>, masker: &SecretMasker) -> Option<LiveOutput> {
+fn live(sink: Arc<dyn LiveSink>, redactor: &Redactor) -> Option<LiveOutput> {
     Some(LiveOutput {
         sink,
-        masker: Some(masker.clone()),
+        redactor: redactor.clone(),
         limits: LiveLimits::default(),
     })
 }
 
-fn masker() -> SecretMasker {
-    SecretMasker::new(vec![SECRET.into()])
+fn redactor() -> Redactor {
+    Redactor::new([SECRET.into()])
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -55,16 +55,16 @@ async fn output_is_shown_while_the_command_runs_masked_and_whole() {
     let seen = Arc::new(Seen::default());
     // The secret and the two bytes of "ä" are each printed in two halves, more than a read apart.
     let command = r"echo first; printf 'key correct-horse'; sleep 0.7; printf -- '-battery\ncaf\303'; sleep 0.7; printf '\244 last\n'; sleep 0.7; echo end";
-    let masker = masker();
+    let redactor = redactor();
     let run = with_live_output(
-        live(seen.clone(), &masker),
+        live(seen.clone(), &redactor),
         sb.tool_bash(command, None, None),
     );
     let result = run.await.unwrap();
     let ended = Instant::now();
 
     assert_eq!(result, format!("first\nkey {SECRET}\ncafä last\nend\n"));
-    assert_eq!(seen.text(), masker.mask(&result));
+    assert_eq!(seen.text(), redactor.mask(&result));
     let updates = seen.0.lock().unwrap();
     assert!(updates.len() >= 3, "{updates:?}");
     assert!(ended - updates[0].0 > Duration::from_secs(1), "{updates:?}");
@@ -83,7 +83,7 @@ async fn a_chatty_command_gets_few_updates_and_its_result_does_not_change() {
     let seen = Arc::new(Seen::default());
     let started = Instant::now();
     let watched = with_live_output(
-        live(seen.clone(), &masker()),
+        live(seen.clone(), &redactor()),
         sb.tool_bash_output(command, None, None),
     )
     .await
@@ -115,7 +115,7 @@ async fn a_cancelled_call_shows_nothing_more() {
     let command =
         "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo $i; sleep 0.1; done";
     let run = with_live_output(
-        live(seen.clone(), &masker()),
+        live(seen.clone(), &redactor()),
         sb.tool_bash(command, None, None),
     );
     assert!(tokio::time::timeout(Duration::from_millis(900), run)
@@ -152,7 +152,7 @@ async fn a_sink_that_is_stuck_or_panics_does_not_hold_or_fail_the_command() {
     for sink in [Arc::new(Stuck) as Arc<dyn LiveSink>, Arc::new(Panics)] {
         let started = Instant::now();
         let run = with_live_output(
-            live(sink, &masker()),
+            live(sink, &redactor()),
             sb.tool_bash("echo a; sleep 0.6; echo b", None, None),
         );
         assert_eq!(run.await.unwrap(), "a\nb\n");
@@ -167,7 +167,7 @@ async fn a_command_that_ends_at_once_shows_nothing_before_its_result() {
     let sb = output_folder::Sandbox::new(dir.path());
     let seen = Arc::new(Seen::default());
     let run = with_live_output(
-        live(seen.clone(), &masker()),
+        live(seen.clone(), &redactor()),
         sb.tool_bash("true", None, None),
     );
     run.await.unwrap();

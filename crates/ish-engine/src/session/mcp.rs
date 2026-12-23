@@ -500,6 +500,26 @@ pub fn saved_values_missing(
     )))
 }
 
+/// The values of a server's variables and headers, which are hidden wherever the session shows or
+/// stores a text. A variable that names a file or folder of this machine is no secret.
+pub(super) fn secrets(server: &McpServerSpec) -> Vec<String> {
+    let is_path = |value: &str| {
+        let mut paths = std::env::split_paths(value);
+        paths.any(|path| path.is_absolute() && path.exists())
+    };
+    let variables = server.env.iter().map(|variable| variable.value.as_str());
+    let headers = server.headers.iter().flat_map(|header| {
+        // `Bearer <token>`: the token by itself too.
+        let token = header.value.rsplit(' ').next();
+        [Some(header.value.as_str()), token].into_iter().flatten()
+    });
+    variables
+        .filter(|value| !is_path(value))
+        .chain(headers)
+        .map(str::to_string)
+        .collect()
+}
+
 /// A server to start: its definition, and what only the core says about the start. The rest is not
 /// saved, sent or taken from a client.
 #[derive(Clone)]

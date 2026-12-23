@@ -178,6 +178,15 @@ pub(crate) fn secret_patterns() -> &'static [(Regex, usize)] {
                 r#"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"]([^'"]{8,})['"]"#,
                 1,
             ),
+            // A private key: a whole block, or the beginning of one.
+            (
+                concat!(
+                    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:",
+                    r"(?:-{0,4}[^-])*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+                    r"|(?:\\[rn]|[A-Za-z0-9+/=\s])*[A-Za-z0-9+/=]{40}(?:\\[rn]|[A-Za-z0-9+/=\s])*)",
+                ),
+                0,
+            ),
         ]
         .into_iter()
         .filter_map(|(p, g)| Regex::new(p).ok().map(|r| (r, g)))
@@ -344,7 +353,7 @@ impl SecretMasker {
     }
 
     /// The registered secrets, in the order [`Self::mask`] replaces them (longest first).
-    pub(crate) fn known_secrets(&self) -> Vec<String> {
+    pub fn known_secrets(&self) -> Vec<String> {
         let mut known: Vec<String> = self.inner.read().reverse_vault.keys().cloned().collect();
         known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         known

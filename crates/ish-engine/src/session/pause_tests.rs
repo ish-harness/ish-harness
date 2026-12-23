@@ -233,7 +233,7 @@ async fn a_plan_is_approved_in_a_mode_rejected_or_sent_back_with_changes() {
 }
 
 #[tokio::test]
-async fn a_permission_request_fits_the_same_mechanism() {
+async fn a_permission_request_takes_one_of_its_options_and_counts_in_no_limit() {
     let options = PermissionOption::once_options();
     let permission = |options| {
         Ask::Permission(PermissionAsk {
@@ -256,6 +256,22 @@ async fn a_permission_request_fits_the_same_mechanism() {
     assert!(error.unwrap_err().contains("reject_once"));
     let none = permission(vec![]);
     assert!(pauses().0.open(request("r", none)).is_err());
+    // As many as calls run at once; they take no place from a question either.
+    let asked = |n: usize| request(&n.to_string(), permission(PermissionOption::once_options()));
+    let (pauses, _) = pauses();
+    let open: Result<Vec<Waiter>, PauseError> =
+        (0..=MAX_OPEN).map(|n| pauses.open(asked(n))).collect();
+    assert_eq!(open.unwrap().len(), MAX_OPEN + 1);
+    let (pauses, _) = self::pauses();
+    let _waiters: Vec<Waiter> = (0..MAX_OPEN)
+        .map(|n| pauses.open(asked(n)).unwrap())
+        .collect();
+    assert!(pauses.open(request("q", plan())).is_ok());
+    let (pauses, _) = self::pauses();
+    let _waiters: Vec<Waiter> = (0..MAX_OPEN)
+        .map(|n| pauses.open(request(&n.to_string(), plan())).unwrap())
+        .collect();
+    assert!(pauses.open(asked(MAX_OPEN)).is_ok());
 }
 
 #[tokio::test]

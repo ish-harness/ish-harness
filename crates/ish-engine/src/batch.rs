@@ -152,6 +152,37 @@ fn finished_through_cancel(
     }
 }
 
+impl CoreRunner {
+    /// Run one tool call ([`call_tool_parts_with_cancellation`]). A result of the application's own
+    /// function comes back within the output cap.
+    pub(crate) async fn call_tool_parts(
+        &self,
+        tool: Arc<dyn ToolBackend>,
+        arguments: serde_json::Value,
+        source_data: Option<&HashMap<String, String>>,
+        cancellation: Option<&CancellationToken>,
+        trace_id: Option<&str>,
+        parent_span_id: Option<&str>,
+    ) -> ToolPartsCompletion {
+        let done = call_tool_parts_with_cancellation(
+            tool.clone(),
+            arguments,
+            source_data,
+            cancellation,
+            trace_id,
+            parent_span_id,
+        )
+        .await;
+        match (done, &self.results) {
+            (ToolPartsCompletion::Completed(result), Some(results)) => {
+                let masker = self.config.secret_masker.as_ref();
+                ToolPartsCompletion::Completed(results.capped(&*tool, masker, result).await)
+            }
+            (done, _) => done,
+        }
+    }
+}
+
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
 /// goes through here: a call does not start once the token fired, an interruptible call is dropped
 /// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
@@ -695,7 +726,7 @@ impl CoreRunner {
                             crate::subagents::CURRENT_CALL
                                 .scope(
                                     scope,
-                                    call_tool_parts_with_cancellation(
+                                    self.call_tool_parts(
                                         tool,
                                         arguments,
                                         Some(registers),

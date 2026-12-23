@@ -1,0 +1,271 @@
+//! A background job's output, read from a position.
+//!
+//! The position counts the bytes the job's log ever had, so a reader goes on from
+//! `next_position` whatever was rotated away meanwhile (`skipped` says how much of what it asked
+//! for is gone). The log holds what was written after the tool call returned, by every job of
+//! that call; what came before is in the call's own result.
+//!
+//! What a tool result has masked is masked here too, with a `*` for each byte of it, so the text is
+//! as long as the bytes it was read from. A secret can be cut in two by the ends of a read, or its
+//! name can stand on the line before: what is before and after the read is read too, the whole is
+//! masked, and only then is it cut. Two ends have nothing beyond them. Where the kept output begins
+//! after some was rotated away, the first line is passed over, since a secret may have been cut
+//! there. Where the output of a running job ends, a line it has not finished is held back until it
+//! is, or until the job ends, and so is a value in quotes that are still open.
+
+use super::store::JobRecord;
+use super::{jobs::job_not_found, shutting_down, Session};
+use ish_caps::jobs::output::LogRead;
+use ish_caps::output_mask::{CallOutput, Reach};
+use ish_data_plane::events::UiError;
+use ish_data_plane::masking::SecretMasker;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Bytes of a read that names no limit, and the fewest and most a read can ask for.
+pub const DEFAULT_READ: usize = 64 * 1024;
+pub const MIN_READ: usize = 1024;
+pub const MAX_READ: usize = 1024 * 1024;
+
+/// How much is read before and after what a read gives: as much as a secret known by its form, with
+/// its name, may be long. A longer secret the agent was given widens it.
+const WITHIN: usize = 4096;
+
+/// Part of a job's output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobOutput {
+    pub job_id: String,
+    /// The job's state: `running`, `orphaned` or `exited`. An `orphaned` job may have ended:
+    /// `finished` then tells it.
+    pub state: String,
+    pub exit_code: Option<i64>,
+    /// Masked; a byte that is not UTF-8 is a `?`. As long as `next_position - position`.
+    pub text: String,
+    /// Where `text` begins, in bytes of all the job's log ever had. It is not comparable with an
+    /// offset in the live output of the tool call. The position asked for, unless that is no
+    /// longer kept (then later), is past the end, or is in the middle of a character (then at its
+    /// beginning).
+    pub position: u64,
+    /// Where the next read goes on.
+    pub next_position: u64,
+    /// Bytes between the position asked for and `position`: those no longer kept, and the line
+    /// that was cut where the kept output begins.
+    pub skipped: u64,
+    /// Where the output ends now. Past `next_position` when there is more to read, or a line
+    /// the running job has not finished.
+    pub end: u64,
+    /// Nothing follows `next_position` and nothing will: the job has ended and all was read.
+    pub finished: bool,
+}
+
+/// Where a value in quotes begins, with its name, whose closing quote is not in `bytes` yet.
+fn open_value(bytes: &[u8]) -> Option<usize> {
+    let quote = bytes.iter().rposition(|b| matches!(b, b'"' | b'\''))?;
+    let joins = |b: &u8| b.is_ascii_whitespace() || matches!(b, b':' | b'=');
+    let end = bytes[..quote].iter().rposition(|b| !joins(b))? + 1;
+    let names = ["key", "secret", "password", "token"];
+    let named = |name: &&str| {
+        end >= name.len() && bytes[end - name.len()..end].eq_ignore_ascii_case(name.as_bytes())
+    };
+    let name = names.iter().find(|name| named(name))?;
+    let set = bytes[end..quote].iter().any(|b| matches!(b, b':' | b'='));
+    set.then(|| end - name.len())
+}
+
+/// What a read gives of the bytes that were read, as a range of them, and the text of all of them,
+/// masked. `start` is the position of the first byte, `position` the one asked for; at most `max`
+/// bytes are given, and `within` were read before and after them where there are as many. A job
+/// that has `ended` writes no more.
+fn part_of(
+    read: &LogRead,
+    masker: &SecretMasker,
+    (position, max, within): (u64, usize, usize),
+    ended: bool,
+) -> (String, std::ops::Range<usize>) {
+    let bytes = &read.bytes;
+    let mut text = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().map(|_| '?'));
+    }
+    let more = read.start + (bytes.len() as u64) < read.end;
+    let breaks = |b: &u8| matches!(b, b'\n' | b'\r');
+    let mut from = position.saturating_sub(read.start).min(bytes.len() as u64) as usize;
+    while !text.is_char_boundary(from) {
+        from -= 1;
+    }
+    if read.first > 0 && read.start == read.first {
+        let near = &bytes[..bytes.len().min(within)];
+        let line = near.iter().position(breaks).map(|at| at + 1);
+        let mut whole = match line {
+            Some(line) => line,
+            // the line goes on, and may still be a secret
+            None if !ended && !more && bytes.len() <= within => return (text, from..from),
+            None => near.len(),
+        };
+        whole = whole.max(masker.cut_secret_at_start(bytes));
+        while !text.is_char_boundary(whole) {
+            whole += 1;
+        }
+        from = from.max(whole);
+    }
+    let mut to = bytes.len().min(from + max);
+    // What the job writes next may make a secret of what stands at the end.
+    let open = !ended && !more;
+    if open {
+        let line = bytes.iter().rposition(breaks).map_or(0, |at| at + 1);
+        to = to
+            .min(line.max(bytes.len().saturating_sub(within)))
+            .max(from);
+    }
+    if to < bytes.len() || more {
+        let line = bytes[from..to].iter().rposition(breaks);
+        to = line.map_or(to, |line| from + line + 1);
+    }
+    if open {
+        let near = bytes.len().saturating_sub(within);
+        let value = open_value(&bytes[near..]).map(|at| near + at);
+        let secret = bytes.len() - masker.cut_secret_at_end(bytes);
+        to = to.min(value.unwrap_or(to)).min(secret).max(from);
+    }
+    while !text.is_char_boundary(to) {
+        to -= 1;
+    }
+    (masker.mask_in_place(&text), from..to)
+}
+
+/// Whether nothing of an orphaned job runs any more. Nobody tells ish of its end.
+fn orphan_ended(job: &JobRecord, log: &Path) -> bool {
+    use ish_caps::jobs::procid::may_be_alive;
+    let token = job.start_token.as_ref().and_then(|t| t.parse().ok());
+    let first = token.zip(u32::try_from(job.pid).ok());
+    let known: Vec<_> = first
+        .map(|(start, pid)| (pid, start))
+        .into_iter()
+        .chain(job.procs.iter().copied())
+        .collect();
+    !known.is_empty()
+        && !known.iter().any(|&(pid, start)| may_be_alive(pid, start))
+        && !ish_caps::output_mask::is_written(log)
+}
+
+impl Session {
+    /// Read a job's output from `position` (0: its beginning), at most `max_bytes` of it
+    /// ([`DEFAULT_READ`] when `None`; held to [`MIN_READ`]..=[`MAX_READ`]). A job that has ended
+    /// is read like one that runs, for as long as its log is kept.
+    pub async fn job_output(
+        &self,
+        job_id: &str,
+        position: u64,
+        max_bytes: Option<usize>,
+    ) -> Result<JobOutput, UiError> {
+        // Whether the job has ended is looked at before its log is read: what an ended job wrote
+        // is then all there.
+        let recorded = {
+            let state = self.state.lock();
+            state.jobs.iter().find(|job| job.job_id == job_id).cloned()
+        };
+        // a job is listed a moment before the session has recorded it
+        let listed = || {
+            let job = self.jobs().into_iter().find(|job| job.job_id == job_id)?;
+            Some((job.state, job.exit_code, job.log_path))
+        };
+        let (state, exit_code, log) = recorded
+            .as_ref()
+            .map(|job| (job.state.clone(), job.exit_code, job.log_path.clone()))
+            .or_else(listed)
+            .ok_or_else(|| job_not_found(job_id))?;
+        let Some(log) = log.map(PathBuf::from) else {
+            return Err(UiError::invalid_request(format!(
+                "the output of job '{job_id}' is not kept"
+            )));
+        };
+        let masker = self.output_masker().map_err(|error| {
+            let why = format!(
+                "the output of job '{job_id}' is not given: the session's secrets, which are \
+                 masked in it, cannot be loaded: {}",
+                error.message
+            );
+            UiError {
+                message: why,
+                ..error
+            }
+        })?;
+        let max = max_bytes.unwrap_or(DEFAULT_READ).clamp(MIN_READ, MAX_READ);
+        let exited = state == "exited";
+        let orphan = recorded.filter(|job| job.state == "orphaned");
+        let (read, ended, (text, part)) = tokio::task::spawn_blocking(move || {
+            let ended = exited || orphan.is_some_and(|job| orphan_ended(&job, &log));
+            let within = WITHIN.max(masker.longest_secret());
+            // what is passed over where the kept output begins is read besides
+            let read = ish_caps::jobs::output::read_log(
+                &log,
+                position.saturating_sub(within as u64),
+                max + 3 * within,
+            )?;
+            let part = part_of(&read, &masker, (position, max, within), ended);
+            Ok::<_, std::io::Error>((read, ended, part))
+        })
+        .await
+        .map_err(|_| shutting_down())?
+        .map_err(|error| {
+            UiError::invalid_request(format!(
+                "the output of job '{job_id}' cannot be read: {error}"
+            ))
+        })?;
+        let next_position = read.start + part.end as u64;
+        let begins = read.start + part.start as u64;
+        Ok(JobOutput {
+            text: text[part].to_string(),
+            job_id: job_id.to_string(),
+            state,
+            exit_code,
+            position: begins,
+            next_position,
+            skipped: begins.saturating_sub(position),
+            end: read.end,
+            finished: ended && next_position == read.end,
+        })
+    }
+
+    /// The session's agent is known for the first time in this process, and with it its secrets:
+    /// mask the output files left by an earlier one, on a thread of their own.
+    pub(super) fn mask_earlier_outputs(&self, masker: Arc<SecretMasker>) {
+        let (id, results) = (self.id.clone(), self.mcp_outputs.clone());
+        let logs: Vec<_> = {
+            let state = self.state.lock();
+            state
+                .jobs
+                .iter()
+                .filter_map(|j| j.log_path.clone())
+                .collect()
+        };
+        let work = move || {
+            ish_caps::LocalSandbox::mask_session_output_dir(&id, &masker);
+            results.mask(&masker);
+            for log in logs {
+                if let Some(call) = CallOutput::of_log(log.as_ref()) {
+                    let _ = call.mask(&masker, Reach::Session);
+                }
+            }
+        };
+        let _ = std::thread::Builder::new()
+            .name("ish-output-mask".into())
+            .spawn(work);
+    }
+
+    /// What masks the tool results of the session's turns: the agent's masker, which knows the
+    /// secrets the agent was given, or at least one that knows secrets by their form.
+    fn output_masker(&self) -> Result<Arc<SecretMasker>, UiError> {
+        if let Some(masker) = self.masker.lock().clone() {
+            return Ok(masker);
+        }
+        // no turn has run since the session was loaded
+        self.turn_agent()?;
+        Ok(self.masker.lock().clone().unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+#[path = "job_output_tests.rs"]
+mod tests;

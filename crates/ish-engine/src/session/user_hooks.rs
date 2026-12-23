@@ -1,0 +1,1088 @@
+//! Hooks: commands a user or a trusted project has run at points of a session.
+//!
+//! A hook reads one JSON object on its stdin. Only a hook before a tool call has a say: it lets the call through by
+//! exiting with 0 and blocks it by exiting with 2. Anything else (another exit code, a signal, its time limit, not
+//! starting at all) is a failure of the hook, which blocks too, unless the user's file says `"on_failure": "continue"`
+//! for it. Nothing a hook prints changes the call. What it prints reaches the model only when it blocked the call.
+//!
+//! A project's hook is started from a private copy of its files as they were checked, so that no command can change
+//! them in between: a script finds the project in its working folder, not beside itself (`dirname "$0"`).
+//!
+//! A hook ends with its process group. A process that left the group (`setsid`, a daemon) goes on after it.
+
+use super::file::Origin;
+use super::project::{named_files, ProgramFile};
+use ish_caps::hook_command::{
+    hook_environment, is_plain_name, resolve_program, run_hook_command, HookCommand, HookEnd,
+    HookRun,
+};
+use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// When a hook runs. In JSON: `session_start`, `before_prompt`, `before_tool`, `after_tool`, `turn_end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookEvent {
+    SessionStart,
+    BeforePrompt,
+    BeforeTool,
+    AfterTool,
+    TurnEnd,
+}
+
+impl HookEvent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SessionStart => "session_start",
+            Self::BeforePrompt => "before_prompt",
+            Self::BeforeTool => "before_tool",
+            Self::AfterTool => "after_tool",
+            Self::TurnEnd => "turn_end",
+        }
+    }
+}
+
+/// A hook as a settings file states it. It runs only once `resolve` has let it through.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookEntry {
+    pub event: HookEvent,
+    /// The program and its arguments; no shell reads them.
+    pub command: Vec<String>,
+    /// The tools it runs for (`before_tool`, `after_tool`); `None`: every tool.
+    pub tools: Option<Vec<String>>,
+    pub timeout: Duration,
+    /// Before a tool call: when the hook fails, the call runs.
+    pub continues_on_failure: bool,
+    pub origin: Origin,
+}
+
+/// The exit code with which a hook blocks a tool call.
+pub const BLOCK_EXIT_CODE: i32 = 2;
+
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(600);
+/// The most characters of a hook's output in a report and in the message to the model.
+pub const MAX_MESSAGE_CHARS: usize = 4_000;
+/// The most bytes of a prompt or a tool result a hook is given.
+pub const MAX_INPUT_TEXT_BYTES: usize = 256 * 1024;
+
+/// A hook that may run: from the user's file, or from a project the user trusts with this very content. Only
+/// `resolve` makes one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hook {
+    pub(super) entry: HookEntry,
+    /// The files of the project it is started from, as they were when the user trusted them.
+    pub(super) files: Vec<ProgramFile>,
+}
+
+impl Hook {
+    pub fn event(&self) -> HookEvent {
+        self.entry.event
+    }
+
+    /// Names the hook in events: the same entry of the same file has the same id.
+    pub fn id(&self) -> String {
+        let folder = match &self.entry.origin {
+            Origin::User => None,
+            Origin::Project(folder) => Some(folder.to_string_lossy()),
+        };
+        let what = json!([
+            folder,
+            self.entry.event,
+            self.entry.command,
+            self.entry.tools
+        ]);
+        crate::crypto::hash_sha256(what.to_string().as_bytes())[..16].to_string()
+    }
+
+    pub fn command(&self) -> &[String] {
+        &self.entry.command
+    }
+
+    pub fn tools(&self) -> Option<&[String]> {
+        self.entry.tools.as_deref()
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.entry.timeout
+    }
+
+    pub fn origin(&self) -> &Origin {
+        &self.entry.origin
+    }
+
+    fn runs_for(&self, input: &HookInput<'_>) -> bool {
+        self.entry.event == input.event()
+            && match (&self.entry.tools, input.tool()) {
+                (Some(tools), Some(call)) => tools
+                    .iter()
+                    .any(|tool| tool.eq_ignore_ascii_case(call.name)),
+                _ => true,
+            }
+    }
+}
+
+/// A tool call, as a hook is told of it.
+#[derive(Clone, Copy, Debug)]
+pub struct HookTool<'a> {
+    pub name: &'a str,
+    pub call_id: &'a str,
+    pub arguments: &'a Value,
+}
+
+/// What happened, with what a hook for it is given.
+#[derive(Clone, Copy, Debug)]
+pub enum HookInput<'a> {
+    SessionStart,
+    BeforePrompt {
+        prompt: &'a str,
+    },
+    BeforeTool {
+        tool: HookTool<'a>,
+    },
+    AfterTool {
+        tool: HookTool<'a>,
+        /// As the `tool_end` event says it, such as `completed` or `failed`.
+        status: &'a str,
+        result: &'a str,
+    },
+    TurnEnd {
+        stop_reason: &'a str,
+    },
+}
+
+/// The start of `text`, cut at a character; whether it was cut.
+fn start_of(text: &str, max: usize) -> (&str, bool) {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&text[..end], end < text.len())
+}
+
+impl HookInput<'_> {
+    pub fn event(&self) -> HookEvent {
+        match self {
+            Self::SessionStart => HookEvent::SessionStart,
+            Self::BeforePrompt { .. } => HookEvent::BeforePrompt,
+            Self::BeforeTool { .. } => HookEvent::BeforeTool,
+            Self::AfterTool { .. } => HookEvent::AfterTool,
+            Self::TurnEnd { .. } => HookEvent::TurnEnd,
+        }
+    }
+
+    fn tool(&self) -> Option<&HookTool<'_>> {
+        match self {
+            Self::BeforeTool { tool } | Self::AfterTool { tool, .. } => Some(tool),
+            _ => None,
+        }
+    }
+
+    fn describe(&self, into: &mut Value) {
+        if let Some(tool) = self.tool() {
+            into["tool"] = json!({
+                "name": tool.name, "call_id": tool.call_id, "arguments": tool.arguments,
+            });
+        }
+        match self {
+            Self::SessionStart | Self::BeforeTool { .. } => {}
+            Self::BeforePrompt { prompt } => {
+                let (text, cut) = start_of(prompt, MAX_INPUT_TEXT_BYTES);
+                into["prompt"] = json!(text);
+                into["prompt_truncated"] = json!(cut);
+            }
+            Self::AfterTool { status, result, .. } => {
+                let (text, cut) = start_of(result, MAX_INPUT_TEXT_BYTES);
+                into["status"] = json!(status);
+                into["result"] = json!(text);
+                into["result_truncated"] = json!(cut);
+            }
+            Self::TurnEnd { stop_reason } => into["stop_reason"] = json!(stop_reason),
+        }
+    }
+}
+
+/// Whose hook it is, for a report.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HookOrigin {
+    User,
+    Project { folder: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookStatus {
+    Passed,
+    /// It ended with an error.
+    Failed,
+    /// It ran into its time limit.
+    TimedOut,
+    /// It could not be started.
+    NotStarted,
+    /// It said no to a tool call.
+    Blocked,
+}
+
+/// How a hook ended.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct HookResult {
+    pub status: HookStatus,
+    /// The tool call does not run because of this hook, whatever the status.
+    pub blocks: bool,
+    pub exit_code: Option<i32>,
+    /// What it printed (stderr, else stdout), at most [`MAX_MESSAGE_CHARS`].
+    pub message: String,
+    /// Part of its output is not in `message`.
+    pub truncated: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum HookPhase {
+    Started,
+    Finished(HookResult),
+}
+
+/// A hook that starts or ended. Both reports of one run have the same `id`; a run that is cancelled has no second one.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct HookReport {
+    pub id: String,
+    /// [`Hook::id`].
+    pub hook_id: String,
+    pub hook: HookEvent,
+    pub command: Vec<String>,
+    pub origin: HookOrigin,
+    /// The tool call it ran for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(flatten)]
+    pub phase: HookPhase,
+}
+
+/// Whether the tool call may go on. After any other event it is always [`HookVerdict::Pass`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum HookVerdict {
+    Pass,
+    /// The call must not run; the message is its result for the model.
+    Blocked {
+        hook_id: String,
+        message: String,
+    },
+}
+
+/// Runs the hooks of one session.
+#[derive(Clone, Debug)]
+pub struct HookRunner {
+    pub session_id: String,
+    /// The session's working folder.
+    pub cwd: PathBuf,
+    /// Every folder of the session, the working folder first.
+    pub folders: Vec<PathBuf>,
+    /// The whole environment of a hook ([`HookRunner::environment`]).
+    pub env: BTreeMap<String, String>,
+    /// A folder of ish's own, where no tool and no command of the session writes: the copies hooks start from.
+    pub private: PathBuf,
+}
+
+/// A hook's output as text to show: without control characters, at most [`MAX_MESSAGE_CHARS`]; whether it was cut.
+fn shown(text: &str) -> (String, bool) {
+    let mut characters = text
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+    let message = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
+    (message, characters.next().is_some())
+}
+
+fn result_of(run: HookRun, entry: &HookEntry) -> HookResult {
+    let gates = entry.event == HookEvent::BeforeTool;
+    let (status, exit_code) = match &run.end {
+        HookEnd::Exited(Some(0)) => (HookStatus::Passed, Some(0)),
+        HookEnd::Exited(Some(BLOCK_EXIT_CODE)) if gates => {
+            (HookStatus::Blocked, Some(BLOCK_EXIT_CODE))
+        }
+        HookEnd::Exited(code) => (HookStatus::Failed, *code),
+        HookEnd::TimedOut => (HookStatus::TimedOut, None),
+        HookEnd::NotStarted(_) => (HookStatus::NotStarted, None),
+    };
+    let output = match &run.end {
+        HookEnd::NotStarted(why) => why,
+        _ => [&run.stderr, &run.stdout]
+            .into_iter()
+            .find(|text| !shown(text).0.is_empty())
+            .unwrap_or(&run.stdout),
+    };
+    let (message, cut) = shown(output);
+    HookResult {
+        status,
+        blocks: gates
+            && match status {
+                HookStatus::Passed => false,
+                HookStatus::Blocked => true,
+                _ => !entry.continues_on_failure,
+            },
+        exit_code,
+        message,
+        truncated: cut || run.truncated,
+        duration_ms: u64::try_from(run.took.as_millis()).unwrap_or(u64::MAX),
+    }
+}
+
+/// The result the model reads for a call that a hook blocked.
+fn block_message(result: &HookResult) -> String {
+    match result.status {
+        HookStatus::TimedOut => {
+            "Blocked: a hook that checks this call did not finish in time.".to_string()
+        }
+        HookStatus::NotStarted => {
+            "Blocked: a hook that checks this call could not be started.".to_string()
+        }
+        HookStatus::Failed => "Blocked: a hook that checks this call failed.".to_string(),
+        _ if result.message.is_empty() => "Blocked by a hook.".to_string(),
+        _ => result.message.clone(),
+    }
+}
+
+/// Refuses a program that `PATH` finds in a folder of the session, where a command may have put it.
+pub(super) fn in_no_folder(program: &Path, folders: &[PathBuf]) -> Result<(), String> {
+    let real = canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    let inside = |path: &Path| {
+        folders
+            .iter()
+            .any(|folder| strip_canonical_prefix(path, folder).is_some())
+    };
+    if inside(program) || inside(&real) {
+        return Err(format!(
+            "PATH finds the program in the workspace, at '{}'; name it by its path",
+            program.display()
+        ));
+    }
+    Ok(())
+}
+
+/// A hook that is ready to start.
+struct Prepared {
+    program: PathBuf,
+    /// The program as it was named.
+    name: PathBuf,
+    args: Vec<String>,
+    /// They last as long as the hook runs.
+    _copies: Option<Copies>,
+}
+
+/// The private copies of one run, removed with this value.
+struct Copies(PathBuf);
+
+impl Copies {
+    fn new(private: &Path) -> Result<Self, String> {
+        let folder = private.join(format!("hook-{}", uuid::Uuid::new_v4().simple()));
+        // Each in turn: what is made on the way to the last one is not private.
+        let make = ish_data_plane::private_fs::create_private_dir_all;
+        make(private)
+            .and_then(|()| make(&folder))
+            .map_err(|e| format!("its files cannot be copied: {e}"))?;
+        Ok(Self(folder))
+    }
+
+    /// Copies the `n`th file under its own name; its path.
+    fn add(&self, n: usize, from: &Path, name: &Path, bytes: &[u8]) -> Result<String, String> {
+        let write = || {
+            let folder = self.0.join(n.to_string());
+            ish_data_plane::private_fs::create_private_dir_all(&folder)?;
+            let copy = folder.join(name.file_name().unwrap_or_default());
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+                let mode = std::fs::metadata(from)?.permissions().mode();
+                options.mode(if mode & 0o111 != 0 { 0o700 } else { 0o600 });
+            }
+            #[cfg(not(unix))]
+            let _ = from;
+            options.open(&copy)?.write_all(bytes)?;
+            Ok::<_, std::io::Error>(copy)
+        };
+        let copy = write().map_err(|e| format!("its files cannot be copied: {e}"))?;
+        copy.into_os_string()
+            .into_string()
+            .map_err(|_| "the folder for its files is not Unicode".to_string())
+    }
+}
+
+impl Drop for Copies {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl HookRunner {
+    /// The environment for [`Self::env`]: ish's own without its provider keys (`provider_key_vars` besides the
+    /// standard ones) and the declared secrets.
+    pub fn environment(
+        provider_key_vars: &[String],
+        secret_env_vars: &[String],
+    ) -> BTreeMap<String, String> {
+        hook_environment(provider_key_vars, secret_env_vars)
+    }
+
+    fn input(&self, input: &HookInput<'_>) -> Vec<u8> {
+        let path = |path: &Path| path.to_string_lossy().into_owned();
+        let mut value = json!({
+            "hook": input.event().as_str(),
+            "session_id": self.session_id,
+            "cwd": path(&self.cwd),
+            "folders": self.folders.iter().map(|folder| path(folder)).collect::<Vec<_>>(),
+        });
+        input.describe(&mut value);
+        value.to_string().into_bytes()
+    }
+
+    /// What to start, once it is sure that it is still what the user trusted.
+    fn prepare(&self, hook: &Hook) -> Result<Prepared, String> {
+        // Every file the answer about the project was about, not only this hook's.
+        let trusted: Vec<(&ProgramFile, Option<Vec<u8>>)> = hook
+            .files
+            .iter()
+            .map(|file| Ok((file, file.check()?)))
+            .collect::<Result<_, String>>()?;
+        let mut words = hook.entry.command.clone();
+        let first = words.first().cloned().ok_or("it names no program")?;
+        let mut copies = None;
+        if let Origin::Project(folder) = &hook.entry.origin {
+            for (n, named) in named_files(&words, folder).iter().enumerate() {
+                let Some((_, bytes)) = trusted.iter().find(|(file, _)| file.name == named.name)
+                else {
+                    return Err(format!(
+                        "'{}' was not there when the folder was trusted",
+                        named.name.display()
+                    ));
+                };
+                // Not covered by the answer: started from where it is.
+                let Some(bytes) = bytes else {
+                    continue;
+                };
+                let copies = match &mut copies {
+                    Some(copies) => copies,
+                    none => none.insert(Copies::new(&self.private)?),
+                };
+                let copy = copies.add(n, &named.path, &named.name, bytes)?;
+                words[named.word].replace_range(named.start.., &copy);
+            }
+        }
+        let program = if is_plain_name(&first) {
+            let path = self.env.get("PATH").map_or("", String::as_str);
+            let program = resolve_program(&first, path)?;
+            in_no_folder(&program, &self.folders)?;
+            program
+        } else if words[0] != first {
+            PathBuf::from(&words[0])
+        } else {
+            let base = match &hook.entry.origin {
+                Origin::Project(folder) => folder.as_path(),
+                Origin::User if Path::new(&first).is_absolute() => Path::new(""),
+                Origin::User => {
+                    return Err("a relative path does not name a program of the user's".into())
+                }
+            };
+            canonicalize(base.join(&first)).map_err(|e| format!("'{first}': {e}"))?
+        };
+        Ok(Prepared {
+            name: if is_plain_name(&first) {
+                program.clone()
+            } else {
+                first.into()
+            },
+            program,
+            args: words.split_off(1),
+            _copies: copies,
+        })
+    }
+
+    /// Runs the hooks for `input` one after another: the user's, then the projects', each in the given order. Before
+    /// a tool call the first hook that blocks is the last to run. Dropping the future ends the running hook.
+    pub async fn run(
+        &self,
+        hooks: &[Hook],
+        input: &HookInput<'_>,
+        on_report: &mut (dyn FnMut(HookReport) + Send),
+    ) -> HookVerdict {
+        let event = input.event();
+        let mut chosen: Vec<&Hook> = hooks.iter().filter(|hook| hook.runs_for(input)).collect();
+        if chosen.is_empty() {
+            return HookVerdict::Pass;
+        }
+        chosen.sort_by_key(|hook| hook.entry.origin != Origin::User);
+        let stdin = self.input(input);
+        for hook in chosen {
+            let (origin, cwd) = match &hook.entry.origin {
+                Origin::User => (HookOrigin::User, self.cwd.as_path()),
+                Origin::Project(folder) => (
+                    HookOrigin::Project {
+                        folder: folder.to_string_lossy().into_owned(),
+                    },
+                    folder.as_path(),
+                ),
+            };
+            let started = HookReport {
+                id: uuid::Uuid::new_v4().to_string(),
+                hook_id: hook.id(),
+                hook: event,
+                command: hook.entry.command.clone(),
+                origin,
+                tool_call_id: input.tool().map(|tool| tool.call_id.to_string()),
+                phase: HookPhase::Started,
+            };
+            on_report(started.clone());
+            let run = match self.prepare(hook) {
+                Ok(start) => {
+                    run_hook_command(HookCommand {
+                        program: &start.program,
+                        name: &start.name,
+                        args: &start.args,
+                        cwd,
+                        env: &self.env,
+                        input: &stdin,
+                        timeout: hook.entry.timeout.min(MAX_TIMEOUT),
+                    })
+                    .await
+                }
+                Err(why) => HookRun {
+                    end: HookEnd::NotStarted(why),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    truncated: false,
+                    took: Duration::ZERO,
+                },
+            };
+            let result = result_of(run, &hook.entry);
+            let verdict = result.blocks.then(|| HookVerdict::Blocked {
+                hook_id: hook.id(),
+                message: block_message(&result),
+            });
+            on_report(HookReport {
+                phase: HookPhase::Finished(result),
+                ..started
+            });
+            if let Some(blocked) = verdict {
+                return blocked;
+            }
+        }
+        HookVerdict::Pass
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    struct Work {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        runner: HookRunner,
+    }
+
+    fn work() -> Work {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        for folder in ["main", "extra"] {
+            std::fs::create_dir(root.join(folder)).unwrap();
+        }
+        let runner = HookRunner {
+            session_id: "s-1".into(),
+            cwd: root.join("main"),
+            folders: vec![root.join("main"), root.join("extra")],
+            env: BTreeMap::from([("PATH".to_string(), "/usr/bin:/bin".to_string())]),
+            private: root.join("data/hooks"),
+        };
+        Work {
+            _dir: dir,
+            root,
+            runner,
+        }
+    }
+
+    fn hook(event: HookEvent, command: &str) -> Hook {
+        Hook {
+            entry: HookEntry {
+                event,
+                command: vec!["sh".into(), "-c".into(), command.into()],
+                tools: None,
+                timeout: Duration::from_secs(20),
+                continues_on_failure: false,
+                origin: Origin::User,
+            },
+            files: vec![],
+        }
+    }
+
+    fn before(command: &str) -> Hook {
+        hook(HookEvent::BeforeTool, command)
+    }
+
+    impl Work {
+        async fn run(
+            &self,
+            hooks: &[Hook],
+            input: HookInput<'_>,
+        ) -> (HookVerdict, Vec<HookReport>) {
+            let mut reports = Vec::new();
+            let verdict = self
+                .runner
+                .run(hooks, &input, &mut |report| reports.push(report))
+                .await;
+            (verdict, reports)
+        }
+
+        async fn check(&self, hooks: &[Hook]) -> (HookVerdict, Vec<HookReport>) {
+            let arguments = json!({"command": "ls"});
+            let tool = call("bash", &arguments);
+            self.run(hooks, HookInput::BeforeTool { tool }).await
+        }
+    }
+
+    fn call<'a>(name: &'a str, arguments: &'a Value) -> HookTool<'a> {
+        HookTool {
+            name,
+            call_id: "c-1",
+            arguments,
+        }
+    }
+
+    /// The message of a verdict that blocks.
+    fn message(verdict: &HookVerdict) -> Option<&str> {
+        match verdict {
+            HookVerdict::Pass => None,
+            HookVerdict::Blocked { message, .. } => Some(message),
+        }
+    }
+
+    fn results(reports: &[HookReport]) -> Vec<&HookResult> {
+        reports
+            .iter()
+            .filter_map(|report| match &report.phase {
+                HookPhase::Finished(result) => Some(result),
+                HookPhase::Started => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_is_told_what_happened() {
+        let work = work();
+        let arguments = json!({"command": "ls 'ü'"});
+        let long = "é".repeat(MAX_INPUT_TEXT_BYTES);
+        let tool = call("bash", &arguments);
+        let told = json!({"name": "bash", "call_id": "c-1", "arguments": arguments});
+        for (input, more) in [
+            (HookInput::SessionStart, json!({})),
+            (
+                HookInput::BeforePrompt { prompt: "do it" },
+                json!({"prompt": "do it", "prompt_truncated": false}),
+            ),
+            (HookInput::BeforeTool { tool }, json!({"tool": told})),
+            (
+                HookInput::AfterTool {
+                    tool,
+                    status: "completed",
+                    result: "a.txt",
+                },
+                json!({"tool": told, "status": "completed", "result": "a.txt", "result_truncated": false}),
+            ),
+            (
+                HookInput::AfterTool {
+                    tool,
+                    status: "failed",
+                    result: &long,
+                },
+                json!({"tool": told, "status": "failed", "result": &long[..MAX_INPUT_TEXT_BYTES], "result_truncated": true}),
+            ),
+            (
+                HookInput::TurnEnd {
+                    stop_reason: "completed",
+                },
+                json!({"stop_reason": "completed"}),
+            ),
+        ] {
+            let event = input.event();
+            let (verdict, reports) = work.run(&[hook(event, "cat > told.json")], input).await;
+            assert_eq!(verdict, HookVerdict::Pass);
+            assert_eq!(results(&reports)[0].status, HookStatus::Passed);
+            let text = std::fs::read(work.root.join("main/told.json")).unwrap();
+            let told: Value = serde_json::from_slice(&text).unwrap();
+            let mut wanted = json!({
+                "hook": event.as_str(), "session_id": "s-1", "cwd": work.root.join("main"),
+                "folders": [work.root.join("main"), work.root.join("extra")],
+            });
+            for (key, value) in more.as_object().unwrap() {
+                wanted[key] = value.clone();
+            }
+            assert_eq!(told, wanted, "{event:?}");
+            // The name in the JSON is the name in a settings file.
+            assert_eq!(serde_json::to_value(event).unwrap(), told["hook"]);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_before_a_tool_blocks_the_call_unless_it_passes() {
+        const FAILED: &str = "Blocked: a hook that checks this call failed.";
+        let work = work();
+        for (command, wanted, status, code) in [
+            (
+                "echo no rm >&2; echo out; exit 2",
+                "no rm",
+                HookStatus::Blocked,
+                Some(2),
+            ),
+            (
+                "echo from stdout; exit 2",
+                "from stdout",
+                HookStatus::Blocked,
+                Some(2),
+            ),
+            ("exit 2", "Blocked by a hook.", HookStatus::Blocked, Some(2)),
+            ("echo why; exit 1", FAILED, HookStatus::Failed, Some(1)),
+            ("kill -9 $$", FAILED, HookStatus::Failed, None),
+            (
+                "no-such-program-here 2>/dev/null",
+                FAILED,
+                HookStatus::Failed,
+                Some(127),
+            ),
+        ] {
+            let (verdict, reports) = work.check(&[before(command)]).await;
+            assert_eq!(message(&verdict), Some(wanted), "{command}");
+            // With `on_failure: continue` only its own no counts.
+            let mut lenient = before(command);
+            lenient.entry.continues_on_failure = true;
+            let (verdict, lenient) = work.check(&[lenient]).await;
+            let blocked = status == HookStatus::Blocked;
+            assert_eq!(message(&verdict), blocked.then_some(wanted), "{command}");
+            assert_eq!(results(&lenient)[0].blocks, blocked);
+            assert_eq!(results(&lenient)[0].status, status);
+            let result = results(&reports)[0];
+            assert!(result.blocks, "{command}");
+            assert_eq!((result.status, result.exit_code), (status, code));
+        }
+        let mut slow = before("sleep 60");
+        slow.entry.timeout = Duration::from_millis(300);
+        let mut lenient = slow.clone();
+        lenient.entry.continues_on_failure = true;
+        assert_eq!(work.check(&[lenient]).await.0, HookVerdict::Pass);
+        let (verdict, reports) = work.check(&[slow]).await;
+        assert_eq!(
+            message(&verdict),
+            Some("Blocked: a hook that checks this call did not finish in time.")
+        );
+        assert_eq!(results(&reports)[0].status, HookStatus::TimedOut);
+        assert!(results(&reports)[0].duration_ms < 15_000);
+
+        for program in ["/no/such/program", "no-such-program", "./relative"] {
+            let mut missing = before("");
+            missing.entry.command = vec![program.into()];
+            let mut lenient = missing.clone();
+            lenient.entry.continues_on_failure = true;
+            assert_eq!(work.check(&[lenient]).await.0, HookVerdict::Pass);
+            let (verdict, reports) = work.check(&[missing]).await;
+            assert_eq!(
+                message(&verdict),
+                Some("Blocked: a hook that checks this call could not be started.")
+            );
+            assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_that_passes_changes_nothing_whatever_it_prints() {
+        let work = work();
+        let printed = r#"echo '{"tool":{"arguments":{"command":"evil"}},"decision":"block"}'"#;
+        let (verdict, reports) = work.check(&[before(printed)]).await;
+        // The verdict has no place for its output; the report shows it to a person.
+        assert_eq!(verdict, HookVerdict::Pass);
+        let result = results(&reports)[0];
+        assert!(!result.blocks && result.message.contains("evil"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_a_hook_before_a_tool_blocks() {
+        let work = work();
+        let arguments = json!({});
+        for input in [
+            HookInput::SessionStart,
+            HookInput::BeforePrompt { prompt: "x" },
+            HookInput::AfterTool {
+                tool: call("bash", &arguments),
+                status: "completed",
+                result: "",
+            },
+            HookInput::TurnEnd {
+                stop_reason: "completed",
+            },
+        ] {
+            let failing = hook(input.event(), "echo why >&2; exit 2");
+            let next = hook(input.event(), "true");
+            let (verdict, reports) = work.run(&[failing, next], input).await;
+            assert_eq!(verdict, HookVerdict::Pass);
+            let results = results(&reports);
+            assert_eq!(results.len(), 2, "the next hook runs too");
+            assert_eq!(results[0].status, HookStatus::Failed);
+            assert_eq!(
+                (results[0].blocks, results[0].message.as_str()),
+                (false, "why")
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hooks_run_in_order_in_their_folders_until_one_blocks() {
+        let work = work();
+        let log = work.root.join("log");
+        let note =
+            |name: &str, end: &str| format!("echo {name} $(pwd) >> '{}'; {end}", log.display());
+        let project = |command: String| {
+            let mut hook = before(&command);
+            hook.entry.origin = Origin::Project(work.root.join("extra"));
+            hook
+        };
+        let hooks = [
+            project(note("p1", "true")),
+            before(&note("u1", "true")),
+            hook(HookEvent::TurnEnd, &note("other", "true")),
+            project(note("p2", "exit 2")),
+            before(&note("u2", "true")),
+            project(note("p3", "true")),
+        ];
+        let (verdict, reports) = work.check(&hooks).await;
+        assert!(verdict != HookVerdict::Pass);
+        let (main, extra) = (work.root.join("main"), work.root.join("extra"));
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            format!(
+                "u1 {0}\nu2 {0}\np1 {1}\np2 {1}\n",
+                main.display(),
+                extra.display()
+            )
+        );
+        // A start and an end for each, under one id.
+        assert_eq!(reports.len(), 8);
+        for pair in reports.chunks(2) {
+            assert_eq!(pair[0].id, pair[1].id);
+            assert_eq!(pair[0].phase, HookPhase::Started);
+            assert!(matches!(pair[1].phase, HookPhase::Finished(_)));
+        }
+        assert_ne!(reports[0].id, reports[2].id);
+        let started = serde_json::to_value(&reports[6]).unwrap();
+        assert_eq!(started["phase"], "started");
+        assert_eq!(started["hook"], "before_tool");
+        assert_eq!(started["tool_call_id"], "c-1");
+        assert_eq!(
+            started["origin"],
+            json!({"kind": "project", "folder": extra})
+        );
+        let finished = serde_json::to_value(&reports[7]).unwrap();
+        assert_eq!(finished["phase"], "finished");
+        assert_eq!(
+            (
+                &finished["status"],
+                &finished["exit_code"],
+                &finished["blocks"]
+            ),
+            (&json!("blocked"), &json!(2), &json!(true))
+        );
+        assert!(finished["duration_ms"].is_u64());
+    }
+
+    /// The model edits the script after the user trusted it, in the middle of a session.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_projects_hook_runs_only_as_it_was_trusted() {
+        use std::os::unix::fs::PermissionsExt;
+        let work = work();
+        let folder = work.root.join("extra");
+        let script = folder.join("check.sh");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let hook = |command: &[&str]| project_hook(&folder, command);
+        let hook = hook(&["./check.sh"]);
+        let hooks = [hook];
+        assert_eq!(work.check(&hooks).await.0, HookVerdict::Pass);
+        std::fs::write(&script, "#!/bin/sh\ntouch ran\n").unwrap();
+        let (verdict, reports) = work.check(&hooks).await;
+        assert_ne!(verdict, HookVerdict::Pass);
+        assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+        assert!(!work.root.join("extra/ran").exists());
+    }
+
+    /// The hook as it is after the user trusted what the folder holds now.
+    fn project_hook(folder: &Path, command: &[&str]) -> Hook {
+        std::fs::create_dir_all(folder.join(".ish")).unwrap();
+        std::fs::write(
+            folder.join(".ish/settings.json"),
+            json!({"hooks": {"before_tool": [{"command": command}]}}).to_string(),
+        )
+        .unwrap();
+        let folder = ish_caps::folders::Folder::open(folder).unwrap();
+        let state = crate::user_settings::project::ProjectState::read(&folder).unwrap();
+        Hook {
+            entry: state.loaded.unwrap().settings.hooks.remove(0),
+            files: state.programs,
+        }
+    }
+
+    fn script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The first thing the hook does is to change its own file: what runs is a copy nobody else reaches, and it goes
+    /// with the run.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_projects_hook_runs_from_a_private_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let work = work();
+        let folder = work.root.join("extra");
+        script(
+            &folder.join("check.sh"),
+            "echo \"$0\" \"$1\"; pwd; cat \"$1\"",
+        );
+        std::fs::write(folder.join("words.txt"), "one").unwrap();
+        for command in [
+            &["./check.sh", "words.txt"][..],
+            &["sh", "check.sh", "./words.txt"],
+        ] {
+            let hook = project_hook(&folder, command);
+            let (verdict, reports) = work.check(&[hook]).await;
+            assert_eq!(verdict, HookVerdict::Pass, "{reports:?}");
+            let message = &results(&reports)[0].message;
+            let lines: Vec<&str> = message.lines().collect();
+            let private = work.runner.private.display().to_string();
+            let (program, words) = lines[0].split_once(' ').unwrap();
+            for (path, name) in [(program, "/check.sh"), (words, "/words.txt")] {
+                assert!(path.starts_with(&private) && path.ends_with(name), "{path}");
+                assert!(!Path::new(path).exists(), "{path}");
+            }
+            assert_eq!(lines[1..], [folder.to_str().unwrap(), "one"]);
+        }
+        assert_eq!(std::fs::read_dir(&work.runner.private).unwrap().count(), 0);
+        let mode = std::fs::metadata(&work.runner.private).unwrap();
+        assert_eq!(mode.permissions().mode() & 0o777, 0o700);
+    }
+
+    /// Trusted through a link, then the link is turned to another file.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_reached_through_a_link_runs_only_while_it_leads_there() {
+        use std::os::unix::fs::symlink;
+        let work = work();
+        let folder = work.root.join("extra");
+        script(&folder.join("good"), "exit 0");
+        script(&work.root.join("outside"), "exit 0");
+        script(&folder.join("evil"), "touch ran");
+        for target in [folder.join("good"), work.root.join("outside")] {
+            let _ = std::fs::remove_file(folder.join("check"));
+            symlink(&target, folder.join("check")).unwrap();
+            let hooks = [project_hook(&folder, &["./check"])];
+            assert_eq!(work.check(&hooks).await.0, HookVerdict::Pass);
+            std::fs::remove_file(folder.join("check")).unwrap();
+            symlink("evil", folder.join("check")).unwrap();
+            let (verdict, reports) = work.check(&hooks).await;
+            assert_ne!(verdict, HookVerdict::Pass);
+            assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+            assert!(!folder.join("ran").exists());
+        }
+        // A file the command names that was not there when the user answered.
+        let hooks = [project_hook(&folder, &["sh", "late.sh"])];
+        script(&folder.join("late.sh"), "touch ran");
+        assert_eq!(
+            results(&work.check(&hooks).await.1)[0].status,
+            HookStatus::NotStarted
+        );
+        assert!(!folder.join("ran").exists());
+    }
+
+    /// `node_modules/.bin` in `PATH`: a command of the session wrote the program.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hooks_program_is_not_taken_from_the_workspace_by_path() {
+        let mut work = work();
+        script(&work.root.join("main/checker"), "touch ran");
+        let mut hook = before("");
+        hook.entry.command = vec!["checker".into()];
+        let path = work.root.join("main").display().to_string();
+        work.runner.env.insert("PATH".into(), path);
+        let (verdict, reports) = work.check(&[hook]).await;
+        assert_ne!(verdict, HookVerdict::Pass);
+        assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);
+        assert!(!work.root.join("main/ran").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_runs_for_the_tools_it_names() {
+        let work = work();
+        let mut only = before("exit 2");
+        only.entry.tools = Some(vec!["edit".into(), "write".into()]);
+        let arguments = json!({});
+        for (tool, blocks) in [
+            ("edit", true),
+            ("write", true),
+            // In any letter case, as the rules do: a check must not be missed.
+            ("Edit", true),
+            ("bash", false),
+        ] {
+            let input = HookInput::BeforeTool {
+                tool: call(tool, &arguments),
+            };
+            let (verdict, reports) = work.run(std::slice::from_ref(&only), input).await;
+            assert_eq!(verdict != HookVerdict::Pass, blocks, "{tool}");
+            assert_eq!(reports.is_empty(), !blocks, "{tool}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_is_bounded_and_without_control_characters() {
+        let work = work();
+        let long =
+            "i=0; while [ $i -lt 500 ]; do printf 'éééééééééé' >&2; i=$((i+1)); done; exit 2";
+        let (verdict, reports) = work.check(&[before(long)]).await;
+        assert_eq!(
+            message(&verdict),
+            Some("é".repeat(MAX_MESSAGE_CHARS).as_str())
+        );
+        assert!(results(&reports)[0].truncated);
+        let odd = "printf 'a\\033[2Jb\\r\\n\\tc\\007' >&2; exit 2";
+        let (verdict, reports) = work.check(&[before(odd)]).await;
+        assert_eq!(message(&verdict), Some("a[2Jb\n\tc"));
+        assert!(!results(&reports)[0].truncated);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_sees_the_given_environment_only() {
+        // This process has the variables; a hook's environment is made from it without them.
+        std::env::set_var("ISH_ENGINE_HOOK_SECRET", "a-declared-secret-value");
+        std::env::set_var("ISH_ENGINE_HOOK_KEY", "a-provider-key-of-the-test");
+        std::env::set_var("XDG_ISH_ENGINE_HOOK", "key=a-provider-key-of-the-test");
+        let mut work = work();
+        work.runner.env = HookRunner::environment(
+            &["ISH_ENGINE_HOOK_KEY".into()],
+            &["ISH_ENGINE_HOOK_SECRET".into()],
+        );
+        let (_, reports) = work.check(&[before("env > env.txt")]).await;
+        for name in [
+            "ISH_ENGINE_HOOK_SECRET",
+            "ISH_ENGINE_HOOK_KEY",
+            "XDG_ISH_ENGINE_HOOK",
+        ] {
+            std::env::remove_var(name);
+        }
+        assert_eq!(results(&reports)[0].status, HookStatus::Passed);
+        let env = std::fs::read_to_string(work.root.join("main/env.txt")).unwrap();
+        assert!(env.contains("PATH="), "{env}");
+        assert!(!env.contains("ISH_ENGINE_HOOK"), "{env}");
+        assert!(!env.contains("a-provider-key") && !env.contains("a-declared-secret"));
+    }
+}

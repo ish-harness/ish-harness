@@ -82,6 +82,7 @@ pub use crate::data_plane::tool_backend::{
 
 pub mod batch;
 pub(crate) use batch::*;
+pub mod tool_results;
 pub mod turn_loop;
 
 pub mod config;
@@ -103,6 +104,7 @@ pub struct CoreRunner {
     pub model: Arc<dyn ModelBackend>,
     pub tools: HashMap<String, Arc<dyn ToolBackend>>,
     pub config: RunnerConfig,
+    pub(crate) results: Option<tool_results::ToolResults>,
 }
 
 /// A text prompt as parts: one text part, or none for an empty prompt (no new user message).
@@ -195,10 +197,12 @@ impl CoreRunner {
         for t in tools {
             tool_map.insert(t.name().to_string(), t);
         }
+        let results = tool_results::ToolResults::mount(&mut tool_map);
         Self {
             model,
             tools: tool_map,
             config,
+            results,
         }
     }
 

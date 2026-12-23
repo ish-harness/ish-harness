@@ -5,12 +5,18 @@
 //! resumes on `answer_permission` (the item 4 spike outcome: an async approval hook in the tool
 //! layer, not the snapshot pause/resume across requests).
 
+mod hooks;
+
+pub(crate) use hooks::{CallHooks, CallRecord, GatedCall};
+
 use super::Session;
 use async_trait::async_trait;
 use ish_data_plane::interceptors::LifecycleEntity;
 use ish_data_plane::tool_backend::{
     PreparedToolInvocation, ToolBackend, ToolCallContext, ToolCallError, ToolHandleResolutionMode,
+    ToolOutput,
 };
+use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +33,8 @@ pub struct GatedTool {
     rule: GateRule,
     /// The ACP client's file and terminal capabilities, when it advertised them.
     delegation: Option<super::delegate::Delegation>,
+    /// The staged calls that were let through and have not ended, by the id of the call.
+    records: Mutex<HashMap<String, CallRecord>>,
 }
 
 /// [`is_read_only`] as a session's gate takes it: a function of the host application is read-only only when the
@@ -100,6 +108,7 @@ impl GatedTool {
             gate,
             rule,
             delegation,
+            records: Mutex::default(),
         }
     }
 
@@ -112,32 +121,96 @@ impl GatedTool {
         }
     }
 
-    async fn gate(&self, arguments: &Value) -> Result<(), ToolCallError> {
-        let running = match &self.gate {
-            Gate::Session(_) => None,
-            Gate::Running => super::current_scope(),
-        };
-        let session = match (&self.gate, &running) {
-            (Gate::Session(session), _) => session,
-            (Gate::Running, Some(scope)) => scope.session(),
+    /// The session whose gate this call goes through.
+    fn session(&self) -> Result<Arc<Session>, ToolCallError> {
+        match &self.gate {
+            Gate::Session(session) => Ok(session.clone()),
             // Nobody to ask: the call does not run.
-            (Gate::Running, None) => {
-                return Err(ToolCallError::RecoverableObservation(format!(
-                    "Tool '{}' runs only in a turn of its session.",
-                    self.inner.name()
-                )))
-            }
-        };
-        session
-            .gate_call(self.inner.name(), arguments, self.rule)
+            Gate::Running => super::current_scope()
+                .map(|scope| scope.session().clone())
+                .ok_or_else(|| {
+                    ToolCallError::RecoverableObservation(format!(
+                        "Tool '{}' runs only in a turn of its session.",
+                        self.inner.name()
+                    ))
+                }),
+        }
+    }
+
+    fn call_id() -> String {
+        crate::subagents::CURRENT_CALL
+            .try_with(|scope| scope.call_id.clone())
+            .unwrap_or_default()
+    }
+
+    /// Let the call through, or give the refusal the model reads.
+    async fn enter(&self, arguments: &Value) -> Result<CallRecord, ToolCallError> {
+        let id = Self::call_id();
+        self.session()?
+            .before_call(&GatedCall {
+                id: &id,
+                tool: self.inner.name(),
+                arguments,
+                rule: self.rule,
+            })
             .await
             .map_err(ToolCallError::RecoverableObservation)
+    }
+
+    /// The call has its result.
+    async fn leave(&self, record: CallRecord, result: Result<String, String>) {
+        if let Ok(session) = self.session() {
+            session.after_call(record, result).await;
+        }
+    }
+
+    /// Run one call between the two: in the client when it does this tool's work, else by `run`.
+    async fn through<T: Send>(
+        &self,
+        arguments: &Value,
+        delegated: impl FnOnce(String) -> T + Send,
+        text: impl Fn(&T) -> String + Send,
+        run: impl std::future::Future<Output = Result<T, ToolCallError>> + Send,
+    ) -> Result<T, ToolCallError> {
+        let record = self.enter(arguments).await?;
+        let result = match self.delegated(arguments).await {
+            Some(outcome) => outcome.map(delegated).map_err(ToolCallError::Recoverable),
+            None => run.await,
+        };
+        let told = match &result {
+            Ok(output) => Ok(text(output)),
+            Err(error) => Err(message(error)),
+        };
+        self.leave(record, told).await;
+        result
+    }
+
+    /// A staged call is let through: it ends in [`Self::leave_staged`], or is discarded.
+    async fn enter_staged(&self, arguments: &Value) -> Result<(), ToolCallError> {
+        let record = self.enter(arguments).await?;
+        self.records.lock().insert(Self::call_id(), record);
+        Ok(())
+    }
+
+    async fn leave_staged(&self, result: Result<String, String>) {
+        let record = self.records.lock().remove(&Self::call_id());
+        if let Some(record) = record {
+            self.leave(record, result).await;
+        }
     }
 
     /// Whether the gate comes before the first stage of a staged call: every stage of a host's
     /// function runs in the host.
     fn gates_prepare(&self) -> bool {
         self.inner.host_function().is_some()
+    }
+}
+
+fn message(error: &ToolCallError) -> String {
+    match error {
+        ToolCallError::RecoverableObservation(text)
+        | ToolCallError::Recoverable(text)
+        | ToolCallError::Fatal(text) => text.clone(),
     }
 }
 
@@ -149,35 +222,38 @@ impl ToolBackend for GatedTool {
     fn description(&self) -> &str {
         self.inner.description()
     }
+    async fn before_policy(&self, call_id: &str, arguments: &Value) -> bool {
+        let Ok(session) = self.session() else {
+            return false;
+        };
+        let call = GatedCall {
+            id: call_id,
+            tool: self.inner.name(),
+            arguments,
+            rule: self.rule,
+        };
+        session.before_policy(&call).await.is_ok()
+    }
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.gate(&arguments).await.map_err(|e| match e {
-            ToolCallError::RecoverableObservation(m)
-            | ToolCallError::Recoverable(m)
-            | ToolCallError::Fatal(m) => m,
-        })?;
-        if let Some(outcome) = self.delegated(&arguments).await {
-            return outcome;
-        }
-        self.inner.call(arguments).await
+        let given = arguments.clone();
+        let run = async { self.inner.call(given).await.map_err(ToolCallError::Fatal) };
+        let done = self.through(&arguments, |text| text, String::clone, run);
+        done.await.map_err(|error| message(&error))
     }
     async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
-        self.gate(&arguments).await?;
-        if let Some(outcome) = self.delegated(&arguments).await {
-            return outcome.map_err(ToolCallError::Recoverable);
-        }
-        self.inner.call_classified(arguments).await
+        let run = self.inner.call_classified(arguments.clone());
+        self.through(&arguments, |text| text, String::clone, run)
+            .await
     }
     async fn call_with_source_data(
         &self,
         arguments: Value,
         source_data: &HashMap<String, String>,
     ) -> Result<String, ToolCallError> {
-        self.gate(&arguments).await?;
-        if let Some(outcome) = self.delegated(&arguments).await {
-            return outcome.map_err(ToolCallError::Recoverable);
-        }
-        self.inner
-            .call_with_source_data(arguments, source_data)
+        let run = self
+            .inner
+            .call_with_source_data(arguments.clone(), source_data);
+        self.through(&arguments, |text| text, String::clone, run)
             .await
     }
     async fn call_with_runtime_context(
@@ -185,26 +261,20 @@ impl ToolBackend for GatedTool {
         arguments: Value,
         context: ToolCallContext<'_>,
     ) -> Result<String, ToolCallError> {
-        self.gate(&arguments).await?;
-        if let Some(outcome) = self.delegated(&arguments).await {
-            return outcome.map_err(ToolCallError::Recoverable);
-        }
-        self.inner
-            .call_with_runtime_context(arguments, context)
+        let run = self
+            .inner
+            .call_with_runtime_context(arguments.clone(), context);
+        self.through(&arguments, |text| text, String::clone, run)
             .await
     }
     async fn call_parts(
         &self,
         arguments: Value,
         context: ToolCallContext<'_>,
-    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError> {
-        self.gate(&arguments).await?;
-        if let Some(outcome) = self.delegated(&arguments).await {
-            return outcome
-                .map(ish_data_plane::tool_backend::ToolOutput::text)
-                .map_err(ToolCallError::Recoverable);
-        }
-        self.inner.call_parts(arguments, context).await
+    ) -> Result<ToolOutput, ToolCallError> {
+        let run = self.inner.call_parts(arguments.clone(), context);
+        let text = |output: &ToolOutput| ish_caps::mcp::tool_parts_text(&output.parts);
+        self.through(&arguments, ToolOutput::text, text, run).await
     }
     fn uses_staged_invocation(&self) -> bool {
         self.inner.uses_staged_invocation()
@@ -214,7 +284,7 @@ impl ToolBackend for GatedTool {
         arguments: Value,
     ) -> Result<PreparedToolInvocation, ToolCallError> {
         if self.gates_prepare() {
-            self.gate(&arguments).await?;
+            self.enter_staged(&arguments).await?;
         }
         self.inner.prepare_invocation(arguments).await
     }
@@ -229,7 +299,7 @@ impl ToolBackend for GatedTool {
         invocation: &PreparedToolInvocation,
     ) -> Result<(), ToolCallError> {
         if !self.gates_prepare() {
-            self.gate(&invocation.arguments).await?;
+            self.enter_staged(&invocation.arguments).await?;
         }
         self.inner.before_invocation(invocation).await
     }
@@ -237,16 +307,27 @@ impl ToolBackend for GatedTool {
         &self,
         invocation: &PreparedToolInvocation,
     ) -> Result<String, ToolCallError> {
-        self.inner.invoke_prepared(invocation).await
+        let result = self.inner.invoke_prepared(invocation).await;
+        if let Err(error) = &result {
+            self.leave_staged(Err(message(error))).await;
+        }
+        result
     }
     async fn after_invocation(
         &self,
         invocation: &PreparedToolInvocation,
         output: String,
     ) -> Result<String, ToolCallError> {
-        self.inner.after_invocation(invocation, output).await
+        let result = self.inner.after_invocation(invocation, output).await;
+        let told = match &result {
+            Ok(output) => Ok(output.clone()),
+            Err(error) => Err(message(error)),
+        };
+        self.leave_staged(told).await;
+        result
     }
     async fn discard_invocation(&self, invocation: &PreparedToolInvocation) {
+        self.records.lock().remove(&Self::call_id());
         self.inner.discard_invocation(invocation).await
     }
     async fn finish_tool_output(&self, publish: bool) -> Result<(), String> {

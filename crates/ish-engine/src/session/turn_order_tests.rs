@@ -297,7 +297,9 @@ fn add(session: &Arc<Session>, word: &str, delivery: Delivery) {
 
 async fn prompt(session: &Arc<Session>, word: &str) {
     let mut turn = session.prompt(text(word)).await.unwrap();
-    while turn.next().await.is_some() {}
+    let ends = async { while turn.next().await.is_some() {} };
+    let ended = tokio::time::timeout(Duration::from_secs(20), ends).await;
+    ended.expect("the turn ends");
 }
 
 fn waiting(session: &Session) -> Vec<String> {

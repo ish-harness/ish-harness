@@ -426,6 +426,12 @@ pub trait ToolBackend: Send + Sync {
     fn hands_off_work(&self) -> bool {
         false
     }
+    /// Asked before the application's policy handler sees the arguments of call `call_id`: whether
+    /// the call may still run. One that may not is not put to the handler; the tool refuses it
+    /// when it is called.
+    async fn before_policy(&self, _call_id: &str, _arguments: &serde_json::Value) -> bool {
+        true
+    }
     /// Return the tool result as the agent's final answer without another model call.
     fn return_direct(&self) -> bool {
         false

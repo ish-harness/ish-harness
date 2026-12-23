@@ -473,7 +473,9 @@ async fn a_plan_presented_beside_other_calls_is_not_put_to_the_user() {
 async fn a_plan_nobody_decides_on_in_time_is_withdrawn() {
     let desk = Desk::with_limit(vec![], Some(Duration::from_millis(20)));
     let model = ScriptModel::new(vec![present("p", "1. write"), write("w")]);
-    assert_eq!(planned(&desk, &model, CancellationToken::new()).await, 0);
+    let planned = planned(&desk, &model, CancellationToken::new());
+    let planned = tokio::time::timeout(Duration::from_secs(20), planned).await;
+    assert_eq!(planned.expect("the limit holds"), 0);
     assert_eq!(desk.statuses()[1].1, PlanStatus::Withdrawn);
     assert!(model.seen.lock()[1].history.contains("No answer within "));
 }

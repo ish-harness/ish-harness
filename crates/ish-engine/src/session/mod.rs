@@ -56,6 +56,7 @@ use ish_data_plane::events::{
     kind, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo, McpServerSpec,
     Mode, PermissionOption, SessionOptions, SessionSettings, SettingsChange, UiError, UiErrorCode,
 };
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PermissionAsk, Settled, Withdrawal};
@@ -199,6 +200,12 @@ pub trait SessionFactory: Send + Sync {
     /// The start options a session has where its own options say nothing.
     fn default_settings(&self) -> SessionSettings {
         SessionSettings::default()
+    }
+    /// The secrets the agent is given: provider keys, the values of its secret variables. Asked for
+    /// when a session starts or is loaded and at each turn; they are hidden in what is stored and
+    /// shown, and are not stored themselves.
+    fn secrets(&self) -> Vec<String> {
+        Vec::new()
     }
     /// The longest time the user may take to answer a permission request, a question or a plan,
     /// which is also the time they have when the session's options name none; `None`: as long as
@@ -1418,6 +1425,7 @@ pub struct Session {
     /// Every open request to the user: permissions, questions and plans.
     pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
+    pub(crate) call_hooks: gate::CallHooks,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
     /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
@@ -1425,6 +1433,8 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    /// Hides secrets in everything the session stores and shows.
+    redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
     pub(crate) mcp: tokio::sync::Mutex<Vec<mcp::McpConnection>>,
     client_forms: Mutex<Option<bool>>,
@@ -1532,6 +1542,8 @@ impl Session {
     ) -> Arc<Self> {
         let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
         let meter = meter::SessionMeter::new(state.meter());
+        let redactor = Redactor::new(factory.secrets());
+        redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
         Arc::new_cyclic(|weak: &Weak<Self>| Self {
@@ -1547,10 +1559,12 @@ impl Session {
             pauses: Pauses::new(Arc::new(RequestLog(weak.clone()))),
             client_forms: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
+            call_hooks: gate::CallHooks::default(),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
+            redactor,
             meter,
             mcp: tokio::sync::Mutex::new(Vec::new()),
             mcp_outputs,
@@ -1579,6 +1593,16 @@ impl Session {
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Hides the secrets this session knows of.
+    pub fn redactor(&self) -> &Redactor {
+        &self.redactor
+    }
+
+    /// Where the results of tools are stored whole when the model gets them cut.
+    pub(crate) fn stored_results(&self) -> Arc<ish_caps::mcp::McpOutputStore> {
+        self.mcp_outputs.clone()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -1822,7 +1846,11 @@ impl Session {
                 session_id: self.id.clone(),
                 sequence,
                 kind: event.kind,
-                payload: event.payload,
+                payload: {
+                    let mut payload = event.payload;
+                    self.redactor.mask_value(&mut payload);
+                    payload
+                },
                 time_ms: SessionStore::now_ms(),
                 parent_tool_call_id: event.parent_tool_call_id,
                 child_sequence: event.child_sequence,
@@ -2435,41 +2463,19 @@ impl Session {
 
     // ----- permission gate -----
 
-    /// Called by a gated tool before it runs. `Err(message)` is the result the model sees.
-    pub(crate) async fn gate_call(
-        &self,
-        tool: &str,
-        arguments: &Value,
-        rule: gate::GateRule,
-    ) -> Result<(), String> {
-        // The call this is: the loop runs each call under its id; without one (a tool called
-        // outside the loop), the first open call of this tool.
-        let running = crate::subagents::CURRENT_CALL
-            .try_with(|scope| scope.call_id.clone())
-            .ok();
-        let call_id = running
-            .clone()
-            .filter(|id| self.in_flight.lock().iter().any(|c| &c.id == id));
-        let outcome = self
-            .gate_call_inner(
-                tool,
-                arguments,
-                rule,
-                call_id.as_deref(),
-                running.as_deref(),
-            )
-            .await;
-        if outcome.is_err() {
-            let mut calls = self.in_flight.lock();
-            let call = match &call_id {
-                Some(id) => calls.iter_mut().find(|c| &c.id == id),
-                None => calls.iter_mut().find(|c| c.name == tool && !c.rejected),
-            };
-            if let Some(call) = call {
-                call.rejected = true;
-            }
+    /// The model reads a refusal as the result of `call`: its `tool_end` says that it was rejected.
+    pub(crate) fn mark_rejected(&self, call: &gate::GatedCall<'_>) {
+        let mut calls = self.in_flight.lock();
+        // A tool called outside the loop has no id: the first open call of this tool.
+        let call = match calls.iter().position(|c| c.id == call.id) {
+            Some(at) => calls.get_mut(at),
+            None => calls
+                .iter_mut()
+                .find(|c| c.name == call.tool && !c.rejected),
+        };
+        if let Some(call) = call {
+            call.rejected = true;
         }
-        outcome
     }
 
     /// How long the user may take to answer a request of this session.
@@ -2481,25 +2487,21 @@ impl Session {
         })
     }
 
-    async fn gate_call_inner(
-        &self,
-        tool: &str,
-        arguments: &Value,
-        rule: gate::GateRule,
-        call_id: Option<&str>,
-        running: Option<&str>,
-    ) -> Result<(), String> {
-        let mode = self.mode();
-        if mode.is_read_only() && !rule.read_only {
-            return Err(plan::Limits::of(mode).message(tool));
-        }
-        if !rule.always_ask && (mode != Mode::Ask || rule.read_only) {
+    /// Ask the user for `call` when its tool or the session's mode requires it.
+    pub(crate) async fn ask_for(&self, call: &gate::GatedCall<'_>) -> Result<(), String> {
+        let gate::GatedCall {
+            id,
+            tool,
+            arguments,
+            rule,
+        } = *call;
+        if !rule.always_ask && (self.mode() != Mode::Ask || rule.read_only) {
             return Ok(());
         }
         let tool_call_id = {
             let mut calls = self.in_flight.lock();
-            let call = match call_id {
-                Some(id) => calls.iter_mut().find(|c| c.id == id),
+            let call = match calls.iter().position(|c| c.id == id) {
+                Some(at) => calls.get_mut(at),
                 None => calls.iter_mut().find(|c| !c.gated && c.name == tool),
             };
             match call {
@@ -2508,7 +2510,7 @@ impl Session {
                     call.id.clone()
                 }
                 // a subagent's call: its events carry the call's own id
-                None => running.unwrap_or_default().to_string(),
+                None => id.to_string(),
             }
         };
         let (kind_text, locations) = {

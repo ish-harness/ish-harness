@@ -2937,13 +2937,13 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
         tokio::spawn(crate::subagents::CURRENT_CALL.scope(
             crate::subagents::CallScope::new("c2"),
             async move {
-                session
-                    .gate_call(
-                        "bash",
-                        &json!({}),
-                        crate::session::gate::GateRule::plain(false),
-                    )
-                    .await
+                let call = crate::session::gate::GatedCall {
+                    id: "c2",
+                    tool: "bash",
+                    arguments: &json!({}),
+                    rule: crate::session::gate::GateRule::plain(false),
+                };
+                session.before_call(&call).await.map(drop)
             },
         ))
     };

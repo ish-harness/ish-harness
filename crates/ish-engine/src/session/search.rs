@@ -1,0 +1,1373 @@
+//! Search over the titles, prompts and replies of the stored sessions.
+//!
+//! The index lives in the session store. Every text in it comes from a stored title or a stored
+//! event, and it is written in the transaction that stores that title or event, so it is never
+//! ahead of the log nor behind it. A session's texts leave with the session.
+//!
+//! One text is one title, one prompt, or one stretch of the main agent's reply between two tool
+//! calls (nothing of tool calls, reasoning or sub-agents is searched), indexed by
+//! its overlapping three-character pieces (the `trigram` tokenizer of SQLite's FTS5, which the
+//! bundled build has on every platform). That finds any part of a word, a path or an identifier,
+//! and needs no word boundaries.
+//!
+//! A query with a term of one or two characters, which has no such piece, or with a term in a
+//! script that is written without spaces, where words are that short, does not use the index: its
+//! terms are looked for in the texts themselves, the newest first, for a bounded time. The store is
+//! read a slice at a time and is free for others between two slices.
+//!
+//! The index is an aid and the log is the record: an index that cannot be written never fails the
+//! write of an event or of a state. Each session has a mark that says how far its log is indexed;
+//! a search compares it with the log's end first and indexes what is missing, a slice at a time.
+//! That takes in what a release without an index stored, before or after this one, and a reply that
+//! a crash cut off. What such a release deleted leaves the index then too.
+
+use super::store::{sql_integer, SessionOwner, SessionStore, StoreError};
+use ish_data_plane::events::{kind, ContentPart, CoreEvent, HistoryView, UiError, UiErrorCode};
+use ish_data_plane::paths::{canonicalize, simplify_windows_verbatim_str};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use serde_json::Value;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS ui_search_docs(
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    sequence INTEGER,
+    source TEXT NOT NULL,
+    time_ms INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ui_search_docs_session ON ui_search_docs(session_id, sequence);
+CREATE INDEX IF NOT EXISTS ui_search_docs_time ON ui_search_docs(time_ms, id);
+CREATE TABLE IF NOT EXISTS ui_search_sessions(
+    session_id TEXT PRIMARY KEY,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL,
+    owner TEXT,
+    folder TEXT,
+    sequence INTEGER NOT NULL,
+    open INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE VIRTUAL TABLE IF NOT EXISTS ui_search_index USING fts5(
+    text, content='ui_search_docs', content_rowid='id', tokenize='trigram'
+);
+CREATE TRIGGER IF NOT EXISTS ui_search_docs_added AFTER INSERT ON ui_search_docs BEGIN
+    INSERT INTO ui_search_index(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS ui_search_docs_removed AFTER DELETE ON ui_search_docs BEGIN
+    INSERT INTO ui_search_index(ui_search_index, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+INSERT INTO ui_search_index(ui_search_index, rank) VALUES ('secure-delete', 1);
+";
+
+const DROP: &str = "
+DROP TABLE IF EXISTS ui_search_index;
+DROP TABLE IF EXISTS ui_search_docs;
+DROP TABLE IF EXISTS ui_search_sessions;
+";
+
+/// The most bytes of one text that are indexed; the rest of a longer one is not found.
+const DOC_BYTES: usize = 256 * 1024;
+/// How long one search reads texts, or indexes sessions that are not indexed yet, before it answers
+/// with what it has.
+const SEARCH_TIME: Duration = Duration::from_secs(2);
+/// The most texts, and about the most bytes of them, read while the store is held.
+const SLICE_TEXTS: usize = 256;
+const SLICE_BYTES: usize = 1024 * 1024;
+/// The most events of a log, or rows of sessions, indexed while the store is held.
+const SLICE_EVENTS: usize = 512;
+/// The most texts the index is asked about while the store is held.
+const SLICE_LOOK_UP: i64 = 4096;
+/// How long a search waits for another process that writes the store.
+const CATCH_UP_WAIT: Duration = Duration::from_millis(250);
+/// The hits of a page, unless the query asks for fewer or (up to [`MAX_HITS`]) for more.
+pub const DEFAULT_HITS: usize = 50;
+pub const MAX_HITS: usize = 200;
+/// How many terms a query may have, and how many characters in all.
+const MAX_TERMS: usize = 16;
+const MAX_QUERY_CHARS: usize = 1_000;
+/// Characters of a snippet before and after the first match.
+const SNIPPET_BEFORE: usize = 60;
+const SNIPPET_AFTER: usize = 140;
+
+/// Where a text was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchSource {
+    Title,
+    Prompt,
+    Reply,
+}
+
+impl SearchSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Prompt => "prompt",
+            Self::Reply => "reply",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        [Self::Title, Self::Prompt, Self::Reply]
+            .into_iter()
+            .find(|source| source.as_str() == text)
+    }
+}
+
+/// Where the next page of a search starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchCursor {
+    pub time_ms: i64,
+    pub doc: i64,
+}
+
+/// What to look for. Every term of `text` (split at white space; `"in quotes"` is one term) must
+/// be in the same title, prompt or stretch of a reply, in any letter case.
+#[derive(Debug, Clone, Default)]
+pub struct SearchQuery {
+    pub text: String,
+    /// Only sessions whose working folder is this one or is inside it.
+    pub cwd: Option<String>,
+    /// Only texts written at or after this time, and before that one.
+    pub since_ms: Option<i64>,
+    pub until_ms: Option<i64>,
+    /// Hits of the page ([`DEFAULT_HITS`] when `None`, at most [`MAX_HITS`]).
+    pub limit: Option<usize>,
+    pub after: Option<SearchCursor>,
+}
+
+impl SearchQuery {
+    fn page_size(&self) -> usize {
+        self.limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS)
+    }
+
+    /// The place all texts looked for are before.
+    fn from(&self) -> SearchCursor {
+        let end = SearchCursor {
+            time_ms: self.until_ms.unwrap_or(i64::MAX),
+            doc: if self.until_ms.is_some() {
+                i64::MIN
+            } else {
+                i64::MAX
+            },
+        };
+        self.after
+            .filter(|after| (after.time_ms, after.doc) < (end.time_ms, end.doc))
+            .unwrap_or(end)
+    }
+}
+
+/// One matching text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+    pub session_id: String,
+    pub title: Option<String>,
+    pub cwd: Option<String>,
+    pub updated_ms: i64,
+    pub source: SearchSource,
+    /// The event the text is of: the prompt's `turn_start`, or the first `token` of the reply's
+    /// stretch. `None` for a title.
+    pub sequence: Option<u64>,
+    pub time_ms: i64,
+    /// The text around the first match, on one line.
+    pub snippet: String,
+}
+
+impl SearchHit {
+    /// The id of the matching event.
+    pub fn event_id(&self) -> Option<String> {
+        self.sequence
+            .map(|sequence| CoreEvent::event_id_for(&self.session_id, sequence))
+    }
+}
+
+/// A page of hits, the newest first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    pub next: Option<SearchCursor>,
+    /// The texts that were read one by one: 0 when the index answered.
+    pub scanned: usize,
+    /// Whether a bound was met before the end, so that more could be found. `next` then goes on
+    /// from there; without a `next`, sessions could not be indexed because the store cannot be
+    /// written now.
+    pub truncated: bool,
+}
+
+/// Why a query cannot be searched for.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum QueryError {
+    #[error("the search text is empty")]
+    Empty,
+    #[error("the search text is longer than {MAX_QUERY_CHARS} characters or {MAX_TERMS} terms")]
+    TooLong,
+}
+
+/// The terms of a query: runs without white space, and what stands between two `"`.
+fn terms(text: &str) -> Result<Vec<String>, QueryError> {
+    if text.chars().count() > MAX_QUERY_CHARS {
+        return Err(QueryError::TooLong);
+    }
+    let mut terms: Vec<String> = Vec::new();
+    let mut term = String::new();
+    let mut quoted = false;
+    // a `"` that nothing closes is a character like any other
+    let mut quotes = text.matches('"').count();
+    for c in text.chars().filter(|c| *c != '\0') {
+        if c == '"' {
+            quotes -= 1;
+            if quoted || quotes > 0 {
+                quoted = !quoted;
+                terms.push(std::mem::take(&mut term));
+                continue;
+            }
+        }
+        if c.is_whitespace() && !quoted {
+            terms.push(std::mem::take(&mut term));
+        } else {
+            term.push(c);
+        }
+    }
+    terms.push(term);
+    terms.retain(|term| !term.trim().is_empty());
+    terms.dedup();
+    match terms.len() {
+        0 => Err(QueryError::Empty),
+        n if n > MAX_TERMS => Err(QueryError::TooLong),
+        _ => Ok(terms),
+    }
+}
+
+/// Whether the index can look a term up: it holds pieces of three characters, and a term in a
+/// script without spaces is not left to it.
+fn is_indexable(term: &str) -> bool {
+    term.chars().count() >= 3 && !term.chars().any(is_unspaced)
+}
+
+/// Whether a character is of a script that is written without spaces between words, or (Korean) in
+/// which a word is often one or two characters.
+fn is_unspaced(c: char) -> bool {
+    matches!(u32::from(c),
+        0x0E00..=0x0EFF // Thai, Lao
+        | 0x0F00..=0x0FFF // Tibetan
+        | 0x1000..=0x109F | 0xA9E0..=0xA9FF | 0xAA60..=0xAA7F // Myanmar
+        | 0x1780..=0x17FF | 0x19E0..=0x19FF // Khmer
+        | 0x1100..=0x11FF | 0xA960..=0xA97F | 0xAC00..=0xD7FF // Korean
+        | 0x2E80..=0x2FDF | 0x3005..=0x3007 | 0x3021..=0x3029 | 0x3038..=0x303B // Chinese signs
+        | 0x3040..=0x31FF // kana, bopomofo, Korean letters
+        | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF // Chinese characters
+        | 0xFF66..=0xFFDC // halfwidth kana and Korean letters
+        | 0x1AFF0..=0x1B16F // more kana
+        | 0x20000..=0x3FFFF // more Chinese characters
+    )
+}
+
+fn bounded(text: &str) -> &str {
+    let mut end = text.len().min(DOC_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The prompt as it is searched: its text, and the names of what it links or attaches. Neither
+/// image data nor the text of an attached file.
+fn prompt_text(payload: &Value) -> String {
+    let parts: Vec<ContentPart> = payload
+        .get("prompt")
+        .and_then(|parts| serde_json::from_value(parts.clone()).ok())
+        .unwrap_or_default();
+    let texts: Vec<String> = parts
+        .into_iter()
+        .filter_map(|part| match part {
+            ContentPart::Text { text } => Some(text),
+            ContentPart::Image { uri, .. } => uri.filter(|uri| !uri.starts_with("data:")),
+            ContentPart::ResourceLink { uri, name, .. } => Some(format!("{name} {uri}")),
+            ContentPart::Resource { uri, .. } => Some(uri),
+        })
+        .collect();
+    texts.join("\n")
+}
+
+fn add(
+    conn: &Connection,
+    id: &str,
+    sequence: Option<u64>,
+    source: SearchSource,
+    time_ms: i64,
+    text: &str,
+) -> rusqlite::Result<()> {
+    let text = bounded(text.trim());
+    if text.is_empty() {
+        return Ok(());
+    }
+    conn.prepare_cached(
+        "INSERT INTO ui_search_docs(session_id, sequence, source, time_ms, text) VALUES (?1,?2,?3,?4,?5)",
+    )?
+    .execute(params![
+        id,
+        sequence.map(sql_integer),
+        source.as_str(),
+        time_ms,
+        text
+    ])?;
+    Ok(())
+}
+
+/// Whether an event ends a stretch of the session's own reply, or is a prompt.
+pub(super) fn is_indexed(kind: &str) -> bool {
+    matches!(kind, kind::TURN_START | kind::TOOL_START | kind::TURN_END)
+}
+
+/// The session's own reply text before event `before`, back to the last tool call, prompt or end
+/// of a turn; the chunks a retry superseded are left out. The event it goes back to, and
+/// `(sequence, time, text)` of the reply.
+#[allow(clippy::type_complexity)]
+fn reply_before(
+    conn: &Connection,
+    id: &str,
+    before: u64,
+) -> rusqlite::Result<(u64, Option<(u64, i64, String)>)> {
+    let mut statement = conn.prepare_cached(
+        "SELECT sequence, kind, payload_json, time_ms FROM ui_events WHERE session_id=?1 AND sequence<?2 AND parent_tool_call_id IS NULL ORDER BY sequence DESC",
+    )?;
+    let mut rows = statement.query(params![id, sql_integer(before)])?;
+    let mut stretch = Vec::new();
+    let mut start = 0;
+    while let Some(row) = rows.next()? {
+        let sequence = row.get::<_, i64>(0)?.max(0) as u64;
+        let kind: String = row.get(1)?;
+        if is_indexed(&kind) || kind == kind::TOOL_END {
+            start = sequence;
+            break;
+        }
+        // of the other kinds only that they are there matters to what a retry supersedes
+        let payload = if matches!(kind.as_str(), kind::TOKEN | kind::STREAM_RETRY) {
+            serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        stretch.push(CoreEvent {
+            event_id: String::new(),
+            session_id: String::new(),
+            sequence,
+            kind,
+            payload,
+            time_ms: row.get(3)?,
+            parent_tool_call_id: None,
+            child_sequence: None,
+        });
+    }
+    let mut view = HistoryView::default();
+    stretch.into_iter().rev().for_each(|event| view.push(event));
+    let mut found: Option<(u64, i64, String)> = None;
+    for event in view.finish() {
+        if event.kind != kind::TOKEN {
+            continue;
+        }
+        let text = event.payload_str("text").unwrap_or("");
+        found
+            .get_or_insert_with(|| (event.sequence, event.time_ms, String::new()))
+            .2
+            .push_str(text);
+    }
+    Ok((start, found))
+}
+
+/// Index the stretch of a reply before event `before`, in the place of what was indexed of it
+/// when it was cut off. Whether there is one.
+fn add_reply(conn: &Connection, id: &str, before: u64) -> rusqlite::Result<bool> {
+    let (start, reply) = reply_before(conn, id, before)?;
+    conn.prepare_cached(
+        "DELETE FROM ui_search_docs WHERE session_id=?1 AND sequence>?2 AND sequence<?3",
+    )?
+    .execute(params![id, sql_integer(start), sql_integer(before)])?;
+    let Some((sequence, time_ms, text)) = reply else {
+        return Ok(false);
+    };
+    add(
+        conn,
+        id,
+        Some(sequence),
+        SearchSource::Reply,
+        time_ms,
+        &text,
+    )?;
+    Ok(true)
+}
+
+/// Index what `event`, just stored, completes.
+fn add_event(conn: &Connection, event: &CoreEvent) -> rusqlite::Result<()> {
+    if event.parent_tool_call_id.is_some() {
+        return Ok(());
+    }
+    let id = &event.session_id;
+    if !is_indexed(&event.kind) {
+        return Ok(());
+    }
+    // a prompt too can come after a reply: that of a turn a crash cut off, which nothing ended
+    let replied = add_reply(conn, id, event.sequence)?;
+    if event.kind == kind::TURN_START {
+        return add(
+            conn,
+            id,
+            Some(event.sequence),
+            SearchSource::Prompt,
+            event.time_ms,
+            &prompt_text(&event.payload),
+        );
+    }
+    if replied {
+        return Ok(());
+    }
+    // A model that does not stream gives its reply only in the turn's result.
+    let content = event
+        .payload
+        .pointer("/result/content")
+        .and_then(Value::as_str)
+        .filter(|content| event.kind == kind::TURN_END && !content.trim().is_empty());
+    let Some(content) = content else {
+        return Ok(());
+    };
+    let indexed = conn
+        .prepare_cached(
+            "SELECT 1 FROM ui_search_docs WHERE session_id=?1 AND source='reply' AND sequence>(SELECT sequence FROM ui_events WHERE session_id=?1 AND kind='turn_start' AND sequence<?2 ORDER BY sequence DESC LIMIT 1)",
+        )?
+        .exists(params![id, event.sequence as i64])?;
+    if indexed {
+        return Ok(());
+    }
+    add(
+        conn,
+        id,
+        Some(event.sequence),
+        SearchSource::Reply,
+        event.time_ms,
+        content,
+    )
+}
+
+/// How far a session's log is indexed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mark {
+    /// The last event that was looked at; [`Mark::ANEW`] when the session is to be indexed anew.
+    sequence: i64,
+    /// Whether that event is within a reply that is still being written, whose text so far is not
+    /// indexed.
+    open: bool,
+}
+
+impl Mark {
+    const ANEW: i64 = -1;
+
+    /// The mark of a session that is in the index.
+    fn of(conn: &Connection, id: &str) -> rusqlite::Result<Option<Self>> {
+        conn.prepare_cached("SELECT sequence, open FROM ui_search_sessions WHERE session_id=?1")?
+            .query_row([id], |r| {
+                Ok(Self {
+                    sequence: r.get(0)?,
+                    open: r.get(1)?,
+                })
+            })
+            .optional()
+            .map(|mark| mark.filter(|mark| mark.sequence > Self::ANEW))
+    }
+
+    fn set(self, conn: &Connection, id: &str) -> rusqlite::Result<()> {
+        conn.prepare_cached(
+            "UPDATE ui_search_sessions SET sequence=?2, open=?3 WHERE session_id=?1",
+        )?
+        .execute(params![id, self.sequence, self.open])?;
+        Ok(())
+    }
+}
+
+fn remove(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM ui_search_docs WHERE session_id=?1", [id])?;
+    conn.execute("DELETE FROM ui_search_sessions WHERE session_id=?1", [id])?;
+    Ok(())
+}
+
+/// Index a title, unless it is the one that is indexed.
+fn set_title(conn: &Connection, id: &str, title: Option<&str>, now: i64) -> rusqlite::Result<()> {
+    let title = bounded(title.unwrap_or("").trim());
+    let indexed: Option<String> = conn
+        .prepare_cached("SELECT text FROM ui_search_docs WHERE session_id=?1 AND sequence IS NULL")?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    if indexed.as_deref().unwrap_or("") == title {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM ui_search_docs WHERE session_id=?1 AND sequence IS NULL",
+        [id],
+    )?;
+    add(conn, id, None, SearchSource::Title, now, title)
+}
+
+/// Take what the index holds of a session's row from that row: its title, agent and folder. A
+/// session that is not in the index, or is to be indexed anew, is there with none of its log then.
+fn take_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    type Row = (i64, i64, Option<String>, Option<String>, Option<String>);
+    let row: Option<Row> = conn
+        .prepare_cached(
+            "SELECT created_ms, updated_ms, title, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.agent_name') END, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.cwd') END FROM ui_sessions WHERE id=?1",
+        )?
+        .query_row([id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .optional()?;
+    let Some((created_ms, updated_ms, title, owner, folder)) = row else {
+        return remove(conn, id);
+    };
+    let known = conn
+        .prepare_cached(
+            "SELECT 1 FROM ui_search_sessions WHERE session_id=?1 AND created_ms=?2 AND sequence>?3",
+        )?
+        .exists(params![id, created_ms, Mark::ANEW])?;
+    if !known {
+        remove(conn, id)?;
+    }
+    conn.prepare_cached(
+        "INSERT INTO ui_search_sessions(session_id, created_ms, updated_ms, owner, folder, sequence, open) VALUES (?1,?2,?3,?4,?5,0,0) ON CONFLICT(session_id) DO UPDATE SET updated_ms=?3, owner=?4, folder=?5",
+    )?
+    .execute(params![id, created_ms, updated_ms, owner, folder])?;
+    set_title(conn, id, title.as_deref(), updated_ms)
+}
+
+/// A session whose log goes on after its mark.
+struct Behind {
+    id: String,
+    mark: Mark,
+    /// The end of the log when it was looked at; a session that is being written is not chased.
+    last: i64,
+    /// Whether a host that runs has the session, so that it ends the reply at the log's end.
+    runs: bool,
+}
+
+impl Behind {
+    fn is_done(&self) -> bool {
+        self.mark.sequence >= self.last && (self.runs || !self.mark.open)
+    }
+
+    /// Index the next events of the log. `keep`: whether a mark that only moves on is worth
+    /// writing; it is not when the store could not be written.
+    fn index_slice(&mut self, conn: &Connection, keep: &mut bool) -> Result<(), StoreError> {
+        let mut next = self.mark;
+        let mut indexed = Vec::new();
+        let mut statement = conn.prepare_cached(
+            "SELECT sequence, kind, parent_tool_call_id IS NULL FROM ui_events WHERE session_id=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3",
+        )?;
+        let mut rows = statement.query(params![self.id, next.sequence, SLICE_EVENTS as i64])?;
+        while let Some(row) = rows.next()? {
+            next.sequence = row.get(0)?;
+            if !row.get::<_, bool>(2)? {
+                continue;
+            }
+            let kind: String = row.get(1)?;
+            if is_indexed(&kind) {
+                indexed.push(next.sequence.max(1) as u64);
+                next.open = false;
+            } else if kind == kind::TOOL_END {
+                next.open = false;
+            } else if kind == kind::TOKEN {
+                next.open = true;
+            }
+        }
+        drop(rows);
+        drop(statement);
+        // the log can have ended before its end of a moment ago: the session was deleted
+        next.sequence = if next.sequence == self.mark.sequence {
+            self.last.max(next.sequence)
+        } else {
+            next.sequence
+        };
+        let cut_off = next.sequence >= self.last && next.open && !self.runs;
+        if indexed.is_empty() && !cut_off {
+            if *keep {
+                *keep = conn
+                    .execute(
+                        "UPDATE ui_search_sessions SET sequence=?2, open=?3 WHERE session_id=?1 AND sequence=?4 AND open=?5",
+                        params![self.id, next.sequence, next.open, self.mark.sequence, self.mark.open],
+                    )
+                    .is_ok();
+            }
+            self.mark = next;
+            return Ok(());
+        }
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        match Mark::of(&tx, &self.id)? {
+            // deleted, or to be indexed anew: the next search sees to it
+            None => {
+                self.last = 0;
+                self.mark = Mark {
+                    sequence: 0,
+                    open: false,
+                };
+                return Ok(());
+            }
+            // another process, or the session's own writes, went on from the mark meanwhile
+            Some(now) if now.sequence > self.mark.sequence => {
+                self.mark = now;
+                return Ok(());
+            }
+            Some(_) => {}
+        }
+        for sequence in indexed {
+            // an event this build cannot read is not one to be found
+            let Ok(events) = SessionStore::events_after_on(&tx, &self.id, sequence - 1, 1) else {
+                continue;
+            };
+            if let Some(event) = events.first() {
+                add_event(&tx, event)?;
+            }
+        }
+        if cut_off {
+            add_reply(&tx, &self.id, next.sequence as u64 + 1)?;
+            next.open = false;
+        }
+        next.set(&tx, &self.id)?;
+        tx.commit()?;
+        self.mark = next;
+        Ok(())
+    }
+}
+
+/// The parts of a path, so that a folder's are the first ones of all that is inside it. A Windows
+/// path has both separators, and names without letter case.
+fn parts(path: &str) -> Vec<String> {
+    let path = simplify_windows_verbatim_str(path);
+    let start = path.as_bytes();
+    let shared = path.starts_with(r"\\");
+    let windows = shared
+        || (start.first().is_some_and(u8::is_ascii_alphabetic) && start.get(1) == Some(&b':'));
+    let mut parts = Vec::new();
+    if shared || path.starts_with('/') {
+        parts.push(if shared { r"\\" } else { "/" }.to_string());
+    }
+    let root = parts.len();
+    for part in path.split(|c| c == '/' || (windows && c == '\\')) {
+        match part {
+            "" | "." => {}
+            ".." if parts.len() > root => {
+                parts.pop();
+            }
+            part if windows => parts.push(part.to_lowercase()),
+            part => parts.push(part.to_string()),
+        }
+    }
+    parts
+}
+
+/// [`parts`] of a path without links; of one that is not there any more, as far as it is.
+fn canonical_parts(path: &str) -> Vec<String> {
+    let whole = Path::new(path);
+    for folder in whole.ancestors() {
+        if let (Ok(real), Ok(rest)) = (canonicalize(folder), whole.strip_prefix(folder)) {
+            return parts(&real.join(rest).to_string_lossy());
+        }
+    }
+    parts(path)
+}
+
+/// One line of `text` around the first place one of `terms` is found.
+fn snippet(text: &str, terms: &[String]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    // one lower-case character for each, so that a place in one is the place in the other
+    let folded: Vec<char> = chars.iter().map(|c| fold(*c)).collect();
+    let at = terms
+        .iter()
+        .filter_map(|term| {
+            let term: Vec<char> = term.chars().map(fold).collect();
+            folded
+                .windows(term.len().max(1))
+                .position(|window| window == term)
+        })
+        .min()
+        .unwrap_or(0);
+    let from = at.saturating_sub(SNIPPET_BEFORE);
+    let to = (at + SNIPPET_AFTER).min(chars.len());
+    let part: String = chars[from..to].iter().collect();
+    let line = part.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!(
+        "{}{line}{}",
+        if from > 0 { "…" } else { "" },
+        if to < chars.len() { "…" } else { "" }
+    )
+}
+
+fn fold(c: char) -> char {
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+fn folded(text: &str) -> String {
+    text.chars().map(fold).collect()
+}
+
+/// Make the index unless it is there. What is left of an incomplete one goes first, so that the
+/// texts and the full-text index over them always agree.
+fn make(conn: &Connection) -> rusqlite::Result<()> {
+    let there = conn
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='ui_search_docs_removed' AND EXISTS (SELECT 1 FROM pragma_table_info('ui_search_sessions') WHERE name='open')")?
+        .exists([])?;
+    if there {
+        return Ok(());
+    }
+    conn.execute_batch(DROP)?;
+    conn.execute_batch(SCHEMA)
+}
+
+/// Whether a text is one to be searched: `?1` is the owner, `?2` the folders ([`SessionStore::folders_in`]).
+const IS_SEARCHED: &str = "m.owner=?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR m.folder IN (SELECT value FROM json_each(?2)))";
+/// The columns [`StoredText`] reads.
+const TEXT_COLUMNS: &str =
+    "d.id, d.time_ms, d.session_id, d.sequence, d.source, d.text, s.title, m.folder, s.updated_ms";
+/// The session of a text `d`.
+const TEXT_SESSION: &str =
+    "JOIN ui_search_sessions m ON m.session_id=d.session_id JOIN ui_sessions s ON s.id=d.session_id";
+
+/// A text of the store, with what a hit tells of it.
+struct StoredText {
+    at: SearchCursor,
+    text: String,
+    hit: SearchHit,
+}
+
+impl StoredText {
+    fn place(row: &rusqlite::Row<'_>) -> rusqlite::Result<SearchCursor> {
+        Ok(SearchCursor {
+            doc: row.get(0)?,
+            time_ms: row.get(1)?,
+        })
+    }
+
+    fn of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Self>> {
+        let Some(source) = SearchSource::parse(&row.get::<_, String>(4)?) else {
+            return Ok(None);
+        };
+        let at = Self::place(row)?;
+        Ok(Some(Self {
+            at,
+            text: row.get(5)?,
+            hit: SearchHit {
+                session_id: row.get(2)?,
+                title: row.get(6)?,
+                cwd: row.get(7)?,
+                updated_ms: row.get(8)?,
+                source,
+                sequence: row
+                    .get::<_, Option<i64>>(3)?
+                    .and_then(|sequence| u64::try_from(sequence).ok()),
+                time_ms: at.time_ms,
+                snippet: String::new(),
+            },
+        }))
+    }
+
+    fn into_hit(self, terms: &[String]) -> SearchHit {
+        SearchHit {
+            snippet: snippet(&self.text, terms),
+            ..self.hit
+        }
+    }
+}
+
+/// What one search looks for, and where.
+struct Search<'a> {
+    owner: &'a str,
+    /// The folders of the sessions to search, a JSON array; `None`: all.
+    folders: Option<String>,
+    since_ms: i64,
+    from: SearchCursor,
+    terms: &'a [String],
+    page_size: usize,
+}
+
+/// Texts read at once.
+#[derive(Default)]
+struct Slice {
+    texts: Vec<StoredText>,
+    /// The last row read; `None` when it was the last there is.
+    end: Option<SearchCursor>,
+}
+
+/// How far the sessions without an index were indexed.
+#[derive(PartialEq)]
+enum CaughtUp {
+    All,
+    OutOfTime,
+    /// The store cannot be written, or not now.
+    Blocked,
+}
+
+/// Whether the index itself is at fault (a table of it is missing or damaged), and not the moment
+/// (another process writes) or the file (it cannot be written).
+fn is_broken(error: &StoreError) -> bool {
+    use rusqlite::ErrorCode::{ConstraintViolation, DatabaseCorrupt, Unknown};
+    matches!(
+        error,
+        StoreError::Sql(rusqlite::Error::SqliteFailure(cause, _))
+            if matches!(cause.code, ConstraintViolation | DatabaseCorrupt | Unknown)
+    )
+}
+
+impl SessionStore {
+    /// Make the tables of the index when the store is opened. A database that cannot be written
+    /// opens without them: a later write or search makes them.
+    pub(super) fn open_search(conn: &Connection) -> bool {
+        // another process that is writing at that moment is not waited for
+        let _ = conn.busy_timeout(Duration::from_millis(50));
+        let made = Self::in_savepoint(conn, make).is_ok();
+        let _ = conn.busy_timeout(super::store::BUSY_WAIT);
+        made
+    }
+
+    /// Run `work`, whole or not at all, inside the transaction that is open (or its own).
+    fn in_savepoint<T>(
+        conn: &Connection,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        conn.execute_batch("SAVEPOINT ui_search")?;
+        match work(conn) {
+            Ok(done) => {
+                conn.execute_batch("RELEASE ui_search")?;
+                Ok(done)
+            }
+            Err(error) => {
+                conn.execute_batch("ROLLBACK TO ui_search; RELEASE ui_search")?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Update the index inside the write transaction of what it indexes. An index that cannot be
+    /// updated costs that write nothing: the session is marked, and a search indexes it anew.
+    fn update_search(
+        &self,
+        conn: &Connection,
+        id: &str,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    ) {
+        let outcome = Self::in_savepoint(conn, |conn| {
+            if !self.search_ready.load(Ordering::Relaxed) {
+                make(conn)?;
+            }
+            work(conn)
+        });
+        let kept = outcome.is_ok()
+            || conn
+                .execute(
+                    "UPDATE ui_search_sessions SET sequence=?2 WHERE session_id=?1",
+                    params![id, Mark::ANEW],
+                )
+                .is_ok();
+        self.search_ready.store(kept, Ordering::Relaxed);
+    }
+
+    /// `event` was just stored by the open transaction.
+    pub(super) fn index_event(&self, conn: &Connection, event: &CoreEvent) {
+        if event.parent_tool_call_id.is_some() {
+            return;
+        }
+        let id = &event.session_id;
+        let sequence = sql_integer(event.sequence);
+        self.update_search(conn, id, |conn| {
+            let Some(mark) = Mark::of(conn, id)? else {
+                return Ok(());
+            };
+            // what a release without an index wrote after the mark comes first: a search indexes
+            // it, and this event with it
+            let missing = conn
+                .prepare_cached(
+                    "SELECT 1 FROM ui_events WHERE session_id=?1 AND sequence>?2 AND sequence<?3 AND parent_tool_call_id IS NULL AND kind IN ('turn_start','tool_start','turn_end')",
+                )?
+                .exists(params![id, mark.sequence, sequence])?;
+            if missing {
+                return Ok(());
+            }
+            add_event(conn, event)?;
+            Mark {
+                sequence,
+                open: false,
+            }
+            .set(conn, id)
+        });
+    }
+
+    /// The open transaction just stored the session's row: a new one, or one that changed.
+    pub(super) fn index_row(&self, conn: &Connection, id: &str) {
+        self.update_search(conn, id, |conn| take_row(conn, id));
+    }
+
+    /// The open transaction just made `new_id` with the events of `id` before `before`.
+    pub(super) fn index_fork(&self, conn: &Connection, id: &str, new_id: &str, before: u64) {
+        self.update_search(conn, new_id, |conn| {
+            take_row(conn, new_id)?;
+            // a source without an index leaves the copy to be indexed from its own log
+            let Some(mark) = Mark::of(conn, id)? else {
+                return Ok(());
+            };
+            let before = sql_integer(before);
+            conn.execute(
+                "INSERT INTO ui_search_docs(session_id, sequence, source, time_ms, text) SELECT ?2, sequence, source, time_ms, text FROM ui_search_docs WHERE session_id=?1 AND sequence<?3 ORDER BY id",
+                params![id, new_id, before],
+            )?;
+            // a copy up to a prompt ends where the source has indexed all before it
+            if mark.sequence < before {
+                mark
+            } else {
+                Mark {
+                    sequence: before - 1,
+                    open: false,
+                }
+            }
+            .set(conn, new_id)
+        });
+    }
+
+    /// Take a session out of the index, inside the transaction that removes it. An index that
+    /// cannot give it up goes whole, and is built again from the sessions that are left.
+    pub(super) fn unindex(&self, conn: &Connection, id: &str) -> rusqlite::Result<()> {
+        if Self::in_savepoint(conn, |conn| remove(conn, id)).is_ok() {
+            return Ok(());
+        }
+        self.search_ready.store(false, Ordering::Relaxed);
+        conn.execute_batch(DROP)
+    }
+
+    /// Hold the store for `work`, then let who waits for it go first. A search does not wait long
+    /// for another process that writes.
+    fn hold<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let conn = self.conn.lock();
+        let _ = conn.busy_timeout(CATCH_UP_WAIT);
+        let done = work(&conn);
+        let _ = conn.busy_timeout(super::store::BUSY_WAIT);
+        parking_lot::MutexGuard::unlock_fair(conn);
+        done
+    }
+
+    /// [`Self::hold`] for a write, whole or not at all.
+    fn hold_to_write<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.hold(|conn| {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            let done = work(&tx)?;
+            tx.commit()?;
+            Ok(done)
+        })
+    }
+
+    /// Bring the index to where the store is, for as long as `go_on` says so: sessions that are
+    /// gone leave it, changed rows are taken in, and the logs of `owner`'s sessions are indexed to
+    /// their ends. Each of the three gets one step at least.
+    fn catch_up(
+        &self,
+        owner: &str,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<CaughtUp, StoreError> {
+        let gone: Option<Vec<String>> = self.hold(|conn| {
+            if !self.search_ready.load(Ordering::Relaxed) {
+                if !Self::open_search(conn) {
+                    return Ok(None);
+                }
+                self.search_ready.store(true, Ordering::Relaxed);
+            }
+            let gone = conn
+                .prepare_cached(
+                    "SELECT session_id FROM ui_search_sessions m WHERE NOT EXISTS (SELECT 1 FROM ui_sessions s WHERE s.id=m.session_id)",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(Some(gone))
+        })?;
+        let Some(gone) = gone else {
+            return Ok(CaughtUp::Blocked);
+        };
+        for (n, id) in gone.iter().enumerate() {
+            if n > 0 && !go_on() {
+                return Ok(CaughtUp::OutOfTime);
+            }
+            match self.hold_to_write(|conn| Ok(take_row(conn, id)?)) {
+                Ok(()) => {}
+                Err(error) if is_broken(&error) => return Err(error),
+                // no search finds them: a text is only told with its session's row
+                Err(_) => break,
+            }
+        }
+        loop {
+            let changed = self.hold(|conn| {
+                let changed: Vec<String> = conn
+                    .prepare_cached(
+                        "SELECT s.id FROM ui_sessions s LEFT JOIN ui_search_sessions m ON m.session_id=s.id WHERE m.session_id IS NULL OR m.sequence<0 OR m.updated_ms<>s.updated_ms OR m.created_ms<>s.created_ms LIMIT ?1",
+                    )?
+                    .query_map([SLICE_EVENTS as i64], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                if !changed.is_empty() {
+                    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+                    for id in &changed {
+                        take_row(&tx, id)?;
+                    }
+                    tx.commit()?;
+                }
+                Ok(changed.len())
+            });
+            match changed {
+                Ok(SLICE_EVENTS) if go_on() => {}
+                Ok(SLICE_EVENTS) => return Ok(CaughtUp::OutOfTime),
+                Ok(_) => break,
+                Err(error) if is_broken(&error) => return Err(error),
+                // the store is another process's to write now, or cannot be written
+                Err(_) => return Ok(CaughtUp::Blocked),
+            }
+        }
+        let mut first = true;
+        let mut keep = true;
+        for mut session in self.behind(owner)? {
+            while !session.is_done() {
+                if !std::mem::take(&mut first) && !go_on() {
+                    return Ok(CaughtUp::OutOfTime);
+                }
+                match self.hold(|conn| session.index_slice(conn, &mut keep)) {
+                    Ok(()) => {}
+                    Err(error) if is_broken(&error) => return Err(error),
+                    Err(_) => return Ok(CaughtUp::Blocked),
+                }
+            }
+        }
+        Ok(CaughtUp::All)
+    }
+
+    /// The sessions of `owner` whose logs are not indexed to their ends, the last used first.
+    fn behind(&self, owner: &str) -> Result<Vec<Behind>, StoreError> {
+        let behind: Vec<(Behind, Option<SessionOwner>)> = self.hold(|conn| {
+            Ok(conn
+                .prepare_cached(
+                    "SELECT * FROM (SELECT m.session_id, m.sequence, m.open, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id=m.session_id), 0) AS last, o.host, o.pid, o.start_token, s.updated_ms FROM ui_search_sessions m JOIN ui_sessions s ON s.id=m.session_id LEFT JOIN ui_session_owners o ON o.session_id=m.session_id WHERE m.owner=?1) WHERE sequence<last OR open ORDER BY updated_ms DESC",
+                )?
+                .query_map([owner], |r| {
+                    let session = Behind {
+                        id: r.get(0)?,
+                        mark: Mark {
+                            sequence: r.get(1)?,
+                            open: r.get(2)?,
+                        },
+                        last: r.get(3)?,
+                        runs: false,
+                    };
+                    let host: Option<String> = r.get(4)?;
+                    let holder = match host {
+                        Some(host) => Some(SessionOwner {
+                            host,
+                            pid: r.get(5)?,
+                            start_token: r.get(6)?,
+                        }),
+                        None => None,
+                    };
+                    Ok((session, holder))
+                })?
+                .collect::<Result<_, _>>()?)
+        })?;
+        Ok(behind
+            .into_iter()
+            .map(|(session, holder)| Behind {
+                runs: holder.is_some_and(|holder| super::owner_runs(&holder)),
+                ..session
+            })
+            .collect())
+    }
+
+    /// The folders of `owner`'s sessions that are `folder` or inside it, as a JSON array.
+    fn folders_in(&self, owner: &str, folder: &str) -> Result<String, StoreError> {
+        let mut folders: Vec<String> = self.hold(|conn| {
+            Ok(conn
+                .prepare_cached(
+                    "SELECT DISTINCT folder FROM ui_search_sessions WHERE owner=?1 AND folder IS NOT NULL",
+                )?
+                .query_map([owner], |r| r.get(0))?
+                .collect::<Result<_, _>>()?)
+        })?;
+        let outer = canonical_parts(folder);
+        folders.retain(|inner| !outer.is_empty() && canonical_parts(inner).starts_with(&outer));
+        Ok(serde_json::to_string(&folders)?)
+    }
+
+    /// Put an empty index in the place of a broken one. Whether that was possible.
+    fn rebuild(&self, conn: &Connection) -> bool {
+        let made = Self::in_savepoint(conn, |conn| {
+            conn.execute_batch(DROP)?;
+            conn.execute_batch(SCHEMA)
+        })
+        .is_ok();
+        self.search_ready.store(made, Ordering::Relaxed);
+        made
+    }
+
+    /// Search the sessions agent `owner` made; no other agent's are looked at.
+    pub fn search(
+        &self,
+        owner: &str,
+        query: &SearchQuery,
+    ) -> Result<Result<SearchPage, QueryError>, StoreError> {
+        let started = Instant::now();
+        self.search_while(owner, query, &mut || started.elapsed() < SEARCH_TIME)
+    }
+
+    /// [`Self::search`], bounded by `go_on`: asked before each step but the first, with the store
+    /// free. One step is always made, so that asking again from `next` comes to an end.
+    fn search_while(
+        &self,
+        owner: &str,
+        query: &SearchQuery,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Result<SearchPage, QueryError>, StoreError> {
+        let terms = match terms(&query.text) {
+            Ok(terms) => terms,
+            Err(error) => return Ok(Err(error)),
+        };
+        let mut page = self.search_stored(owner, query, &terms, go_on);
+        if page.as_ref().is_err_and(is_broken) {
+            page = if self.hold(|conn| Ok(self.rebuild(conn)))? {
+                self.search_stored(owner, query, &terms, go_on)
+            } else {
+                Ok(SearchPage {
+                    truncated: true,
+                    ..Default::default()
+                })
+            };
+        }
+        page.map(Ok)
+    }
+
+    fn search_stored(
+        &self,
+        owner: &str,
+        query: &SearchQuery,
+        terms: &[String],
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<SearchPage, StoreError> {
+        let caught_up = self.catch_up(owner, go_on)?;
+        let from = query.from();
+        if caught_up == CaughtUp::OutOfTime {
+            // A session still to be indexed can hold texts newer than any hit of now: none is told
+            // before all are indexed, or the pages after this one would miss those.
+            return Ok(SearchPage {
+                next: Some(from),
+                truncated: true,
+                ..Default::default()
+            });
+        }
+        if !self.search_ready.load(Ordering::Relaxed) {
+            return Ok(SearchPage {
+                truncated: true,
+                ..Default::default()
+            });
+        }
+        let search = Search {
+            owner,
+            folders: match &query.cwd {
+                Some(folder) => Some(self.folders_in(owner, folder)?),
+                None => None,
+            },
+            since_ms: query.since_ms.unwrap_or(i64::MIN),
+            from,
+            terms,
+            page_size: query.page_size(),
+        };
+        let looked_up = if terms.iter().all(|term| is_indexable(term)) {
+            self.look_up(&search, go_on)?
+        } else {
+            None
+        };
+        let mut page = match looked_up {
+            Some(page) => page,
+            None => self.scan(&search, go_on)?,
+        };
+        page.truncated |= caught_up == CaughtUp::Blocked;
+        Ok(page)
+    }
+
+    /// The hits the index has for the terms. The index does not know the order of time, so all
+    /// that match are looked at, by id and time alone; the texts are read for the page only.
+    /// `None` when that took too long: so many match, then, that reading the newest texts finds a
+    /// page, and unlike this it can go on from where it stopped.
+    fn look_up(
+        &self,
+        search: &Search<'_>,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<SearchPage>, StoreError> {
+        let matching: Vec<String> = search
+            .terms
+            .iter()
+            .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+            .collect();
+        let matching = matching.join(" AND ");
+        let mut found: Vec<SearchCursor> = Vec::new();
+        let mut below = i64::MAX;
+        loop {
+            let more = self.hold(|conn| {
+                let top: Option<i64> = conn
+                    .prepare_cached("SELECT MAX(id) FROM ui_search_docs WHERE id<?1")?
+                    .query_row([below], |r| r.get(0))?;
+                let Some(top) = top else {
+                    return Ok(false);
+                };
+                below = top.saturating_sub(SLICE_LOOK_UP - 1);
+                let mut statement = conn.prepare_cached(&format!(
+                    "SELECT d.id, d.time_ms FROM ui_search_index i CROSS JOIN ui_search_docs d ON d.id=i.rowid {TEXT_SESSION} WHERE ui_search_index MATCH ?3 AND i.rowid>=?4 AND i.rowid<=?5 AND d.time_ms>=?6 AND (d.time_ms, d.id)<(?7, ?8) AND {IS_SEARCHED}"
+                ))?;
+                let places = statement.query_map(
+                    params![
+                        search.owner,
+                        search.folders,
+                        matching,
+                        below,
+                        top,
+                        search.since_ms,
+                        search.from.time_ms,
+                        search.from.doc,
+                    ],
+                    StoredText::place,
+                )?;
+                for place in places {
+                    found.push(place?);
+                }
+                Ok(true)
+            })?;
+            found.sort_unstable_by_key(|at| std::cmp::Reverse((at.time_ms, at.doc)));
+            found.truncate(search.page_size + 1);
+            if !more {
+                break;
+            }
+            if !go_on() {
+                return Ok(None);
+            }
+        }
+        let more = found.len() > search.page_size;
+        found.truncate(search.page_size);
+        let mut page = SearchPage {
+            next: found.last().copied().filter(|_| more),
+            ..Default::default()
+        };
+        for at in found {
+            // one that has left the index meanwhile is no hit any more
+            let text = self.hold(|conn| {
+                Ok(conn
+                    .prepare_cached(&format!(
+                        "SELECT {TEXT_COLUMNS} FROM ui_search_docs d {TEXT_SESSION} WHERE d.id=?3 AND d.time_ms=?4 AND {IS_SEARCHED}"
+                    ))?
+                    .query_row(
+                        params![search.owner, search.folders, at.doc, at.time_ms],
+                        StoredText::of,
+                    )
+                    .optional()?
+                    .flatten())
+            })?;
+            page.hits
+                .extend(text.map(|text| text.into_hit(search.terms)));
+        }
+        Ok(Some(page))
+    }
+
+    /// The hits among the texts themselves, read slice by slice.
+    fn scan(
+        &self,
+        search: &Search<'_>,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<SearchPage, StoreError> {
+        let looked_for: Vec<String> = search.terms.iter().map(|term| folded(term)).collect();
+        let mut page = SearchPage::default();
+        let mut last = search.from;
+        loop {
+            let slice = self.hold(|conn| Self::slice(conn, search, last))?;
+            for text in slice.texts {
+                page.scanned += 1;
+                let searched = folded(&text.text);
+                if !looked_for
+                    .iter()
+                    .all(|term| searched.contains(term.as_str()))
+                {
+                    continue;
+                }
+                if page.hits.len() == search.page_size {
+                    page.next = Some(last);
+                    return Ok(page);
+                }
+                last = text.at;
+                page.hits.push(text.into_hit(search.terms));
+            }
+            let Some(end) = slice.end else {
+                return Ok(page);
+            };
+            last = end;
+            if !go_on() {
+                page.next = Some(last);
+                page.truncated = true;
+                return Ok(page);
+            }
+        }
+    }
+
+    /// The next texts before `from` that the search's filters let through.
+    fn slice(
+        conn: &Connection,
+        search: &Search<'_>,
+        from: SearchCursor,
+    ) -> Result<Slice, StoreError> {
+        // the filters are a column, so that the texts they keep out count as read too
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {TEXT_COLUMNS}, {IS_SEARCHED} FROM ui_search_docs d INDEXED BY ui_search_docs_time CROSS {TEXT_SESSION} WHERE d.time_ms>=?3 AND (d.time_ms, d.id)<(?4, ?5) ORDER BY d.time_ms DESC, d.id DESC"
+        ))?;
+        let mut rows = statement.query(params![
+            search.owner,
+            search.folders,
+            search.since_ms,
+            from.time_ms,
+            from.doc
+        ])?;
+        let mut slice = Slice::default();
+        let (mut read, mut bytes) = (0, 0);
+        while let Some(row) = rows.next()? {
+            if row.get::<_, Option<bool>>(9)?.unwrap_or(false) {
+                if let Some(text) = StoredText::of(row)? {
+                    bytes += text.text.len();
+                    slice.texts.push(text);
+                }
+            }
+            read += 1;
+            if read == SLICE_TEXTS || bytes >= SLICE_BYTES {
+                slice.end = Some(StoredText::place(row)?);
+                break;
+            }
+        }
+        Ok(slice)
+    }
+}
+
+impl super::SessionHost {
+    /// Search the agent's own stored sessions, live or not. It reads on the blocking pool.
+    pub async fn search(&self, query: &SearchQuery) -> Result<SearchPage, UiError> {
+        let owner = self.factory().agent_info().0;
+        let store = self.store().clone();
+        let query = query.clone();
+        tokio::task::spawn_blocking(move || store.search(&owner, &query))
+            .await
+            .map_err(|error| super::ui_store_error_text(error.to_string()))?
+            .map_err(super::ui_store_error)?
+            .map_err(|error| UiError::new(UiErrorCode::InvalidArgument, error.to_string()))
+    }
+}
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;
