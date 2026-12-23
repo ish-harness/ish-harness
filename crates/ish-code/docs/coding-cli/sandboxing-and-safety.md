@@ -116,6 +116,8 @@ and Swift's module cache.
 ### What else is different
 
 - No Unix socket is opened, so the Docker client does not work.
+- A timeout or a cancel ends the shell's process group; a program that made a group of its own (`setsid`) runs on as a
+  background job. On Windows everything the call started is ended.
 - A command has no controlling terminal: `/dev/tty` does not open, and a program that asks for a password there fails.
   A command can make a pseudo-terminal of its own (`openpty`, `script`, `expect`, Python's `pty`). Linux needs a mount
   namespace for that; without one they fail.

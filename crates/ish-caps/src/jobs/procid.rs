@@ -124,6 +124,8 @@ pub fn all() -> Vec<ProcInfo> {
 #[cfg(target_os = "macos")]
 pub fn all() -> Vec<ProcInfo> {
     let mut pids = vec![0 as libc::c_int; 8192];
+    // An empty answer would say that every process has ended: a look that failed is made again.
+    let mut failures = 0;
     loop {
         let n = unsafe {
             libc::proc_listallpids(
@@ -132,7 +134,12 @@ pub fn all() -> Vec<ProcInfo> {
             )
         };
         if n <= 0 {
-            return Vec::new();
+            failures += 1;
+            if failures == 5 {
+                return Vec::new();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            continue;
         }
         if (n as usize) < pids.len() {
             pids.truncate(n as usize);

@@ -87,10 +87,10 @@ pub struct JobInfo {
     /// The exit code of an ended job. A job ish ended has the code of the kill on every system and under every
     /// kind of control: 128 + the signal, as a shell reports it (137 for `SIGKILL`), and on Windows, which has no
     /// signals, the 1 its processes were terminated with. A job that ended by itself has its first process's code
-    /// where the system tells it to the supervisor: Linux (the supervisor adopts the job's processes) and
-    /// Windows, not macOS (the system adopts them and keeps the status).
+    /// on Linux only, where the supervisor adopts the job's processes; on macOS the system adopts them and keeps the
+    /// status, and on Windows it is not looked up. (A call whose shell a signal ended reports `-signal` instead.)
     pub exit_code: Option<i32>,
-    /// The signal ish sent to end the job, if it did.
+    /// The signal that ended the job: ish's own or, on Linux, any other its first process died of.
     pub signal: Option<i32>,
     pub tracking: Tracking,
     /// The supervisor could not tell which job these processes belong to, so they are a job of their own.

@@ -1541,7 +1541,11 @@ impl LocalSandbox {
                 "Error: '{path}' is larger than {most} bytes, the most an edit changes."
             ));
         }
-        let c = String::from_utf8_lossy(&bytes).into_owned();
+        let Ok(c) = String::from_utf8(bytes) else {
+            return Ok(format!(
+                "Error: '{path}' is not valid UTF-8; edit works on text files."
+            ));
+        };
         let count = c.matches(target).count();
         if count == 1 {
             let updated = c.replacen(target, replacement, 1);
@@ -3635,6 +3639,16 @@ mod grep_limit_tests {
         file.set_len(crate::file_tools::EDIT_MAX_BYTES + 1).unwrap();
         let answer = sandbox.edit_file("large.bin", "a", "b").unwrap();
         assert!(answer.contains("is larger than"), "{answer}");
+    }
+
+    #[test]
+    fn an_edit_of_a_file_that_is_not_utf_8_is_refused_and_changes_nothing() {
+        let (dir, sandbox) = workspace();
+        let file = dir.path().join("latin.txt");
+        fs::write(&file, b"caf\xe9 one").unwrap();
+        let answer = sandbox.edit_file("latin.txt", "one", "two").unwrap();
+        assert!(answer.contains("not valid UTF-8"), "{answer}");
+        assert_eq!(fs::read(&file).unwrap(), b"caf\xe9 one");
     }
 
     /// A link that leads to a share is known by its text, before it is followed.

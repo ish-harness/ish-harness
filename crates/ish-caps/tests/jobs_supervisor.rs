@@ -2405,6 +2405,32 @@ async fn a_look_after_a_kill_that_cannot_read_every_process_ends_nothing() {
     }
 }
 
+/// A look at the process table that failed proves nothing gone: the jobs run on in the list.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_fails_ends_no_job() {
+    let mut e = env(false);
+    let fails = e.dir.path().join("table-fails");
+    e.cfg.test_hooks.supervisor_env.push((
+        "ISH_SUPERVISOR_TEST_TABLE_FAILS".into(),
+        fails.to_string_lossy().into_owned(),
+    ));
+    let c = JobController::new(e.cfg.clone());
+    let command = "sleep 300 > /dev/null 2>&1 &";
+    let out = c.run_call(req(&e, "c1", command, 20.0)).await.unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    let running = || async {
+        let jobs = c.jobs().await;
+        jobs.len() == 1 && jobs[0].state == JobState::Running
+    };
+    assert!(running().await);
+    std::fs::write(&fails, "").unwrap();
+    assert!(running().await, "a failed look ended the job");
+    std::fs::remove_file(&fails).unwrap();
+    assert!(running().await, "the job was lost for good");
+    c.end_job(&out.jobs[0].id).await.unwrap();
+}
+
 /// Git for Windows' `bin\bash.exe` only sets the environment up and runs `usr\bin\bash.exe`, which it waits for.
 /// Through it, as with the real bash, each background command of a call is its own job, the shell is in none of
 /// them, and ending one leaves the other.
