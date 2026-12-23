@@ -2065,6 +2065,10 @@ async fn questions_and_plans_are_answered_through_the_routes() {
     for (id, path, body, status) in refusals {
         let (got, answer) = ask("POST", id, path.clone(), body).await;
         assert_eq!(got, status, "{path}: {answer}");
+        if status == 400 {
+            let allowed = &answer["details"]["allowed"];
+            assert!(allowed.is_object(), "{path}: {answer}");
+        }
     }
     let path = format!("/questions/{question}");
     let (status, answer) = ask("POST", &asks, path.clone(), choose("o2")).await;
