@@ -21,7 +21,8 @@ enum End {
     Cancel,
     Drop,
     Timeout,
-    All,
+    /// The sandbox is closed. (`end_all` ends only calls that have returned or whose caller is gone.)
+    Unowned,
     FinishRun,
     CloseSession,
     LostSupervisor,
@@ -79,7 +80,7 @@ async fn end_a_call(dir: &Path, how: End) {
         End::Cancel => c.cancel_call(&what).await,
         End::Drop => call.abort(),
         End::Timeout => {}
-        End::All => drop(c.end_all().await),
+        End::Unowned => drop(c.end_unowned().await),
         End::FinishRun => drop(c.finish_run("run", false).await),
         End::CloseSession => drop(c.close_session().await),
         End::LostSupervisor => {
@@ -192,7 +193,7 @@ async fn every_way_of_ending_a_starting_shell_holds_another_first() {
         End::Cancel,
         End::Drop,
         End::Timeout,
-        End::All,
+        End::Unowned,
         End::FinishRun,
         End::CloseSession,
         End::LostSupervisor,
