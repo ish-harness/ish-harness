@@ -1688,7 +1688,7 @@ async fn the_size_of_the_copies_left_is_told_after_a_clear() {
     turn(&session, "first").await;
     turn(&session, "second").await;
     session
-        .clear_checkpoint_files(Some("cp-1".into()))
+        .clear_checkpoint_files(Some("cp-1"))
         .await
         .unwrap();
     let left = session.checkpoints().await.unwrap().files_bytes;
