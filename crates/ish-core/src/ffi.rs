@@ -5323,13 +5323,25 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
 /// closed response schemas.
 #[doc(hidden)]
 pub fn trace_abi_response(op: &str, response_json: &str) {
+    if let Some(path) = response_trace_file() {
+        append_trace_line(path, op, response_json);
+    }
+}
+
+/// [`trace_abi_response`] for the success answer with `data` of an operation that ran with host handlers.
+fn trace_abi_data(op: &str, data: &Value) {
+    if let Some(path) = response_trace_file() {
+        append_trace_line(path, op, &json!({"ok": true, "data": data}).to_string());
+    }
+}
+
+fn response_trace_file() -> Option<&'static std::path::PathBuf> {
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let Some(path) = TRACE_FILE.get_or_init(|| {
-        std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
-    }) else {
-        return;
-    };
-    append_trace_line(path, op, response_json);
+    TRACE_FILE
+        .get_or_init(|| {
+            std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
+        })
+        .as_ref()
 }
 
 /// JSON-in / JSON-out entry point for language bindings.

@@ -78,7 +78,8 @@ def declared_keywords(allowed: tuple[str, ...]) -> inspect.Signature:
 
 def reject_unknown(options: Mapping[str, object], allowed: tuple[str, ...]) -> None:
     """A keyword the method does not declare is refused by Python itself (`TypeError`), as for any function."""
-    declared_keywords(allowed).bind(**options)
+    if not options.keys() <= set(allowed):
+        declared_keywords(allowed).bind(**options)
 
 
 def built_request(owner: Any, params: dict[str, Any], options: Mapping[str, object], shape: dict[str, Any]) -> dict[str, Any]:
