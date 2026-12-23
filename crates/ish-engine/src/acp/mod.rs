@@ -665,7 +665,10 @@ impl Server {
             other if ext::operation(other).is_some() => {
                 let server = self.clone();
                 tokio::spawn(async move {
-                    let result = ext::call(&server.host, &name, params).await;
+                    let result = match server.open_for(&name, &params).await {
+                        Ok(()) => ext::call(&server.host, &name, params).await,
+                        Err(error) => Err(error),
+                    };
                     server.answer(&id, result);
                 });
             }
@@ -683,6 +686,24 @@ impl Server {
         let mut requests = self.requests.lock();
         while requests.try_join_next().is_some() {}
         requests.spawn(request);
+    }
+
+    /// A stored session is opened for a request that works with its record.
+    async fn open_for(&self, name: &str, params: &Value) -> Result<(), RpcError> {
+        let reads = ext::operation(name).is_some_and(crate::session::reads_record);
+        let Some(id) = params.get("sessionId").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        if !reads || self.host.session(id).is_ok() {
+            return Ok(());
+        }
+        let failed = |error| session_rpc(params, error);
+        self.host.known(id).map_err(failed)?;
+        let loaded = self.host.load_session(id, None).await.map_err(failed)?;
+        if loaded.newly_live {
+            self.opened(&loaded.session);
+        }
+        Ok(())
     }
 
     /// The session is this connection's to close.

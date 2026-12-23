@@ -506,8 +506,10 @@ async fn after_a_delete_nothing_is_left_and_nothing_comes_back() {
                 made
             })
         });
+        let (first_read, read_once) = tokio::sync::oneshot::channel::<()>();
         let reader = (!closed_before).then(|| {
             let session = session.clone();
+            let mut first_read = Some(first_read);
             tokio::spawn(async move {
                 let mut read = 0;
                 while let Ok(part) = session.job_output("j1", Default::default()).await {
@@ -515,6 +517,9 @@ async fn after_a_delete_nothing_is_left_and_nothing_comes_back() {
                         break;
                     }
                     read += 1;
+                    if let Some(first) = first_read.take() {
+                        let _ = first.send(());
+                    }
                 }
                 read
             })
@@ -522,6 +527,10 @@ async fn after_a_delete_nothing_is_left_and_nothing_comes_back() {
         settle(|| folders.iter().all(|folder| folder.join("made-9").exists())).await;
         if closed_before {
             session.close().await;
+        }
+        // the delete comes while the output is being read, not before the first of it
+        if reader.is_some() {
+            read_once.await.unwrap();
         }
         let deleted = host.delete_session(&id).await.unwrap();
         assert_eq!(

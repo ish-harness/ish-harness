@@ -112,13 +112,13 @@ fn a_killed_sessions_restore_is_ended_before_its_data_goes() {
         assert_eq!(space.read("a.txt"), None);
         assert_eq!(leftovers(&space).len(), 2);
         if sweep {
-            sweep_sessions(&space.store, |_| false).unwrap();
-        } else {
-            remove_session(&space.store, "killed").unwrap();
+            // opened again
+            space.tracker("killed").recover().unwrap();
         }
+        remove_session(&space, "killed").unwrap();
         assert_eq!(space.read("a.txt").unwrap(), "after\n");
         assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
-        let left = std::fs::read_dir(space.store.join("copies")).unwrap();
+        let left = std::fs::read_dir(space.copies()).unwrap();
         assert_eq!(left.count(), 0);
     }
 }
@@ -164,7 +164,7 @@ fn a_scan_has_a_limit_and_goes_on_later() {
         let running = tracker.begin_command(None).unwrap();
         tracker.tool(&space, "8.txt", "tool\n");
         running.finish(false).unwrap();
-        let changes = tracker.changes(None).unwrap();
+        let changes = tracker.all_changes(None).unwrap();
         let names: Vec<_> = changes
             .files
             .iter()
@@ -244,7 +244,7 @@ fn a_secret_in_a_diff_is_masked() {
     tracker.tool_with(&space, "link", || {
         std::os::unix::fs::symlink(&secret, space.root.join("link")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert!(!changes.combined_diff().contains(&secret));
     for file in &changes.files {
         assert_eq!(file.masked, file.path != "sub/b.txt", "{file:?}");
@@ -309,29 +309,34 @@ fn a_link_that_names_credentials_stays() {
     tracker.tool_with(&space, ".env", || {
         std::os::unix::fs::symlink("somewhere", space.root.join(".env")).unwrap();
     });
-    assert_eq!(tracker.changes(None).unwrap().files[0].diff, None);
+    assert_eq!(tracker.all_changes(None).unwrap().files[0].diff, None);
     let back = tracker.back_named(&space, checkpoint, &[".env"]);
     assert_eq!(back, pairs(&[(".env", "unavailable")]));
     assert!(std::fs::symlink_metadata(space.root.join(".env")).is_ok());
 }
 
-/// The files went back: that the journal cannot take the last word is a note, not an error.
+/// The files went back and the last word could not be written: the same restore ends it.
 #[test]
-fn a_restore_whose_end_cannot_be_written_down_is_reported() {
+fn a_restore_whose_end_cannot_be_written_down_is_ended_later() {
     let space = repo();
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
+    let db = rusqlite::Connection::open(space.file()).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER no BEFORE UPDATE ON change_checkpoints BEGIN SELECT RAISE(ABORT, 'no'); END",
+        "CREATE TRIGGER no BEFORE UPDATE ON ui_checkpoints BEGIN SELECT RAISE(ABORT, 'no'); END",
     )
     .unwrap();
-    let report = tracker.restore(checkpoint, &with_commands()).unwrap();
-    assert_eq!(outcomes(&report), pairs(&[("a.txt", "restored")]));
-    assert!(report.notes[0].contains("could not be written down"));
-    assert!(report.checkpoint.is_some());
+    assert!(tracker.restore(checkpoint, &with_commands()).is_err());
     assert_eq!(space.read("a.txt").unwrap(), "a\n");
+    // the same again has only the end to write
+    db.execute_batch("DROP TRIGGER no").unwrap();
+    let report = tracker.restore(checkpoint, &with_commands()).unwrap();
+    assert!(report.files.iter().all(|file| file.already));
+    let rows = tracker.checkpoints().unwrap();
+    assert_eq!(report.checkpoint, Some(rows[1].id));
+    assert_eq!(tracker.back(rows[1].id, false).len(), 1);
+    assert_eq!(space.read("a.txt").unwrap(), "agent\n");
 }
 
 /// Which rule decides when several apply, and what a range of changes counts as.
@@ -438,9 +443,11 @@ fn another_restore_or_a_turn_gives_a_restore_cut_short_up() {
             tracker.turn();
         } else {
             let report = tracker.restore(other, &with_commands()).unwrap();
+            let file = Path::new("sub").join("b.txt").display().to_string();
+            let note = &report.notes[0];
             assert!(
-                report.notes[0].contains("interrupted") && report.notes[0].contains("sub/b.txt"),
-                "{report:?}"
+                note.contains("interrupted") && note.contains(&file),
+                "{note}"
             );
         }
         drop(tracker);
@@ -448,7 +455,7 @@ fn another_restore_or_a_turn_gives_a_restore_cut_short_up() {
         let row = &tracker.checkpoints().unwrap()[2];
         assert_eq!(row.incomplete, Vec::<String>::new());
         assert_eq!(row.interrupted.len(), 1);
-        assert!(row.interrupted[0].ends_with("sub/b.txt"));
+        assert!(Path::new(&row.interrupted[0]).ends_with("sub/b.txt"));
         assert_eq!(space.read("sub/b.txt").unwrap(), "agent\n");
         // the restore asked for next is one of its own
         let report = tracker.restore(checkpoint, &with_commands()).unwrap();
@@ -470,13 +477,7 @@ fn copies_nothing_names_go_when_the_session_is_opened() {
     let second = tracker.turn();
     tracker.command(|| space.write("a.txt", "third\n"));
     // marked as cleared, and nothing removed yet
-    tracker
-        .inner
-        .lock()
-        .unwrap()
-        .journal
-        .clear_checkpoints(first)
-        .unwrap();
+    tracker.writer()(&[CheckpointWrite::Cleared { through: first }]).unwrap();
     drop(tracker);
     let tracker = space.tracker("s");
     tracker.checkpoints().unwrap();
@@ -564,30 +565,6 @@ fn no_filter_is_run() {
     }
 }
 
-/// The texts read to find renamed files are bounded together.
-#[test]
-fn renamed_files_are_looked_for_in_a_bounded_number_of_texts() {
-    let space = plain();
-    let limits = Limits {
-        diff_file_bytes: 16,
-        ..Limits::default()
-    };
-    for at in 0..40 {
-        space.write(&format!("old/{at}"), format!("{at:02}{}", "x".repeat(200)));
-    }
-    let tracker = space.tracker_with("s", limits);
-    tracker.turn();
-    tracker.command(|| {
-        std::fs::remove_dir_all(space.root.join("old")).unwrap();
-        for at in 0..40 {
-            space.write(&format!("new/{at}"), format!("{at:02}{}", "y".repeat(200)));
-        }
-    });
-    assert_eq!(tracker.changes(None).unwrap().files.len(), 80);
-    let read = super::super::diff::TEXTS_READ.get();
-    assert!(read > 0 && read <= 2 * 256 * 16, "{read}");
-}
-
 /// A local server's key may be a common word: files that hold it are kept like any other.
 #[test]
 fn a_short_key_makes_no_file_secret() {
@@ -625,7 +602,7 @@ fn a_change_of_the_users_own_ignore_file_is_seen() {
 /// written or removed. Windows does not let the folder go while a file of it is restored.
 #[test]
 fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
-    let mut reached = 0;
+    let mut reached = std::collections::BTreeSet::new();
     for exchange in [true, false] {
         for step in ["noted", "written", "moved", "aside", "exchanged"] {
             for (before, after) in [
@@ -668,7 +645,14 @@ fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
                 let report = tracker.restore(checkpoint, &with_commands()).unwrap();
                 super::super::spot::hooks::WITHOUT_EXCHANGE.set(false);
                 hooks::set(None);
-                reached += usize::from(ran.get());
+                if ran.get() {
+                    let way = match (before, after) {
+                        (Some(_), Some(_)) => "rewrite",
+                        (None, _) => "remove",
+                        (_, None) => "recreate",
+                    };
+                    reached.insert((exchange, step, way));
+                }
                 assert_eq!(everything(&elsewhere), outside, "{case}: {report:?}");
                 assert_eq!(leftovers(&space), Vec::<PathBuf>::new(), "{case}");
                 if cfg!(windows) {
@@ -687,9 +671,39 @@ fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
             }
         }
     }
-    // Windows has no exchange
-    let least = if cfg!(windows) { 12 } else { 15 };
-    assert!(reached >= least, "{reached}");
+    // each step each way of going back takes: none may drop out
+    let without = [
+        ("aside", "remove"),
+        ("aside", "rewrite"),
+        ("moved", "remove"),
+        ("moved", "rewrite"),
+        ("noted", "recreate"),
+        ("noted", "remove"),
+        ("noted", "rewrite"),
+        ("written", "recreate"),
+        ("written", "rewrite"),
+    ];
+    let with = [
+        ("aside", "remove"),
+        ("exchanged", "rewrite"),
+        ("moved", "remove"),
+        ("noted", "recreate"),
+        ("noted", "remove"),
+        ("noted", "rewrite"),
+        ("written", "recreate"),
+        ("written", "rewrite"),
+    ];
+    for exchange in [true, false] {
+        let steps = reached.iter().filter(|(with, ..)| *with == exchange);
+        let steps: Vec<_> = steps.map(|(_, step, way)| (*step, *way)).collect();
+        // Windows has no exchange
+        let all = if exchange && cfg!(unix) {
+            &with[..]
+        } else {
+            &without[..]
+        };
+        assert_eq!(steps, all, "exchange={exchange}");
+    }
 }
 
 /// A cancelled file call is dropped where nothing may block: the file is read elsewhere.
@@ -703,13 +717,14 @@ fn a_cancelled_call_reads_nothing_where_it_is_dropped() {
     hooks::set(Some(Box::new(|step, _| assert_ne!(step, "read"))));
     drop(watch);
     hooks::set(None);
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files[0].certainty, Certainty::Certain);
 }
 
-/// A restore that changed no file leaves no checkpoint to undo.
+/// A restore that changed no file after all is one all the same: its checkpoint was written, and
+/// is named.
 #[test]
-fn a_restore_that_changes_nothing_makes_no_checkpoint() {
+fn a_restore_that_comes_too_late_has_its_checkpoint() {
     let space = repo();
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
@@ -724,10 +739,10 @@ fn a_restore_that_changes_nothing_makes_no_checkpoint() {
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
     hooks::set(None);
     assert_eq!(outcomes(&report), pairs(&[("a.txt", "conflict")]));
-    assert_eq!(report.checkpoint, None);
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
-    tracker.tool(&space, "sub/b.txt", "agent\n");
-    assert_eq!(tracker.checkpoints().unwrap()[0].files, 2);
+    assert_eq!(report.checkpoint, Some(checkpoint + 1));
+    let rows = tracker.checkpoints().unwrap();
+    assert_eq!((rows.len(), rows[1].files), (2, 0));
+    assert!(rows[1].incomplete.is_empty());
 }
 
 /// The index calls a folder `Sub`, the disk `sub`: its file has one path.
@@ -757,7 +772,7 @@ fn a_folder_the_index_spells_in_another_case_has_one_path() {
     let named = |changes: SessionChanges| -> Vec<String> {
         changes.files.into_iter().map(|file| file.path).collect()
     };
-    assert_eq!(named(tracker.changes(None).unwrap()), ["sub/b.txt"]);
+    assert_eq!(named(tracker.all_changes(None).unwrap()), ["sub/b.txt"]);
     let count = {
         let live = tracker.inner.lock().unwrap();
         live.paths_like(b"/sub/b.txt")
@@ -788,6 +803,7 @@ fn a_file_system_without_safe_renames_is_said() {
             panic!("{file:?}");
         };
         assert!(reason.contains("the file system"), "{reason}");
+        assert_eq!(reason.word, RecordReason::Permission);
     }
     assert_eq!(space.read("a.txt").unwrap(), "agent\n");
     assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
@@ -803,11 +819,11 @@ fn folders_with_changes_that_are_not_recorded_are_listed() {
     run(&space.root, &["init", "-q", "one"]);
     let tracker = space.tracker("s");
     tracker.turn();
-    assert_eq!(tracker.changes(None).unwrap().not_recorded, []);
+    assert_eq!(tracker.all_changes(None).unwrap().not_recorded, []);
     tracker.command(|| {});
     drop(tracker);
     let tracker = space.tracker("s");
-    let listed = tracker.changes(None).unwrap().not_recorded;
+    let listed = tracker.all_changes(None).unwrap().not_recorded;
     let names: Vec<_> = listed
         .iter()
         .map(|(path, why)| {
@@ -823,23 +839,23 @@ fn folders_with_changes_that_are_not_recorded_are_listed() {
 fn a_fork_starts_without_file_checkpoints() {
     let space = repo();
     let tracker = space.tracker("s");
-    let history = [serde_json::json!({"role": "user", "content": "kept"})];
-    let first = tracker
-        .begin_turn(None, Some("one"), Some(&history))
-        .unwrap();
+    let first = tracker.begin_with(|new| new.history = (0, 3)).unwrap();
     tracker.tool(&space, "a.txt", "agent\n");
     let second = tracker.turn();
-    fork_session(&space.store, "s", "fork", Some(first)).unwrap();
-    assert!(fork_session(&space.store, "s", "fork", None).is_err());
+    space
+        .sessions("fork")
+        .write(false, |conn| {
+            super::super::journal::fork_rows(conn, "s", "fork", first, None)
+        })
+        .unwrap();
     drop(tracker);
-    remove_session(&space.store, "s").unwrap();
+    remove_session(&space, "s").unwrap();
 
     let fork = space.tracker("fork");
     let rows = fork.checkpoints().unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].unavailable, Some(Unavailable::Forked));
-    assert_eq!(rows[0].title.as_deref(), Some("one"));
-    assert_eq!(fork.history(first).unwrap().unwrap(), history);
+    assert_eq!(rows[0].unavailable, Some(RecordReason::Forked));
+    assert_eq!(rows[0].row.history, (0, 3));
     assert_eq!(fork.turn(), second);
     fork.tool(&space, "a.txt", "fork\n");
     assert_eq!(fork.back(first, true), pairs(&[("a.txt", "unavailable")]));
@@ -1059,10 +1075,13 @@ fn a_repository_git_does_not_list_in_time_is_said() {
     tracker.tool(&space, "sub/b.txt", "agent\n");
     hooks::GIT_LIMIT.set(None);
     let folder = space.root.display().to_string();
-    let why = "git ls-files did not answer within 1 s".to_string();
+    let why = Why::known(
+        RecordReason::TooSlow,
+        "git ls-files did not answer within 1 s",
+    );
     assert_eq!(
-        tracker.unwatched().unwrap(),
-        [(folder.clone(), why.clone())]
+        tracker.unwatched(),
+        [(folder.clone().into_bytes(), why.clone())]
     );
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
     assert_eq!(outcomes(&report), pairs(&[("sub/b.txt", "restored")]));
@@ -1084,7 +1103,12 @@ fn a_turn_closes_a_restore_whose_end_was_not_written_down() {
     let restoring = || {
         let live = tracker.inner.lock().unwrap();
         let rows = live.journal.checkpoints().unwrap();
-        rows.iter().filter(|row| !row.restoring.is_empty()).count()
+        rows.iter()
+            .filter(|row| {
+                let mark = row.restore.as_ref();
+                mark.is_some_and(|mark| !mark.files.is_empty())
+            })
+            .count()
     };
     assert_eq!(restoring(), 1);
     tracker.turn();
@@ -1109,7 +1133,7 @@ fn a_look_that_takes_long_holds_up_no_cancelled_call() {
         std::mem::replace(&mut cancelled[0].found, found)
     };
     std::thread::scope(|scope| {
-        let waiting = scope.spawn(|| tracker.changes(None).unwrap().files.len());
+        let waiting = scope.spawn(|| tracker.all_changes(None).unwrap().files.len());
         let long = Duration::from_secs(20);
         loop {
             // it is waited for: the list was taken and is free
@@ -1133,15 +1157,10 @@ fn nothing_is_copied_for_a_session_that_was_removed() {
     let tracker = space.tracker("s");
     tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
-    remove_session(&space.store, "s").unwrap();
+    remove_session(&space, "s").unwrap();
     let objects = &tracker.inner.objects;
     assert!(objects.put(&"ab".repeat(32), b"late", false).is_err());
-    assert_eq!(
-        std::fs::read_dir(space.store.join("copies"))
-            .unwrap()
-            .count(),
-        0
-    );
+    assert_eq!(std::fs::read_dir(space.copies()).unwrap().count(), 0);
     // one of the same name is another session
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
@@ -1192,8 +1211,10 @@ fn a_restore_repeated_with_nothing_left_names_its_checkpoint() {
     let rows = tracker.checkpoints().unwrap().len();
     space.write("a.txt", "agent\n");
     let report = tracker.restore(checkpoint, &with_commands()).unwrap();
-    assert_eq!(report.checkpoint, None);
-    assert_eq!(tracker.checkpoints().unwrap().len(), rows - 1);
+    assert!(report.files.iter().all(|file| file.already));
+    let now = tracker.checkpoints().unwrap();
+    assert_eq!(now.len(), rows);
+    assert_eq!(report.checkpoint, Some(now[rows - 1].id));
 }
 
 /// A file is to be read again, since it was written just before it was read, and the time of the
@@ -1234,7 +1255,7 @@ fn a_file_there_was_no_time_to_read_again_is_not_the_commands() {
     let running = tracker.begin_command(None).unwrap();
     entry(&|entry| entry.again = false, "0.txt");
     running.finish(false).unwrap();
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files.len(), 1);
     assert!(matches!(
         changes.files[0].certainty,
@@ -1289,7 +1310,7 @@ fn a_restore_cut_short_in_a_folder_that_is_gone_is_said() {
         super::super::spot::hooks::WITHOUT_EXCHANGE.set(false);
         std::fs::rename(space.root.join("sub"), space.root.join("moved")).unwrap();
         let notes = if sweep {
-            sweep_sessions(&space.store, |_| false).unwrap()
+            remove_session(&space, "s").unwrap()
         } else {
             let tracker = space.tracker("s");
             tracker.checkpoints().unwrap();
@@ -1306,9 +1327,9 @@ fn a_restore_cut_short_in_a_folder_that_is_gone_is_said() {
     }
 }
 
-/// A session that cannot be recovered is said once, and removed when it can be.
+/// A session that cannot be recovered is not removed until it can be.
 #[test]
-fn a_session_that_cannot_be_recovered_is_said_once() {
+fn a_session_that_cannot_be_recovered_stays() {
     let space = plain();
     space.write("sub/a.txt", "before\n");
     let tracker = space.tracker("killed");
@@ -1320,17 +1341,18 @@ fn a_session_that_cannot_be_recovered_is_said_once() {
     let (sub, moved) = (space.root.join("sub"), space.root.join("moved"));
     std::fs::rename(&sub, &moved).unwrap();
     link_folder(&moved, &sub);
-    let sweep = || sweep_sessions(&space.store, |_| false).unwrap();
-    let notes = sweep();
-    assert_eq!(notes.len(), 1);
-    assert!(notes[0].contains("a.txt"), "{notes:?}");
-    assert_eq!(sweep(), [""; 0]);
+    let remove = || remove_session(&space, "killed");
+    for _ in 0..2 {
+        let why = remove().unwrap_err();
+        assert!(why.contains("a.txt"), "{why}");
+        assert!(space.copies().join("killed").is_dir());
+    }
     #[cfg(unix)]
     std::fs::remove_file(&sub).unwrap();
     #[cfg(windows)]
     std::fs::remove_dir(&sub).unwrap();
     std::fs::rename(&moved, &sub).unwrap();
-    assert_eq!(sweep(), [""; 0]);
+    assert_eq!(remove().unwrap(), [""; 0]);
     assert_eq!(space.read("sub/a.txt").unwrap(), "agent\n");
     assert_eq!(leftovers(&space), Vec::<PathBuf>::new());
 }
@@ -1362,6 +1384,20 @@ fn a_folder_is_not_opened_through_a_link() {
         .rename_new(&folder.spot(&made.join("three")))
         .unwrap();
     assert_eq!(space.read("made/deep/three").unwrap(), "one");
+}
+
+/// A file is no folder, and what is below it is not merely missing: a restore that was cut short
+/// must not take it for gone.
+#[test]
+fn a_file_is_not_opened_as_a_folder() {
+    use super::super::spot::Folder;
+    let space = plain();
+    space.write("file", "text");
+    let kind = |path: &str| Folder::open(&space.root.join(path)).err().unwrap().kind();
+    assert_eq!(kind("file"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("file/below"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("file/below/deep"), std::io::ErrorKind::NotADirectory);
+    assert_eq!(kind("gone/below"), std::io::ErrorKind::NotFound);
 }
 
 /// What only Windows has: a read-only file goes back read-only, with who may read it, and one a

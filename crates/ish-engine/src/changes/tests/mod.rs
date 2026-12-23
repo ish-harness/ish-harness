@@ -2,15 +2,22 @@
 //! as a session's calls, as the user or as another session do.
 
 mod basics;
+mod bounds;
 mod files;
 mod record;
 mod reviewed;
 mod rules;
 mod undo;
 
+use super::diff::SessionChanges;
+use super::restore::RestoredFile;
+use super::tracker::Cleared;
 use super::*;
+use crate::session::store::{SessionOwner, SessionState, SessionStore};
+use ish_data_plane::events::{ContentPart, RecordReason, RestoreScope};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 /// A workspace and a store folder of their own.
 pub(super) struct Space {
@@ -31,6 +38,8 @@ pub(super) fn run(dir: &Path, args: &[&str]) -> String {
             "commit.gpgsign=false",
         ])
         .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
     assert!(
@@ -100,6 +109,23 @@ pub(super) fn link_folder(target: &Path, link: &Path) {
     }
 }
 
+fn owner() -> SessionOwner {
+    SessionOwner {
+        host: "test".into(),
+        pid: i64::from(std::process::id()),
+        start_token: None,
+    }
+}
+
+/// Deletes a session as its host does; what the user is told.
+pub(super) fn remove_session(space: &Space, session: &str) -> Result<Vec<String>, Fault> {
+    let store = space.sessions(session);
+    let notes = recover_session(&store, session)?;
+    store.delete_record(session, "test").unwrap();
+    remove_copies(&store, session).unwrap();
+    Ok(notes)
+}
+
 impl Space {
     pub(super) fn write(&self, name: &str, text: impl AsRef<[u8]>) {
         let path = self.root.join(name);
@@ -114,26 +140,126 @@ impl Space {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// The file of the session store.
+    pub(super) fn file(&self) -> PathBuf {
+        self.store.join("sessions.db")
+    }
+
+    pub(super) fn copies(&self) -> PathBuf {
+        self.store.join("sessions.db.copies")
+    }
+
+    /// The session store as a process opens it that has `session` open.
+    pub(super) fn sessions(&self, session: &str) -> Arc<SessionStore> {
+        Self::sessions_of(&self.file(), session)
+    }
+
+    pub(super) fn sessions_of(file: &Path, session: &str) -> Arc<SessionStore> {
+        let store = SessionStore::open(file).unwrap();
+        let there = store
+            .read(|conn| {
+                conn.prepare("SELECT 1 FROM ui_sessions WHERE id=?1")?
+                    .exists([session])
+            })
+            .unwrap();
+        if !there {
+            store
+                .create_session(session, &SessionState::default())
+                .unwrap();
+        }
+        store.claim(session, &owner(), |_| false).unwrap();
+        Arc::new(store)
+    }
+
     pub(super) fn tracker(&self, session: &str) -> ChangeTracker {
         self.tracker_with(session, Limits::default())
     }
 
     pub(super) fn tracker_with(&self, session: &str, limits: Limits) -> ChangeTracker {
         let folders = std::slice::from_ref(&self.root);
-        let tracker = ChangeTracker::open(&self.store, session, folders, limits).unwrap();
-        // the tests do not depend on the machine's disk
-        tracker
-            .inner
-            .objects
-            .ask_space(Box::new(|_| Some(u64::MAX)));
-        tracker
+        ChangeTracker::open(&self.sessions(session), session, folders, limits).unwrap()
+    }
+}
+
+impl SessionChanges {
+    /// The diffs of all files, one after another.
+    pub(super) fn combined_diff(&self) -> String {
+        self.files
+            .iter()
+            .filter_map(|file| file.diff.as_deref())
+            .collect()
     }
 }
 
 impl ChangeTracker {
+    /// There is no space for copies any more.
+    pub(crate) fn fill_disk(&self) {
+        self.inner.objects.ask_space(Box::new(|_| Some(0)));
+    }
+
     /// A prompt.
     pub(super) fn turn(&self) -> i64 {
-        self.begin_turn(None, None, None).unwrap()
+        self.begin_turn().unwrap()
+    }
+
+    pub(super) fn begin_turn(&self) -> Result<i64, Fault> {
+        self.begin_with(|_| {})
+    }
+
+    /// A prompt whose checkpoint `fill` completes.
+    pub(super) fn begin_with(&self, fill: impl FnOnce(&mut NewCheckpoint)) -> Result<i64, Fault> {
+        let mut prepared = self.prepare_turn()?;
+        fill(&mut prepared.checkpoint);
+        let seq = prepared.checkpoint.seq;
+        let mut writes = prepared.writes;
+        writes.push(CheckpointWrite::Add(Box::new(prepared.checkpoint)));
+        self.writer()(&writes)?;
+        self.begun(seq)?;
+        Ok(seq)
+    }
+
+    /// Writes rows as the session does with its state and events, also while the tracker works.
+    pub(super) fn writer(&self) -> impl Fn(&[CheckpointWrite]) -> Result<(), Fault> {
+        let (store, session) = self.inner.lock().unwrap().journal.place();
+        move |writes| {
+            store
+                .write(false, |conn| write_rows(conn, &session, writes, 7))
+                .map_err(|error| Why::new(RecordReason::Interrupted, error.to_string()).into())
+        }
+    }
+
+    /// A restore of files, and its end written down.
+    pub(super) fn restore(&self, checkpoint: i64, selection: &Selection) -> Result<Report, Fault> {
+        let write = self.writer();
+        let done = self.restore_files(
+            checkpoint,
+            selection,
+            &mut Restoring {
+                scope: RestoreScope::Files,
+                end: &mut |_, writes| write(&writes),
+                add: &mut |new| write(&[CheckpointWrite::Add(Box::new(new))]),
+            },
+        )?;
+        write(&done.writes)?;
+        Ok(done.report)
+    }
+
+    pub(super) fn clear_checkpoint_files(&self, through: Option<i64>) -> Result<Cleared, Fault> {
+        let write = self.writer();
+        self.clear_files(through, &mut |row| write(&[row]))
+    }
+
+    pub(super) fn unwatched(&self) -> Vec<(Vec<u8>, Why)> {
+        self.recording().unwrap().unwatched
+    }
+
+    /// All that `session.changes` tells, with the diffs.
+    pub(super) fn all_changes(&self, since: Option<i64>) -> Result<SessionChanges, Fault> {
+        let asked = Asked {
+            files: usize::MAX,
+            diff: true,
+        };
+        self.changes(since, asked)
     }
 
     /// A `write` call of the session.

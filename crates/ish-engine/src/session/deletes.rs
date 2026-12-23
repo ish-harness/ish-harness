@@ -111,6 +111,10 @@ impl HostInner {
             failed(error);
             all = false;
         }
+        if let Err(error) = crate::changes::remove_copies(&self.store, id) {
+            failed(std::io::Error::other(error));
+            all = false;
+        }
         let mut left = Vec::new();
         for job in jobs {
             let log = job.log_path.as_ref();
@@ -217,6 +221,10 @@ impl HostInner {
         if let Some(jobs) = self.store.deleted_jobs(id)? {
             let was_whole = self.store.load_deleted(id)?.is_some();
             let results = open_mark::mcp_outputs(&self.store, id);
+            // what the user should know of a restore that was ended here, nobody is there to read
+            for note in self.end_restore(id).map_err(std::io::Error::other)? {
+                report(format_args!("{note}"));
+            }
             self.remove_stored(id, &jobs, &[], &results, false)?.rows?;
             if was_whole {
                 factory.session_deleted(id);
@@ -231,6 +239,11 @@ impl HostInner {
             {
                 report(format_args!(
                     "an output of {id} could not be removed: {error}"
+                ));
+            }
+            if let Err(error) = crate::changes::remove_copies(&self.store, id) {
+                report(format_args!(
+                    "the file copies of {id} could not be removed: {error}"
                 ));
             }
             self.store.delete_events(id)?;

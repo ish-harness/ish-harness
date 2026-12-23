@@ -2,13 +2,8 @@
   "schema_version": 1,
   "pending": [
     "session.add_folder",
-    "session.changes",
-    "session.checkpoints",
-    "session.clear_checkpoint_files",
-    "session.preview_checkpoint",
     "session.remove_folder",
     "session.remove_rule",
-    "session.restore_checkpoint",
     "session.rules",
     "session.set_trust",
     "session.trust"

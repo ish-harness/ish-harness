@@ -60679,7 +60679,7 @@
   "SessionChangesRequest": {
    "kind": "struct",
    "name": "SessionChangesRequest",
-   "doc": "The files the session changed, each with one diff over all its changes when asked for. Fails with item_not_found for an unknown checkpoint.",
+   "doc": "The files the session changed, each with one diff over all its changes when asked for. A renamed file is one deleted and one added file. Fails with item_not_found for an unknown checkpoint.",
    "fields": [
     {
      "key": "handle",
@@ -60926,7 +60926,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The file is still as the session left it.",
+     "doc": "The file is still as the session left it. False also when there was no time to look.",
      "plain": false,
      "render": "required"
     },
@@ -60979,6 +60979,18 @@
      "render": "optional"
     },
     {
+     "key": "masked",
+     "name": "masked",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "A secret in the diff is masked, so it cannot be applied.",
+     "plain": false,
+     "render": "required"
+    },
+    {
      "key": "diff_omitted",
      "name": "diff_omitted",
      "type": {
@@ -60987,7 +60999,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why the diff is left out.",
+     "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials.",
      "plain": false,
      "render": "optional"
     }
@@ -61002,7 +61014,8 @@
     "attribution",
     "certain",
     "current",
-    "binary"
+    "binary",
+    "masked"
    ],
    "direction": "response",
    "all_optional": false,
@@ -61052,7 +61065,7 @@
   "DiffOmitted": {
    "kind": "enum",
    "name": "DiffOmitted",
-   "doc": "Why the diff is left out.",
+   "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials.",
    "values": [
     {
      "name": "too_large",
@@ -61065,6 +61078,10 @@
     {
      "name": "cleared",
      "value": "cleared"
+    },
+    {
+     "name": "secret",
+     "value": "secret"
     }
    ],
    "public": true
@@ -61095,7 +61112,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "required"
     }
@@ -61115,7 +61132,7 @@
   "RecordReason": {
    "kind": "enum",
    "name": "RecordReason",
-   "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+   "doc": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
    "values": [
     {
      "name": "too_many_files",
@@ -61150,8 +61167,16 @@
      "value": "cleared"
     },
     {
+     "name": "damaged",
+     "value": "damaged"
+    },
+    {
      "name": "folder_missing",
      "value": "folder_missing"
+    },
+    {
+     "name": "outside_folders",
+     "value": "outside_folders"
     },
     {
      "name": "ignored",
@@ -61239,7 +61264,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     },
@@ -61417,7 +61442,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     },
@@ -61433,6 +61458,21 @@
      "doc": "A restore that was cut short; the same restore again finishes it.",
      "plain": false,
      "render": "optional"
+    },
+    {
+     "key": "interrupted",
+     "name": "interrupted",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Of a restore that was cut short and then given up: the files it did not get to. They stay as they were.",
+     "plain": false,
+     "render": "required"
     }
    ],
    "open": false,
@@ -61445,7 +61485,8 @@
     "created_at",
     "prompt_preview",
     "changed_files",
-    "files"
+    "files",
+    "interrupted"
    ],
    "direction": "response",
    "all_optional": false,
@@ -62731,7 +62772,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message. The type of each payload: turn_start TurnStart, token TextChunk, thought TextChunk, tool_start ToolStart, tool_update ToolUpdate, tool_end ToolEnd, plan PlanSteps, usage UsageReport, permission_requested PermissionRequested, permission_resolved PermissionResolved, mode_changed ModeChanged, config_changed ConfigChanged, available_commands AvailableCommands, background_job_started JobStarted, background_job_ended JobEnded, compaction CompactionEnded, stream_retry StreamRetry, warning SessionWarning, error ErrorReport, turn_end TurnEnd, session_closed SessionClosed, queue_changed QueueChanged, question_requested QuestionRequested, question_resolved QuestionResolved, plan_presented PlanPresented, plan_resolved PlanResolved, rules_changed RulesChanged, trust_changed FolderTrust, folders_changed FoldersChanged, hook_run HookRun, sandbox_state SandboxState, compaction_started CompactionStarted, checkpoint_created CheckpointCreated, checkpoint_restored CheckpointRestored, checkpoints_changed CheckpointsChanged, files_changed FilesChanged, session_info_changed SessionInfoChanged, session_forked SessionForked.",
+     "doc": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info; compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message. The type of each payload: turn_start TurnStart, token TextChunk, thought TextChunk, tool_start ToolStart, tool_update ToolUpdate, tool_end ToolEnd, plan PlanSteps, usage UsageReport, permission_requested PermissionRequested, permission_resolved PermissionResolved, mode_changed ModeChanged, config_changed ConfigChanged, available_commands AvailableCommands, background_job_started JobStarted, background_job_ended JobEnded, compaction CompactionEnded, stream_retry StreamRetry, warning SessionWarning, error ErrorReport, turn_end TurnEnd, session_closed SessionClosed, queue_changed QueueChanged, question_requested QuestionRequested, question_resolved QuestionResolved, plan_presented PlanPresented, plan_resolved PlanResolved, rules_changed RulesChanged, trust_changed FolderTrust, folders_changed FoldersChanged, hook_run HookRun, sandbox_state SandboxState, compaction_started CompactionStarted, checkpoint_created CheckpointCreated, checkpoint_restored CheckpointRestored, checkpoints_changed CheckpointsChanged, files_changed FilesChanged, session_info_changed SessionInfoChanged, session_forked SessionForked.",
      "plain": false,
      "render": "required"
     },
@@ -63463,6 +63504,24 @@
      "render": "required"
     },
     {
+     "key": "hidden",
+     "name": "hidden",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "list",
+       "of": {
+        "k": "integer"
+       }
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The events restores of the conversation hide now, as pairs of the first and the last sequence. The history leaves them out.",
+     "plain": false,
+     "render": "required"
+    },
+    {
      "key": "turn_running",
      "name": "turn_running",
      "type": {
@@ -63620,6 +63679,7 @@
     "created_at",
     "updated_at",
     "last_sequence",
+    "hidden",
     "turn_running",
     "queue_held",
     "pending",
@@ -66860,7 +66920,7 @@
   "SessionPreviewCheckpointRequest": {
    "kind": "struct",
    "name": "SessionPreviewCheckpointRequest",
-   "doc": "What restore_checkpoint would do; nothing changes. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
+   "doc": "What restore_checkpoint would do; nothing changes. It answers for a restore without include_command_changes: a file that changed while a command ran is uncertain unless paths names it. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
    "fields": [
     {
      "key": "handle",
@@ -66886,7 +66946,7 @@
      "required": true,
      "nullable": false,
      "doc": "The checkpoint's id, as checkpoints lists it.",
-     "plain": true,
+     "plain": false,
      "render": "required"
     },
     {
@@ -66913,7 +66973,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
+     "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
      "plain": false,
      "render": "optional"
     }
@@ -67001,6 +67061,21 @@
      "doc": "Background jobs run and may write files again after a restore.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "notes",
+     "name": "notes",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What a restore would not cover, each a sentence: staged changes, moved commits, commands whose changes are not known.",
+     "plain": false,
+     "render": "required"
     }
    ],
    "open": false,
@@ -67010,7 +67085,8 @@
     "checkpoint_id",
     "restore",
     "files",
-    "jobs_running"
+    "jobs_running",
+    "notes"
    ],
    "direction": "response",
    "all_optional": false,
@@ -67081,7 +67157,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     }
@@ -67755,7 +67831,7 @@
   "SessionRestoreCheckpointRequest": {
    "kind": "struct",
    "name": "SessionRestoreCheckpointRequest",
-   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
+   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. Hooks and permission rules do not see a restore. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
    "fields": [
     {
      "key": "handle",
@@ -67781,7 +67857,7 @@
      "required": true,
      "nullable": false,
      "doc": "The checkpoint's id, as checkpoints lists it.",
-     "plain": true,
+     "plain": false,
      "render": "required"
     },
     {
@@ -67821,7 +67897,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
+     "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
      "plain": false,
      "render": "optional"
     }
@@ -67918,6 +67994,21 @@
      "doc": "The repository's HEAD moved after the checkpoint; that is not undone.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "notes",
+     "name": "notes",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "What the restore did not cover or gave up, each a sentence: staged changes, moved commits, commands whose changes are not known.",
+     "plain": false,
+     "render": "required"
     }
    ],
    "open": false,
@@ -67927,7 +68018,8 @@
     "checkpoint_id",
     "restore",
     "undo_checkpoint_id",
-    "head_moved"
+    "head_moved",
+    "notes"
    ],
    "direction": "response",
    "all_optional": false,
@@ -68000,6 +68092,31 @@
      "doc": "Files that could not be written, with the reason.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "counts",
+     "name": "counts",
+     "type": {
+      "k": "type",
+      "name": "RestoredCounts"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "How many files there are of each kind, also where a list is cut.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "truncated",
+     "name": "truncated",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The lists are cut: the event holds the first 200 paths of each. The answer of restore_checkpoint holds all.",
+     "plain": false,
+     "render": "required"
     }
    ],
    "open": false,
@@ -68009,7 +68126,9 @@
     "restored",
     "deleted",
     "left",
-    "failed"
+    "failed",
+    "counts",
+    "truncated"
    ],
    "direction": "response",
    "all_optional": false,
@@ -68042,7 +68161,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "required"
     }
@@ -68062,7 +68181,7 @@
   "LeftReason": {
    "kind": "enum",
    "name": "LeftReason",
-   "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+   "doc": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
    "values": [
     {
      "name": "too_many_files",
@@ -68097,8 +68216,16 @@
      "value": "cleared"
     },
     {
+     "name": "damaged",
+     "value": "damaged"
+    },
+    {
      "name": "folder_missing",
      "value": "folder_missing"
+    },
+    {
+     "name": "outside_folders",
+     "value": "outside_folders"
     },
     {
      "name": "ignored",
@@ -68135,6 +68262,74 @@
    ],
    "public": true
   },
+  "RestoredCounts": {
+   "kind": "struct",
+   "name": "RestoredCounts",
+   "doc": "How many files there are of each kind, also where a list is cut.",
+   "fields": [
+    {
+     "key": "restored",
+     "name": "restored",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Restored files.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "deleted",
+     "name": "deleted",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Deleted files.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "left",
+     "name": "left",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Files left as they are.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "failed",
+     "name": "failed",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Files that could not be restored.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "restored",
+    "deleted",
+    "left",
+    "failed"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
   "RestoredConversation": {
    "kind": "struct",
    "name": "RestoredConversation",
@@ -68160,7 +68355,25 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The sequence of the first hidden event.",
+     "doc": "The sequence of the first event after the point the conversation went back to. Where the restore undid an earlier one, the events that one had hidden are shown again: hidden says which are not.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "hidden",
+     "name": "hidden",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "list",
+       "of": {
+        "k": "integer"
+       }
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The events restores of the conversation hide now, as pairs of the first and the last sequence. The history leaves them out.",
      "plain": false,
      "render": "required"
     },
@@ -68176,7 +68389,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The prompt the conversation now stands before, to edit or send again.",
+     "doc": "The prompt the conversation now stands before, to edit or send again. The event holds only its text.",
      "plain": false,
      "render": "required"
     }
@@ -68187,6 +68400,7 @@
    "required_order": [
     "turns",
     "from_sequence",
+    "hidden",
     "prompt"
    ],
    "direction": "response",
@@ -85360,7 +85574,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
+     "doc": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done.",
      "plain": false,
      "render": "optional"
     },
@@ -93239,7 +93453,7 @@
   "session.changes": {
    "request": "SessionChangesRequest",
    "response": "SessionChangesResponse",
-   "doc": "The files the session changed, each with one diff over all its changes when asked for. Fails with item_not_found for an unknown checkpoint.",
+   "doc": "The files the session changed, each with one diff over all its changes when asked for. A renamed file is one deleted and one added file. Fails with item_not_found for an unknown checkpoint.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -93561,7 +93775,7 @@
   "session.preview_checkpoint": {
    "request": "SessionPreviewCheckpointRequest",
    "response": "SessionPreviewCheckpointResponse",
-   "doc": "What restore_checkpoint would do; nothing changes. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
+   "doc": "What restore_checkpoint would do; nothing changes. It answers for a restore without include_command_changes: a file that changed while a command ran is uncertain unless paths names it. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
    "required_order": [
     "checkpoint_id",
     "restore"
@@ -93693,7 +93907,7 @@
   "session.restore_checkpoint": {
    "request": "SessionRestoreCheckpointRequest",
    "response": "CheckpointRestored",
-   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
+   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. Hooks and permission rules do not see a restore. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
    "required_order": [
     "checkpoint_id",
     "restore"
@@ -100408,7 +100622,7 @@
    "op": "session.changes",
    "request": "SessionChangesRequest",
    "response": "SessionChangesResponse",
-   "doc": "The files the session changed, each with one diff over all its changes when asked for. Fails with item_not_found for an unknown checkpoint.",
+   "doc": "The files the session changed, each with one diff over all its changes when asked for. A renamed file is one deleted and one added file. Fails with item_not_found for an unknown checkpoint.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -100622,7 +100836,7 @@
    "op": "session.preview_checkpoint",
    "request": "SessionPreviewCheckpointRequest",
    "response": "SessionPreviewCheckpointResponse",
-   "doc": "What restore_checkpoint would do; nothing changes. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
+   "doc": "What restore_checkpoint would do; nothing changes. It answers for a restore without include_command_changes: a file that changed while a command ran is uncertain unless paths names it. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
    "required_order": [
     "checkpoint_id",
     "restore"
@@ -100712,7 +100926,7 @@
    "op": "session.restore_checkpoint",
    "request": "SessionRestoreCheckpointRequest",
    "response": "CheckpointRestored",
-   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
+   "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. Hooks and permission rules do not see a restore. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
    "required_order": [
     "checkpoint_id",
     "restore"
@@ -142658,7 +142872,7 @@
        "required": true,
        "nullable": false,
        "doc": "The checkpoint's id, as checkpoints lists it.",
-       "plain": true,
+       "plain": false,
        "render": "required"
       },
       {
@@ -142690,7 +142904,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
+        "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
         "plain": false,
         "render": "optional"
        }
@@ -142708,7 +142922,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "What restore_checkpoint would do; nothing changes. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
+     "doc": "What restore_checkpoint would do; nothing changes. It answers for a restore without include_command_changes: a file that changed while a command ran is uncertain unless paths names it. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
      "carried": []
     },
     {
@@ -142735,7 +142949,7 @@
        "required": true,
        "nullable": false,
        "doc": "The checkpoint's id, as checkpoints lists it.",
-       "plain": true,
+       "plain": false,
        "render": "required"
       },
       {
@@ -142780,7 +142994,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
+        "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
         "plain": false,
         "render": "optional"
        }
@@ -142799,7 +143013,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
+     "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. Hooks and permission rules do not see a restore. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
      "carried": []
     },
     {
@@ -142905,7 +143119,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "The files the session changed, each with one diff over all its changes when asked for. Fails with item_not_found for an unknown checkpoint.",
+     "doc": "The files the session changed, each with one diff over all its changes when asked for. A renamed file is one deleted and one added file. Fails with item_not_found for an unknown checkpoint.",
      "carried": []
     },
     {
@@ -144420,6 +144634,7 @@
    "RestoreReadiness",
    "RestoreScope",
    "RestoredConversation",
+   "RestoredCounts",
    "RestoredFiles",
    "ResumeClaim",
    "ResumeFinishStatus",

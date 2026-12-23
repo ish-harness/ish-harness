@@ -397,7 +397,8 @@ async fn a_title_is_told_as_it_changes() {
         titles,
         [
             (
-                start.sequence + 1,
+                // after the turn's checkpoint, which stands before the start
+                start.sequence + 2,
                 json!({"title": "Fix it", "title_source": "auto"})
             ),
             (renamed, json!({"title": "Mine", "title_source": "user"})),

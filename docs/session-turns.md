@@ -68,16 +68,15 @@ several of them to choose, and free text. The turn waits; `question_requested` c
 settles it with `question_resolved`. `declined` lets the model go on without an answer, and so does the time limit
 (`answer_timeout_seconds`), if one is set.
 
-Who is asked depends on whether an ACP client has followed the session since it was opened in this process:
+In an `interactive` session a question, a plan and a permission wait for whoever holds the session: an attached ACP
+client, an HTTP client or the application. A client that loads the session is asked what is still open. Such a request
+waits for an answer, for the answer limit (`answer_timeout_seconds`) or for a cancel, so set a limit when nobody may be
+there.
 
-- **None has:** an `interactive` session asks the application that holds it.
-- **One has:** questions belong to the ACP clients from then on. The tool is offered while at least one connected client
-  shows forms (`elicitation.form`). When the last such client leaves, its open question ends as cancelled and the turn
-  goes on, and the model is offered no question tool, not even when an application that holds the session through an
-  SDK could answer. A client that shows forms and loads the session brings the tool back.
-
-A session nobody answers for is not offered `ask_user`, and a subagent never is. The approval of a plan does not depend
-on the ACP clients: see Plan mode.
+The one exception is `ask_user`: while ACP clients are attached and none of them shows forms (`elicitation.form`), the
+model is not offered it. A question that is open when the last client that shows forms leaves ends as cancelled, and the
+turn goes on. A turn that runs when the last ACP client leaves is cancelled (see below). A session nobody answers for is
+not offered `ask_user`, and a subagent never is.
 
 ```python
 session.answer_question(request_id, selected=["o2"], text="and soon")
@@ -120,7 +119,7 @@ curl -X POST $URL/api/sessions/$ID/plans/$REQUEST -H 'Content-Type: application/
 
 `serve_http` with a `webhook_url` posts every permission, question and plan that waits for the user, however the turn
 began: with a prompt or from the queue. It does so for each session a client of the server made, loaded or named in a
-request, from then on. The body is the event's members, secrets masked, with `event`, `session_id` and `resume_url`,
+request, from then on, and at once for a request that is open then. The body is the event's members, secrets masked, with `event`, `session_id` and `resume_url`,
 the address the answer is posted to.
 
 ## Live output

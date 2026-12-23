@@ -2136,7 +2136,7 @@ mod tests {
             ),
             (
                 kind::CHECKPOINT_RESTORED,
-                json!({"checkpoint_id": "k1", "restore": "files", "undo_checkpoint_id": "k2", "head_moved": false}),
+                json!({"checkpoint_id": "k1", "restore": "files", "undo_checkpoint_id": "k2", "head_moved": false, "notes": []}),
             ),
             (
                 kind::CHECKPOINTS_CHANGED,

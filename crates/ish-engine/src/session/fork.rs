@@ -398,24 +398,6 @@ fn open_compaction(conn: &Connection, id: &str) -> rusqlite::Result<Option<u64>>
     Ok(started.and_then(|sequence| u64::try_from(sequence).ok()))
 }
 
-/// Give the copy the checkpoints of session `id` before event `before`, so that it can go back and be
-/// copied as its source. Its conversation is of one epoch: the first `messages` of `epoch` there. A
-/// checkpoint of another epoch (one from before a compaction) has no conversation in the copy and is left
-/// out. The files belong to the source.
-fn copy_checkpoints(
-    conn: &Connection,
-    id: &str,
-    new_id: &str,
-    before: u64,
-    (epoch, messages): (i64, usize),
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, 0, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable','forked'), json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') FROM ui_checkpoints WHERE session_id=?1 AND before_sequence<?3 AND history_epoch=?4 AND history_len<=?5",
-        params![id, new_id, sql_integer(before), epoch, messages as i64],
-    )?;
-    Ok(())
-}
-
 impl SessionStore {
     /// Copy a session under a new id, whole or up to a checkpoint (see the module's description):
     /// the copy is there complete, or not at all. No host owns it yet.
@@ -521,7 +503,8 @@ impl SessionStore {
             .into());
         }
         self.insert_session(&tx, new_id, &state, now)?;
-        copy_checkpoints(&tx, id, new_id, before, (epoch, state.history.len()))?;
+        let copied_of = (before, epoch, state.history.len());
+        crate::changes::fork_rows(&tx, id, new_id, i64::MAX, Some(copied_of))?;
         let forked = payload(&SessionForked {
             from_session_id: id.to_string(),
             checkpoint_id: point.checkpoint(),

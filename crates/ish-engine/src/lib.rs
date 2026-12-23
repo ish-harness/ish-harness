@@ -12,7 +12,7 @@ pub mod async_delegation;
 pub use async_delegation::AsyncDelegationFleet;
 pub mod acp;
 pub mod approval_resume;
-pub mod changes;
+pub(crate) mod changes;
 pub mod http_api;
 pub mod session;
 pub mod settings;
