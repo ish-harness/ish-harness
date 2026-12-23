@@ -1490,16 +1490,27 @@ fn named_copies(journal: &Journal, through: i64) -> Result<HashSet<String>, Faul
     Ok(names)
 }
 
-/// Whether the file system says that the file was made since `ms`. A file moved to its place
-/// keeps the time it was made.
-fn born_since(path: &Path, ms: i64) -> bool {
-    std::fs::symlink_metadata(path)
+/// When the file was made, in milliseconds, where the file system says so. A file moved to its
+/// place keeps the time it was made.
+fn born(path: &Path) -> Option<i64> {
+    let made = std::fs::symlink_metadata(path)
         .and_then(|found| found.created())
-        .ok()
-        .and_then(|born| born.duration_since(std::time::UNIX_EPOCH).ok())
-        .and_then(|since| i64::try_from(since.as_millis()).ok())
-        // the clock files are stamped with ticks every few milliseconds
-        .is_some_and(|born| born >= ms - 10)
+        .ok()?;
+    let since = made.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+/// The clock files are stamped with ticks every few milliseconds.
+const TICKS_MS: i64 = 10;
+
+/// Whether the file system says that the file was made since `ms`.
+fn born_since(path: &Path, ms: i64) -> bool {
+    born(path).is_some_and(|born| born >= ms - TICKS_MS)
+}
+
+/// Whether the file system says that the file was made before `ms`.
+pub(super) fn born_before(path: &Path, ms: i64) -> bool {
+    born(path).is_some_and(|born| born < ms - TICKS_MS)
 }
 
 /// Finishes or takes back what a restore was doing when the process of `session` ended. Until

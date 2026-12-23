@@ -183,6 +183,8 @@ pub(super) struct Chain {
     pub(super) shared: Option<String>,
     pub(super) checkpoints: BTreeSet<i64>,
     folders: BTreeSet<Vec<u8>>,
+    /// When the call of the first change started.
+    first_ms: i64,
     last_ms: i64,
 }
 
@@ -224,6 +226,7 @@ pub(super) fn chains(changes: Vec<Change>) -> Vec<Chain> {
             shared: None,
             checkpoints: BTreeSet::new(),
             folders: BTreeSet::new(),
+            first_ms: change.started_ms,
             last_ms: 0,
         });
         // the first change starts the chain with its own `before`
@@ -770,6 +773,18 @@ impl Inner {
         }
 
         // not asked for
+        // A command that moves a file here does not make it: removing it would remove a file
+        // that was there before.
+        if !chosen.named
+            && chain.certainty == Certainty::DuringCommand
+            && matches!(chain.first, State::Absent)
+            && super::tracker::born_before(&path, chain.first_ms)
+        {
+            return leave(
+                "it is older than the command during which it appeared: it may have been moved \
+                 here",
+            );
+        }
         if !chosen.named {
             match &chain.certainty {
                 Certainty::Certain => {}
