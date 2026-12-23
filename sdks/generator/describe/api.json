@@ -60999,7 +60999,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials.",
+     "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials; disk_full: there was no space for a copy of it; damaged: the copy is not what was written; unreadable: it or its copy could not be read.",
      "plain": false,
      "render": "optional"
     }
@@ -61065,7 +61065,7 @@
   "DiffOmitted": {
    "kind": "enum",
    "name": "DiffOmitted",
-   "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials.",
+   "doc": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials; disk_full: there was no space for a copy of it; damaged: the copy is not what was written; unreadable: it or its copy could not be read.",
    "values": [
     {
      "name": "too_large",
@@ -61082,6 +61082,18 @@
     {
      "name": "secret",
      "value": "secret"
+    },
+    {
+     "name": "disk_full",
+     "value": "disk_full"
+    },
+    {
+     "name": "damaged",
+     "value": "damaged"
+    },
+    {
+     "name": "unreadable",
+     "value": "unreadable"
     }
    ],
    "public": true

@@ -1673,8 +1673,11 @@ index.types: Diagnostic.operation: string
 index.types: Diagnostic.timestamp: number
 index.types: DiffOmitted.readonly BINARY: "binary"
 index.types: DiffOmitted.readonly CLEARED: "cleared"
+index.types: DiffOmitted.readonly DAMAGED: "damaged"
+index.types: DiffOmitted.readonly DISK_FULL: "disk_full"
 index.types: DiffOmitted.readonly SECRET: "secret"
 index.types: DiffOmitted.readonly TOO_LARGE: "too_large"
+index.types: DiffOmitted.readonly UNREADABLE: "unreadable"
 index.types: DocumentIndexCompareRequest.limit_each?: number | bigint
 index.types: DocumentIndexCompareRequest.queries: DocumentQuery[]
 index.types: DocumentIndexCompareResponse.output: string
@@ -6398,7 +6401,7 @@ index.types: export type ContextToolName = "write_context" | "read_context" | "l
 index.types: export type CoreEventKind = "turn_start" | "token" | "thought" | "tool_start" | "tool_update" | "tool_end" | "plan" | "usage" | "permission_requested" | "permission_resolved" | "mode_changed" | "config_changed" | "available_commands" | "background_job_started" | "background_job_ended" | "compaction" | "stream_retry" | "warning" | "error" | "turn_end" | "session_closed" | "queue_changed" | "question_requested" | "question_resolved" | "plan_presented" | "plan_resolved" | "rules_changed" | "trust_changed" | "folders_changed" | "hook_run" | "sandbox_state" | "compaction_started" | "checkpoint_created" | "checkpoint_restored" | "checkpoints_changed" | "files_changed" | "session_info_changed" | "session_forked" | (string & {})
 index.types: export type CryptoBackend = "software-scalar" | "aarch64-crypto" | "apple-commoncrypto" | (string & {})
 index.types: export type DeliveredAs = "prompt" | "steer" | (string & {})
-index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | "secret" | (string & {})
+index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | "secret" | "disk_full" | "damaged" | "unreadable" | (string & {})
 index.types: export type DriftPolicy = "warn" | "ignore" | "raise" | (string & {})
 index.types: export type EnqueuedState = "waiting" | "started" | (string & {})
 index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})

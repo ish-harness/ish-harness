@@ -5767,8 +5767,11 @@ DiffOmitted: public record DiffOmitted
 DiffOmitted: public static DiffOmitted of(String text)
 DiffOmitted: public static final DiffOmitted BINARY
 DiffOmitted: public static final DiffOmitted CLEARED
+DiffOmitted: public static final DiffOmitted DAMAGED
+DiffOmitted: public static final DiffOmitted DISK_FULL
 DiffOmitted: public static final DiffOmitted SECRET
 DiffOmitted: public static final DiffOmitted TOO_LARGE
+DiffOmitted: public static final DiffOmitted UNREADABLE
 DiffOmitted: record-component DiffOmitted: String value
 DocumentIndex: public CompletableFuture<DocumentIndexStatsResponse> statsAsync()
 DocumentIndex: public CompletableFuture<String> compareAsync(List<DocumentQuery> queries)

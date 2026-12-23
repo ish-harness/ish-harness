@@ -661,8 +661,11 @@ const ish.types.DeliveredAs::PROMPT: DeliveredAs
 const ish.types.DeliveredAs::STEER: DeliveredAs
 const ish.types.DiffOmitted::BINARY: DiffOmitted
 const ish.types.DiffOmitted::CLEARED: DiffOmitted
+const ish.types.DiffOmitted::DAMAGED: DiffOmitted
+const ish.types.DiffOmitted::DISK_FULL: DiffOmitted
 const ish.types.DiffOmitted::SECRET: DiffOmitted
 const ish.types.DiffOmitted::TOO_LARGE: DiffOmitted
+const ish.types.DiffOmitted::UNREADABLE: DiffOmitted
 const ish.types.DriftPolicy::IGNORE: DriftPolicy
 const ish.types.DriftPolicy::RAISE: DriftPolicy
 const ish.types.DriftPolicy::WARN: DriftPolicy

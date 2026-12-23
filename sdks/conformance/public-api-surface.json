@@ -1,50 +1,50 @@
 {
-  "api_item_count": 72561,
+  "api_item_count": 72576,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
   "public_member_count": 36270,
   "public_type_count": 10044,
   "schema_version": 2,
   "sdk_locks": {
     "csharp": {
-      "declarations": 9124,
+      "declarations": 9127,
       "lock": "sdks/generator/api/csharp.txt",
       "members": 5646,
-      "sha256": "56ee5e21e5705fa30a4af1db1c137d9b5717dac7812bcb7ca246f8ccc56a671d",
+      "sha256": "d47c144023ab5c4cc025d6cdc949697b2634c1239bf8c841bd7c854683fec6e7",
       "types": 1627
     },
     "go": {
-      "declarations": 10197,
+      "declarations": 10200,
       "lock": "sdks/generator/api/go.txt",
       "members": 6075,
-      "sha256": "e38df88558c35b21d46c13e0b1e71800f824bf63b5a3a34539b7e5cf8c6ef385",
+      "sha256": "4ff88daaafa60c65f37d08c99a5eef33194094334417194f8fe6cbb40e5b6e6e",
       "types": 1651
     },
     "java": {
-      "declarations": 20081,
+      "declarations": 20084,
       "lock": "sdks/generator/api/java.txt",
       "members": 5921,
-      "sha256": "3794c82f4a29da93689a06067817da7634a4070f1ccc55fe688cc2ffaef48e02",
+      "sha256": "3c852cf505a34c786af8e7023af6122747a4746f14da83885c9f0d43a7467750",
       "types": 1653
     },
     "python": {
       "declarations": 9545,
       "lock": "sdks/generator/api/python.txt",
       "members": 5827,
-      "sha256": "514635b106f79e4985f5d887bc663b2de8b60d97fae3086954b2b07d915a1ce9",
+      "sha256": "e93ee277a8e3af7bae4c02dd992dc42e5c70e582ce6ece012dd78740ed4338cc",
       "types": 1807
     },
     "rust": {
-      "declarations": 15742,
+      "declarations": 15745,
       "lock": "sdks/generator/api/rust.txt",
       "members": 7405,
-      "sha256": "d0835d8a95fa4d5f8ffa8244ed88e88652bd51069a52387d0fdb27a665f1c44d",
+      "sha256": "f7271ffc41b83d52a8662b9cdc6d45dbbbe5ef17593551b87eba9a07d3ddd731",
       "types": 1653
     },
     "typescript": {
-      "declarations": 7872,
+      "declarations": 7875,
       "lock": "sdks/generator/api/typescript.txt",
       "members": 5396,
-      "sha256": "d2b9bdf7a2eb47c2a8187b2e34cfc3d9a5cc676eddc9f3aef13ac6e98d5c3451",
+      "sha256": "f67e79d96f011d12b8b14983c7fbaebc53c0c4b93eeb143ce58920acb3cc4289",
       "types": 1653
     }
   }

@@ -29717,11 +29717,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30421,6 +30432,9 @@
             "plan.mode": "auto",
             "plan.revision": 2,
             "plan.text": "1. write"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -30503,11 +30517,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30614,11 +30639,24 @@
           ]
         },
         {
-          "key": "end_of_stream",
+          "key": "o5",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:o4.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o5.sequence"
           },
           "fields": [
             "event"
@@ -30751,15 +30789,22 @@
             "event.event_type": "usage"
           },
           "o4": {
-            "event.event_type": "turn_end"
+            "event.event_type": "files_changed"
           },
           "turn_result": {
             "stop_reason": "end_turn",
             "content": "done"
           },
-          "end_of_stream": {}
+          "end_of_stream": {},
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          },
+          "o5": {
+            "event.event_type": "turn_end"
+          }
         }
-      }
+      },
+      "fresh_storage_per_sdk": true
     },
     {
       "id": "a_plan_that_waited_at_a_close_is_undecided_after_a_load",
@@ -30851,11 +30896,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31065,6 +31121,9 @@
           },
           "mode": {
             "mode": "plan"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -31159,11 +31218,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31473,7 +31543,10 @@
             "held": false,
             "messages": []
           },
-          "end_of_stream": {}
+          "end_of_stream": {},
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          }
         }
       }
     },
@@ -31565,11 +31638,20 @@
           "record": false
         },
         {
-          "key": "e1",
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
           },
           "record": false
         },
@@ -32033,11 +32115,23 @@
           ]
         },
         {
-          "key": "l3",
+          "key": "l3_checkpoint",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:l2.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.source"
+          ]
+        },
+        {
+          "key": "l3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l3_checkpoint.sequence"
           },
           "fields": [
             "event.kind",
@@ -32336,6 +32430,10 @@
           },
           "resumed_with_nothing": {
             "held": false
+          },
+          "l3_checkpoint": {
+            "event.kind": "checkpoint_created",
+            "event.payload.source": "turn"
           }
         }
       }
@@ -48687,7 +48785,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per event kind a session can emit: each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Two kinds are in no row, for no session of an SDK agent emits them: available_commands (such an agent has no commands) and tool_update (its tools do not run in an ACP client's terminal).",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Two kinds are in no row, for no session of an SDK agent emits them: available_commands (such an agent has no commands) and tool_update (its tools do not run in an ACP client's terminal).",
       "rows": [
         {
           "row": "turn_start",
@@ -48805,6 +48903,52 @@
           ]
         },
         {
+          "row": "checkpoint_created",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "checkpoint_created"
+          ]
+        },
+        {
+          "row": "files_changed",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "files_changed"
+          ]
+        },
+        {
           "row": "plan",
           "steps": [
             [
@@ -48883,7 +49027,10 @@
           ],
           "shows": [
             "permission_requested"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "permission_resolved",
@@ -48918,7 +49065,10 @@
           ],
           "shows": [
             "permission_resolved"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "mode_changed",
@@ -49602,6 +49752,9 @@
         "windows": {
           "rows/background_job_ended/shown/0/1/exit_code": 1,
           "rows/background_job_ended/shown/0/1/signal": "TERMINATE"
+        },
+        "macos": {
+          "rows/background_job_ended/shown/0/1/exit_code": null
         }
       },
       "expected": {
@@ -49609,6 +49762,7 @@
           "turn_start": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -49623,7 +49777,8 @@
                       "type": "text",
                       "text": "hello"
                     }
-                  ]
+                  ],
+                  "source": "prompt"
                 }
               ]
             ],
@@ -49632,6 +49787,7 @@
           "token": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -49651,6 +49807,7 @@
           "thought": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "thought",
               "token",
               "usage",
@@ -49671,11 +49828,13 @@
           "tool_start": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "session_closed"
             ],
@@ -49704,11 +49863,13 @@
           "tool_end": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "session_closed"
             ],
@@ -49739,6 +49900,7 @@
           "plan": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -49772,6 +49934,7 @@
           "usage": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -49786,7 +49949,11 @@
                   "cached_tokens": 0,
                   "cache_write_tokens": 0,
                   "reasoning_tokens": 0,
-                  "cost_usd": 4.5e-05
+                  "cost_usd": 4.5e-05,
+                  "context_used": 5,
+                  "context_estimated": false,
+                  "context_window": 16384,
+                  "session_cost_usd": null
                 }
               ]
             ],
@@ -49796,6 +49963,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -49803,6 +49971,7 @@
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "session_closed"
             ],
@@ -49810,8 +49979,6 @@
               [
                 "permission_requested",
                 {
-                  "request_id": "<request>",
-                  "tool_call_id": "call_write",
                   "tool": "write",
                   "kind": "edit",
                   "title": "write note.txt",
@@ -49831,21 +49998,13 @@
                       "kind": "allow_once"
                     },
                     {
-                      "option_id": "allow_always",
-                      "name": "Allow always",
-                      "kind": "allow_always"
-                    },
-                    {
                       "option_id": "reject_once",
                       "name": "Reject once",
                       "kind": "reject_once"
-                    },
-                    {
-                      "option_id": "reject_always",
-                      "name": "Reject always",
-                      "kind": "reject_always"
                     }
-                  ]
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "call_write"
                 }
               ]
             ],
@@ -49855,6 +50014,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -49871,8 +50031,7 @@
                 {
                   "request_id": "<request>",
                   "tool_call_id": "call_write",
-                  "outcome": "reject_once",
-                  "option_id": "reject_once"
+                  "outcome": "reject_once"
                 }
               ]
             ],
@@ -49887,7 +50046,8 @@
               [
                 "mode_changed",
                 {
-                  "mode": "readonly"
+                  "mode": "readonly",
+                  "reason": "set"
                 }
               ]
             ],
@@ -49941,11 +50101,13 @@
           "background_job_started": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "background_job_ended",
               "session_closed",
@@ -49967,11 +50129,13 @@
           "background_job_ended": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "background_job_ended",
               "session_closed",
@@ -49992,6 +50156,7 @@
           "compaction": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -50021,7 +50186,9 @@
                   "kept_messages": 2,
                   "summary_calls": 1,
                   "archive_id": "context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b",
-                  "summary": "[Summary of earlier work]\nsummary of it\n\n[4 earlier messages are archived under `$SOURCE_DATA:context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b`; to read them call `ish_read_context_archive` with `archive_id` set to that handle and page with `offset`.]"
+                  "summary": "[Summary of earlier work]\nsummary of it\n\n[4 earlier messages are archived under `$SOURCE_DATA:context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b`; to read them call `ish_read_context_archive` with `archive_id` set to that handle and page with `offset`.]",
+                  "compaction_id": "<compaction>",
+                  "status": "completed"
                 }
               ]
             ],
@@ -50030,6 +50197,8 @@
           "stream_retry": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
+              "token",
               "token",
               "stream_retry",
               "token",
@@ -50053,6 +50222,7 @@
           "warning": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -50082,6 +50252,7 @@
           "error": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "error",
               "turn_end",
               "session_closed"
@@ -50104,6 +50275,7 @@
           "turn_end": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -50160,6 +50332,7 @@
           "session_closed": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -50174,6 +50347,63 @@
               ]
             ],
             "model_requests": 1
+          },
+          "checkpoint_created": {
+            "kinds": [
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "checkpoint_created",
+                {
+                  "checkpoint_id": "cp-1",
+                  "number": 1,
+                  "source": "turn",
+                  "files": "available",
+                  "not_recorded": []
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "files_changed": {
+            "kinds": [
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "files_changed",
+                {
+                  "files": [
+                    {
+                      "path": "<storage>/workspace/note.txt",
+                      "status": "added",
+                      "attribution": "tool"
+                    }
+                  ],
+                  "truncated": false
+                }
+              ]
+            ],
+            "model_requests": 2
           }
         }
       }
@@ -50268,43 +50498,10 @@
           "shows": [
             "permission_resolved",
             "tool_end"
-          ]
-        },
-        {
-          "row": "allow_always",
-          "steps": [
-            [
-              "set_mode",
-              "ask"
-            ],
-            [
-              "prompt",
-              "write twice"
-            ],
-            [
-              "until",
-              "permission_requested"
-            ],
-            [
-              "answer_permission",
-              "allow_always"
-            ],
-            [
-              "until",
-              "turn_end"
-            ],
-            [
-              "close"
-            ],
-            [
-              "until",
-              "session_closed"
-            ]
           ],
-          "shows": [
-            "permission_resolved",
-            "tool_end"
-          ]
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "reject_once",
@@ -50340,7 +50537,10 @@
           "shows": [
             "permission_resolved",
             "tool_end"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "set_mode",
@@ -50752,6 +50952,9 @@
         "windows": {
           "rows/end_job/shown/0/1/exit_code": 1,
           "rows/end_job/shown/0/1/signal": "TERMINATE"
+        },
+        "macos": {
+          "rows/end_job/shown/0/1/exit_code": null
         }
       },
       "expected": {
@@ -50759,8 +50962,10 @@
           "cancel": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "turn_end",
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -50849,6 +51054,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -50856,6 +51062,7 @@
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "session_closed"
             ],
@@ -50865,8 +51072,7 @@
                 {
                   "request_id": "<request>",
                   "tool_call_id": "call_write",
-                  "outcome": "allow_once",
-                  "option_id": "allow_once"
+                  "outcome": "allow_once"
                 }
               ],
               [
@@ -50892,80 +51098,11 @@
             ],
             "model_requests": 2
           },
-          "allow_always": {
-            "kinds": [
-              "mode_changed",
-              "turn_start",
-              "usage",
-              "tool_start",
-              "permission_requested",
-              "permission_resolved",
-              "tool_end",
-              "usage",
-              "tool_start",
-              "tool_end",
-              "token",
-              "usage",
-              "turn_end",
-              "session_closed"
-            ],
-            "shown": [
-              [
-                "permission_resolved",
-                {
-                  "request_id": "<request>",
-                  "tool_call_id": "call_first",
-                  "outcome": "allow_always",
-                  "option_id": "allow_always"
-                }
-              ],
-              [
-                "tool_end",
-                {
-                  "id": "call_first",
-                  "name": "write",
-                  "status": "completed",
-                  "kind": "edit",
-                  "locations": [
-                    {
-                      "path": "one.txt"
-                    }
-                  ],
-                  "result": "Wrote 2 bytes (1 lines) to one.txt.",
-                  "diff": {
-                    "path": "one.txt",
-                    "old_text": null,
-                    "new_text": "1\n"
-                  }
-                }
-              ],
-              [
-                "tool_end",
-                {
-                  "id": "call_second",
-                  "name": "write",
-                  "status": "completed",
-                  "kind": "edit",
-                  "locations": [
-                    {
-                      "path": "two.txt"
-                    }
-                  ],
-                  "result": "Wrote 2 bytes (1 lines) to two.txt.",
-                  "diff": {
-                    "path": "two.txt",
-                    "old_text": null,
-                    "new_text": "2\n"
-                  }
-                }
-              ]
-            ],
-            "model_requests": 3
-          },
           "reject_once": {
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -50982,8 +51119,7 @@
                 {
                   "request_id": "<request>",
                   "tool_call_id": "call_write",
-                  "outcome": "reject_once",
-                  "option_id": "reject_once"
+                  "outcome": "reject_once"
                 }
               ],
               [
@@ -50998,7 +51134,8 @@
                       "path": "note.txt"
                     }
                   ],
-                  "result": "Permission denied: the user rejected this 'write' call."
+                  "result": "Permission denied: the user rejected this 'write' call.",
+                  "refused": "user"
                 }
               ]
             ],
@@ -51008,7 +51145,11 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
+              "tool_start",
+              "permission_resolved",
+              "tool_end",
               "token",
               "usage",
               "turn_end",
@@ -51018,7 +51159,8 @@
               [
                 "mode_changed",
                 {
-                  "mode": "readonly"
+                  "mode": "readonly",
+                  "reason": "set"
                 }
               ],
               [
@@ -51035,6 +51177,7 @@
             "kinds": [
               "config_changed",
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -51090,14 +51233,17 @@
           "load": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "session_closed",
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -51112,7 +51258,8 @@
                       "type": "text",
                       "text": "write a note"
                     }
-                  ]
+                  ],
+                  "source": "prompt"
                 }
               ],
               [
@@ -51230,7 +51377,8 @@
                       "type": "text",
                       "text": "hello"
                     }
-                  ]
+                  ],
+                  "source": "prompt"
                 }
               ],
               [
@@ -51296,11 +51444,13 @@
           "end_job": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "token",
               "usage",
+              "files_changed",
               "turn_end",
               "background_job_ended",
               "session_closed",
@@ -51330,6 +51480,7 @@
           "close": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "turn_end",
               "session_closed"
             ],
@@ -51496,7 +51647,10 @@
             "permission_requested",
             "permission_resolved",
             "tool_end"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "asked_and_refused",
@@ -51532,7 +51686,10 @@
           "shows": [
             "permission_resolved",
             "tool_end"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "declared_read_only_is_not_asked",
@@ -51618,7 +51775,10 @@
           "shows": [
             "permission_requested",
             "tool_end"
-          ]
+          ],
+          "options": {
+            "interactive": true
+          }
         },
         {
           "row": "nobody_to_ask",
@@ -52221,6 +52381,7 @@
           "own_function": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -52281,6 +52442,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -52295,8 +52457,6 @@
               [
                 "permission_requested",
                 {
-                  "request_id": "<request>",
-                  "tool_call_id": "call_lookup",
                   "tool": "lookup_order",
                   "kind": "other",
                   "title": "lookup_order",
@@ -52311,21 +52471,13 @@
                       "kind": "allow_once"
                     },
                     {
-                      "option_id": "allow_always",
-                      "name": "Allow always",
-                      "kind": "allow_always"
-                    },
-                    {
                       "option_id": "reject_once",
                       "name": "Reject once",
                       "kind": "reject_once"
-                    },
-                    {
-                      "option_id": "reject_always",
-                      "name": "Reject always",
-                      "kind": "reject_always"
                     }
-                  ]
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "call_lookup"
                 }
               ],
               [
@@ -52333,8 +52485,7 @@
                 {
                   "request_id": "<request>",
                   "tool_call_id": "call_lookup",
-                  "outcome": "allow_once",
-                  "option_id": "allow_once"
+                  "outcome": "allow_once"
                 }
               ],
               [
@@ -52368,6 +52519,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -52384,8 +52536,7 @@
                 {
                   "request_id": "<request>",
                   "tool_call_id": "call_lookup",
-                  "outcome": "reject_once",
-                  "option_id": "reject_once"
+                  "outcome": "reject_once"
                 }
               ],
               [
@@ -52396,7 +52547,8 @@
                   "status": "failed",
                   "kind": "other",
                   "locations": [],
-                  "result": "Permission denied: the user rejected this 'lookup_order' call."
+                  "result": "Permission denied: the user rejected this 'lookup_order' call.",
+                  "refused": "user"
                 }
               ]
             ],
@@ -52417,6 +52569,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -52457,6 +52610,7 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -52491,6 +52645,7 @@
           "requires_approval_asks_in_auto_mode": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "permission_requested",
@@ -52505,8 +52660,6 @@
               [
                 "permission_requested",
                 {
-                  "request_id": "<request>",
-                  "tool_call_id": "call_ship",
                   "tool": "ship_order",
                   "kind": "other",
                   "title": "ship_order",
@@ -52525,7 +52678,9 @@
                       "name": "Reject once",
                       "kind": "reject_once"
                     }
-                  ]
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "call_ship"
                 }
               ],
               [
@@ -52559,8 +52714,10 @@
             "kinds": [
               "mode_changed",
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
+              "permission_resolved",
               "tool_end",
               "token",
               "usage",
@@ -52576,7 +52733,8 @@
                   "status": "failed",
                   "kind": "other",
                   "locations": [],
-                  "result": "Refused: no rule allows it, and nobody can be asked in this session."
+                  "result": "Nobody can answer permission requests in this session (option `interactive` is off).",
+                  "refused": "not_interactive"
                 }
               ]
             ],
@@ -52596,8 +52754,10 @@
           "nobody_to_approve": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
+              "permission_resolved",
               "tool_end",
               "token",
               "usage",
@@ -52613,7 +52773,8 @@
                   "status": "failed",
                   "kind": "other",
                   "locations": [],
-                  "result": "Refused: it needs an approval, and nobody can be asked in this session."
+                  "result": "Nobody can answer permission requests in this session (option `interactive` is off).",
+                  "refused": "not_interactive"
                 }
               ]
             ],
@@ -52633,6 +52794,7 @@
           "a_function_that_fails": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -52672,11 +52834,13 @@
           "the_late_result_of_a_changing_call": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "turn_end",
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -52808,11 +52972,14 @@
           "a_read_only_call_is_given_up_at_once": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "turn_end",
               "turn_start",
+              "checkpoint_created",
+              "token",
               "token",
               "usage",
               "turn_end",
@@ -52827,7 +52994,7 @@
                   "status": "cancelled",
                   "kind": "other",
                   "locations": [],
-                  "result": "the call was cancelled before it finished"
+                  "result": "The call was cancelled before it finished: it may not have run, or may have run in part or in full. Check its effects before you rely on them."
                 }
               ],
               [
@@ -52877,7 +53044,14 @@
               [
                 "token",
                 {
-                  "text": "nobody knows",
+                  "text": "nobody know",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "s",
                   "attempt": 1
                 }
               ],
@@ -52944,6 +53118,7 @@
           "a_large_result": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -52983,11 +53158,13 @@
           "the_late_result_of_an_undeclared_call": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
               "turn_end",
               "turn_start",
+              "checkpoint_created",
               "token",
               "usage",
               "turn_end",
@@ -53189,6 +53366,7 @@
           "the_model_is_a_function": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -53553,6 +53731,7 @@
           "the_function_that_takes_it": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -53635,6 +53814,7 @@
           "a_function_that_does_not": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "usage",
               "tool_start",
               "tool_end",
@@ -53750,6 +53930,7 @@
           "error": {
             "kinds": [
               "turn_start",
+              "checkpoint_created",
               "error",
               "turn_end",
               "session_closed"

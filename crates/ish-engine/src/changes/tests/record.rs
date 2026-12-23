@@ -738,24 +738,29 @@ fn a_replaced_file_git_takes_for_its_own_goes_back_to_the_users_text() {
             std::fs::hard_link(space.root.join("many/0009.txt"), &link).unwrap();
             std::fs::remove_file(&link).unwrap();
         }
-        // The system may touch a file's metadata meanwhile (an indexer does). Such a file is copied too: git
-        // cannot tell it from a replaced one.
-        let strict = ["-c", "core.trustctime=true", "-c", "core.checkStat=default"];
-        let touched = run(
-            &space.root,
-            &[&strict[..], &["diff-files", "--name-only"]].concat(),
-        );
-        let mut copied: std::collections::BTreeSet<&str> = touched.lines().collect();
-        copied.insert("many/0007.txt");
-        let length = |name: &&str| std::fs::metadata(space.root.join(name)).unwrap().len();
-        let expected: u64 = copied.iter().map(length).sum();
+        // The system may touch a file's metadata at any time (an indexer does). Such a file is copied too: git
+        // cannot tell it from a replaced one. So the copies hold what was touched before, and nothing that is
+        // still untouched after.
+        let copies = || {
+            let strict = ["-c", "core.trustctime=true", "-c", "core.checkStat=default"];
+            let touched = run(
+                &space.root,
+                &[&strict[..], &["diff-files", "--name-only"]].concat(),
+            );
+            let mut names: std::collections::BTreeSet<&str> = touched.lines().collect();
+            names.insert("many/0007.txt");
+            let length = |name: &&str| std::fs::metadata(space.root.join(name)).unwrap().len();
+            names.iter().map(length).sum::<u64>()
+        };
+        let least = copies();
         let tracker = space.tracker("s");
         let checkpoint = tracker.turn();
         tracker.command(|| {});
-        assert_eq!(
-            tracker.files_bytes(),
-            expected,
-            "only {copied:?} are copied"
+        let most = copies();
+        let bytes = tracker.files_bytes();
+        assert!(
+            (least..=most).contains(&bytes),
+            "{bytes} bytes are copied, not {least} to {most}"
         );
         tracker.command(|| space.write("many/0007.txt", "agent\n"));
         tracker.back(checkpoint, true);

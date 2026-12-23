@@ -252,6 +252,7 @@ pub trait SessionFactory: Send + Sync {
     }
     /// Called once session `id` was deleted (closed, its log and state being removed): the place
     /// to remove what the factory kept for it, such as its stored tool-output folder.
+    /// It can be called twice for one id: a delete that was stopped is finished later.
     fn session_deleted(&self, _id: &str) {}
     /// Called once a live session `id` closed, whatever closed it (the idle expiry included):
     /// the place to drop what the factory keeps only while a session is live.
