@@ -1945,10 +1945,7 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "ish-engine::PlannedFile",
         "part of a session's stored record of changes",
     ),
-    (
-        "ish-engine::PromptMarks",
-        "part of a session's stored state",
-    ),
+    ("ish-engine::PromptMark", "part of a session's stored state"),
     (
         "ish-engine::Question",
         "a waiting request inside Rust and in the store",
@@ -2005,10 +2002,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-engine::StoredPlan",
         "a waiting request inside Rust and in the store",
-    ),
-    (
-        "ish-engine::TitleSource",
-        "part of a session's stored state",
     ),
     (
         "ish-engine::TrustFile",
