@@ -140,7 +140,12 @@ fn a_running_fleet_job_is_cancelled() {
         json!({"handle": fleet, "subagent_name": "slow", "prompt": "p"}),
     );
     let job = launched["job"]["job_id"].as_str().unwrap();
+    let launched_at = std::time::Instant::now();
     while REQUESTED.load(Ordering::SeqCst) == 0 {
+        assert!(
+            launched_at.elapsed() < Duration::from_secs(60),
+            "the fleet did not ask the host to run job {job} within 60 seconds of its launch"
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
     let cancelled = data(
