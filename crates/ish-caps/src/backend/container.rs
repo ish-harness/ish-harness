@@ -610,6 +610,29 @@ impl SandboxPlaces for ContainerPlaces {
         self.shared.options.per_session
     }
 
+    fn knows_session(&self, session: &str) -> bool {
+        let records = self.shared.records();
+        records.is_ok_and(|records| !records.names_of(&digest(session)).is_empty())
+    }
+
+    fn note_session(&self, session: &str) {
+        if !self.shared.options.per_session {
+            return;
+        }
+        let Ok(records) = self.shared.records() else {
+            return;
+        };
+        let Ok(installation) = records.installation() else {
+            return;
+        };
+        let name = session_name(&installation, session, &self.shared.fingerprint);
+        let mut names = records.names_of(&digest(session));
+        if !names.contains(&name) {
+            names.push(name);
+            records.set_names(&digest(session), &names);
+        }
+    }
+
     fn about(&self) -> Vec<String> {
         let options = &self.shared.options;
         let mut said = vec![if options.network {
@@ -718,6 +741,22 @@ fn no_such(done: &Done) -> bool {
     .any(|text| said.contains(text))
 }
 
+impl Shared {
+    fn records(&self) -> Result<&Records, BackendError> {
+        if let Some(records) = self.records.get() {
+            return Ok(records);
+        }
+        let records = Records::of_user().map_err(BackendError::Unavailable)?;
+        Ok(self.records.get_or_init(|| records))
+    }
+}
+
+/// The name of the container `session` has with the options of `fingerprint`: the same in every process.
+fn session_name(installation: &str, session: &str, fingerprint: &str) -> String {
+    let which = digest(&format!("{session}\n{fingerprint}"));
+    format!("ish-{}-s-{which}", &installation[..8])
+}
+
 impl Container {
     fn new(shared: Arc<Shared>, session: Option<String>) -> Self {
         Container {
@@ -733,11 +772,7 @@ impl Container {
     }
 
     fn records(&self) -> Result<&Records, BackendError> {
-        if let Some(records) = self.shared.records.get() {
-            return Ok(records);
-        }
-        let records = Records::of_user().map_err(BackendError::Unavailable)?;
-        Ok(self.shared.records.get_or_init(|| records))
+        self.shared.records()
     }
 
     fn engine(&self) -> Result<&Engine, BackendError> {
@@ -750,15 +785,9 @@ impl Container {
 
     /// The container's name: a session's is the same in every process, any other's is its own.
     fn name(&self, installation: &str) -> &str {
-        self.name.get_or_init(|| {
-            let short = &installation[..8];
-            match &self.session {
-                Some(session) => {
-                    let which = digest(&format!("{session}\n{}", self.shared.fingerprint));
-                    format!("ish-{short}-s-{which}")
-                }
-                None => format!("ish-{short}-r-{}", short_id()),
-            }
+        self.name.get_or_init(|| match &self.session {
+            Some(session) => session_name(installation, session, &self.shared.fingerprint),
+            None => format!("ish-{}-r-{}", &installation[..8], short_id()),
         })
     }
 
@@ -1361,7 +1390,8 @@ async fn remove_others(engine: &Engine, records: &Records, session: &str, name: 
     let key = digest(session);
     let mut kept = Vec::new();
     for other in records.names_of(&key) {
-        if other != name {
+        // One that was only noted has nothing to remove, and stays known.
+        if other != name && records.has_made(&other) {
             let Some(left) = records.left_behind(&other, true, SystemTime::now()) else {
                 kept.push(other);
                 continue;

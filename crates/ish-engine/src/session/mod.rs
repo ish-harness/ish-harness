@@ -943,6 +943,7 @@ impl SessionHost {
                 Ok(mark) => {
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
+                    inner.jobs.opened(&id);
                     inner.live.lock().insert(id, session.clone());
                     session.spawn_job_listener();
                     session.start_mcp_servers().await;
@@ -2986,6 +2987,7 @@ impl Session {
     /// Checking a recorded job asks the system about its processes (and may wait for one), so it
     /// runs on the blocking pool.
     async fn adopt_jobs(&self) {
+        self.host.jobs.opened(&self.id);
         let recorded = self.state.lock().jobs.clone();
         if recorded.is_empty() {
             return;

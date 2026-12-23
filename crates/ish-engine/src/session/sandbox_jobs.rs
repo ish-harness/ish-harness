@@ -148,6 +148,10 @@ impl JobHost for SandboxJobs {
         self.machine.subscribe()
     }
 
+    fn opened(&self, session_id: &str) {
+        SeparateSandbox::session_opened(&self.sandboxes, session_id);
+    }
+
     fn list(&self, session_id: &str) -> Vec<JobInfo> {
         let mut jobs = self.machine.list(session_id);
         jobs.extend(self.running(session_id).iter().map(|(_, job)| info(job)));

@@ -59,11 +59,19 @@ impl Engine {
     }
 
     fn sandbox(&self, change: impl FnOnce(&mut ContainerOptions)) -> SeparateSandbox {
+        self.sandbox_of(self.program.clone(), change)
+    }
+
+    fn sandbox_of(
+        &self,
+        program: PathBuf,
+        change: impl FnOnce(&mut ContainerOptions),
+    ) -> SeparateSandbox {
         let mut options = ContainerOptions::new("img:1");
         change(&mut options);
         let places = ContainerPlaces::new(options, &[]).unwrap().with_engine(
             EngineKind::Docker,
-            self.program.clone(),
+            program,
             self.home.path().join("records"),
         );
         let working_dir = places.options().working_dir.clone();
@@ -567,8 +575,12 @@ mod inside {
         for (sandbox, text) in both().iter().zip(["a", "b"]) {
             owned("s", sandbox.tool_write("kept", text)).await.unwrap();
         }
-        for order in [[0, 1], [1, 0]] {
-            let sandboxes = both();
+        for (process, order) in [[0, 1], [1, 0]].into_iter().enumerate() {
+            // Another path of the engine: what a process does once with an engine happens again.
+            let program = engine.home.path().join(format!("docker{process}"));
+            std::fs::copy(&engine.program, &program).unwrap();
+            let sandboxes = ["img:a", "img:b"]
+                .map(|image| engine.sandbox_of(program.clone(), |o| o.image = image.into()));
             for at in order {
                 let read = owned("s", sandboxes[at].tool_bash("cat kept", None, None)).await;
                 assert_eq!(read.unwrap(), ["a", "b"][at], "{order:?}");
@@ -587,6 +599,40 @@ mod inside {
         assert_eq!(read.await.unwrap(), "b");
         assert!(second.close_session("s").await.is_empty());
         assert_eq!(engine.containers().len(), 0);
+    }
+
+    /// A subagent's sandbox that is used for the first time in a later process, or after a close, took no files from
+    /// anybody. One that has other options by then did.
+    #[tokio::test]
+    async fn the_first_use_of_a_known_sandbox_is_no_loss() {
+        let engine = Engine::new();
+        let opened = |images: [&str; 3]| {
+            let sandboxes = images.map(|image| engine.sandbox(|o| o.image = image.into()));
+            SeparateSandbox::session_opened(&sandboxes, "s");
+            sandboxes
+        };
+        let write = |sandbox: &SeparateSandbox| {
+            let sandbox = sandbox.clone();
+            async move { owned("s", sandbox.tool_write("kept", "x")).await }
+        };
+        write(&opened(["img:a", "img:b", "img:c"])[0])
+            .await
+            .unwrap();
+        assert_eq!(engine.containers().len(), 1, "opening starts nothing");
+        write(&opened(["img:a", "img:b", "img:c"])[1])
+            .await
+            .unwrap();
+        assert!(opened(["img:a", "img:b", "img:c"])[0]
+            .close_session("s")
+            .await
+            .is_empty());
+        let later = opened(["img:a", "img:b", "img:new"]);
+        write(&opened(["img:a", "img:b", "img:c"])[2])
+            .await
+            .unwrap();
+        let error = write(&later[2]).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_GONE), "{error}");
+        write(&later[2]).await.unwrap();
     }
 
     #[tokio::test]

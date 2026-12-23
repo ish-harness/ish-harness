@@ -245,6 +245,15 @@ impl SeparateSandbox {
         self.settings.default_timeout
     }
 
+    /// `session` opens with these sandboxes: at its first opening each of them is noted, and nothing is started.
+    pub fn session_opened(sandboxes: &[SeparateSandbox], session: &str) {
+        let places = || sandboxes.iter().map(|sandbox| &sandbox.places);
+        // Later, one that is not known has other options now: its first use says that the files are gone.
+        if !places().any(|places| places.knows_session(session)) {
+            places().for_each(|places| places.note_session(session));
+        }
+    }
+
     /// The session ended for good.
     pub async fn close_session(&self, session: &str) -> Vec<String> {
         if self.places.per_session() {

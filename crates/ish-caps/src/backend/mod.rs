@@ -201,6 +201,15 @@ pub trait SandboxPlaces: Send + Sync + Debug {
     /// Whether every session has a sandbox of its own.
     fn per_session(&self) -> bool;
 
+    /// Whether a sandbox of `session` was noted here before.
+    fn knows_session(&self, _session: &str) -> bool {
+        false
+    }
+
+    /// Notes that `session` has a sandbox here, before it is used: a later process then does not take its first use for
+    /// the loss of another one.
+    fn note_session(&self, _session: &str) {}
+
     /// What a model should know about the place beyond its working folder: a sentence each.
     fn about(&self) -> Vec<String> {
         Vec::new()

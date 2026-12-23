@@ -70,6 +70,8 @@ pub struct JobsEnded {
 pub trait JobHost: Send + Sync {
     /// Live notices (every session; filter by `session_id`).
     fn subscribe(&self) -> broadcast::Receiver<JobNotice>;
+    /// The session was started or loaded; nothing of it runs yet.
+    fn opened(&self, _session_id: &str) {}
     /// Jobs of a session known to this process.
     fn list(&self, session_id: &str) -> Vec<JobInfo>;
     /// End one job (a signal to its process group), waiting for it to exit.

@@ -152,8 +152,10 @@ async fn mounts(bench: &Bench) {
     std::fs::create_dir_all(project.path().join(".git/hooks")).unwrap();
     std::fs::write(project.path().join(".git/config"), "[core]\n").unwrap();
     std::fs::write(project.path().join("mine"), "host\n").unwrap();
-    let notes = tempfile::tempdir().unwrap();
-    std::fs::write(notes.path().join("n"), "note\n").unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let notes = folder.path().join("a, \"b\" c");
+    std::fs::create_dir(&notes).unwrap();
+    std::fs::write(notes.join("n"), "note\n").unwrap();
     let sandbox = bench.sandbox(|options| {
         options.working_dir = "/project".into();
         options.mounts = vec![
@@ -163,7 +165,7 @@ async fn mounts(bench: &Bench) {
                 writable: true,
             },
             Mount {
-                source: notes.path().into(),
+                source: notes,
                 target: "/notes".into(),
                 writable: false,
             },
@@ -225,6 +227,13 @@ async fn sessions(bench: &Bench) {
     one.unwrap();
     two.unwrap();
     assert_eq!(bench.containers().len(), 2);
+    // Another one with the same options and records, as a later process has it, finds the container that is in use.
+    let beside = bench.sandbox(|options| options.idle_timeout = Duration::from_secs(4));
+    let read = beside.tool_bash("cat a", None, None);
+    let read = with_job_owner(Some("one".into()), read).await;
+    assert_eq!(read.unwrap(), "1\n");
+    assert_eq!(bench.containers().len(), 2);
+    drop(beside);
     // They stop by themselves and come back with their files.
     let started = Instant::now();
     let running = || {
