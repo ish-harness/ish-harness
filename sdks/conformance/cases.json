@@ -53119,7 +53119,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. One kind is in no row, for no session of an SDK agent emits it: tool_update (its tools do not run in an ACP client's terminal).",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row.",
       "rows": [
         {
           "row": "turn_start",
@@ -54177,9 +54177,76 @@
             "acp"
           ],
           "why": "AgentSession.fork fails for a session of an SDK agent (invalid_argument: invalid agent host handle); add sdk here once ish-core's fork is fixed."
+        },
+        {
+          "row": "tool_update",
+          "steps": [
+            [
+              "prompt",
+              "talk while working"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_update"
+          ]
         }
       ],
       "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_talk\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"talk while working\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_talk",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo ready; sleep 2\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
         {
           "match": "\"tool_call_id\": \"call_touch\"",
           "body": {
@@ -56128,6 +56195,38 @@
               ]
             ],
             "model_requests": 1
+          },
+          "tool_update": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_update",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_update",
+                {
+                  "id": "call_talk",
+                  "status": "in_progress",
+                  "output": {
+                    "offset": 0,
+                    "text": "ready\n",
+                    "truncated": false
+                  }
+                }
+              ]
+            ],
+            "model_requests": 2
           }
         }
       }
@@ -56378,11 +56477,6 @@
           "beside": [
             "background_job_started"
           ],
-          "entries": [
-            "sdk",
-            "http"
-          ],
-          "why": "ACP has no request that ends a job",
           "steps": [
             [
               "prompt",

@@ -465,6 +465,13 @@ class AcpEntry(Entry):
     def set_config(self, key, value):
         self.request("session/set_config_option", sessionId=self.session_id, configId=key, value=value)
 
+    def end_job(self):
+        job = self.last("background_job_started", "job_id")
+        listed = self.request("_ish/session/jobs/list", sessionId=self.session_id)["jobs"]
+        if [known["job_id"] for known in listed] != [job]:
+            raise AssertionError(f"jobs/list does not list {job}")
+        self.request("_ish/session/jobs/end", sessionId=self.session_id, job_id=job)
+
     def close(self):
         self.request("session/close", sessionId=self.session_id)
 
@@ -510,7 +517,12 @@ def core_event(meta, update, options=None, outcome=None):
                    "arguments": update["rawInput"], "locations": update["locations"], **extra}
     elif kind in ("tool_update", "tool_end"):
         path = extra.pop("diff_path", None)
-        payload = {"id": update["toolCallId"], "locations": update["locations"], **extra}
+        # an update that only carries output names no locations
+        payload = {"id": update["toolCallId"], **({"locations": update["locations"]} if "locations" in update else {}), **extra}
+        if "output" in extra:
+            shown = "".join(item["content"]["text"] for item in update["content"] if item["type"] == "content")
+            if extra["output"]["text"] not in shown:
+                raise AssertionError(f"the output shown is not the event's: {update} {extra}")
         if kind == "tool_end":
             check_ended_call(update, outcome)
             payload["status"] = outcome
