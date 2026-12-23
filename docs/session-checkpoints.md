@@ -58,7 +58,8 @@ file is one deleted and one added file.
 A restore makes a checkpoint of its own, `undo_checkpoint_id`, that undoes it. What a restore overwrites is kept there
 first; a file whose content cannot be kept is not replaced.
 
-The conversation goes back to before the prompt, which the answer returns to edit or send again. The later events stay in
+The conversation goes back to before the prompt, which the answer returns to edit or send again. Send it as a new
+message: under the `message_id` it had, a queued message is only answered with the turn that is now hidden. The later events stay in
 the log. `hidden` (here and in `info()`) names their sequences, and the history leaves them out. The checkpoints of the
 hidden prompts, the one the conversation went back to included, are not listed and answer `item_not_found` until the
 restore is undone. To bring back its files too, use `both`.
