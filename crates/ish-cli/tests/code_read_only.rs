@@ -1,0 +1,97 @@
+//! `ish code run --mode readonly` against a model that calls every tool the read-only mode hides.
+
+mod support;
+
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use support::*;
+
+/// A run with every optional tool asked for, whose model calls `calls` in order.
+fn run(mode: &str, calls: &BTreeSet<String>) -> (Vec<Recorded>, Value, Vec<String>, String) {
+    let dir = Scratch::new("read-only");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    std::fs::write(dir.path("ws/kept.txt"), "kept\n").unwrap();
+    let stub = Stub::start(
+        calls
+            .iter()
+            .map(|name| Reply::Tool {
+                name: name.clone(),
+                args: match name.as_str() {
+                    "bash" => json!({"command": "echo x > made-by-bash"}),
+                    "write" => json!({"path": "made-by-write", "content": "x"}),
+                    "edit" => {
+                        json!({"path": "kept.txt", "old_string": "kept", "new_string": "changed"})
+                    }
+                    _ => json!({"path": "kept.txt", "name": "n", "query": "q"}),
+                },
+            })
+            .collect(),
+    );
+    let output = ish(&dir.0)
+        .args(["code", "run", "do the task", "--model", "stub-model"])
+        .args(["--workspace", &dir.path("ws").to_string_lossy()])
+        .args(["--base-url", &stub.base_url, "--api-key-env", "STUB_KEY"])
+        .args(["--output-format", "json", "--mode", mode])
+        .args(["--planner", "--subagents", "--skills", "--context-tools"])
+        .output()
+        .unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let result = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    let mut files: Vec<String> = std::fs::read_dir(dir.path("ws"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    let kept = std::fs::read_to_string(dir.path("ws/kept.txt")).unwrap();
+    (stub.requests(), result, files, kept)
+}
+
+#[test]
+fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode() {
+    let offered = |mode: &str| -> BTreeSet<String> {
+        let (requests, ..) = run(mode, &BTreeSet::new());
+        requests[0].tool_names().into_iter().collect()
+    };
+    let visible = offered("readonly");
+    assert_eq!(visible.iter().collect::<Vec<_>>(), ["glob", "grep", "read"]);
+    let hidden: BTreeSet<String> = offered("auto").difference(&visible).cloned().collect();
+    for name in ["bash", "edit", "write", "task"] {
+        assert!(hidden.contains(name), "{name} is not among {hidden:?}");
+    }
+    // The planner, skill and context tools are hidden as well.
+    assert!(hidden.len() > 6, "{hidden:?}");
+
+    let (requests, result, files, kept) = run("readonly", &hidden);
+    assert_eq!(requests.len(), hidden.len() + 1);
+    assert_eq!(files, ["kept.txt"], "a hidden tool made a file");
+    assert_eq!(kept, "kept\n");
+    let last = &requests.last().unwrap().body["messages"];
+    let answers: Vec<String> = last
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .map(|message| message["content"].to_string())
+        .collect();
+    assert_eq!(answers.len(), hidden.len(), "{last}");
+    for answer in &answers {
+        assert!(
+            answer.contains("nknown tool") || answer.contains("not found"),
+            "not refused as an unknown tool: {answer}"
+        );
+    }
+    let warnings = result["warnings"].to_string();
+    for name in ["planner", "subagents", "skills", "context"] {
+        assert!(
+            warnings.contains(&format!("'{name}'")),
+            "no warning names {name}: {result}"
+        );
+    }
+
+    // The same calls do change the files in the default mode, so the calls themselves are good ones.
+    let (_, _, files, kept) = run("auto", &hidden);
+    for made in ["made-by-bash", "made-by-write"] {
+        assert!(files.iter().any(|name| name == made), "{made}: {files:?}");
+    }
+    assert_eq!(kept, "changed\n");
+}

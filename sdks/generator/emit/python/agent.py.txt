@@ -233,29 +233,34 @@ def open_agent_host(entry: str, closed: str, routes: dict[str, Route], mask: int
 
 
 def with_handle(handle: str, action: Callable[[], Any]) -> Any:
-    """The result of `action`; the handle is closed once it returned or failed, and its own error wins over an error of the close."""
+    """The result of `action`; the handle is closed once it returned or failed, and its own error wins over an error of the close.
+    When only the close fails, the object `action` made (if it makes one) is closed too: nobody gets it."""
     try:
         result = action()
     except BaseException:
-        try:
+        with contextlib.suppress(Exception):
             close_handle(handle)
-        except IshError:
-            pass
         raise
-    close_handle(handle)
+    try:
+        close_handle(handle)
+    except BaseException:
+        with contextlib.suppress(Exception):  # an operation that only acknowledges answers no object
+            result.close()
+        raise
     return result
 
 
 def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: tuple[str, str], fields: list[dict[str, Any]], rows: list[tuple[str, Any]],
-                    nested: dict[str, list[tuple[str, Any]]], response: Any, options: Mapping[str, object], allowed: tuple[str, ...], loop: Any = None) -> Any:
+                    nested: dict[str, list[tuple[str, Any]]], response: Any, options: Mapping[str, object], allowed: tuple[str, ...], take: Callable[[Any], Any], loop: Any = None) -> Any:
     """An operation that starts, loads or serves the agent's sessions (`session.start`, ...): the agent composed as a run composes it under `key`,
     the handle of its functions under `host_key` (`host`: the entry point that opens them and its closed notice), the parameters and options
-    under their wire keys. The sessions keep the functions; the handle is closed when the operation ends."""
+    under their wire keys. The sessions keep the functions; the handle is closed when the operation ends, after `take` made the
+    answer the object the caller gets."""
     reject_unknown(options, allowed)
     composed, routes, mask = compose_request(own_request(agent), [own_values(agent, fields)], fields)
     request = {key: composed, **agent_rows(rows, nested)}
     request[host_key] = open_agent_host(*host, routes, mask, loop)
-    return with_handle(request[host_key], lambda: decode(response, native_call(operation, encode(request_of(operation, request)))))
+    return with_handle(request[host_key], lambda: take(decode(response, native_call(operation, encode(request_of(operation, request))))))
 
 
 async def agent_operation_async(*args: Any) -> Any:

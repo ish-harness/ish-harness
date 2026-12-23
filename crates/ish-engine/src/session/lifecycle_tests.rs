@@ -704,11 +704,16 @@ impl SessionFactory for Refusing {
     fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         Err(UiError::invalid_request("no turn runs in this test"))
     }
-    fn admit(&self, _agent: Option<&Value>, _servers: &[McpServerSpec]) -> Result<(), UiError> {
+    fn admit(
+        &self,
+        _agent: Option<&Value>,
+        cwd: Option<&str>,
+        _servers: &[McpServerSpec],
+    ) -> Result<Option<String>, UiError> {
         if self.0.load(Ordering::SeqCst) {
             return Err(UiError::invalid_request("not under this policy"));
         }
-        Ok(())
+        Ok(cwd.map(str::to_string))
     }
     fn end_jobs_on_close(&self) -> bool {
         false

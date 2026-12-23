@@ -649,7 +649,8 @@ pub struct ListedTool {
     /// The tool's `inputSchema` when it is a JSON object, else an empty object schema (a model
     /// provider refuses a schema that is not an object).
     pub schema: Value,
-    /// The server's `readOnlyHint` annotation.
+    /// Whether the server's annotations declare the tool read-only: `readOnlyHint: true` and not also
+    /// `destructiveHint: true`.
     pub read_only: bool,
 }
 
@@ -679,16 +680,22 @@ pub fn listed_tool(item: &Value) -> Option<ListedTool> {
         .filter(|schema| schema.is_object())
         .cloned()
         .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-    let read_only = item
-        .pointer("/annotations/readOnlyHint")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     Some(ListedTool {
         name,
         description,
         schema,
-        read_only,
+        read_only: listed_read_only(item),
     })
+}
+
+/// Whether the annotations of one `tools/list` entry declare its tool read-only: `readOnlyHint` and
+/// `destructiveHint` as the `read_only` and `mutates` of a descriptor, for the one rule about those
+/// ([`declared_read_only`](ish_data_plane::tool_backend::declared_read_only)).
+pub fn listed_read_only(item: &Value) -> bool {
+    let hint = |name: &str| item.pointer(&format!("/annotations/{name}"));
+    ish_data_plane::tool_backend::declared_read_only(&json!({
+        "read_only": hint("readOnlyHint"), "mutates": hint("destructiveHint"),
+    }))
 }
 
 /// FNV-1a, 64-bit: a hash that is the same in every process and release.
@@ -1095,6 +1102,22 @@ for line in sys.stdin:
         assert_eq!(cut.description.chars().count(), MAX_TOOL_DESCRIPTION);
         assert!(cut.description.ends_with('…'));
         assert!(cut.read_only);
+        // A server that says both that a tool only reads and that it destroys has not declared it read-only.
+        for (annotations, read_only) in [
+            (
+                json!({"readOnlyHint": true, "destructiveHint": false}),
+                true,
+            ),
+            (json!({"readOnlyHint": true, "destructiveHint": null}), true),
+            (
+                json!({"readOnlyHint": true, "destructiveHint": true}),
+                false,
+            ),
+            (json!({"destructiveHint": false}), false),
+        ] {
+            let item = json!({"name": "t", "annotations": annotations});
+            assert_eq!(listed_tool(&item).unwrap().read_only, read_only, "{item}");
+        }
     }
 
     fn context() -> ToolCallContext<'static> {

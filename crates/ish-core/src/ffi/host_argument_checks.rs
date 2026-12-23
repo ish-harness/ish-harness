@@ -290,6 +290,12 @@ const STATE_RULES: &[StateRule] = &[
         text: "no host handler for {name}",
     },
     StateRule {
+        subject: "event_loop",
+        state: "stopped",
+        code: "host_callback_failed",
+        text: "the event loop stopped before the async handler it ran had ended",
+    },
+    StateRule {
         subject: "tool",
         state: "not_registered",
         code: "host_callback_not_registered",

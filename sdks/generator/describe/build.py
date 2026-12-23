@@ -168,6 +168,10 @@ def build() -> dict:
                          "enum), a `$defs` entry or `x-ish-name` (a payload root) in the Rust schema (crates/ish-core/schemas):\n  "
                          + "\n  ".join(M.positional))
 
+    unknown = sorted(M.named - set(M.types))
+    if unknown:
+        raise SystemExit(f"x-ish-type names types the API does not have: {unknown}")
+
     class_names = list(facades["classes"])
     lowered: dict[str, set[str]] = {}
     for n in [*M.types, *class_names]:
@@ -178,7 +182,8 @@ def build() -> dict:
 
     # A struct is "all-optional" (every member optional, Default) only when Rust never sends it: a type a response or a host callback
     # request carries has its members required as the Rust schema declares (what Rust always sends is never unwrapped by an SDK).
-    def reach(names: set[str]) -> set[str]:
+    def reach(names: set[str], built: bool = False) -> set[str]:
+        """The types `names` hold. `built`: only those a caller writes, without the answers a request takes back (`answer`)."""
         seen: set[str] = set()
         stack = list(names)
         while stack:
@@ -191,6 +196,8 @@ def build() -> dict:
                 stack += t["variants"]
             elif t["kind"] == "struct":
                 for f in t["fields"]:
+                    if built and f.get("answer"):
+                        continue
                     ty = f["type"]
                     while ty["k"] in ("list", "map"):
                         ty = ty["of"]
@@ -206,7 +213,7 @@ def build() -> dict:
     # A type the caller builds (reachable from a request) that Rust also sends (reachable from a response or a host request) is a
     # both-direction type: it follows the response rule everywhere (a member Rust may omit is optional; an explicit false/0 must survive).
     request_roots = {t["request"] for t in op_types.values() if t["request"]} | {t["request"] for t in entry_types.values() if t["request"]}
-    caller_built = reach(request_roots)
+    caller_built = reach(request_roots, built=True)
     for n, t in M.types.items():
         if t["kind"] == "struct" and n in rust_sent and n in caller_built:
             t["direction"] = "both"

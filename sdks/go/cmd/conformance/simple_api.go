@@ -285,6 +285,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"mailbox_path":               simpleMailboxPath,
 	"store_warnings":             simpleStoreWarnings,
 	"public_surface":             publicSurface,
+	"public_runs":                simplePublicRuns,
 	"side_effect_idempotency":    simpleSideEffectIdempotency,
 	"workflow_run_graph":         simpleWorkflowRunGraph,
 	"optional_function_option":   simpleOptionalFunctionOption,

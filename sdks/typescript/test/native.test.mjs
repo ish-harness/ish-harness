@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -231,6 +231,60 @@ test("a session prompted after its agent and context are unreachable still works
   }
 });
 
+test("a session whose functions' handle fails to close is not kept, and an agent without functions routes nothing", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const native = core();
+  const plain = new ish.Agent({ model_config: { provider: "openai_chat", name: "m", api_key: "k" } }).startSession();
+  assert.ok(!native.host.routing(), "a blocking call would serve a session that calls nothing");
+  const serving = new ish.Agent({ model_handler: model }).startSession();
+  assert.ok(native.host.routing());
+  serving.close();
+  plain.close();
+
+  const { call, callAsync } = native;
+  const opened = [];
+  const failing = (operation, request, answer) => {
+    if (operation === "session.start") opened.push(answer.handle);
+    if (operation === "handle.close" && request.handle.startsWith("agent_host_")) throw new Error("the close failed");
+    return answer;
+  };
+  native.call = (operation, request, ...rest) => failing(operation, request, call.call(native, operation, request, ...rest));
+  native.callAsync = async (operation, request, ...rest) => failing(operation, request, await callAsync.call(native, operation, request, ...rest));
+  try {
+    assert.throws(() => new ish.Agent({ model_handler: model }).startSession(), /the close failed/);
+    await assert.rejects(new ish.Agent({ model_handler: model }).startSessionAsync(), /the close failed/);
+  } finally {
+    Object.assign(native, { call, callAsync });
+  }
+  assert.equal(opened.length, 2);
+  // Closed by the call itself, before it failed: nothing here waits for the garbage collector.
+  for (const handle of opened) assert.throws(() => callOp("session.config", { handle }), /./, "the session is still open");
+});
+
+// The child of the next test: it closes a session and ends at once, by `process.exit` or because its script is over.
+const CLOSE_THEN_EXIT_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const echo = new ish.Tool("echo", "Echoes.", { type: "object" }, (args) => args);
+new ish.Agent({ tools: [echo], model_handler: () => ({ content: "done" }) }).startSession().close();
+if (process.env.ISH_TEST_EXIT === "exit") process.exit(0);
+`;
+
+test("a process that closes a session and exits at once ends cleanly", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { execFile } = await import("node:child_process");
+  const child = (ending) =>
+    new Promise((resolve) => {
+      const env = { ...process.env, ISH_TEST_EXIT: ending };
+      execFile(process.execPath, ["--input-type=module", "-e", CLOSE_THEN_EXIT_CHILD], { env, timeout: 60_000 }, (error, stdout, stderr) =>
+        resolve({ ending, code: error?.code ?? 0, signal: error?.signal ?? null, stdout, stderr }));
+    });
+  const endings = Array.from({ length: 50 }, (_, index) => (index % 2 === 0 ? "return" : "exit"));
+  const together = Array.from({ length: 4 }, async () => {
+    for (let ending = endings.pop(); ending !== undefined; ending = endings.pop()) {
+      assert.deepEqual(await child(ending), { ending, code: 0, signal: null, stdout: "", stderr: "" });
+    }
+  });
+  await Promise.all(together);
+});
+
 async function promptStream(session) {
   const stream = session.prompt("x");
   await collectGarbage();
@@ -265,6 +319,31 @@ test("closing a context a session uses takes effect at once", { timeout: TEST_TI
     session.close();
   } finally {
     await served.close();
+  }
+});
+
+test("a session whose folder is gone is loaded with a cwd and keeps it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const top = mkdtempSync(join(tmpdir(), "ish-load-cwd-"));
+  const root = join(top, "root");
+  for (const folder of ["old", "new"]) mkdirSync(join(root, folder), { recursive: true });
+  const persistence = new ish.Persistence({ path: join(top, "sessions.db") });
+  const sandbox = new ish.Sandbox({ root_dir: root });
+  try {
+    const agent = new ish.Agent({ model_config: { provider: "openai_chat", name: "m", api_key: "k" }, persistence, sandbox });
+    const session = agent.startSession({ cwd: "old" });
+    const id = session.id();
+    session.close();
+    rmdirSync(join(root, "old"));
+    const refused = (error) => error instanceof ish.errors.IshError && error.code === "invalid_argument";
+    for (const options of [undefined, { cwd: "old" }, { cwd: ".." }]) assert.throws(() => agent.loadSession(id, options), refused);
+    agent.loadSession(id, { cwd: "new" }).close();
+    (await agent.loadSessionAsync(id)).close();
+    rmdirSync(join(root, "new"));
+    assert.throws(() => agent.loadSession(id), /new.*load the session with a cwd/);
+  } finally {
+    sandbox.close();
+    persistence.close();
+    rmSync(top, { recursive: true, force: true });
   }
 });
 
@@ -896,7 +975,7 @@ test("a session's prompt stream and event stream are read to the end after the s
   }
 });
 
-test("a notice from Rust returns before the user code it triggers runs (on-cancel callbacks, a closed hook)", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("the user code a notice triggers runs after the notifications queued with it are taken (on-cancel callbacks, a closed hook)", { timeout: TEST_TIMEOUT_MS }, async () => {
   const host = core().host;
   const session = new Session(core(), new Map(), undefined, ["__ish_test_closed"]);
   host.sessions.set(session.id, session);
@@ -905,9 +984,9 @@ test("a notice from Rust returns before the user code it triggers runs (on-cance
   const ran = [];
   cancellation.onCancel(() => ran.push("cancel"));
   session.onClosed = () => ran.push("closed");
-  host.notify(0, "__ish_cancel", JSON.stringify({ id: 7 }), session.id);
-  host.notify(0, "__ish_test_closed", "{}", session.id);
-  assert.deepEqual(ran, [], "user code ran inside Rust's notify");
+  host.take(0, "__ish_cancel", JSON.stringify({ id: 7 }), session.id);
+  host.take(0, "__ish_test_closed", "{}", session.id);
+  assert.deepEqual(ran, [], "user code ran while the notifications were taken");
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(ran, ["cancel", "closed"]);
@@ -965,6 +1044,52 @@ test("a blocking call that needs a store with an asynchronous handler is refused
   } finally {
     await served.close();
   }
+});
+
+// The child of the next test: an asynchronous tool of a session's turn waits on the event loop, and then a blocking call holds that loop.
+const HELD_LOOP_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const code = (work) => {
+  try {
+    return work() ?? "answered";
+  } catch (error) {
+    return error.code;
+  }
+};
+const turn = async (block) => {
+  let begun, release, cancelled;
+  const started = new Promise((resolve) => (begun = resolve));
+  const model_handler = (request) =>
+    request.messages.some((message) => message.role === "tool") ? { content: "done" } : { tool_calls: [{ id: "c", name: "echo", arguments: { text: "a" } }] };
+  const echo = new ish.Tool("echo", "Echo", "text: string", async (_args, request) => {
+    begun();
+    await new Promise((resolve) => (release = resolve));
+    cancelled = request.isCancelled();
+    return "echoed";
+  }, { read_only: true });
+  const session = await new ish.Agent({ model_handler, tools: [echo] }).startSessionAsync();
+  const events = await session.eventsAsync();
+  const stream = await session.promptAsync("x");
+  await started;
+  const answer = code(() => block(session, stream));
+  release();
+  let end;
+  for await (const event of events) if (event.kind === "turn_end") { end = event.payload; break; }
+  await session.closeAsync();
+  return [answer, end.error?.code ?? end.stop_reason, cancelled];
+};
+setInterval(() => undefined, 1000); // a turn nobody reads keeps no event loop alive
+const drained = (_session, stream) => { for (const event of stream) if (event === undefined) break; stream.result(); };
+console.log(JSON.stringify([await turn(drained), await turn((session) => { session.config(); }), await turn((_session, stream) => stream.close())]));
+process.exit(0);
+`;
+
+test("a blocking call refuses an asynchronous tool that already waits on the event loop when it cannot end without it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", HELD_LOOP_CHILD], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(child.signal, null, `the call hung: ${child.stderr}`);
+  const refused = "async_handler_in_sync_call";
+  assert.deepEqual(JSON.parse(child.stdout || "null"), [[refused, refused, true], ["answered", "end_turn", false], ["answered", "end_turn", false]], child.stderr);
 });
 
 test("every cancelled run wakes a tool that waits without limit", { timeout: TEST_TIMEOUT_MS }, async () => {
@@ -1110,7 +1235,7 @@ test("a worker that ends while a call without handlers runs does not end the pro
 });
 
 test("every call that runs on a Rust thread is routed before it starts", { timeout: TEST_TIMEOUT_MS }, async () => {
-  // A notice of a session that is not routed calls this thread's notifier directly: it must never happen, so the route comes first.
+  // Nothing takes a request of a session that is not routed: it fails at once. So the route comes first.
   const native = core().native;
   const wrapped = ["ish_ffi_pump_route", "ish_ffi_spawn_completion", "ish_ffi_persistence_open_connector_completion", "ish_ffi_async_jobs_open_fleet_completion"];
   const originals = wrapped.map((name) => native[name]);
@@ -1132,74 +1257,64 @@ test("every call that runs on a Rust thread is routed before it starts", { timeo
   assert.deepEqual(started.filter(([, first]) => !first), []);
 });
 
-// The child of the next tests: workers that end by themselves, by process.exit() or by terminate(), one after the other, or that start when
-// every place for a callback is taken.
-const CALLBACK_PLACES_CHILD = `
+test("a Node that does not offer what the library's module needs is library_load_failed", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const source = `
+    (async () => {
+      const load = process.dlopen;
+      process.dlopen = (module, path, ...flags) => (path.includes("ish_core") ? undefined : load.call(process, module, path, ...flags));
+      const ish = await import(process.env.ISH_SDK_URL);
+      await new ish.Context().setAsync("k", 1).catch((error) => console.log(error.code));
+    })().catch((error) => console.log(error.code));
+  `;
+  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([child.status, child.stdout.trim()], [0, "library_load_failed"], child.stderr);
+});
+
+// Only workers open ish here, one after the other: each ends in its own way, most of them in the middle of a run whose tools and model
+// Rust asks from its own threads, and the next one opens ish again. A thread of Rust left inside an environment that has ended is a crash
+// of the process.
+const WORKER_ENDS_CHILD = `
 const { Worker } = require("node:worker_threads");
-const koffi = require(process.env.KOFFI);
 const source = \`
-  const { parentPort, workerData } = require("node:worker_threads");
-  import(workerData.url).then(async (ish) => {
-    const context = new ish.Context();
-    if (workerData.end !== "plain") await context.setAsync("k", 1).catch((error) => parentPort.postMessage({ code: error.code, message: error.message, cause: error.cause?.message }));
-    context.set("k", 2);
-    parentPort.postMessage("ready");
-    if (workerData.end === "terminate") setInterval(() => {}, 1000);
-    if (workerData.end === "exit") setTimeout(() => process.exit(0), 100);
-    if (workerData.end === "itself") setTimeout(() => {}, 100);
+const { parentPort, workerData } = require("node:worker_threads");
+import(workerData.url).then(async (ish) => {
+  let asked = 0;
+  const steps = workerData.end === "last" ? 3 : 1000000;
+  const model_handler = () => (++asked < steps ? { tool_calls: [{ id: "c" + asked, name: "echo", arguments: {} }] } : { content: "done" });
+  const echo = new ish.Tool("echo", "Echoes.", { type: "object" }, () => {
+    if (asked === 5) parentPort.postMessage("running");
+    if (asked === 5 && workerData.end === "exit") process.exit(0);
+    return "x";
   });
+  const answer = await new ish.Agent({ model_handler, tools: [echo] }).runAsync("x", { max_turns: 1000000 });
+  parentPort.postMessage(answer.content);
+});
 \`;
-const once = (end) =>
+const end = (how) =>
   new Promise((resolve, reject) => {
-    const worker = new Worker(source, { eval: true, workerData: { url: process.env.ISH_SDK_URL, end } });
-    const messages = [];
-    worker.on("message", (message) => {
-      messages.push(message);
-      if (message === "ready" && end === "terminate") worker.terminate();
+    let last;
+    const worker = new Worker(source, { eval: true, workerData: { url: process.env.ISH_SDK_URL, end: how } });
+    worker.on("message", (text) => {
+      last = text;
+      if (how === "terminate") worker.terminate();
     });
     worker.once("error", reject);
-    worker.once("exit", () => resolve(messages));
+    worker.once("exit", () => resolve(last));
   });
 (async () => {
-  const taken = {};
-  for (const end of ["plain", "itself", "exit", "terminate"]) {
-    const before = koffi.stats().callbacks;
-    for (let run = 0; run < 5; run += 1) await once(end);
-    taken[end] = koffi.stats().callbacks - before;
-  }
-  const type = koffi.pointer(koffi.proto("void taken()"));
-  while (koffi.stats().callbacks < 8192) koffi.register(() => {}, type);
-  console.log(JSON.stringify({ taken, full: await once("itself") }));
+  const seen = [];
+  for (let round = 0; round < 5; round += 1) for (const how of ["terminate", "last", "exit", "last"]) seen.push(await end(how));
+  console.log(seen.join(" ") === Array(5).fill("running done running done").join(" ") ? "ended" : seen.join(" "));
 })();
 `;
 
-test("a worker that ends gives its callback place back, and a full table is a clear error", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("a worker that ends in the middle of a run is left alone, and the next worker opens ish", { timeout: TEST_TIMEOUT_MS }, async () => {
   const { spawnSync } = await import("node:child_process");
-  const { createRequire } = await import("node:module");
-  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, KOFFI: createRequire(import.meta.url).resolve("koffi") };
-  const child = spawnSync(process.execPath, ["-e", CALLBACK_PLACES_CHILD], { env, encoding: "utf8", timeout: 90_000 });
-  assert.equal(child.status, 0, `${child.signal} ${child.stderr}`);
-  const { taken, full } = JSON.parse(child.stdout);
-  assert.deepEqual([taken.plain, taken.terminate], [0, 5]); // a terminated worker runs no exit handler
-  // A place stays taken when the worker ends while Rust is still returning from its last call of the notifier (a loaded machine): not in every run.
-  for (const end of ["itself", "exit"]) assert.ok(taken[end] < 5, JSON.stringify(taken));
-  assert.deepEqual(full[0], { code: "state_unexpected", message: "the callback table of the process is full", cause: "Too many callbacks are in use (max = 8192)" });
-  assert.equal(full[1], "ready"); // plain calls still work
-});
-
-test("a notifier the loader cannot make for another reason is the loader's own error", { timeout: TEST_TIMEOUT_MS }, async () => {
-  const { spawnSync } = await import("node:child_process");
-  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, KOFFI: import.meta.resolve("koffi") };
-  const source = `
-    (async () => {
-      const { default: koffi } = await import(process.env.KOFFI);
-      koffi.register = () => { throw new Error("no memory for a stub"); };
-      const ish = await import(process.env.ISH_SDK_URL);
-      await new ish.Context().setAsync("k", 1).catch((error) => console.log(JSON.stringify([error.code ?? null, error.message])));
-    })();
-  `;
-  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
-  assert.deepEqual([child.status, child.stdout.trim()], [0, '[null,"no memory for a stub"]'], child.stderr);
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const child = spawnSync(process.execPath, ["-e", WORKER_ENDS_CHILD], { env, encoding: "utf8", timeout: 90_000 });
+  assert.equal(child.stdout.trim(), "ended", `${child.signal ?? child.status} ${child.stderr}`);
 });
 
 // A JavaScript host answers a storage connector only on its one thread, so every blocking call on a

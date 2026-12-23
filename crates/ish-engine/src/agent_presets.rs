@@ -13,12 +13,23 @@ use serde_json::Value;
 // ish-setting: context_window_tokens
 // ish-setting: context_max_output_tokens
 
+/// Whether the `preset` of an agent request, when it has one, is one ish has.
+pub fn check_preset(options: &Value) -> Result<(), String> {
+    let preset = match options.get("preset") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.as_str()),
+        Some(_) => return Err("preset must be a string or None".into()),
+    };
+    crate::presets::Preset::parse(preset).map(|_| ())
+}
+
 /// Apply shared agent preset defaults to a JSON agent request or runner config.
 ///
 /// `nano` is `max_turns` of at most 10 with compaction on. `coding` leaves
-/// `max_turns` unset (no turn cap); the caller can still set one. Unknown names
-/// are no-ops.
+/// `max_turns` unset (no turn cap); the caller can still set one. An unknown
+/// name is refused.
 pub fn apply_agent_preset(options: &mut Value) -> Result<(), String> {
+    check_preset(options)?;
     let preset = options.get("preset").and_then(Value::as_str);
     if preset != Some("nano") {
         return Ok(());
@@ -63,15 +74,18 @@ mod tests {
     }
 
     #[test]
-    fn nano_preset_preserves_lower_turn_limits_and_unknown_presets() {
+    fn nano_preset_preserves_lower_turn_limits_and_an_unknown_preset_is_refused() {
         let mut low = json!({"preset":"nano", "max_turns":4});
         apply_agent_preset(&mut low).unwrap();
         assert_eq!(low["max_turns"], 4);
 
         let mut unknown = json!({"preset":"future", "max_turns":18});
-        apply_agent_preset(&mut unknown).unwrap();
-        assert_eq!(unknown["max_turns"], 18);
-        assert_eq!(unknown.get("compaction"), None);
+        let error = apply_agent_preset(&mut unknown).unwrap_err();
+        assert!(error.contains("future"), "{error}");
+        assert!(apply_agent_preset(&mut json!({"preset": 3})).is_err());
+        assert!(apply_agent_preset(&mut json!({"preset": null})).is_ok());
+        let config = crate::config::RunnerConfig::from_json(r#"{"preset":"future"}"#);
+        assert!(config.guardrail_config_error.is_some());
     }
 
     #[test]

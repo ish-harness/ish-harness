@@ -1003,7 +1003,7 @@ class AgentMixin:
         if rt is None:
             lines.append(f"        WithHost(body, () => {sent});\n")
         else:
-            # the object is made inside the call: when the close fails, its finalizer still releases the handle Rust answered
+            # the object is made inside the call: when the close fails, `Core.Closing` disposes it
             lines.append(f"        return WithHost(body, () =>\n        {{\n            var reply_ = {sent};\n            return {extract};\n        }});\n")
         args = ", ".join(f"{v}: {v}" if not any(v == camel(q["name"]) for q in m["params"]) else v for v, _ in items)
         aret = "Task" if rt is None else f"Task<{rt}>"

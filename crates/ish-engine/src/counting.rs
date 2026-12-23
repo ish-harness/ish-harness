@@ -163,6 +163,8 @@ pub struct TokenLedger {
     mandatory: Option<i64>,
     /// Serialized tool schemas' bytes: part of `P`, whichever way `P` is counted.
     tools_bytes: i64,
+    /// The most `tools_bytes` that `mandatory` counts.
+    mandatory_tools_bytes: i64,
     /// Recorded entries of the messages after the mandatory part.
     entries: Vec<Entry>,
     /// Last provider-reported prompt count and the history length it covered.
@@ -197,8 +199,19 @@ impl TokenLedger {
 
     /// The bytes of the tool schemas the run sends with every request. `P` counts them when
     /// it rests on bytes (a run that starts with caller history, a provider without usage).
+    ///
+    /// Tools a run gets later (the archive reader after its first compaction) are in no count the
+    /// provider has reported yet: their bytes are added to those counts.
     pub(crate) fn set_tools_bytes(&mut self, bytes: i64) {
-        self.tools_bytes = bytes.max(0);
+        let bytes = bytes.max(0);
+        let added = (bytes - self.tools_bytes).max(0);
+        for count in [&mut self.last_reported, &mut self.after_compaction] {
+            *count = count.map(|count| count + added);
+        }
+        self.tools_bytes = bytes;
+        let added = (bytes - self.mandatory_tools_bytes).max(0);
+        self.mandatory = self.mandatory.map(|count| count + added);
+        self.mandatory_tools_bytes += added;
     }
 
     /// `P`, once known.
@@ -599,6 +612,33 @@ mod tests {
             vec![(1, 2, 12 + 4), (2, 3, 10 + 4)]
         );
         assert!(l.entries().iter().all(|e| e.bounded));
+    }
+
+    #[test]
+    fn tools_added_during_a_run_are_counted_until_the_provider_reports_them() {
+        let layout = Layout {
+            system_len: 0,
+            task_index: 0,
+        };
+        let history = [ChatMessage::user("task")];
+        let mut ledger = TokenLedger::new(Framing::verified(4, 1_600));
+        ledger.set_tools_bytes(500);
+        assert_eq!(ledger.mandatory(), None);
+        ledger.observe(&history, layout, Some(100));
+        ledger.set_tools_bytes(500);
+        assert_eq!(ledger.current(&history).tokens, 100);
+        ledger.set_tools_bytes(1_200);
+        assert_eq!(ledger.current(&history).tokens, 800);
+        assert_eq!(ledger.mandatory(), Some(800));
+        // The provider's count of the next request holds them.
+        ledger.observe(&history, layout, Some(300));
+        ledger.set_tools_bytes(1_200);
+        assert_eq!(ledger.current(&history).tokens, 300);
+        // Left out and back again: `P` counted them already, the last request did not.
+        ledger.set_tools_bytes(500);
+        ledger.set_tools_bytes(1_200);
+        assert_eq!(ledger.current(&history).tokens, 1_000);
+        assert_eq!(ledger.mandatory(), Some(800));
     }
 
     #[test]

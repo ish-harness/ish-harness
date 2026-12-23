@@ -310,6 +310,7 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "mailbox_path" => mailbox_path,
         "store_warnings" => store_warnings,
         "public_surface" => crate::public_surface::run,
+        "public_runs" => |case| crate::public_runs::public_runs(case, &storage(case)),
         "side_effect_idempotency" => side_effect_idempotency,
         "workflow_run_graph" => workflow_run_graph,
         "optional_function_option" => optional_function_option,

@@ -172,7 +172,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -307,6 +307,13 @@
             "additionalProperties": false,
             "title": "RunSpent",
             "description": "What the paused run had used of its budgets; pass it unchanged as the resumed run's `spent`. Absent when the snapshot does not say."
+          },
+          "data_handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `$DATA:` references of a snapshot that waits for a job or an event."
           }
         },
         "additionalProperties": false,
@@ -482,7 +489,7 @@
           },
           "preset": {
             "type": "string",
-            "description": "Shared agent configuration preset: `coding` (lean tool set and short prompt) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default."
+            "description": "`coding` (the coding prompt, the workspace's AGENTS.md, CLAUDE.md and .agents/AGENTS.md, the tools bash, read, edit and write on the agent's sandbox or the current folder, no turn cap) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default. Any other name is refused."
           },
           "sovereign": {
             "type": "boolean",
@@ -605,7 +612,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -1167,21 +1174,21 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `planner` tool."
+                "description": "The `update_plan` tool."
               },
               "subagents": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `subagents` tool."
+                "description": "The `task` tool with a read-only explorer and verifier; needs a sandbox."
               },
               "skills": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `skills` tool."
+                "description": "The skills in the workspace's .agents/skills, .ish/skills and skills folders."
               },
               "grep": {
                 "type": [
@@ -1202,7 +1209,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `context` tool."
+                "description": "The shared context tools."
               }
             },
             "additionalProperties": false,
@@ -1212,6 +1219,15 @@
             "type": "boolean",
             "default": false,
             "description": "After the model's first final answer, ask once to check every stated requirement before finishing."
+          },
+          "max_tool_result_chars": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "default": 12000,
+            "description": "Most characters of a result of the caller's own functions the model gets. Of a longer one it gets a third of the limit from the start and the rest from the end; the text is kept whole and the model reads the rest of it with `ish_read_context_archive`. 0: no limit. A tool's own `max_result_chars` comes first. ish's own tools and the tools of MCP servers keep their own limits."
           },
           "skill_catalog_handle": {
             "type": [
@@ -1639,7 +1655,7 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
               },
               "retry_backoff_max": {
                 "type": [
@@ -1826,7 +1842,7 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
                     },
                     "retry_backoff_max": {
                       "type": [
@@ -2007,6 +2023,14 @@
               "return_direct": {
                 "type": "boolean",
                 "default": false
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Most characters of this tool's result the model gets, 0 for no limit; omitted keeps the agent's `max_tool_result_chars`. Applies to a tool the host runs."
               },
               "parallel_safe": {
                 "type": "boolean",
@@ -2204,7 +2228,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -3465,6 +3489,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -4519,7 +4549,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -8477,7 +8507,8 @@
           },
           "mode": {
             "type": "string",
-            "default": "digest"
+            "default": "digest",
+            "description": "How much of a payload the attributes carry: digest, full or none."
           },
           "context": {
             "type": "object",
@@ -8555,7 +8586,8 @@
           "value": {},
           "mode": {
             "type": "string",
-            "default": "digest"
+            "default": "digest",
+            "description": "How much of a payload the attributes carry: digest, full or none."
           }
         },
         "additionalProperties": true

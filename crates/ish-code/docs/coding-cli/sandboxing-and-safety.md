@@ -42,7 +42,49 @@ model request, because a headless run never prompts. Use `auto` or `readonly` fo
   (a `Sandbox` member, in every SDK). For untrusted code, use a container
   or VM with a minimal filesystem.
 
+### When the job supervisor cannot run
+
+Each `bash` call runs under a small program, the job supervisor, that ish carries inside itself. On Linux ish starts
+it from memory, and from the cache folder when that fails. On macOS and Windows it is started from the cache folder
+(`ISH_CACHE_DIR`, else the user's cache folder). It cannot start when the system refuses to run it there, for example
+because the folder is on a `noexec` mount or a policy forbids programs in it, or, on Linux and macOS, when no folder
+for its socket can be used. In the first case set `ISH_CACHE_DIR` to a folder where programs may run.
+
+**Linux and macOS:** the command still runs, and the run gets the warning `supervisor_fallback` once. ish then knows the
+command's processes by their process group only.
+
+- Kept: output, exit status, the timeout, cancelling, the CPU and memory limits the system supports, and the list of
+  background jobs. `end_job`, and the close of a session that is not isolated, stop the processes that stayed in the group.
+- Lost: a process that leaves the group (`setsid`, or a group of its own) is not listed and is not stopped by anything.
+  No later ish process can find a background job again. The output of a background job is collected only while ish
+  runs; a job that writes after that is ended by `SIGPIPE` or gets a write error. On Linux there is no cgroup for
+  the call.
+
+**Windows:** there is no such replacement. The `bash` call fails with `the job supervisor could not be started` and the
+reason, and the command does not run. The file tools go on working.
+
+When `ISH_JOB_SUPERVISOR` names a supervisor that cannot be started, the call fails on every system.
+
 ## Network and secrets
+
+### Secrets in the environment
+
+ish removes its own credentials from the environment of `bash` commands and of stdio MCP servers:
+
+- the variables of the model providers' keys (such as `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`), `ISH_ADMIN_API_KEY`,
+  `LANGFUSE_SECRET_KEY` and `LANGTRACE_API_KEY`;
+- for `bash`, also the variable `--api-key-env` names and those the `Sandbox` member `secret_env_vars` names;
+- a key stored by `ish code login`, when a variable holds it;
+- every variable whose value contains one of these secrets. A secret shorter than 16 characters is looked for only when
+  `secret_env_vars` names it, and then only as the whole value.
+
+Without `--isolated` a command, and always a stdio MCP server, gets only a fixed list of variables (`PATH`, `HOME`,
+the locale, toolchain folders and similar), so other secrets are not passed on. With `--isolated` a command gets every
+other variable: ish does not know which of them are secret.
+
+ish does not change the environment of its own process. A command runs as the same user and may be able to read it, on
+Linux through `/proc`. Remove other secrets from the environment before you start the program that uses ish.
+
 
 ### Hostname decisions
 
