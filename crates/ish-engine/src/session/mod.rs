@@ -30,17 +30,12 @@ mod meter_tests;
 mod open_mark;
 mod operations;
 pub(crate) use operations::built;
-#[cfg_attr(not(test), allow(dead_code))]
-mod questions;
-// No plan is presented yet.
-#[cfg_attr(not(test), allow(dead_code))]
-mod plan;
-// Questions and plans are not asked yet.
-#[cfg_attr(not(test), allow(dead_code))]
 mod pause;
 mod permissions;
+mod plan;
 #[cfg(test)]
 pub(crate) mod process_jobs;
+mod questions;
 mod queue;
 mod queue_ops;
 mod resumed;
@@ -307,7 +302,8 @@ pub trait SessionFactory: Send + Sync {
     /// It can be called twice for one id: a delete that was stopped is finished later.
     fn session_deleted(&self, _id: &str) {}
     /// Called once a live session `id` closed, whatever closed it (the idle expiry included):
-    /// the place to drop what the factory keeps only while a session is live.
+    /// the place to drop what the factory keeps only while a session is live. The session's locks
+    /// are held: it must not call the session.
     fn session_closed(&self, _id: &str) {}
     /// A server's policy on what a client may ask for, checked on the parsed options before a
     /// session is created or loaded (whatever route or spelling reached it): its `agent` options,
@@ -1707,9 +1703,9 @@ impl SessionHost {
         Ok(())
     }
 
-    /// Delete a session: it closes with reason `deleted`, whereby its jobs end, also those that
-    /// would outlive a close; then its stored outputs, its state and its log are removed. The
-    /// answer names what is left: it is remembered, and looked at again when a host opens the store
+    /// Delete a session: it closes with reason `deleted`, whereby its jobs end, but for those in an
+    /// isolated sandbox that outlive a close (`jobs_not_ended` names them); then its stored outputs,
+    /// its state and its log are removed. The answer names what is left: it is remembered, and looked at again when a host opens the store
     /// or deletes another session. The delete runs to its end on a task of its own; one that the end
     /// of the process cuts short is finished when a host next opens the store.
     pub async fn delete_session(&self, id: &str) -> Result<SessionDeleted, UiError> {

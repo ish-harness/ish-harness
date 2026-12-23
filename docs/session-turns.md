@@ -184,3 +184,8 @@ This needs a runtime with more than one worker thread, which every SDK and `ish-
 `ish-engine` directly on a runtime of one thread (`#[tokio::main(flavor = "current_thread")]`) stands still while a
 session waits: its streams, cancels and timers come late. On a runtime with more than one thread, the tasks of a tokio
 `LocalSet` that `block_on` drives must not use the engine's sessions: tokio panics when one of them has to wait there.
+
+A session is open in one process at a time. ish knows that by a lock on a file beside the database. On a file system
+without locks, and between containers that share the file but not their processes, it can take a session that is open
+elsewhere for one that was left behind, and open it. Nothing is stored twice then: the process that had the session is
+refused its next write, and closes it there with the reason `store_failed`.

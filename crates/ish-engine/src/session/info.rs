@@ -167,7 +167,8 @@ impl SessionHost {
         Ok(described(stored, &state, live, options, sandbox))
     }
 
-    /// The stored sessions, the most recently used first.
+    /// The stored sessions, the most recently used first. A session that is used between two pages
+    /// moves to the front, so the later page does not have it.
     pub fn list(&self, request: &ListRequest) -> Result<SessionPage, UiError> {
         if let Some(cwd) = &request.cwd {
             if !Path::new(cwd).is_absolute() {
