@@ -19,7 +19,6 @@ base64.workspace = true
 cap-std = "4"
 dashmap.workspace = true
 hex.workspace = true
-libc.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
@@ -32,6 +31,9 @@ url.workspace = true
 uuid.workspace = true
 # Validates ACP messages against the vendored schema (used by test suites; off by default).
 jsonschema = { version = "0.55", default-features = false, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 # The official ACP wire types, pinned with the vendored schema: a test holds the two to each other (src/acp/schema.rs).
