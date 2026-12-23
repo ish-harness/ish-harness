@@ -11274,6 +11274,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -11378,6 +11388,9 @@
           },
           "e0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "e1": {
             "event.event_type": "token"
@@ -11524,6 +11537,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -11610,6 +11633,9 @@
           },
           "e0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "e1": {
             "event.event_type": "token"
@@ -28156,6 +28182,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -28393,6 +28429,9 @@
         "operation_sequence_results": {
           "e0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "e1": {
             "event.event_type": "usage"
@@ -28725,6 +28764,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -28953,6 +29002,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -29091,6 +29143,16 @@
         },
         {
           "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream"
@@ -29298,6 +29360,9 @@
         "operation_sequence_results": {
           "e0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "e1": {
             "event.event_type": "usage"
@@ -29862,6 +29927,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "t1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -29906,6 +29981,9 @@
         "operation_sequence_results": {
           "t0": {
             "event.event_type": "turn_start"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           },
           "t1": {
             "event.event_type": "error",
@@ -30047,6 +30125,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
           "key": "log_1",
           "operation": "session.events.advance",
           "payload": {
@@ -30118,6 +30206,9 @@
           },
           "log_0": {
             "event.kind": "turn_start"
+          },
+          "titled": {
+            "event.kind": "session_info_changed"
           },
           "log_1": {
             "event.kind": "error",
@@ -30331,6 +30422,16 @@
           ]
         },
         {
+          "key": "titled",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
           "key": "log_1",
           "operation": "session.events.advance",
           "payload": {
@@ -30449,6 +30550,9 @@
         "operation_sequence_results": {
           "log_0": {
             "event.kind": "turn_start"
+          },
+          "titled": {
+            "event.kind": "session_info_changed"
           },
           "log_1": {
             "event.kind": "turn_end",
