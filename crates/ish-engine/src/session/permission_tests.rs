@@ -498,8 +498,13 @@ async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
         let turn = work.turn(&session, name, json!({}), "reject_once").await;
         assert_eq!(turn.asked(), 1, "{name}");
     }
-    let fork = work.host.fork_session(session.id()).unwrap();
-    let fork = work.host.load_session(&fork, None).await.unwrap().session;
+    let fork = work.host.fork(session.id(), None).await.unwrap();
+    let fork = work
+        .host
+        .load_session(&fork.session_id, None)
+        .await
+        .unwrap()
+        .session;
     let turn = work.turn(&fork, "deploy", json!({}), "reject_once").await;
     assert_eq!(turn.asked(), 0, "the rule came with the fork");
     assert_eq!(apps[0].calls.load(Ordering::SeqCst), 2);

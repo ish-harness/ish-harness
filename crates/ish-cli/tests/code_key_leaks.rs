@@ -4,7 +4,8 @@
 //! ACP messages of both directions are checked against the vendored schema.
 //!
 //! Every test ends by looking in each file of its scratch folder but `credentials.json`. The temp
-//! folder of `ish` is in it too, so stored tool outputs and job logs are looked at as well.
+//! folder of `ish` is in it too, so job logs are looked at as well; a session's stored tool outputs are
+//! beside its store, in `config`.
 
 mod support;
 
@@ -552,7 +553,7 @@ fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
     assert_files_clean(
         &dir,
         &[
-            ("/tmp/", "XDG_PLAIN=xdg-plain-value"),
+            ("config/sessions.db.outputs/", "XDG_PLAIN=xdg-plain-value"),
             ("config/sessions.db", "XDG_PLAIN=xdg-plain-value"),
         ],
     );

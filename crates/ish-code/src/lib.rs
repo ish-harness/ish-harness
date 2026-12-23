@@ -1,6 +1,7 @@
 pub mod acp;
 pub mod agent;
 pub mod cli;
+mod commands;
 pub mod config;
 pub mod credentials;
 pub mod headless;

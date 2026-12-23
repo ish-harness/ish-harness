@@ -10,6 +10,7 @@ use ish_data_plane::events::{
     Attribution, ChangeStatus, ChangesRequest, CheckpointSource, Checkpoints, ContentPart,
     DiffOmitted, EnqueueRequest, EnqueueState, HoldReason, LeftReason, PreviewRequest,
     RecordReason, RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
+    SearchRequest,
 };
 use std::path::{Path, PathBuf};
 
@@ -1013,12 +1014,24 @@ async fn a_delete_cut_short_is_finished_over_a_damaged_restore() {
     damage(&bench, "UPDATE ui_sessions SET closed_reason='deleted'");
     let before = files_in(&bench);
     let bench = bench.restart().await;
+    finished(&bench).await;
     assert_eq!(files_in(&bench), before);
     assert_gone(&bench, &id);
     let said = reported(&id);
     assert_eq!(said.len(), 1, "{said:?}");
     let path = bench.root.join("sub").join("a.txt").display().to_string();
     assert!(said[0].contains(&path), "{said:?}");
+}
+
+/// Waits until the deletes this host found cut short are done: they are finished in the background.
+async fn finished(bench: &Bench) {
+    for _ in 0..1_000 {
+        if (bench.host.store().unfinished_deletes().unwrap()).is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("a delete is not finished");
 }
 
 /// The lines the store reported that name session `id`.
@@ -1067,6 +1080,12 @@ async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
     .await;
     damage(&bench, "UPDATE ui_sessions SET closed_reason='deleted'");
     let bench = bench.restart().await;
+    for _ in 0..1_000 {
+        if !reported(&id).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let said = reported(&id);
     assert_eq!(said.len(), 1, "{said:?}");
     let path = bench.root.join("sub").join("a.txt").display().to_string();
@@ -1076,6 +1095,7 @@ async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
     assert_eq!(bench.copies(), 1);
     std::fs::remove_file(bench.root.join("sub")).unwrap();
     let bench = bench.restart().await;
+    finished(&bench).await;
     assert_gone(&bench, &id);
 }
 
@@ -1098,9 +1118,7 @@ fn a_delete_stopped_before_the_files_is_finished() {
             session.close().await;
             (bench, id)
         });
-        let output = ish_caps::LocalSandbox::new(".")
-            .with_session_output_dir(&id)
-            .output_dir;
+        let output = bench.dir.path().join("store/sessions.db.outputs").join(&id);
         std::fs::create_dir_all(&output).unwrap();
         std::fs::write(output.join("bash-1.log"), "said").unwrap();
         if !events {
@@ -1108,12 +1126,15 @@ fn a_delete_stopped_before_the_files_is_finished() {
             damage(&bench, "UPDATE ui_history SET message_json='{'");
             damage(&bench, "DELETE FROM ui_events");
         }
-        // the only thread for files is busy from the moment the record goes
+        // the only thread for files is busy from the moment the delete is marked as begun
         let (free, busy) = std::sync::mpsc::channel::<()>();
         let (busy, pool) = (Mutex::new(Some(busy)), runtime.handle().clone());
-        *bench.host.store().on_delete.lock() = Some(Box::new(move || {
+        let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mark = marked.clone();
+        *bench.host.store().on_marked.lock() = Some(Box::new(move || {
             if let Some(busy) = busy.lock().take() {
                 pool.spawn_blocking(move || busy.recv());
+                mark.store(true, std::sync::atomic::Ordering::SeqCst);
             }
         }));
         let (host, of) = (bench.host.clone(), id.clone());
@@ -1121,13 +1142,17 @@ fn a_delete_stopped_before_the_files_is_finished() {
         let limit = std::time::Instant::now() + Duration::from_secs(20);
         runtime.block_on(async {
             tokio::spawn(async move { host.delete_session(&of).await });
-            while store.exists(&id).unwrap() {
-                assert!(std::time::Instant::now() < limit, "the record stays");
+            while !marked.load(std::sync::atomic::Ordering::SeqCst) {
+                assert!(
+                    std::time::Instant::now() < limit,
+                    "the delete does not begin"
+                );
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
         });
+        assert!(!store.exists(&id).unwrap());
         runtime.shutdown_background();
-        *store.on_delete.lock() = None;
+        *store.on_marked.lock() = None;
         drop(store);
         assert_eq!(bench.copies(), 1);
         assert!(output.exists());
@@ -1173,6 +1198,7 @@ fn a_delete_stopped_before_the_files_is_finished() {
             started,
             gate,
         };
+        runtime.block_on(finished(&bench));
         assert_gone(&bench, &id);
         assert!(!output.exists());
         drop(free);
@@ -1205,7 +1231,7 @@ async fn a_delete_whose_files_were_not_removed_is_finished_when_asked_again() {
     let base = ish_data_plane::paths::canonicalize(bench.dir.path()).unwrap();
     let (other, _) = host_over(&base, &bench.root, &bench.model, &bench.jobs);
     let refused = other.delete_session(&id).await.unwrap_err();
-    assert_eq!(refused.code, UiErrorCode::SessionNotFound);
+    assert_eq!(refused.code, UiErrorCode::Conflict);
     assert_eq!(bench.copies(), 1);
     let deleted = bench.host.delete_session(&id).await.unwrap();
     assert_eq!(deleted.warnings, Vec::<String>::new());
@@ -2435,6 +2461,13 @@ async fn copies_of_a_half_deleted_session_go_at_the_next_start() {
     store.delete_record(&id, "gone").unwrap();
     assert_eq!(bench.copies(), 1);
     let bench = bench.restart().await;
+    // removed in the background, so that a host does not wait for it
+    for _ in 0..1_000 {
+        if bench.copies() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     assert_eq!(bench.copies(), 0);
     assert_eq!(bench.read("a.txt").unwrap(), "one\n");
 }
@@ -2740,4 +2773,85 @@ async fn a_prompt_runs_at_once_after_a_restore_with_an_empty_queue() {
     assert!(!session.queue().unwrap().held);
     let next = turn(&session, "next").await;
     assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
+}
+
+/// What a restore takes back is neither shown nor found, the session keeps its name, and taking the
+/// restore back brings all of it back.
+#[tokio::test]
+async fn search_history_and_the_title_follow_a_restore() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("b.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "plant the orchard").await;
+    turn(&session, "prune the walnut").await;
+    let found = || async {
+        let request = SearchRequest {
+            query: "walnut".into(),
+            cwd: None,
+            since_ms: None,
+            until_ms: None,
+            limit: None,
+            cursor: None,
+        };
+        bench.host.search(request).await.unwrap().results.len()
+    };
+    let title = || bench.host.list_sessions().unwrap()[0].title.clone();
+    let named = title();
+    assert_eq!(found().await, 1);
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(found().await, 0);
+    assert_eq!(bench.shown(&id), ["plant the orchard"]);
+    assert_eq!(title(), named);
+    session
+        .restore_checkpoint(
+            &done.undo_checkpoint_id,
+            restore(RestoreScope::Conversation),
+        )
+        .await
+        .unwrap();
+    assert_eq!(found().await, 1);
+    assert_eq!(bench.shown(&id), ["plant the orchard", "prune the walnut"]);
+    assert_eq!(title(), named);
+}
+
+/// A copy has the checkpoints of the turns it took, going back in it leaves the source's conversation
+/// and checkpoints as they are, and a delete leaves no record of either.
+#[tokio::test]
+async fn a_copy_has_checkpoints_of_its_own_and_a_delete_removes_them() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("b.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let before = (session.history(), bench.shown(&id));
+    let listed = session.checkpoints().await.unwrap();
+    let forked = bench.host.fork(&id, Some("cp-2")).await.unwrap();
+    let copy = bench
+        .host
+        .load_session(&forked.session_id, None)
+        .await
+        .unwrap();
+    let copy = copy.session;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ["cp-1"]);
+    copy.restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert!(bench.shown(copy.id()).is_empty());
+    assert_eq!((session.history(), bench.shown(&id)), before);
+    assert_eq!(ids(&session.checkpoints().await.unwrap()), ids(&listed));
+    let records = |id: &str| {
+        let db = bench.dir.path().join("store/sessions.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        let count = "SELECT COUNT(*) FROM ui_checkpoints WHERE session_id=?1";
+        conn.query_row(count, [id], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert!(records(&id) > 0 && records(copy.id()) > 0);
+    for gone in [&id, &forked.session_id] {
+        bench.host.delete_session(gone).await.unwrap();
+        assert_eq!(records(gone), 0);
+    }
 }

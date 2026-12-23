@@ -274,6 +274,14 @@ fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
     Err(refused(option, what))
 }
 
+/// Whether clients may delete stored sessions.
+pub(super) fn may_delete(limits: ClientLimits) -> Result<(), UiError> {
+    match limits.allow_session_delete {
+        true => Ok(()),
+        false => Err(refused("allow_session_delete", "delete stored sessions")),
+    }
+}
+
 fn refused(option: &str, what: &str) -> UiError {
     UiError::forbidden(
         option,

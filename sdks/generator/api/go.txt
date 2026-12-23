@@ -4502,6 +4502,7 @@ field types.SessionHttpAddressResponse.URL string `json:"url"`
 field types.SessionHttpServerOptions.AllowPrivateMcpServers *bool `json:"allow_private_mcp_servers,omitzero"`
 field types.SessionHttpServerOptions.AllowPrivateWebhooks *bool `json:"allow_private_webhooks,omitzero"`
 field types.SessionHttpServerOptions.AllowSessionCwd *bool `json:"allow_session_cwd,omitzero"`
+field types.SessionHttpServerOptions.AllowSessionDelete *bool `json:"allow_session_delete,omitzero"`
 field types.SessionHttpServerOptions.AllowStdioMcpServers *bool `json:"allow_stdio_mcp_servers,omitzero"`
 field types.SessionHttpServerOptions.AllowUnconfined *bool `json:"allow_unconfined,omitzero"`
 field types.SessionHttpServerOptions.AuthToken string `json:"auth_token,omitzero"`

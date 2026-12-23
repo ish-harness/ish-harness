@@ -468,6 +468,9 @@ async fn session_delete_removes_the_log_and_the_tool_output_folder_and_close_kee
         .to_string();
     let folder = stored_output_folder(&result);
     assert!(folder.is_dir(), "{}", folder.display());
+    // beside the store, where nothing else cleans
+    let root = folder.parent().unwrap().to_string_lossy();
+    assert!(root.ends_with(".db.outputs"), "{root}");
 
     let (closed, _) = client.new_session(&ws).await;
     let answer = client.prompt(&closed, "hello").await;
@@ -597,12 +600,8 @@ async fn a_starting_server_keeps_every_stored_session_until_it_is_deleted() {
     assert_eq!(answer["result"], json!({}), "{answer}");
     client.disconnect().await;
     assert!(!folder.exists(), "{} is left", folder.display());
-    let mut left: Vec<String> = store
-        .list()
-        .unwrap()
-        .into_iter()
-        .map(|summary| summary.session_id)
-        .collect();
+    let mut left = all.clone();
+    left.retain(|id| store.summary(id).unwrap().is_some());
     left.sort();
     expected.retain(|id| *id != old);
     assert_eq!(left, expected);

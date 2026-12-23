@@ -321,6 +321,11 @@ fn the_details_an_operation_answers_match_error_codes_json() {
 /// Call sites whose details are not an object literal, each with where its members are checked instead.
 const COMPUTED: &[(&str, &str, &str)] = &[
     (
+        "ish-engine/session/compact.rs",
+        "failure[\"details\"].take()",
+        "a typed run error's own details",
+    ),
+    (
         "ish-core/ffi.rs",
         "&refusal.code",
         "subagent.guard.check, among the operation errors",

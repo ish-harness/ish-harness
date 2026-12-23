@@ -20,7 +20,7 @@
 mod client;
 pub mod embedded;
 #[cfg(unix)]
-mod fallback;
+pub(crate) mod fallback;
 #[cfg(windows)]
 pub(crate) mod job_object;
 mod launch;
@@ -28,11 +28,14 @@ mod launch;
 pub(crate) use launch::memory_limit_where;
 mod launcher;
 mod lost;
+pub mod output;
 pub mod procid;
 #[cfg(windows)]
 pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
 
+use crate::output_mask::{OutputMasker, Reach};
+use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::tool_backend::ToolWarning;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -260,9 +263,16 @@ pub struct CallRequest {
     /// What the shell and every job of the call are confined to; the supervisor itself is not. A call whose
     /// confinement cannot be applied fails.
     pub confinement: Option<crate::confine::Confinement>,
+    /// Masks what the call leaves in files: that of the run or session it is made in.
+    pub(crate) masker: Option<OutputMasker>,
 }
 
 impl CallRequest {
+    fn masker(&self) -> Option<OutputMasker> {
+        let owners = || output_masker(self.owner.as_deref(), None);
+        self.masker.clone().or_else(owners)
+    }
+
     pub fn bash(
         call_id: impl Into<String>,
         command: impl Into<String>,
@@ -275,6 +285,7 @@ impl CallRequest {
             call_id: call_id.into(),
             run_id: current_job_run(),
             owner: current_job_owner().map(|owner| owner.id),
+            masker: current_output_masker(),
             shell_args: vec!["-c".into(), command.clone().into()],
             verbatim: false,
             command,
@@ -422,6 +433,119 @@ pub fn current_job_owner() -> Option<JobOwner> {
     JOB_OWNER.try_with(JobOwner::clone).ok()
 }
 
+/// The maskers of the sessions that are open in this process, by session id. Each belongs to its session.
+static OUTPUT_MASKERS: parking_lot::Mutex<
+    std::collections::BTreeMap<String, std::sync::Weak<SecretMasker>>,
+> = parking_lot::const_mutex(std::collections::BTreeMap::new());
+
+/// What the calls of session `owner` leave in files is masked with `masker` from now on, for as long as the
+/// caller keeps it ([`crate::output_mask`]).
+pub fn set_output_masker(owner: &str, masker: &Arc<SecretMasker>) {
+    let mut maskers = OUTPUT_MASKERS.lock();
+    maskers.retain(|_, masker| masker.strong_count() > 0);
+    maskers.insert(owner.to_string(), Arc::downgrade(masker));
+}
+
+/// The masker registered for session `owner`.
+fn registered_masker(owner: &str) -> Option<OutputMasker> {
+    let masker = OUTPUT_MASKERS.lock().get(owner)?.upgrade()?;
+    Some(OutputMasker {
+        masker,
+        reach: Reach::Session,
+    })
+}
+
+/// What masks the files of a call made by session `owner` in a run masked with `run`: the masker of the
+/// session, else that of the run. A session has at least one that knows secrets by their form; a run whose
+/// results are not masked has none.
+pub(crate) fn output_masker(
+    owner: Option<&str>,
+    run: Option<Arc<SecretMasker>>,
+) -> Option<OutputMasker> {
+    let of_run = |masker| OutputMasker {
+        masker,
+        reach: Reach::Session,
+    };
+    (owner.and_then(registered_masker))
+        .or_else(|| run.map(of_run))
+        .or_else(|| owner.map(|_| OutputMasker::default()))
+}
+
+tokio::task_local! {
+    static RUN_MASKER: Arc<SecretMasker>;
+}
+
+/// Runs `future`, a run whose tool results `masker` masks: what its calls leave in files is masked with it
+/// too, unless a session's is ([`set_output_masker`]). `None` runs `future` as it is: a run without one that
+/// another started has the masker of that.
+pub async fn with_output_masker<F: std::future::Future>(
+    masker: Option<Arc<SecretMasker>>,
+    future: F,
+) -> F::Output {
+    match masker {
+        Some(masker) => RUN_MASKER.scope(masker, future).await,
+        None => future.await,
+    }
+}
+
+/// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
+/// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
+/// it first and sets it again there.
+pub fn current_run_masker() -> Option<Arc<SecretMasker>> {
+    let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
+    let in_run = || current_job_run().is_some() || current_job_owner().is_some();
+    set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
+}
+
+/// The maskers of the runs whose host callbacks are at work, once for each such call.
+static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
+    parking_lot::const_mutex(Vec::new());
+
+/// A function of the host (a tool, a hook, an approval, a model) is at work for a run, until this is dropped.
+/// What it asks of a sandbox comes back from a thread of the host, which does not say what run it is part of:
+/// what it leaves in files is masked with the secrets of every run that has such a function at work.
+pub struct HostCallbackAtWork(Option<Arc<SecretMasker>>);
+
+impl HostCallbackAtWork {
+    /// To be called where the run is, not on the thread that calls the host.
+    pub fn begin() -> Self {
+        let masker = current_output_masker().map(|by| by.masker);
+        HOST_CALLBACKS.lock().extend(masker.clone());
+        Self(masker)
+    }
+
+    /// The masker of a call that says no run: with the secrets of all runs that have a function of the host at
+    /// work, since any of them may have made it.
+    fn masker() -> Option<Arc<SecretMasker>> {
+        let mut maskers = HOST_CALLBACKS.lock().clone();
+        maskers.dedup_by(|next, last| Arc::ptr_eq(next, last));
+        if maskers.len() < 2 {
+            return maskers.pop();
+        }
+        let all = SecretMasker::default();
+        for secret in maskers.iter().flat_map(|masker| masker.known_secrets()) {
+            all.register(&secret);
+        }
+        Some(Arc::new(all))
+    }
+}
+
+impl Drop for HostCallbackAtWork {
+    fn drop(&mut self) {
+        let Some(masker) = self.0.take() else { return };
+        let mut maskers = HOST_CALLBACKS.lock();
+        if let Some(at) = maskers.iter().position(|other| Arc::ptr_eq(other, &masker)) {
+            maskers.swap_remove(at);
+        }
+    }
+}
+
+/// [`output_masker`] of a call made here.
+pub(crate) fn current_output_masker() -> Option<OutputMasker> {
+    let owner = current_job_owner().map(|owner| owner.id);
+    output_masker(owner.as_deref(), current_run_masker())
+}
+
 tokio::task_local! {
     static JOB_RUN: String;
 }
@@ -540,6 +664,8 @@ struct CallRec {
     abandoned: bool,
     /// How long stopping the call can take (the timeout's grace period and the supervisor's deadlines).
     stop_bound: Duration,
+    /// Masks the call's files once its last job has ended; taken then. None for a call of no session.
+    masker: Option<OutputMasker>,
 }
 
 struct Inner {
@@ -907,6 +1033,7 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            masker: req.masker(),
         });
         if abandoned {
             let _ = send_stop(&server, Stop::Cancel);
@@ -1032,6 +1159,7 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            masker: req.masker(),
         });
         if abandoned {
             cancel.store(1, Ordering::SeqCst);
@@ -1379,6 +1507,15 @@ impl JobController {
         if calls.get(key).is_some_and(all_ended) && !ends.contains_key(key) {
             *count += 1;
             ends.insert(key.to_string(), *count);
+        }
+        // Nothing writes the call's files any more.
+        if let Some(call) = calls.get_mut(key).filter(|c| all_ended(c)) {
+            let output = crate::output_mask::CallOutput::of_log(&call.log_path);
+            if let Some((output, masker)) = output.zip(call.masker.take()) {
+                // The session may have been loaded, or got its secrets, since the call began.
+                let now = call.owner.as_deref().and_then(registered_masker);
+                output.mask_when_ended(now.unwrap_or(masker), call.run_id.clone());
+            }
         }
         // Calls that ended without passing through here (taken over already ended) count as the oldest.
         let mut ended: Vec<(u64, u64, String)> = calls
@@ -1900,8 +2037,8 @@ impl JobController {
     /// A run ended. Without a session and not isolated, its tracked jobs end now (every process of each of its
     /// calls, with the supervisor's end-all); a session keeps them across turns, and an isolated sandbox keeps
     /// them (`keep_background_on_exit`). Only the run's own calls are touched: those made under its run id
-    /// ([`with_job_run`]) and owned by no session. Returns the run's jobs, ended or not, and the processes that
-    /// survived the end.
+    /// ([`with_job_run`]) and owned by no session. Its output files are masked by then, unless one is still
+    /// written. Returns the run's jobs, ended or not, and the processes that survived the end.
     pub async fn finish_run(&self, run_id: &str, has_session: bool) -> RunEnd {
         let mut left = Vec::new();
         if !self.inner.cfg.isolated && !has_session {
@@ -1910,10 +2047,9 @@ impl JobController {
             left = self.stop_calls(mine, Stop::EndAll).await;
             left.extend(self.end_where(mine).await);
         }
-        RunEnd {
-            jobs: self.run_jobs(run_id).await,
-            left,
-        }
+        let jobs = self.run_jobs(run_id).await;
+        crate::output_mask::run_masked(run_id).await;
+        RunEnd { jobs, left }
     }
 
     /// The session closed: calls still running are cancelled (as a timeout would) and waited for, then a
@@ -2013,6 +2149,7 @@ impl JobController {
                 pending: false,
                 abandoned: false,
                 stop_bound: Duration::ZERO,
+                masker: output_masker(p.owner.as_deref(), None),
             };
             if alive {
                 rec.backend = Backend::Supervisor {
@@ -2896,6 +3033,7 @@ mod controller_tests {
             pending: false,
             abandoned: false,
             stop_bound: Duration::ZERO,
+            masker: None,
         }
     }
 

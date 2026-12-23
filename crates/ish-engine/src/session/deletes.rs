@@ -3,13 +3,16 @@
 //! The files of a session go before its rows: as long as the rows are there, a delete cut short is found
 //! again. When a file cannot be removed or a process of the session is left, which may still write its
 //! log, the session's row becomes a stub ([`SessionStore::keep_stub`]): closed as `deleted`, with the
-//! paths and processes and nothing else. It is neither found nor listed. Each host that opens the store
-//! tries again once the processes are gone.
+//! paths and processes and nothing else. A session closed as `deleted` is neither found nor listed. Each
+//! host that opens the store, or deletes another session, tries again once the processes are gone.
+//!
+//! [`SessionStore::keep_stub`]: super::store::SessionStore::keep_stub
 
 use super::store::{JobRecord, StoreError};
-use super::{open_mark, owner_runs, report, HostInner};
+use super::{open_mark, report, ui_store_error, HostInner, SessionFactory};
 use ish_caps::jobs::procid::{may_be_alive, start_time};
 use ish_caps::jobs::PersistedCall;
+use ish_data_plane::events::UiError;
 use std::sync::Arc;
 
 /// The processes of a job that has not ended which still run.
@@ -62,10 +65,35 @@ fn left_of(job_id: &str, log_path: Option<String>, procs: Vec<(u32, u64)>) -> Jo
     }
 }
 
+/// What came of removing what is stored of a session.
+pub(super) struct Removed {
+    pub warnings: Vec<String>,
+    /// Why its rows are still there. Its files are gone, so the row stays closed as deleted, and
+    /// [`HostInner::finish_deletes`] removes it.
+    pub rows: Result<(), StoreError>,
+}
+
+/// A delete to finish, which this host has claimed.
+type Unfinished = (String, Option<open_mark::OpenMark>);
+
 impl HostInner {
+    /// The row of session `id`, which this host owns, says that its delete was begun: one that ends early is
+    /// found again by its row alone.
+    pub(super) fn mark_deleted(&self, id: &str) -> Result<(), StoreError> {
+        if self.store.deleted_jobs(id)?.is_none() {
+            self.store.begin_delete(id, &self.owner.host)?;
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.store.on_marked.lock().as_ref() {
+            hook();
+        }
+        Ok(())
+    }
+
     /// Remove what is stored of session `id`, which this host owns: its files first, then its rows,
     /// without its log when it is `draining`. `processes` are those that could not be ended. What cannot be
-    /// removed is reported and kept as a stub; `true`: nothing is left.
+    /// removed is reported and kept as a stub. The answer says it to the user: a warning for each file, and
+    /// one for the processes of no job. An error: nothing was removed.
     pub(super) fn remove_stored(
         &self,
         id: &str,
@@ -73,23 +101,34 @@ impl HostInner {
         processes: &[u32],
         results: &ish_caps::mcp::McpOutputStore,
         draining: bool,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Removed, StoreError> {
         // a session that was taken over keeps its files too
         if (self.store.holder(id)?).is_some_and(|holder| holder.host != self.owner.host) {
             return Err(StoreError::NotOwner);
         }
-        let failed = |error: std::io::Error| {
-            report(format_args!(
-                "cannot remove a stored output of session {id}: {error}"
-            ));
+        // before the first file goes
+        self.mark_deleted(id)?;
+        #[cfg(test)]
+        if let Some(hook) = self.store.on_remove_files.lock().as_ref() {
+            hook();
+        }
+        let mut warnings = Vec::new();
+        let mut failed = |error: std::io::Error| {
+            let what = format!("a stored output of session {id} could not be removed: {error}");
+            report(format_args!("{what}"));
+            warnings.push(what);
         };
         let outputs = [
-            ish_caps::LocalSandbox::remove_session_output_dir(id),
+            open_mark::outputs(&self.store, id).remove(),
             results.remove(),
         ];
         let mut all = true;
         for error in outputs.into_iter().filter_map(Result::err) {
             failed(error);
+            all = false;
+        }
+        if let Err(error) = crate::changes::remove_copies(&self.store, id) {
+            failed(std::io::Error::other(error));
             all = false;
         }
         let mut left = Vec::new();
@@ -103,44 +142,66 @@ impl HostInner {
             if removed.is_err() || !procs.is_empty() {
                 left.push(left_of(&job.job_id, job.log_path.clone(), procs));
             }
-            let _ = removed.map_err(failed);
+            let _ = removed.map_err(&mut failed);
         }
         let known: Vec<u32> = (left.iter().flat_map(|job| &job.procs))
             .map(|(pid, _)| *pid)
             .collect();
-        let others: Vec<_> = (processes.iter().filter(|pid| !known.contains(pid)))
-            .filter_map(|pid| Some((*pid, start_time(*pid)?)))
+        let others: Vec<u32> = (processes.iter().copied())
+            .filter(|pid| !known.contains(pid))
+            .collect();
+        if !others.is_empty() {
+            warnings.push(format!("processes could not be ended: {others:?}"));
+        }
+        let others: Vec<_> = (others.into_iter())
+            .filter_map(|pid| Some((pid, start_time(pid)?)))
             .collect();
         if !others.is_empty() {
             left.push(left_of("", None, others));
         }
-        all &= left.is_empty();
-        if !all {
-            (self.store).keep_stub(id, &self.owner.host, &left, draining)?;
+        let rows = if !all || !left.is_empty() {
+            (self.store).keep_stub(id, &self.owner.host, &left, draining)
         } else if draining {
-            self.store.delete_record(id, &self.owner.host)?;
+            self.store.delete_record(id, &self.owner.host)
         } else {
-            self.store.delete(id, &self.owner.host)?;
+            self.store.delete(id, &self.owner.host)
+        };
+        if let Err(error) = &rows {
+            let what = format!(
+                "the rows of session {id} could not be removed: {error}; they are removed later"
+            );
+            report(format_args!("{what}"));
+            warnings.push(what);
         }
-        Ok(all)
+        Ok(Removed { warnings, rows })
     }
 
-    /// The store was opened: the deletes that the end of their process cut short, or that could not remove
-    /// everything, are finished, in the background. Only a session whose delete was asked for is removed.
-    pub(super) fn finish_deletes(self: &Arc<Self>) {
-        let ids = match self.store.unfinished_deletes() {
-            Ok(ids) if ids.is_empty() => return,
-            Ok(ids) => ids,
+    /// Finish the deletes that the end of their process cut short, or that could not remove everything, but
+    /// for that of `except`. They are claimed here, so that no other host takes one up; what they left is
+    /// removed in the background. Only a session whose delete was asked for is removed.
+    pub(super) fn finish_deletes(
+        self: &Arc<Self>,
+        factory: &Arc<dyn SessionFactory>,
+        except: Option<&str>,
+    ) {
+        let mut claimed = match self.unfinished(except) {
+            Ok(claimed) if claimed.is_empty() => return,
+            Ok(claimed) => claimed.into_iter(),
             Err(error) => {
                 return report(format_args!("cannot look for unfinished deletes: {error}"))
             }
         };
-        let host = Arc::downgrade(self);
+        let (host, factory) = (Arc::downgrade(self), factory.clone());
         let work = move || {
-            for id in ids {
+            for (id, mark) in claimed.by_ref() {
+                // (a host that is gone gives up its claims)
                 let Some(host) = host.upgrade() else { return };
-                if let Err(error) = host.finish_delete(&id) {
+                if let Err(error) = host.finish_delete(&id, factory.as_ref()) {
                     report(format_args!("cannot finish the delete of {id}: {error}"));
+                }
+                drop(mark);
+                if let Err(error) = host.store.release(&id, &host.owner) {
+                    report(format_args!("cannot release session {id}: {error}"));
                 }
             }
         };
@@ -149,37 +210,101 @@ impl HostInner {
             .spawn(work);
     }
 
-    pub(super) fn finish_delete(&self, id: &str) -> Result<(), StoreError> {
-        if !self.store.exists(id)? && self.store.deleted_jobs(id)?.is_none() {
-            // its log alone is left, which its last owner may still give to readers
-            return match self.store.holder(id)? {
-                Some(holder) if owner_runs(&holder) => Ok(()),
-                _ => self.store.delete_events(id),
-            };
+    /// The deletes that are not done and that nobody is doing, each claimed.
+    pub(super) fn unfinished(&self, except: Option<&str>) -> Result<Vec<Unfinished>, StoreError> {
+        let mut claimed = Vec::new();
+        for id in self.store.unfinished_deletes()? {
+            // this host's own: its delete runs, or its log is still read
+            let here = |holder: super::SessionOwner| holder.host == self.owner.host;
+            if except == Some(&id) || self.store.holder(&id)?.is_some_and(here) {
+                continue;
+            }
+            // open somewhere, or its delete still runs there
+            if let Ok(mark) = self.claim_open(&id) {
+                claimed.push((id, mark));
+            }
         }
-        // open somewhere, or its delete still runs there
-        let Ok(mark) = self.claim_open(id) else {
-            return Ok(());
+        Ok(claimed)
+    }
+
+    /// What to add when a restore holds up the delete of a session that nobody can open any more.
+    fn why_marked(&self, id: &str, error: &UiError) -> String {
+        if error.details["reason"] != super::checkpoints::RESTORE_INCOMPLETE {
+            return String::new();
+        }
+        let files = crate::changes::restoring_files(&self.store, id).join(", ");
+        let look = if files.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". Look at {files} and at the files beside it whose names begin with .ish-restore-"
+            )
         };
+        format!(
+            ". The session is marked as deleted: it cannot be opened, and its delete is tried again \
+             each time the store is opened{look}"
+        )
+    }
+
+    /// Whether this host began the delete of session `id` and did not get to its end: the owner row
+    /// says so. Not while the last readers of its log have it.
+    pub(super) fn left_undone(&self, id: &str) -> Result<bool, UiError> {
+        if self.read_out.lock().contains(id) {
+            return Ok(false);
+        }
+        let holder = self.store.holder(id).map_err(ui_store_error)?;
+        Ok(holder.as_ref() == Some(&self.owner))
+    }
+
+    /// Remove what is left of session `id`, which this host has claimed. What there is to say of it.
+    pub(super) fn finish_delete(
+        &self,
+        id: &str,
+        factory: &dyn SessionFactory,
+    ) -> Result<Vec<String>, StoreError> {
+        let mut warnings = Vec::new();
         // looked at again, now that nobody else can change it
-        let removed = match self.store.deleted_jobs(id)? {
-            Some(jobs) => {
-                let was_whole = self.store.exists(id)?;
-                let results = open_mark::mcp_outputs(&self.store, id);
-                self.remove_stored(id, &jobs, &[], &results, false)
-                    .map(|_| Some(was_whole))
+        if let Some((jobs, unread)) = self.store.deleted_jobs(id)? {
+            // (one that cannot be read is no stub)
+            let was_whole = !matches!(self.store.load_deleted(id), Ok(None));
+            let results = open_mark::mcp_outputs(&self.store, id);
+            // without its rows and copies nobody can end a restore that was cut short
+            let restored = self.end_restore(id).map_err(|error| {
+                std::io::Error::other(format!("{error}{}", self.why_marked(id, &error)))
+            })?;
+            for note in restored.into_iter().chain(unread) {
+                report(format_args!("the delete of {id}: {note}"));
+                warnings.push(note);
             }
-            None => Ok(None),
-        };
-        if let Ok(Some(was_whole)) = removed {
-            open_mark::remove_mark(&self.store, id);
+            let removed = self.remove_stored(id, &jobs, &[], &results, false)?;
+            warnings.extend(removed.warnings);
+            removed.rows?;
             if was_whole {
-                self.factory.session_deleted(id);
+                factory.session_deleted(id);
             }
+        } else if !self.store.exists(id)? {
+            // its log alone is left, and maybe files of a delete that took the rows first
+            let results = open_mark::mcp_outputs(&self.store, id);
+            let removed = open_mark::outputs(&self.store, id).remove();
+            for error in [removed, results.remove()]
+                .into_iter()
+                .filter_map(Result::err)
+            {
+                warnings.push(format!("an output of {id} could not be removed: {error}"));
+            }
+            if let Err(error) = crate::changes::remove_copies(&self.store, id) {
+                warnings.push(format!(
+                    "the file copies of {id} could not be removed: {error}"
+                ));
+            }
+            for what in &warnings {
+                report(format_args!("{what}"));
+            }
+            self.store.delete_events(id)?;
+        } else {
+            return Ok(warnings);
         }
-        drop(mark);
-        // the owner row of a session that stays
-        self.store.release(id, &self.owner)?;
-        removed.map(|_| ())
+        open_mark::remove_mark(&self.store, id);
+        Ok(warnings)
     }
 }

@@ -1,7 +1,7 @@
 use super::super::tests::{host_with, response, text, ScriptModel, TestFactory};
 use super::super::{SessionHost, SessionHostConfig, SessionStore};
 use super::*;
-use ish_data_plane::events::SessionOptions;
+use ish_data_plane::events::{SessionOptions, UiErrorCode};
 use std::sync::Arc;
 
 fn titled(prompt: &str) -> Option<String> {
@@ -61,26 +61,26 @@ fn a_code_fence_is_not_the_title_and_what_it_holds_can_be() {
 #[test]
 fn a_long_prompt_is_cut_after_a_word_and_a_script_without_spaces_after_a_character() {
     let title = titled(&"alpha beta, ".repeat(20)).unwrap();
-    assert!(title.chars().count() <= TITLE_CHARS, "{title}");
+    assert!(title.chars().count() <= DERIVED_CHARS, "{title}");
     assert_eq!(
         title,
-        "alpha beta, alpha beta, alpha beta, alpha beta, alpha beta…"
+        "alpha beta, alpha beta, alpha beta, alpha beta, alpha beta, alpha beta, alpha…"
     );
     let title = titled(&"错误".repeat(100)).unwrap();
-    assert_eq!(title.chars().count(), TITLE_CHARS);
+    assert_eq!(title.chars().count(), DERIVED_CHARS);
     assert!(title.ends_with("误错…"), "{title}");
     // exactly as long as a title may be: nothing is cut
-    let whole = "x y ".repeat(15).replace(' ', "-");
-    assert_eq!(whole.chars().count(), TITLE_CHARS);
+    let whole = "x y ".repeat(20).replace(' ', "-");
+    assert_eq!(whole.chars().count(), DERIVED_CHARS);
     assert_eq!(titled(&whole).as_deref(), Some(whole.as_str()));
 }
 
 #[test]
 fn a_cut_leaves_no_mark_that_joined_a_character_to_the_next() {
     // the family is joined by U+200D: the cut falls right after a joiner
-    let prompt = format!("{}👩\u{200D}👩\u{200D}👧 and more text", "a".repeat(57));
+    let prompt = format!("{}👩\u{200D}👩\u{200D}👧 and more text", "a".repeat(77));
     let title = titled(&prompt).unwrap();
-    assert_eq!(title, format!("{}👩…", "a".repeat(57)));
+    assert_eq!(title, format!("{}👩…", "a".repeat(77)));
 }
 
 #[test]
@@ -218,6 +218,11 @@ fn a_prompt_without_text_is_titled_by_what_it_attaches() {
     assert_eq!(title_of(&parts).as_deref(), Some("What is this?"));
 }
 
+fn named(session: &Session) -> Option<(String, TitleSource)> {
+    let state = session.state.lock();
+    Some((state.title.clone()?, state.title_source.unwrap()))
+}
+
 fn hosted(store: SessionStore) -> SessionHost {
     SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
@@ -237,7 +242,7 @@ async fn the_first_prompt_titles_the_session_and_the_title_survives_a_restart() 
     };
     let session = host.start_session(options).await.unwrap();
     let id = session.id().to_string();
-    assert_eq!(session.title(), None);
+    assert_eq!(named(&session), None);
     let turn = session.prompt(text("Fix the login page")).await.unwrap();
     // it is there as soon as the turn runs, and listed
     let stored = host.store().load_state(&id).unwrap().unwrap();
@@ -249,7 +254,7 @@ async fn the_first_prompt_titles_the_session_and_the_title_survives_a_restart() 
         .unwrap()
         .finish()
         .await;
-    let listed = host.listed_sessions().unwrap();
+    let listed = host.list_sessions().unwrap();
     assert_eq!(listed[0].title.as_deref(), Some("Fix the login page"));
     host.close_session(&id).await.unwrap();
     drop(session);
@@ -257,15 +262,15 @@ async fn the_first_prompt_titles_the_session_and_the_title_survives_a_restart() 
 
     let host = hosted(SessionStore::open(&path).unwrap());
     let session = host.load_session(&id, None).await.unwrap().session;
-    let title = Some(("Fix the login page".to_string(), TitleSource::Prompt));
-    assert_eq!(session.title(), title);
+    let title = Some(("Fix the login page".to_string(), TitleSource::Auto));
+    assert_eq!(named(&session), title);
     session
         .prompt(text("A third"))
         .await
         .unwrap()
         .finish()
         .await;
-    assert_eq!(session.title(), title);
+    assert_eq!(named(&session), title);
 }
 
 #[tokio::test]
@@ -273,14 +278,14 @@ async fn a_prompt_that_says_nothing_leaves_the_title_to_the_next() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     session.prompt(text("???")).await.unwrap().finish().await;
-    assert_eq!(session.title(), None);
+    assert_eq!(named(&session), None);
     session
         .prompt(text("Explain"))
         .await
         .unwrap()
         .finish()
         .await;
-    assert_eq!(session.title().unwrap().0, "Explain");
+    assert_eq!(named(&session).unwrap().0, "Explain");
 }
 
 #[tokio::test]
@@ -288,62 +293,44 @@ async fn the_users_title_stays_whatever_else_would_title_the_session() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     // before the first prompt
-    assert_eq!(session.set_title("  My\n work ").unwrap(), "My work");
+    assert_eq!(
+        host.set_title(session.id(), "  My\n work ").await.unwrap(),
+        "My work"
+    );
     session.prompt(text("Fix it")).await.unwrap().finish().await;
-    assert!(!session.put_title("By a model", TitleSource::Model).unwrap());
-    assert!(!session.put_title("Derived", TitleSource::Prompt).unwrap());
     let stored = host.store().load_state(session.id()).unwrap().unwrap();
     assert_eq!(stored.title.as_deref(), Some("My work"));
     assert_eq!(stored.title_source, Some(TitleSource::User));
     // the user can change it
-    session.set_title("Other work").unwrap();
-    assert_eq!(session.title().unwrap().0, "Other work");
-}
-
-#[tokio::test]
-async fn a_models_title_replaces_a_derived_one_and_the_user_replaces_both() {
-    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
-    let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.prompt(text("Fix it")).await.unwrap().finish().await;
-    assert!(session
-        .put_title("Login repair", TitleSource::Model)
-        .unwrap());
-    assert!(session
-        .put_title("Login repair 2", TitleSource::Model)
-        .unwrap());
-    assert!(!session.put_title("Fix it", TitleSource::Prompt).unwrap());
-    assert_eq!(
-        session.title(),
-        Some(("Login repair 2".into(), TitleSource::Model))
-    );
-    session.set_title("Mine").unwrap();
-    assert_eq!(session.title(), Some(("Mine".into(), TitleSource::User)));
+    host.set_title(session.id(), "Other work").await.unwrap();
+    assert_eq!(named(&session).unwrap().0, "Other work");
 }
 
 #[tokio::test]
 async fn a_rename_to_nothing_or_too_much_is_refused_and_one_with_a_secret_loses_it() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.set_title("Kept").unwrap();
+    host.set_title(session.id(), "Kept").await.unwrap();
     for title in [
         "",
         " \n\t",
         "\u{200B}\u{202E}",
-        &"é".repeat(USER_TITLE_CHARS + 1),
+        &"é".repeat(limits::TITLE_CHARS + 1),
     ] {
-        let error = session.set_title(title).unwrap_err();
+        let error = host.set_title(session.id(), title).await.unwrap_err();
         assert_eq!(error.code, UiErrorCode::InvalidArgument, "{title:?}");
-        assert_eq!(session.title().unwrap().0, "Kept");
+        assert_eq!(named(&session).unwrap().0, "Kept");
     }
-    let longest = "é".repeat(USER_TITLE_CHARS);
-    assert_eq!(session.set_title(&longest).unwrap(), longest);
-    session
-        .set_title("key sk-abcdefghijklmnopqrstuvwx")
+    let longest = "é".repeat(limits::TITLE_CHARS);
+    assert_eq!(
+        host.set_title(session.id(), &longest).await.unwrap(),
+        longest
+    );
+    host.set_title(session.id(), "key sk-abcdefghijklmnopqrstuvwx")
+        .await
         .unwrap();
     let stored = host.store().load_state(session.id()).unwrap().unwrap();
     assert_eq!(stored.title.as_deref(), Some("key [redacted]"));
-    host.close_session(session.id()).await.unwrap();
-    assert!(session.set_title("Late").is_err());
 }
 
 #[tokio::test]
@@ -356,7 +343,7 @@ async fn the_first_prompt_that_is_no_command_titles_the_session() {
         ("Another", Some("Fix the login page")),
     ] {
         session.prompt(text(prompt)).await.unwrap().finish().await;
-        assert_eq!(session.title().map(|t| t.0).as_deref(), title);
+        assert_eq!(named(&session).map(|t| t.0).as_deref(), title);
     }
 }
 
@@ -364,20 +351,89 @@ async fn the_first_prompt_that_is_no_command_titles_the_session() {
 async fn a_title_the_store_refuses_is_an_error_and_the_old_one_stays() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.set_title("Old").unwrap();
+    host.set_title(session.id(), "Old").await.unwrap();
     host.store().execute_batch(REFUSE_TITLES);
-    let error = session.set_title("New").unwrap_err();
+    let error = host.set_title(session.id(), "New").await.unwrap_err();
     assert!(error.message.contains("disk full"), "{}", error.message);
-    assert_eq!(session.title(), Some(("Old".into(), TitleSource::User)));
+    assert_eq!(named(&session), Some(("Old".into(), TitleSource::User)));
     host.store().execute_batch("DROP TRIGGER refuse_titles");
-    // nothing left over goes out with the next write
-    session.set_mode("ask").unwrap();
+    // a session whose log lacks something is closed; nothing left over goes out with that
+    host.close_session(session.id()).await.unwrap();
     let stored = host.store().load_state(session.id()).unwrap().unwrap();
     assert_eq!(stored.title.as_deref(), Some("Old"));
-    session.set_title("New").unwrap();
+    host.set_title(session.id(), "New").await.unwrap();
 }
 
 /// The store takes every write but that of a title.
 pub(in crate::session) const REFUSE_TITLES: &str =
     "CREATE TRIGGER refuse_titles BEFORE UPDATE ON ui_sessions WHEN NEW.title IS NOT OLD.title \
      BEGIN SELECT RAISE(ABORT, 'disk full'); END;";
+
+/// The title comes with the start of the first turn, in one write, and a rename is an event too.
+#[tokio::test]
+async fn a_title_is_told_as_it_changes() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.prompt(text("Fix it")).await.unwrap().finish().await;
+    session.prompt(text("Again")).await.unwrap().finish().await;
+    host.set_title(session.id(), "Mine").await.unwrap();
+    let renamed = session.last_sequence();
+    session.close().await;
+    // one that is only stored
+    let id = session.id().to_string();
+    drop(session);
+    assert_eq!(
+        host.set_title(&id, " Its\nname ").await.unwrap(),
+        "Its name"
+    );
+    let events = host.stored_events(&id, 0).unwrap();
+    let titles: Vec<(u64, Value)> = events
+        .iter()
+        .filter(|event| event.kind == "session_info_changed")
+        .map(|event| (event.sequence, event.payload.clone()))
+        .collect();
+    let start = events.iter().find(|e| e.kind == "turn_start").unwrap();
+    assert_eq!(
+        titles,
+        [
+            (
+                // after the turn's checkpoint, which stands before the start
+                start.sequence + 2,
+                json!({"title": "Fix it", "title_source": "auto"})
+            ),
+            (renamed, json!({"title": "Mine", "title_source": "user"})),
+            (
+                events.len() as u64,
+                json!({"title": "Its name", "title_source": "user"})
+            ),
+        ]
+    );
+    // nobody holds it, and it goes on from there
+    let loaded = host.load_session(&id, None).await.unwrap();
+    assert_eq!(
+        named(&loaded.session),
+        Some(("Its name".into(), TitleSource::User))
+    );
+    let start = loaded.session.last_sequence();
+    let mut turn = loaded.session.prompt(text("Go on")).await.unwrap();
+    assert_eq!(turn.next().await.unwrap().sequence, start + 1);
+}
+
+/// A session that another host has open is not renamed from here.
+#[tokio::test]
+async fn a_session_open_elsewhere_is_not_renamed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let [first, second] = [(); 2].map(|()| hosted(SessionStore::open(&path).unwrap()));
+    let session = first
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap();
+    let error = second.set_title(session.id(), "Mine").await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Conflict);
+    first.set_title(session.id(), "Mine").await.unwrap();
+    first.close_session(session.id()).await.unwrap();
+    second.set_title(session.id(), "Yours").await.unwrap();
+    let error = second.set_title("nope", "Mine").await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::SessionNotFound);
+}

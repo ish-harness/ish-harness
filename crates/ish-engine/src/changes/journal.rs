@@ -320,18 +320,25 @@ pub(crate) fn write_rows(
 
 /// Give session `to` (which has none yet) the checkpoints of session `from` up to number
 /// `through`, with their conversations and without files: those belong to the first session.
-/// `from`'s conversation rows are to be copied with their epochs. For the transaction that forks
-/// a session.
-#[allow(dead_code)] // for the fork from a checkpoint
+/// For the transaction that forks a session.
+///
+/// `copied`, when the copy has only a part of `from`: `(before, epoch, messages)`, the events it
+/// has and the one conversation it has, which it holds as its epoch 0. Without it, `from`'s
+/// conversation rows are to be copied with their epochs.
 pub(crate) fn fork_rows(
     conn: &Connection,
     from: &str,
     to: &str,
     through: i64,
+    copied: Option<(u64, i64, usize)>,
 ) -> rusqlite::Result<()> {
+    let number = |number: u64| i64::try_from(number).unwrap_or(i64::MAX);
+    let before = copied.map(|(before, _, _)| number(before));
+    let epoch = copied.map(|(_, epoch, _)| epoch);
+    let messages = copied.map(|(_, _, messages)| number(messages as u64));
     conn.execute(
-        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable',?4), CASE WHEN restore_json IS NULL THEN NULL ELSE json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') END FROM ui_checkpoints WHERE session_id=?1 AND number<=?3",
-        params![from, to, through, RecordReason::Forked.as_str()],
+        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, CASE WHEN ?5 IS NULL THEN history_epoch ELSE 0 END, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable',?4), CASE WHEN restore_json IS NULL THEN NULL ELSE json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') END FROM ui_checkpoints WHERE session_id=?1 AND number<=?3 AND (?5 IS NULL OR (before_sequence<?5 AND history_epoch=?6 AND history_len<=?7))",
+        params![from, to, through, RecordReason::Forked.as_str(), before, epoch, messages],
     )
     .map(|_| ())
 }

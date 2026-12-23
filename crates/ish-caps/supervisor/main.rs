@@ -48,7 +48,18 @@ fn private_open(path: &Path, append: bool) -> std::io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    // The file is locked for as long as it is open, so that nobody masks it while it is written (see the
+    // crate's `output_mask`). Windows: a file open for writing says so by itself.
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn flock(fd: std::os::raw::c_int, operation: std::os::raw::c_int) -> std::os::raw::c_int;
+        }
+        const LOCK_SH: std::os::raw::c_int = 1;
+        unsafe { flock(std::os::fd::AsRawFd::as_raw_fd(&file), LOCK_SH) };
+    }
+    Ok(file)
 }
 
 /// Keeps the output folder of the call in use for as long as the answer is kept (see the crate's `output_lock`):
@@ -281,9 +292,9 @@ impl BgSink {
     fn write(&mut self, mut data: &[u8]) {
         while !data.is_empty() {
             if self.file.is_none() {
-                if let Some(dir) = self.path.parent() {
-                    let _ = fs::create_dir_all(dir);
-                }
+                // The folder is there since the call began. It is gone when the session was deleted, which
+                // wants nothing of it back.
+                self.settle();
                 self.file = private_open(&self.path, true).ok();
                 self.written = self.file.as_ref().and_then(|f| f.metadata().ok()).map(|m| m.len()).unwrap_or(0);
                 if self.file.is_none() {
@@ -291,13 +302,15 @@ impl BgSink {
                 }
             }
             if self.written >= self.rotate {
-                // Past the limit: keep the previous file, start a new one.
-                self.file = None;
-                let mut prev = self.path.clone().into_os_string();
-                prev.push(".1");
-                let _ = fs::rename(&self.path, PathBuf::from(prev));
+                // Past the limit: keep the previous file, start a new one. The previous one stays open until
+                // the new one is: one of the two always says that the log is still written.
+                let _old = self.file.take();
+                self.rotate();
+                self.file = private_open(&self.path, true).ok();
                 self.written = 0;
-                continue;
+                if self.file.is_none() {
+                    return;
+                }
             }
             let room = (self.rotate - self.written) as usize;
             let n = data.len().min(room);
@@ -306,6 +319,40 @@ impl BgSink {
             }
             self.written += n as u64;
             data = &data[n..];
+        }
+    }
+    /// Moves the log to `.1` and notes in `.pos` where the new one begins, counted from the first byte ever
+    /// logged. While the file moves, `.pos` holds the position before and the one after (see the crate's
+    /// `jobs::output`, which reads them).
+    fn rotate(&self) {
+        let begins = self.positions().first().copied().unwrap_or(0);
+        let next = begins.saturating_add(self.written);
+        self.note(format!("{begins} {next}\n"));
+        let _ = fs::rename(&self.path, self.beside(".1"));
+        self.note(format!("{next}\n"));
+    }
+    /// A writer that died while it rotated the log left both positions. Which holds is said before the log is
+    /// opened again: a file as long as the one that was to be moved is that file.
+    fn settle(&self) {
+        if let [begins, next, ..] = self.positions()[..] {
+            let length = fs::metadata(&self.path).map_or(0, |m| m.len());
+            let holds = if length >= next.saturating_sub(begins) { begins } else { next };
+            self.note(format!("{holds}\n"));
+        }
+    }
+    fn beside(&self, suffix: &str) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(suffix);
+        PathBuf::from(name)
+    }
+    fn positions(&self) -> Vec<u64> {
+        let text = fs::read_to_string(self.beside(".pos")).unwrap_or_default();
+        text.split_whitespace().map_while(|n| n.parse().ok()).collect()
+    }
+    fn note(&self, text: String) {
+        let draft = self.beside(".pos.new");
+        if private_open(&draft, false).and_then(|mut f| f.write_all(text.as_bytes())).is_ok() {
+            let _ = fs::rename(&draft, self.beside(".pos"));
         }
     }
 }

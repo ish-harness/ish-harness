@@ -326,7 +326,7 @@ impl SessionFactory for CodingSessionFactory {
         options.planner = on("planner").unwrap_or(options.planner);
         options.subagents = on("subagents").unwrap_or(options.subagents);
         options.skills = on("skills").unwrap_or(options.skills);
-        options.session_id = Some(build.session_id.to_string());
+        options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         // The session confines its commands itself, as it says at each of them.
         options.sandbox = SandboxMode::Off;
@@ -418,16 +418,6 @@ impl SessionFactory for CodingSessionFactory {
                 eprintln!(
                     "ish code: could not remove the temporary folder of session {id}: {error}"
                 );
-            }
-        }
-    }
-
-    /// Removes the deleted session's stored tool-output folder. Kept when the session's
-    /// background jobs outlive it (isolated), since their logs live there.
-    fn session_deleted(&self, id: &str) {
-        if self.end_jobs_on_close() {
-            if let Err(error) = ish_caps::LocalSandbox::remove_session_output_dir(id) {
-                eprintln!("ish code: could not remove the output folder of session {id}: {error}");
             }
         }
     }

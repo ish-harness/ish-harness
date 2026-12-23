@@ -9,6 +9,7 @@
 
 use super::store::SessionStore;
 use ish_caps::mcp::McpOutputStore;
+use ish_caps::session_outputs::{plain, SessionOutputs};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 
@@ -25,23 +26,22 @@ fn beside(store: &SessionStore, ending: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`, which nothing
-/// cleans but the delete of the session. A session of a store in memory ends with its process:
-/// it has a folder in the temporary folder.
-pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
-    match beside(store, ".mcp").filter(|_| plain(id)) {
-        Some(folder) => McpOutputStore::for_session_in(folder, id),
-        None => McpOutputStore::for_session(id),
-    }
+/// The folders beside `store` in which each session has one, for the outputs of its commands and tools and
+/// for its cut MCP results; `None` for a store in memory.
+pub(crate) fn output_roots(store: &SessionStore) -> [Option<PathBuf>; 2] {
+    [".outputs", ".mcp"].map(|ending| beside(store, ending))
 }
 
-/// A session id that can be a file name as it is (the ids the host makes are).
-fn plain(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+/// Where session `id` keeps the full outputs of its commands and tools: `<store file>.outputs/<session id>`.
+pub(crate) fn outputs(store: &SessionStore, id: &str) -> SessionOutputs {
+    let [root, _] = output_roots(store);
+    SessionOutputs::new(root, id)
+}
+
+/// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`.
+pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
+    let [_, root] = output_roots(store);
+    McpOutputStore::for_session(root, id)
 }
 
 fn mark_file(store: &SessionStore, id: &str) -> Option<File> {
@@ -108,7 +108,7 @@ mod tests {
         TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::{kind, SessionOptions, UiError, UiErrorCode};
+    use ish_data_plane::events::{kind, HistoryRequest, SessionOptions, UiError, UiErrorCode};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
@@ -172,9 +172,28 @@ mod tests {
         let hidden = plan.unwrap().sequence;
         session.state.lock().undone = vec![(hidden, hidden)];
         assert_eq!(modes(), ["ask", "auto"]);
+        // nor in its pages, nor in a copy, whose log has it at the same place
+        let paged = |id: &str| {
+            let (mut pages, mut before) = (Vec::new(), None);
+            loop {
+                let limit = Some(1);
+                let page = one.history(id, HistoryRequest { before, limit }).unwrap();
+                before = page.first_sequence;
+                let changes = page.events.iter().filter(|e| e.kind == kind::MODE_CHANGED);
+                let modes = changes.filter_map(|e| e.payload_str("mode"));
+                pages.extend(modes.map(str::to_string));
+                if !page.has_more {
+                    return pages;
+                }
+            }
+        };
+        assert_eq!(paged(session.id()), ["auto", "ask"]);
         session.save_state();
         session.close().await;
         assert_eq!(modes(), ["ask", "auto"]);
+        assert_eq!(paged(session.id()), ["auto", "ask"]);
+        let copy = one.fork(session.id(), None).await.unwrap().session_id;
+        assert_eq!(paged(&copy), ["auto", "ask"]);
     }
 
     /// Two agents over one store: neither can use the other's sessions by their ids. One that a
@@ -194,7 +213,10 @@ mod tests {
         unknown(two.info(&id).map(drop));
         unknown(two.stored_events(&id, 0).map(drop));
         unknown(two.stored_history(&id).map(drop));
-        unknown(two.fork_session(&id).map(drop));
+        unknown(two.fork(&id, None).await.map(drop));
+        unknown(two.set_title(&id, "mine").await.map(drop));
+        unknown(two.history(&id, Default::default()).map(drop));
+        unknown(two.delete_session(&id).await.map(drop));
         unknown(two.load_session(&id, None).await.map(drop));
         one.info(&id).unwrap();
         let conn = rusqlite::Connection::open(&db).unwrap();
@@ -220,7 +242,8 @@ mod tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         loop {
             let ids: Vec<String> = host
-                .list_sessions()
+                .store()
+                .list()
                 .unwrap()
                 .into_iter()
                 .map(|summary| summary.session_id)

@@ -8,7 +8,7 @@ use base64::Engine as _;
 use serde_json::{json, Map, Value};
 
 mod http;
-mod model_output;
+pub(crate) mod model_output;
 mod param_headers;
 pub use http::{with_address_guard, AddressGuard};
 pub(crate) mod process;

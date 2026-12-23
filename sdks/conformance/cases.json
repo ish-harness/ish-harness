@@ -11286,11 +11286,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11405,7 +11416,7 @@
             "event.event_type": "turn_end"
           },
           "e4_end_of_stream": {
-            "sequence": 5
+            "sequence": 6
           },
           "turn_result": {
             "content": "ok",
@@ -11427,6 +11438,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -11556,11 +11570,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -11657,7 +11682,7 @@
             "event.event_type": "turn_end"
           },
           "e4_end_of_stream": {
-            "sequence": 5
+            "sequence": 6
           },
           "turn_result": {
             "content": "the whole reply",
@@ -11670,6 +11695,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -26910,11 +26938,23 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "e_title",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.title"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e_title.sequence"
           },
           "fields": [
             "event.event_type"
@@ -27302,7 +27342,7 @@
             "event.event_type": "turn_end"
           },
           "e4_end_of_stream": {
-            "sequence": 5
+            "sequence": 6
           },
           "turn_result": {
             "content": "ok",
@@ -27376,6 +27416,10 @@
           },
           "loaded_last_sequence": {
             "last_sequence": 11
+          },
+          "e_title": {
+            "event.event_type": "session_info_changed",
+            "event.data.title": "hello"
           }
         }
       }
@@ -28811,11 +28855,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -29090,6 +29145,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -29420,11 +29478,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -29710,7 +29779,7 @@
             "event.data.result.tool_calls_count": 3
           },
           "end_of_stream": {
-            "sequence": 13
+            "sequence": 14
           },
           "turn_result": {
             "content": "none ran",
@@ -29718,6 +29787,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -29823,11 +29895,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30072,7 +30155,7 @@
             "event.event_type": "turn_end"
           },
           "e10_end_of_stream": {
-            "sequence": 10
+            "sequence": 11
           },
           "turn_result": {
             "content": "written",
@@ -30080,6 +30163,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -30185,11 +30271,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -30892,6 +30989,9 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -30974,6 +31074,28 @@
           ]
         },
         {
+          "key": "also_titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:also_titled.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
@@ -30989,7 +31111,7 @@
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:e0_checkpoint.sequence"
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31083,11 +31205,22 @@
           ]
         },
         {
-          "key": "o4",
+          "key": "o_files",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:o3.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "o4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o_files.sequence"
           },
           "fields": [
             "event.event_type",
@@ -31258,6 +31391,15 @@
           },
           "o5": {
             "event.event_type": "turn_end"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
+          "also_titled": {
+            "event.event_type": "checkpoint_created"
+          },
+          "o_files": {
+            "event.event_type": "files_changed"
           }
         }
       },
@@ -31353,6 +31495,28 @@
           ]
         },
         {
+          "key": "also_titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:also_titled.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
@@ -31368,7 +31532,7 @@
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:e0_checkpoint.sequence"
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -31581,6 +31745,12 @@
           },
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
+          "also_titled": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -31686,11 +31856,22 @@
           ]
         },
         {
-          "key": "e1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -32003,6 +32184,9 @@
           "end_of_stream": {},
           "e0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -32101,14 +32285,27 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:e0_checkpoint.sequence"
+            "after": "$ref:titled.sequence"
           },
           "record": false
         },
@@ -32891,6 +33088,12 @@
           "l3_checkpoint": {
             "event.kind": "checkpoint_created",
             "event.payload.source": "turn"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -33421,11 +33624,22 @@
           ]
         },
         {
-          "key": "t1",
+          "key": "titled",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:t0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "t1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.event_type",
@@ -33481,7 +33695,7 @@
             "event.event_type": "turn_end"
           },
           "t3_end_of_stream": {
-            "sequence": 4
+            "sequence": 5
           },
           "turn_result": {
             "error": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
@@ -33490,6 +33704,9 @@
           },
           "t0_checkpoint": {
             "event.event_type": "checkpoint_created"
+          },
+          "titled": {
+            "event.event_type": "session_info_changed"
           }
         }
       }
@@ -33650,11 +33867,22 @@
           ]
         },
         {
-          "key": "log_1",
+          "key": "titled",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:log_0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_1",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.kind",
@@ -33748,6 +33976,9 @@
           },
           "log_0_checkpoint": {
             "event.kind": "checkpoint_created"
+          },
+          "titled": {
+            "event.kind": "session_info_changed"
           }
         }
       }
@@ -33969,11 +34200,22 @@
           ]
         },
         {
-          "key": "log_1",
+          "key": "titled",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:log_0_checkpoint.sequence"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_1",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:titled.sequence"
           },
           "fields": [
             "event.kind",
@@ -34116,6 +34358,9 @@
           },
           "log_0_checkpoint": {
             "event.kind": "checkpoint_created"
+          },
+          "titled": {
+            "event.kind": "session_info_changed"
           }
         }
       }
@@ -43126,52 +43371,6 @@
           ]
         },
         {
-          "key": "set_title",
-          "operation": "session.set_title",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "title": "A title"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "history",
-          "operation": "session.history",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "limit": 10
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "search",
-          "operation": "session.search",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle"
-            },
-            "query": "hello"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
           "key": "fork",
           "operation": "session.fork",
           "payload": {
@@ -43190,42 +43389,6 @@
             "handle": "$ref:fork.handle"
           },
           "record": false
-        },
-        {
-          "key": "fork_at_checkpoint",
-          "operation": "session.fork",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "checkpoint_id": "checkpoint_missing"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "compact",
-          "operation": "session.compact",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "instructions": "keep the names"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "job_output",
-          "operation": "session.job_output",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "job_id": "job_missing"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
         },
         {
           "key": "info",
@@ -43539,45 +43702,10 @@
             "files": [],
             "truncated": false
           },
-          "set_title": {
-            "error": "session.set_title is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "history": {
-            "error": "session.history is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "search": {
-            "error": "session.search is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
           "fork": {
             "files": "unchanged",
-            "last_sequence": 7
-          },
-          "fork_at_checkpoint": {
-            "error": "session.fork is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "compact": {
-            "error": "session.compact is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "job_output": {
-            "error": "session.job_output is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "last_sequence": 9,
+            "title": "hello (fork)"
           },
           "info": {
             "mode": "ask",
@@ -43591,23 +43719,29 @@
             "options.interactive": true,
             "options.commands": false,
             "options.settings_files": false,
-            "options.sandbox": "workspace_network"
+            "options.sandbox": "workspace_network",
+            "title": "hello",
+            "title_source": "auto"
           },
           "listed": {
-            "sessions.0.last_sequence": 8,
+            "sessions.0.last_sequence": 10,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": [],
             "sessions.1.last_sequence": 7,
-            "sessions.1.folders": []
+            "sessions.1.folders": [],
+            "sessions.0.title": "hello (fork)",
+            "sessions.1.title": "hello"
           },
           "first_page": {
-            "sessions.0.last_sequence": 8,
+            "sessions.0.last_sequence": 10,
             "sessions.0.closed_reason": "closed",
-            "sessions.0.folders": []
+            "sessions.0.folders": [],
+            "sessions.0.title": "hello (fork)"
           },
           "second_page": {
             "sessions.0.last_sequence": 7,
-            "sessions.0.folders": []
+            "sessions.0.folders": [],
+            "sessions.0.title": "hello"
           },
           "list_of_none": {
             "error": "limit must be at least 1",
@@ -43619,9 +43753,10 @@
             "warnings": []
           },
           "listed_after_delete": {
-            "sessions.0.last_sequence": 8,
+            "sessions.0.last_sequence": 10,
             "sessions.0.closed_reason": "closed",
-            "sessions.0.folders": []
+            "sessions.0.folders": [],
+            "sessions.0.title": "hello (fork)"
           },
           "delete_again": {
             "error_contains": "unknown session",
@@ -43725,11 +43860,22 @@
           ]
         },
         {
-          "key": "drain_2",
+          "key": "also_drain_2",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:drain_1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:also_drain_2.sequence"
           },
           "fields": [
             "event.event_type"
@@ -43951,6 +44097,33 @@
           ]
         },
         {
+          "key": "shown_after_restore",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "limit": 100
+          },
+          "fields": [
+            "events.0.kind",
+            "events.1.kind",
+            "events.2.kind",
+            "events.3.kind",
+            "events.4.kind",
+            "events.5.kind",
+            "events.6.kind",
+            "events.7.kind",
+            "events.8.kind",
+            "events.9.kind",
+            "events.10.kind",
+            "events.11.kind",
+            "events.12.kind",
+            "events.13.kind",
+            "events.14.kind",
+            "events.15.kind",
+            "has_more"
+          ]
+        },
+        {
           "key": "nothing_left",
           "operation": "session.changes",
           "payload": {
@@ -43976,6 +44149,33 @@
             "conversation.turns",
             "files.restored",
             "conversation.hidden"
+          ]
+        },
+        {
+          "key": "shown_after_undo",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "limit": 100
+          },
+          "fields": [
+            "events.0.kind",
+            "events.1.kind",
+            "events.2.kind",
+            "events.3.kind",
+            "events.4.kind",
+            "events.5.kind",
+            "events.6.kind",
+            "events.7.kind",
+            "events.8.kind",
+            "events.9.kind",
+            "events.10.kind",
+            "events.11.kind",
+            "events.12.kind",
+            "events.13.kind",
+            "events.14.kind",
+            "events.15.kind",
+            "has_more"
           ]
         },
         {
@@ -44207,7 +44407,7 @@
             "conversation.hidden": [
               [
                 1,
-                9
+                10
               ]
             ],
             "notes": []
@@ -44225,8 +44425,8 @@
             ],
             "conversation.hidden": [
               [
-                10,
-                11
+                11,
+                12
               ]
             ]
           },
@@ -44254,6 +44454,29 @@
           },
           "empty": {
             "files": []
+          },
+          "also_drain_2": {
+            "event.event_type": "session_info_changed"
+          },
+          "shown_after_restore": {
+            "events.0.kind": "checkpoint_created",
+            "events.1.kind": "checkpoint_restored",
+            "has_more": false
+          },
+          "shown_after_undo": {
+            "events.0.kind": "turn_start",
+            "events.1.kind": "checkpoint_created",
+            "events.2.kind": "session_info_changed",
+            "events.3.kind": "usage",
+            "events.4.kind": "tool_start",
+            "events.5.kind": "tool_end",
+            "events.6.kind": "token",
+            "events.7.kind": "usage",
+            "events.8.kind": "files_changed",
+            "events.9.kind": "turn_end",
+            "events.10.kind": "checkpoint_created",
+            "events.11.kind": "checkpoint_restored",
+            "has_more": false
           }
         }
       }
@@ -44718,7 +44941,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 31
+            "after_sequence": 32
           },
           "record": false
         },
@@ -44882,7 +45105,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 37
+            "after_sequence": 38
           },
           "record": false
         },
@@ -45215,32 +45438,32 @@
           "conversation": {
             "undo_checkpoint_id": "cp-8",
             "conversation.turns": 1,
-            "conversation.from_sequence": 18,
+            "conversation.from_sequence": 19,
             "conversation.hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ],
             "conversation.prompt.0.text": "copy the note"
           },
           "restored_event": {
-            "event.sequence": 32,
+            "event.sequence": 33,
             "event.kind": "checkpoint_restored",
             "event.payload.checkpoint_id": "cp-5",
             "event.payload.undo_checkpoint_id": "cp-8",
             "event.payload.conversation.hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ]
           },
           "info": {
             "hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ]
           },
@@ -48336,6 +48559,1763 @@
           ],
           "folder_came_back": false,
           "model_requests": 4
+        }
+      }
+    },
+    {
+      "id": "a_sandbox_call_of_a_host_tool_is_masked_with_the_runs_secrets",
+      "kind": "sandbox_call_of_a_host_tool",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A host tool's function calls the sandbox itself (it searches a file whose 100 matching lines hold a secret), so the call comes back into Rust from the host's own thread and names no run. Its output is over the limit and is stored in a file: the file named in the answer holds every line, with the secret that the run's secret_masker knows masked in place.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "agent_definition": {
+        "name": "assistant",
+        "tools": [
+          {
+            "name": "look",
+            "description": "Look.",
+            "parameters": "city: string",
+            "result": "looked"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_call_of_a_host_tool_results": {
+          "content": "ok",
+          "secret_stored": false,
+          "masked_lines": 100
+        }
+      }
+    },
+    {
+      "id": "sessions_are_named_paged_found_and_copied_in_every_sdk",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.log",
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A session is named by its first prompt and then by the user (one line, never empty), its log is read backwards in pages, a search over the prompts, replies and titles of all sessions names the session and the event, and a copy goes on by itself under a name of its own. The name and the search outlast a load, and a deleted copy is found no more. Same answers and codes in every SDK.",
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "the zebra answer"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "a horse"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "gone on"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "other",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "first_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "Find the zebra"
+          },
+          "record": false
+        },
+        {
+          "key": "first",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:first_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "first_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:first_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "second_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:other.handle",
+            "text": "Something else"
+          },
+          "record": false
+        },
+        {
+          "key": "second",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:second_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "second_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:second_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "titled",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "title",
+            "title_source",
+            "last_sequence"
+          ]
+        },
+        {
+          "key": "renamed",
+          "operation": "session.set_title",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "title": " The\nzebra  file "
+          }
+        },
+        {
+          "key": "no_name",
+          "operation": "session.set_title",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "title": " "
+          },
+          "expect_error": true
+        },
+        {
+          "key": "last_page",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 2
+          },
+          "fields": [
+            "events.0.sequence",
+            "events.0.kind",
+            "events.1.sequence",
+            "events.1.kind",
+            "events.2.kind",
+            "first_sequence",
+            "has_more"
+          ]
+        },
+        {
+          "key": "page_before",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 2,
+            "before": "$ref:last_page.first_sequence"
+          },
+          "fields": [
+            "events.0.sequence",
+            "events.0.kind",
+            "events.1.sequence",
+            "events.1.kind",
+            "events.2.kind",
+            "first_sequence",
+            "has_more"
+          ]
+        },
+        {
+          "key": "first_page",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 100,
+            "before": 3
+          },
+          "fields": [
+            "events.0.sequence",
+            "events.0.kind",
+            "events.1.sequence",
+            "events.1.kind",
+            "events.2.kind",
+            "first_sequence",
+            "has_more"
+          ]
+        },
+        {
+          "key": "page_of_none",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "found",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.0.matches.0.sequence",
+            "results.0.matches.0.snippet.text",
+            "results.0.matches.1.kind",
+            "results.0.matches.1.snippet.text",
+            "results.0.matches.2.kind",
+            "results.0.matches.2.snippet.text",
+            "results.1.title",
+            "indexing"
+          ]
+        },
+        {
+          "key": "found_other",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "horse"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.0.matches.0.sequence",
+            "results.0.matches.0.snippet.text",
+            "results.0.matches.1.kind",
+            "results.0.matches.1.snippet.text",
+            "results.0.matches.2.kind",
+            "results.0.matches.2.snippet.text",
+            "results.1.title",
+            "indexing"
+          ]
+        },
+        {
+          "key": "found_none",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "giraffe"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.0.matches.0.sequence",
+            "results.0.matches.0.snippet.text",
+            "results.0.matches.1.kind",
+            "results.0.matches.1.snippet.text",
+            "results.0.matches.2.kind",
+            "results.0.matches.2.snippet.text",
+            "results.1.title",
+            "indexing"
+          ]
+        },
+        {
+          "key": "search_for_nothing",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": " "
+          },
+          "expect_error": true
+        },
+        {
+          "key": "copy",
+          "operation": "session.fork",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "title",
+            "files",
+            "last_sequence"
+          ]
+        },
+        {
+          "key": "copy_at_unknown",
+          "operation": "session.fork",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "checkpoint_missing"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind"
+          ]
+        },
+        {
+          "key": "third_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:copy.handle",
+            "text": "Go on"
+          },
+          "record": false
+        },
+        {
+          "key": "third",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:third_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "third_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:third_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "found_first",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra",
+            "limit": 1
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.1.title"
+          ]
+        },
+        {
+          "key": "found_next",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra",
+            "limit": 1,
+            "cursor": "$ref:found_first.next_cursor"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.1.title"
+          ]
+        },
+        {
+          "key": "copied_history",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:copy.handle",
+            "limit": 100,
+            "before": 9
+          },
+          "fields": [
+            "events.0.kind",
+            "events.1.kind",
+            "events.7.kind",
+            "events.7.payload.parent_session_id"
+          ]
+        },
+        {
+          "key": "copy_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:copy.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "again",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "info_after_load",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:again.handle"
+          },
+          "fields": [
+            "title",
+            "title_source"
+          ]
+        },
+        {
+          "key": "copy_deleted",
+          "operation": "session.delete",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:copy.session_id"
+          }
+        },
+        {
+          "key": "found_after_load",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "zebra"
+          },
+          "fields": [
+            "results.0.title",
+            "results.0.matches.0.kind",
+            "results.0.matches.0.sequence",
+            "results.0.matches.0.snippet.text",
+            "results.0.matches.1.kind",
+            "results.0.matches.1.snippet.text",
+            "results.0.matches.2.kind",
+            "results.0.matches.2.snippet.text",
+            "results.1.title",
+            "indexing"
+          ]
+        },
+        {
+          "key": "again_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:again.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "other_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:other.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 4,
+        "operation_sequence_results": {
+          "first": {
+            "content": "the zebra answer"
+          },
+          "second": {
+            "content": "a horse"
+          },
+          "titled": {
+            "title": "Find the zebra",
+            "title_source": "auto",
+            "last_sequence": 6
+          },
+          "renamed": {
+            "title": "The zebra file"
+          },
+          "no_name": {
+            "error": "a title needs at least one character",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "last_page": {
+            "events.0.sequence": 6,
+            "events.0.kind": "turn_end",
+            "events.1.sequence": 7,
+            "events.1.kind": "session_info_changed",
+            "first_sequence": 6,
+            "has_more": true
+          },
+          "page_before": {
+            "events.0.sequence": 4,
+            "events.0.kind": "token",
+            "events.1.sequence": 5,
+            "events.1.kind": "usage",
+            "first_sequence": 4,
+            "has_more": true
+          },
+          "first_page": {
+            "events.0.sequence": 1,
+            "events.0.kind": "turn_start",
+            "events.1.sequence": 2,
+            "events.1.kind": "checkpoint_created",
+            "first_sequence": 1,
+            "has_more": false
+          },
+          "page_of_none": {
+            "error": "limit must be at least 1",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "found": {
+            "results.0.title": "The zebra file",
+            "results.0.matches.0.kind": "title",
+            "results.0.matches.0.snippet.text": "The zebra file",
+            "results.0.matches.1.kind": "prompt",
+            "results.0.matches.1.snippet.text": "Find the zebra",
+            "results.0.matches.2.kind": "reply",
+            "results.0.matches.2.snippet.text": "the zebra answer",
+            "indexing": false
+          },
+          "found_other": {
+            "results.0.title": "Something else",
+            "results.0.matches.0.kind": "reply",
+            "results.0.matches.0.sequence": 4,
+            "results.0.matches.0.snippet.text": "a horse",
+            "indexing": false
+          },
+          "found_none": {
+            "indexing": false
+          },
+          "search_for_nothing": {
+            "error": "the search text is empty",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "copy": {
+            "title": "The zebra file (fork)",
+            "files": "unchanged",
+            "last_sequence": 8
+          },
+          "copy_at_unknown": {
+            "error": "no checkpoint 'checkpoint_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "checkpoint"
+          },
+          "third": {
+            "content": "gone on"
+          },
+          "found_first": {
+            "results.0.title": "The zebra file (fork)",
+            "results.0.matches.0.kind": "title"
+          },
+          "found_next": {
+            "results.0.title": "The zebra file",
+            "results.0.matches.0.kind": "title"
+          },
+          "copied_history": {
+            "events.0.kind": "turn_start",
+            "events.1.kind": "checkpoint_created",
+            "events.7.kind": "session_forked"
+          },
+          "info_after_load": {
+            "title": "The zebra file",
+            "title_source": "user"
+          },
+          "copy_deleted": {
+            "jobs_not_ended": [],
+            "warnings": []
+          },
+          "found_after_load": {
+            "results.0.title": "The zebra file",
+            "results.0.matches.0.kind": "title",
+            "results.0.matches.0.snippet.text": "The zebra file",
+            "results.0.matches.1.kind": "prompt",
+            "results.0.matches.1.snippet.text": "Find the zebra",
+            "results.0.matches.2.kind": "reply",
+            "results.0.matches.2.snippet.text": "the zebra answer",
+            "indexing": false
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_is_compacted_on_request_in_every_sdk",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.log",
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "session.compact has the model summarise the older messages with the user's instructions, says how many messages there were and are, and logs the start and the end; the session loaded again goes on from the summary. A second compaction straight after it is unavailable (nothing_to_compact). Instructions that are too long are invalid_argument.",
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write_1",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha "
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "two"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "the summary of it all"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "three"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "options": {
+              "mode": "auto",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "first_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "write a note"
+          },
+          "record": false
+        },
+        {
+          "key": "first",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:first_turn.stream"
+          },
+          "fields": [
+            "stop_reason"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "first_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:first_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "second_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "two"
+          },
+          "record": false
+        },
+        {
+          "key": "second",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:second_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "second_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:second_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "compacted",
+          "operation": "session.compact",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "instructions": "Keep every file name."
+          },
+          "fields": [
+            "status",
+            "messages_before",
+            "messages_after"
+          ]
+        },
+        {
+          "key": "told",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 3
+          },
+          "fields": [
+            "events.0.kind",
+            "events.0.payload.trigger",
+            "events.1.kind",
+            "events.2.kind",
+            "events.2.payload.status"
+          ]
+        },
+        {
+          "key": "compacted_again",
+          "operation": "session.compact",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "too_long",
+          "operation": "session.compact",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "instructions": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "again",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "third_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:again.handle",
+            "text": "three"
+          },
+          "record": false
+        },
+        {
+          "key": "third",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:third_turn.stream"
+          },
+          "fields": [
+            "content"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "third_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:third_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "again_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:again.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 6,
+        "operation_sequence_results": {
+          "first": {
+            "stop_reason": "end_turn"
+          },
+          "second": {
+            "content": "two"
+          },
+          "compacted": {
+            "status": "completed",
+            "messages_before": 7,
+            "messages_after": 3
+          },
+          "told": {
+            "events.0.kind": "compaction_started",
+            "events.0.payload.trigger": "requested",
+            "events.1.kind": "usage",
+            "events.2.kind": "compaction",
+            "events.2.payload.status": "completed"
+          },
+          "compacted_again": {
+            "error": "there is nothing to compact: the conversation is short enough as it is",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "nothing_to_compact"
+          },
+          "too_long": {
+            "error": "the instructions of a compaction have at most 4000 characters",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "third": {
+            "content": "three"
+          }
+        }
+      }
+    },
+    {
+      "id": "the_output_of_a_background_job_is_read_piece_by_piece_in_every_sdk",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "B.1",
+        "F.events"
+      ],
+      "description": "A turn starts a background job that writes two lines. session.job_output reads them from a position while the job runs and after it was ended, from a position counted from the end, and at most as many bytes as asked for (at least 1 KiB), says where to go on and whether that was all, and answers job_not_found for a job the session does not have.",
+      "temperature": null,
+      "temporary_directory": true,
+      "mock_script": [
+        {
+          "match": "call_wait",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_bash\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_wait",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch go; until [ -e written ]; do sleep 0.1; done; echo waited\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "start a job",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_bash",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"(until [ -e go ]; do sleep 0.1; done; echo one; echo two; touch written; sleep 95) &\\necho started\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "options": {
+              "mode": "auto",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "start a job"
+          },
+          "record": false
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ],
+          "poll_seconds": 30
+        },
+        {
+          "key": "jobs",
+          "operation": "session.jobs",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "jobs.0.state",
+            "jobs.1.state"
+          ]
+        },
+        {
+          "key": "running",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id"
+          },
+          "fields": [
+            "position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "ended",
+          "operation": "session.end_job",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id"
+          },
+          "fields": [
+            "signal"
+          ]
+        },
+        {
+          "key": "all",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id"
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "rest",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "position": 4
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "last_bytes",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "position": -4
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "at_least_a_kibibyte",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "max_bytes": 4
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "read_of_nothing",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "max_bytes": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "past_the_end",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "$ref:jobs.jobs.0.job_id",
+            "position": "$ref:all.next_position"
+          },
+          "fields": [
+            "text",
+            "position",
+            "next_position",
+            "first_available",
+            "end",
+            "state"
+          ]
+        },
+        {
+          "key": "unknown",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "job_missing"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "stream_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 4,
+        "operation_sequence_results": {
+          "turn_result": {
+            "content": "done",
+            "stop_reason": "end_turn"
+          },
+          "jobs": {
+            "jobs.0.state": "running"
+          },
+          "running": {
+            "position": 0,
+            "first_available": 0,
+            "end": false,
+            "state": "running"
+          },
+          "ended": {
+            "signal": "SIGKILL"
+          },
+          "all": {
+            "text": "one\ntwo\n",
+            "position": 0,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "rest": {
+            "text": "two\n",
+            "position": 4,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "last_bytes": {
+            "text": "two\n",
+            "position": 4,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "at_least_a_kibibyte": {
+            "text": "one\ntwo\n",
+            "position": 0,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "read_of_nothing": {
+            "error": "max_bytes must be at least 1",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "past_the_end": {
+            "text": "",
+            "position": 8,
+            "next_position": 8,
+            "first_available": 0,
+            "end": true,
+            "state": "exited"
+          },
+          "unknown": {
+            "error": "unknown job 'job_missing'",
+            "code": "job_not_found",
+            "error_type": "JobNotFound"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_http_api_deletes_a_stored_session_only_where_the_host_allows_it",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "DELETE /api/sessions/{id}?stored=true is refused with 403 forbidden (details.option allow_session_delete) unless serve_http was given allow_session_delete; with it an unknown id answers 404 and a stored session is deleted (200).",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "kept_info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "fields": [
+            "session_id"
+          ],
+          "record": false
+        },
+        {
+          "key": "kept_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "off_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off_delete",
+          "socket_exchange": {
+            "port": "$ref:off_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "off_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "allow_session_delete": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "on_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on_delete",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "on_delete_kept",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": [
+              "DELETE /api/sessions/",
+              "$ref:kept_info.session_id",
+              "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ]
+          }
+        },
+        {
+          "key": "on_delete_again",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": [
+              "DELETE /api/sessions/",
+              "$ref:kept_info.session_id",
+              "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ]
+          }
+        },
+        {
+          "key": "on_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "off_delete": {
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 210\r\nConnection: close\r\n\r\n{\"code\":\"forbidden\",\"error\":\"the clients of this server do not delete stored sessions; the host of this server allows it with the server option allow_session_delete\",\"details\":{\"option\":\"allow_session_delete\"}}"
+          },
+          "on_delete": {
+            "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 61\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session 'nope'\"}"
+          },
+          "on_delete_kept": {
+            "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n{\"jobs_not_ended\":[],\"warnings\":[]}"
+          },
+          "on_delete_again": {
+            "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 93\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session '<session id>'\"}"
+          }
         }
       }
     },

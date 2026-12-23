@@ -61702,7 +61702,7 @@
   "SessionCompactRequest": {
    "kind": "struct",
    "name": "SessionCompactRequest",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "fields": [
     {
      "key": "handle",
@@ -68616,7 +68616,7 @@
   "SessionSearchRequest": {
    "kind": "struct",
    "name": "SessionSearchRequest",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "fields": [
     {
      "key": "agent",
@@ -69110,7 +69110,7 @@
   "SessionServeHttpRequest": {
    "kind": "struct",
    "name": "SessionServeHttpRequest",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "fields": [
     {
      "key": "agent",
@@ -69392,6 +69392,18 @@
      "required": false,
      "nullable": true,
      "doc": "Clients may switch the sandbox of a session's commands off and approve a command that asks to run outside it; default false: switching it off is refused with 403 and the error code forbidden (details.option), and a command cannot ask.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "allow_session_delete",
+     "name": "allow_session_delete",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Clients may delete stored sessions (DELETE /api/sessions/{id}?stored=true) of the served agent, their own and others'; default false: refused with 403 and the error code forbidden (details.option). Closing a session needs no option.",
      "plain": false,
      "render": "optional"
     }
@@ -93559,7 +93571,7 @@
   "session.compact": {
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -94016,7 +94028,7 @@
   "session.search": {
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -94055,7 +94067,7 @@
   "session.serve_http": {
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -100710,7 +100722,7 @@
    "op": "session.compact",
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -101017,7 +101029,7 @@
    "op": "session.search",
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -101044,7 +101056,7 @@
    "op": "session.serve_http",
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -108322,7 +108334,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
      "carried": []
     },
     {
@@ -108696,6 +108708,20 @@
         "positional": false,
         "wire_parent": "options",
         "render": "optional"
+       },
+       {
+        "key": "allow_session_delete",
+        "name": "allow_session_delete",
+        "type": {
+         "k": "boolean"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "Clients may delete stored sessions (DELETE /api/sessions/{id}?stored=true) of the served agent, their own and others'; default false: refused with 403 and the error code forbidden (details.option). Closing a session needs no option.",
+        "plain": false,
+        "positional": false,
+        "wire_parent": "options",
+        "render": "optional"
        }
       ],
       "names": [
@@ -108716,7 +108742,8 @@
        "webhook_timeout_seconds",
        "webhook_max_redirects",
        "allow_private_webhooks",
-       "allow_unconfined"
+       "allow_unconfined",
+       "allow_session_delete"
       ]
      },
      "result": {
@@ -108726,7 +108753,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
      "carried": []
     }
    ],
@@ -143388,7 +143415,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
      "carried": []
     },
     {
@@ -146661,7 +146688,7 @@
     "codes": [
      "unavailable"
     ],
-    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
     "details": {
      "reason": {
       "type": "string"

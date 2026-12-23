@@ -256,9 +256,11 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
+            let _at_work = at_work;
             let _ = result_tx.send(callback());
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
@@ -387,9 +389,13 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
-        .spawn(callback)
+        .spawn(move || {
+            let _at_work = at_work;
+            callback()
+        })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?
         .join()
         .map_err(|_| format!("{name} thread panicked"))
@@ -430,6 +436,25 @@ mod host_callback_thread_tests {
         assert!(started.elapsed() >= Duration::from_millis(150));
         releaser.join().unwrap();
         drop(outer);
+    }
+
+    /// Whatever function of the host a run calls (a tool, a hook, an approval), a sandbox call it makes is
+    /// masked with that run's secrets.
+    #[tokio::test]
+    async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
+        use crate::caps::jobs::{current_run_masker, with_output_masker};
+        let secret = "correct-horse-battery";
+        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
+        let run = async {
+            let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);
+            let tool = run_on_host_callback_thread("test-tool", shown);
+            let approval = run_on_host_callback_thread_sync("test-approval", shown);
+            [hook.await, tool.await, approval]
+        };
+        for shown in with_output_masker(Some(std::sync::Arc::new(masker)), run).await {
+            assert_eq!(shown.unwrap().unwrap(), "*".repeat(secret.len()));
+        }
     }
 
     #[test]
@@ -5511,6 +5536,8 @@ impl<'a> RunJobs<'a> {
             jobs.extend(end.jobs.iter().map(job_json));
             left.extend(end.left);
         }
+        // also what its other tools stored
+        let _ = run_on_shared_ffi_runtime(ish_caps::output_mask::run_masked(&self.run_id));
         (jobs, ish_caps::jobs::survivors_warning(&left))
     }
 }
@@ -9970,6 +9997,43 @@ mod host_subagent_run_tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What a sandbox tool stores of its output is masked in its file with the run's own masker, although
+    /// the call runs on another runtime's task.
+    #[test]
+    fn the_stored_output_of_a_sandbox_tool_is_masked_with_the_runs_secrets() {
+        const SECRET: &str = "correct-horse-battery";
+        let root = tempfile::tempdir().unwrap();
+        let line = format!("found {SECRET} {}\n", "word ".repeat(30));
+        // as many matches as a search gives, and more text than a result shows
+        std::fs::write(root.path().join("log.txt"), line.repeat(100)).unwrap();
+        let (_, tools) = sandbox_tool_descriptors(root.path(), &["grep"]);
+        assert_eq!(tools.len(), 1, "{tools:?}");
+        let created = json!({"known_secrets": [SECRET]}).to_string();
+        let masker: Value =
+            serde_json::from_str(&ish_invoke_json("security.masker.create", &created)).unwrap();
+        let harness = Harness::new(
+            vec![
+                json!({"tool_calls": [
+                    {"id": "call_1", "name": "grep", "arguments": {"pattern": "found"}}]}),
+                json!({"content": "done"}),
+            ],
+            Box::new(|_, _| (1, "no host tools here".into())),
+        );
+        let request = json!({"user_prompt": "go", "tools": tools,
+            "secret_masker_handle": masker["data"]["handle"]});
+        assert_eq!(harness.run(&request).unwrap()["content"], "done");
+        let shown = harness.last_tool_messages().remove(0);
+        // The marker of what was left out names the file.
+        let path = shown
+            .split(|c: char| c.is_whitespace() || "\"'`[](),;".contains(c))
+            .find(|word| word.trim_end_matches('.').ends_with(".out"))
+            .unwrap_or_else(|| panic!("no file is named: {shown}"));
+        let stored = std::fs::read_to_string(path.trim_end_matches('.')).unwrap();
+        assert!(!stored.contains(SECRET));
+        let masked = format!("found {} word", "*".repeat(SECRET.len()));
+        assert_eq!(stored.matches(&masked).count(), 100);
     }
 
     #[test]
