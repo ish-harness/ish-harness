@@ -348,7 +348,9 @@ pub trait ToolBackend: Send + Sync {
     fn delegable_path(&self, _path: &str) -> Option<Result<std::path::PathBuf, String>> {
         None
     }
-    /// The folder this tool works in, when it reads or changes files on this machine.
+    /// The folder this tool works in, when it reads or changes files on this machine. A call of
+    /// such a tool that names no file ([`Self::written_file`]) is recorded as a command: the
+    /// folder is looked through before and after it, and what changed is not certainly its doing.
     fn workspace(&self) -> Option<std::path::PathBuf> {
         None
     }
@@ -393,6 +395,10 @@ pub trait ToolBackend: Send + Sync {
     /// model tool list and before executing a returned tool call.
     fn available_to_model(&self) -> bool {
         true
+    }
+    /// Whether a call passes the gate of its session by itself (`false`: it is asked for where the call starts).
+    fn gated(&self) -> bool {
+        false
     }
     /// Why the mode of the session hides the tool now: what the model reads when it calls it
     /// nevertheless. `None`: the mode does not hide it.
@@ -439,6 +445,10 @@ pub trait ToolBackend: Send + Sync {
     /// One of the tools ish builds itself, so its name says what it does.
     fn own_tool(&self) -> bool {
         false
+    }
+    /// What confines the commands of a tool whose sandbox has confinement of its own, whatever its session says.
+    fn own_confinement(&self) -> Option<crate::events::CallConfinement> {
+        None
     }
     /// Whether a call may use every spelling of a parameter ish knows
     /// ([`crate::tool_arguments::OWN_SPELLINGS`]). A host's function and an MCP server's tool get

@@ -44,6 +44,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: "1"
+      ISH_REQUIRE_CONFINEMENT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -318,6 +319,8 @@ jobs:
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+      # Linux and macOS runners confine commands: a test that finds one that does not fails instead of passing empty.
+      ISH_REQUIRE_CONFINEMENT: ${{ contains(matrix.os, 'windows') && '0' || '1' }}
     strategy:
       fail-fast: false
       matrix:
@@ -363,6 +366,15 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked --no-fail-fast
+      # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
+      # `cargo test` skips them. The count makes sure that they ran.
+      - name: Test restores in folders of a group the user is not in
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p ish-engine --locked --lib changes::tests::groups -- --ignored | tee "$RUNNER_TEMP/groups.log"
+          grep -q "test result: ok. 3 passed" "$RUNNER_TEMP/groups.log"
       - name: Test the ABI test hooks, which only a build with their feature has
         run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
       - run: cargo build --workspace --locked
@@ -659,9 +671,12 @@ jobs:
         run: |
           python3 sdks/conformance/check_source_ownership.py
           python3 sdks/conformance/check_wrapper_only.py
+          python3 sdks/conformance/check_no_deprecated.py
+          python3 sdks/conformance/check_one_name.py
           python3 sdks/conformance/check_portable_abi_parity.py
           python3 sdks/conformance/check_operation_coverage.py
           python3 sdks/conformance/check_pending_items.py
+          python3 sdks/conformance/check_conformance_coverage.py
           python3 sdks/conformance/check_sdk_ops_generated.py
           python3 sdks/conformance/check_sdk_size_budget.py
           python3 sdks/generator/check_generated.py
@@ -1130,6 +1145,67 @@ jobs:
           java-version: "25"
       - name: Install and run clean NuGet and Maven consumers on the bundled libraries
         run: python sdks/conformance/smoke_managed_packages.py --bundled
+
+  packaged-supervisor:
+    name: Test the job supervisor of installed SDK packages (${{ matrix.platform }})
+    # Each SDK's package, installed as a user installs it, with the library native-c-abi built and tested: a background job must run
+    # under the supervisor the package carries, also where memfd_create is refused.
+    needs: native-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      LIBRARY: ${{ github.workspace }}/dist/c-abi/target/release/libish_core.so
+      # Both steps use the one directory, so the second does not compile the Rust consumer's dependencies again.
+      WORK: ${{ github.workspace }}/../packaged-supervisor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # The generator formats the Rust SDK with rustfmt.
+          components: rustfmt
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: dist/c-abi
+      - name: Run a background job from every installed package
+        run: python sdks/conformance/check_packaged_supervisor.py --library "$LIBRARY" --work "$WORK"
+      - name: The check fails when the supervisor is broken
+        run: |
+          set -euo pipefail
+          status=0
+          python sdks/conformance/check_packaged_supervisor.py --library "$LIBRARY" --work "$WORK" --break supervisor > "$RUNNER_TEMP/broken.log" || status=$?
+          cat "$RUNNER_TEMP/broken.log"
+          test "$status" -eq 1
+          # The reason counts: a package that did not build exits 1 too. Two runs in each of the six SDKs.
+          test "$(grep -c 'the supervisor did not become ready' "$RUNNER_TEMP/broken.log")" -eq 12
 
   linux-cgroup:
     name: Supervisor cgroup cases (delegated user scope)

@@ -499,7 +499,8 @@ async fn what_is_new_is_appended_and_a_rewritten_conversation_is_a_new_epoch() {
 
     session.state.lock().rewrite_history(short.clone());
     session.save_state();
-    assert!(store.fork(session.id(), "copy").unwrap());
+    let copied = store.fork(session.id(), "copy", crate::session::fork::ForkPoint::Whole);
+    assert_eq!(copied.unwrap(), crate::session::fork::Copied::Made);
     assert_eq!(store.load_state("copy").unwrap().unwrap().history, short);
     let host = &world.host.inner.owner.host;
     session.close().await;
@@ -722,13 +723,27 @@ async fn a_process_killed_right_after_a_turn_started_keeps_the_prompt() {
         events.into_iter().map(|event| event.kind).collect()
     };
     let before = after.stored_events(session.id(), 0).unwrap();
-    assert_eq!(kinds(before), ["turn_start", "checkpoint_created"]);
+    assert_eq!(
+        kinds(before),
+        [
+            "sandbox_state",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed"
+        ]
+    );
     let loaded = after.load_session(session.id(), None).await.unwrap();
     assert_eq!(shape(&loaded.session.history()), ["user:go"]);
     let stored = after.stored_events(session.id(), 0).unwrap();
     assert_eq!(
         kinds(stored),
-        ["turn_start", "checkpoint_created", "turn_end"]
+        [
+            "sandbox_state",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "turn_end"
+        ]
     );
 }
 
@@ -924,7 +939,8 @@ async fn a_fork_starts_with_no_messages_and_no_cost_of_its_own() {
     model.during(0, move || add(&queued, "waits", Delivery::Queue));
     prompt(&session, "fails").await;
     let store = &world.host.inner.store;
-    assert!(store.fork(session.id(), "copy").unwrap());
+    let copied = store.fork(session.id(), "copy", crate::session::fork::ForkPoint::Whole);
+    assert_eq!(copied.unwrap(), crate::session::fork::Copied::Made);
     let from = store.load_state(session.id()).unwrap().unwrap();
     assert_eq!(from.queue.messages().len(), 1);
     assert_eq!(from.meter().used, Some(15));
@@ -1174,7 +1190,7 @@ async fn a_usage_event_says_where_the_session_stands() {
     for member in ["context_window", "session_cost_usd"] {
         assert!(usage.get(member).is_some(), "{member}: {usage}");
     }
-    assert_eq!(events[0].payload["source"], "prompt");
+    assert_eq!(events[1].payload["source"], "prompt");
 }
 
 #[tokio::test]
@@ -1260,7 +1276,7 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
     assert_eq!(refused.code.as_str(), "forbidden");
     // the host that loads the session itself may, a client of the server that asks for less not
     world.host.load_session(session.id(), None).await.unwrap();
-    let refused = session.answer_permission_from(&id, "allow_once", false);
+    let refused = session.answer_permission_from(&id, "allow_once", false, true);
     assert_eq!(refused.unwrap_err().code.as_str(), "forbidden");
     session.answer_permission(&id, "allow_once").unwrap();
 }

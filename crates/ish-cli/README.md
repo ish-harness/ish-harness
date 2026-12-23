@@ -56,4 +56,4 @@ A headless run never prompts, sends nothing but model requests and ends with one
 
 Every setting has a flag and an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
 `ISH_EFFORT`, `ISH_CONTEXT_WINDOW`, `ISH_MAX_OUTPUT_TOKENS`, `ISH_IMAGES`, `ISH_CONFIG_DIR`, `ISH_TRAJECTORY`,
-`ISH_LOG_DIR`). See `crates/ish-code/docs/coding-cli/headless-and-ci.md`.
+`ISH_LOG_DIR`, `ISH_SANDBOX`). See `crates/ish-code/docs/coding-cli/headless-and-ci.md`.

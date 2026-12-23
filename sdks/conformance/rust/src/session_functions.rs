@@ -1,29 +1,26 @@
 //! The case kind `session_functions`: an agent's own functions in its sessions, through the public surface of the SDK
-//! (`Agent::start_session`, `load_session`, `serve_http`, `serve_acp`). The member `session` of a case says what the agent has, what its
+//! (`Agent::start_session`, `load_session`; `serve_http` and `serve_acp` with them are the case kind `session_entries`). The member `session` of a case says what the agent has, what its
 //! model answers and how the session is driven; every runner reports the same observation.
 
 use crate::host::{to_json, InvokeError};
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentSessionOptions, ChatMessage, HostModelRequest, ModelResponse, SessionHttpServerOptions,
-    SessionLoadRequest, SessionServeHttpRequest, SessionStartRequest, ToolCall,
+    AgentSessionOptions, ChatMessage, HostModelRequest, ModelResponse, SessionLoadRequest,
+    SessionStartRequest, ToolCall,
 };
 use ish_harness::{
     Agent, AgentRunResponse, AgentSession, Cancellation, Persistence, PersistenceOptions, Sandbox,
-    SandboxOptions, StreamEvent, Subagent, Tool,
+    SandboxOptions, SecretMasker, SecretMaskerOptions, StreamEvent, Subagent, Tool,
 };
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// The longest any wait takes before the case fails.
 const WAIT: Duration = Duration::from_secs(30);
-/// Set in the child process that serves the agent of a case over the Agent Client Protocol.
-pub const ACP_CHILD: &str = "ISH_CONFORMANCE_ACP_CHILD";
 
 type Case<T> = Result<T, InvokeError>;
 
@@ -50,13 +47,14 @@ impl Latch {
 }
 
 /// What a function of the case does; `answer` when it names none.
-const BEHAVIOURS: [&str; 6] = [
+const BEHAVIOURS: [&str; 7] = [
     "",
     "answer",
     "meet",
     "wait_for_cancel",
     "throw",
     "call_session",
+    "hold",
 ];
 
 /// What the functions of one agent saw.
@@ -70,11 +68,13 @@ struct Seen {
 }
 
 /// The functions of one agent and what they saw.
-struct Observed {
+pub struct Observed {
     spec: Value,
     seen: Mutex<Seen>,
     /// The session the function of `call_session` calls.
     session: Mutex<Option<AgentSession>>,
+    /// What stands for the case's `secret` wherever the model can see it.
+    token: Mutex<String>,
     started: Latch,
     cancelled: Latch,
     meeting: Latch,
@@ -88,16 +88,24 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
+/// The beginning the message of a refusal has to have; a case that states none for a refusal is an error, not a match.
+fn refusal(stated: &Value) -> Case<&str> {
+    stated["refusal"]
+        .as_str()
+        .ok_or_else(|| InvokeError::new("the case states no refusal for a refused session"))
+}
+
 fn items(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
 impl Observed {
-    fn new(spec: &Value) -> Arc<Self> {
+    pub fn new(spec: &Value) -> Arc<Self> {
         Arc::new(Self {
             spec: spec.clone(),
             seen: Mutex::default(),
             session: Mutex::default(),
+            token: Mutex::default(),
             started: Latch::default(),
             cancelled: Latch::default(),
             meeting: Latch::default(),
@@ -122,6 +130,14 @@ impl Observed {
             .unwrap()
             .calls
             .push(format!("{name} {given}"));
+        let calls_file = self.spec["calls_file"].as_str(); // a session_entries case: run.py reads the calls there
+        if let Some(path) = calls_file {
+            let mut open = std::fs::OpenOptions::new();
+            let noted = open.create(true).append(true).open(path);
+            noted
+                .and_then(|mut file| file.write_all(format!("{name} {given}\n").as_bytes()))
+                .map_err(|error| host_failure(error.to_string()))?;
+        }
         match text(&item["behaviour"]) {
             // returns only while the other session's call is in flight too
             "meet" => {
@@ -136,6 +152,20 @@ impl Observed {
                     self.cancelled.arrive();
                 }
             }
+            // outlasts the cancellation of its call, until run.py lets it go
+            "hold" => {
+                if !cancellation.wait(Some(WAIT.as_secs_f64()))? {
+                    return Err(host_failure("the call was never cancelled"));
+                }
+                let release = format!("{}.release", calls_file.unwrap_or_default());
+                let deadline = std::time::Instant::now() + WAIT;
+                while !Path::new(&release).exists() {
+                    if std::time::Instant::now() > deadline {
+                        return Err(host_failure("the call was never released"));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             "throw" => return Err(host_failure(format!("{name} failed on {given}"))),
             "call_session" => {
                 let session = self.session.lock().unwrap().clone();
@@ -147,11 +177,21 @@ impl Observed {
             }
             _ => {}
         }
-        Ok(format!("{name} handled {given}"))
+        let result = item["result"].as_str().map(str::to_string);
+        Ok(result.unwrap_or_else(|| format!("{name} handled {given}")))
+    }
+
+    /// The arguments of a model's call; `$secret` is the token of the case's secret.
+    fn given(&self, arguments: &Value) -> Map<String, Value> {
+        let mut given = arguments.as_object().cloned().unwrap_or_default();
+        for value in given.values_mut().filter(|value| *value == "$secret") {
+            *value = json!(*self.token.lock().unwrap());
+        }
+        given
     }
 
     /// The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers.
-    fn model(&self, request: HostModelRequest) -> Result<ModelResponse, Error> {
+    pub fn model(&self, request: HostModelRequest) -> Result<ModelResponse, Error> {
         let messages = serde_json::to_string(&request.messages)?;
         self.seen.lock().unwrap().requests.push(request);
         let entry = items(&self.spec["model"])
@@ -168,7 +208,7 @@ impl Observed {
             ToolCall::new()
                 .id(text(&call["id"]))
                 .name(text(&call["name"]))
-                .arguments(call["arguments"].as_object().cloned().unwrap_or_default())
+                .arguments(self.given(&call["arguments"]))
         });
         let answer = ModelResponse::new().tool_calls(calls);
         Ok(match entry["content"].as_str() {
@@ -220,7 +260,7 @@ impl Observed {
         move |arguments, cancellation| this.call(&item, &arguments, &cancellation)
     }
 
-    fn tools(self: &Arc<Self>, tools: &Value) -> Vec<Tool> {
+    pub fn tools(self: &Arc<Self>, tools: &Value) -> Vec<Tool> {
         items(tools)
             .iter()
             .map(|item| {
@@ -231,11 +271,20 @@ impl Observed {
                     "order: string",
                     function,
                 );
-                let tool = tool.requires_approval(item["requires_approval"] == true);
-                match item["read_only"].as_bool() {
-                    Some(read_only) => tool.read_only(read_only),
-                    None => tool,
+                let mut tool = tool.requires_approval(item["requires_approval"] == true);
+                if let Some(read_only) = item["read_only"].as_bool() {
+                    tool = tool.read_only(read_only);
                 }
+                if let Some(mutates) = item["mutates"].as_bool() {
+                    tool = tool.mutates(mutates);
+                }
+                if let Some(limit) = item["max_result_chars"].as_i64() {
+                    tool = tool.max_result_chars(limit);
+                }
+                if item["secret_inputs"].is_array() {
+                    tool = tool.secret_inputs(items(&item["secret_inputs"]).iter().map(text));
+                }
+                tool
             })
             .collect()
     }
@@ -274,6 +323,13 @@ impl Observed {
         if !spec["on_event"].is_null() {
             let this = self.clone();
             agent = agent.on_event(move |event| this.event(&event));
+        }
+        if let Some(limit) = spec["max_tool_result_chars"].as_i64() {
+            agent = agent.max_tool_result_chars(limit);
+        }
+        // tools Rust runs itself, as descriptors
+        if !spec["operation_tools"].is_null() {
+            agent = agent.context_tools(items(&spec["operation_tools"]).iter().cloned());
         }
         if spec["persistence_hooks"] == true {
             // the crate exports no name for a hook's function type: a tool's function is one
@@ -491,15 +547,79 @@ fn drive_stopped(spec: &Value, store: &Persistence) -> Case<Value> {
     if !closes {
         session.close()?;
     }
-    let mut out = with(
+    Ok(with(
         observed.report()?,
         json!({"turns": answered, "permissions": [], "function_cancelled": cancelled}),
-    );
-    // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-    if let Some(report) = out.as_object_mut() {
-        report.remove("tool_results");
+    ))
+}
+
+/// One turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that show the
+/// secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the model's
+/// history.
+fn drive_secret(spec: &Value, folder: &str) -> Case<Value> {
+    let (observed, path) = (Observed::new(spec), Path::new(folder).join("sessions.db"));
+    let (mut events, mut questions, mut log) = (String::new(), String::new(), String::new());
+    let mut answers: VecDeque<&Value> = items(&spec["answers"]).iter().collect();
+    let store = Persistence::new(PersistenceOptions::new().path(path.display().to_string()))?;
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
+    let token = masker.register(text(&spec["secret"]))?;
+    observed.token.lock().unwrap().clone_from(&token);
+    let agent = observed
+        .agent(Some(&store), &spec["tools"])
+        .secret_masker(&masker);
+    let session = agent.start_session_with(session_options(spec))?;
+    let stream = session.prompt(text(&spec["prompts"][0]))?;
+    while let Some(event) = stream.next()? {
+        if event.event_type != "permission_requested" {
+            events += &event.data.to_string();
+            continue;
+        }
+        questions += &event.data.to_string();
+        let answer = answers.pop_front().ok_or_else(|| {
+            InvokeError::new("the case has no answer left for a permission request")
+        })?;
+        session.answer_permission(text(&event.data["request_id"]), text(answer))?;
     }
-    Ok(out)
+    let answered = outcome(stream.result());
+    let stored = session.events()?;
+    while let Some(entry) = stored.next()? {
+        log += &Value::Object(entry.payload).to_string();
+        if entry.kind == "turn_end".into() {
+            break;
+        }
+    }
+    stored.close()?;
+    session.close()?;
+    masker.close()?;
+    store.close()?;
+    let mut history = String::new();
+    for request in &observed.seen.lock().unwrap().requests {
+        history += &serde_json::to_string(&request.messages)
+            .map_err(|error| InvokeError::new(error.to_string()))?;
+    }
+    // the store's files: a committed row is in the write-ahead log until a checkpoint moves it, so the log is read first
+    let mut file = match std::fs::read(path.with_extension("db-wal")) {
+        // only the log may be gone: the last connection to close removes it
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        read => read.map_err(io_failed)?,
+    };
+    file.extend(std::fs::read(&path).map_err(io_failed)?);
+    let file = String::from_utf8_lossy(&file).into_owned();
+    let places = [
+        ("events", events),
+        ("file", file),
+        ("history", history),
+        ("log", log),
+        ("questions", questions),
+    ];
+    let shown = |text: &str| -> Vec<&str> {
+        let places = places.iter().filter(|(_, content)| content.contains(text));
+        places.map(|(place, _)| *place).collect()
+    };
+    let (secret_in, token_in) = (shown(text(&spec["secret"])), shown(&token));
+    Ok(json!({
+        "turn": answered, "calls": observed.calls(), "secret_in": secret_in, "token_in": token_in,
+    }))
 }
 
 /// One agent, one session per prompt, both turns at once.
@@ -618,9 +738,10 @@ fn drive_moved_folder(spec: &Value, folder: &str) -> Case<Value> {
         };
         match loaded {
             Err(error) => {
-                let refusal = load["refusal"].as_str();
-                let says_why = refusal.is_some_and(|refusal| error.to_string().contains(refusal));
-                loads.push(json!({"refused": error.code(), "says_why": says_why}));
+                let message = error.to_string();
+                let says_why =
+                    message.starts_with(refusal(load)?) && message.ends_with(text(&load["advice"]));
+                loads.push(json!({"refused": error.code(), "message_as_expected": says_why}));
             }
             Ok(session) => {
                 let same = session.id()? == started;
@@ -646,11 +767,12 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
         .agent(Some(&store), &spec["tools"])
         .sandbox(&sandbox);
     let mut sessions = Vec::new();
-    for cwd in items(&spec["cwds"]).iter().map(text) {
+    for start in items(&spec["cwds"]) {
+        let cwd = text(&start["cwd"]);
         let options = SessionStartRequest::new().options(AgentSessionOptions::new().cwd(cwd));
         match agent.start_session_with(options) {
             Err(error) => sessions.push(json!({
-                "refused": error.code(), "names_the_cwd": error.to_string().contains(&format!("'{cwd}'")),
+                "refused": error.code(), "message_as_expected": error.to_string().starts_with(refusal(start)?),
             })),
             Ok(session) => {
                 let answered = Turns::new(&observed, &session).turn(&spec["prompts"][0], None);
@@ -668,180 +790,17 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
     }))
 }
 
-/// The session API of `serve_http`, driven by a plain HTTP client.
-fn drive_http(spec: &Value, store: &Persistence) -> Case<Value> {
-    let observed = Observed::new(spec);
-    let options = SessionHttpServerOptions::new()
-        .port(0)
-        .auth_token("conformance");
-    let server = observed
-        .agent(Some(store), &spec["tools"])
-        .serve_http_with(SessionServeHttpRequest::new().options(options))?;
-    let address = server.address()?;
-    let base = format!("http://{}:{}/api/sessions", address.host, address.port);
-    let exchanged = http_turn(&base, &spec["prompts"][0]);
-    server.close()?;
-    let (status, reply) = exchanged.map_err(|error| InvokeError::new(error.to_string()))?;
-    let (mut results, mut answer, mut stop_reason) = (Vec::new(), String::new(), Vec::new());
-    for line in reply.lines() {
-        let Some(data) = line.strip_prefix("data: ") else {
-            continue;
-        };
-        let event: Value =
-            serde_json::from_str(data).map_err(|error| InvokeError::new(error.to_string()))?;
-        let payload = &event["payload"];
-        match text(&event["kind"]) {
-            "tool_end" => results.push(json!({"name": payload["name"], "status": payload["status"], "result": payload["result"]})),
-            "token" => answer.push_str(text(&payload["text"])),
-            "turn_end" => stop_reason.push(payload["stop_reason"].clone()),
-            _ => {}
-        }
-    }
-    Ok(json!({
-        "status": status, "calls": observed.calls(), "tool_results": results, "text": answer, "stop_reason": stop_reason,
-    }))
-}
-
-/// Creates a session and prompts it: the two statuses and the event stream of the reply.
-fn http_turn(base: &str, prompt: &Value) -> Result<([u16; 2], String), reqwest::Error> {
-    let client = reqwest::blocking::Client::builder()
-        .no_proxy()
-        .timeout(WAIT)
-        .build()?;
-    let post = |url: String, body: Value| {
-        let request = client.post(url).bearer_auth("conformance").json(&body);
-        request.send()
-    };
-    let created = post(base.to_string(), json!({}))?;
-    let created_status = created.status().as_u16();
-    let session: Value = created.json()?;
-    let reply = post(
-        format!("{base}/{}/prompt", text(&session["session_id"])),
-        json!({"text": prompt}),
-    )?;
-    Ok(([created_status, reply.status().as_u16()], reply.text()?))
-}
-
-/// The child process of `drive_acp`: the agent of the case, served on standard input and output until the client closes them.
-pub fn acp_child(case: &Value) -> Case<()> {
-    let spec = &case["session"];
-    Observed::new(spec)
-        .agent(None, &spec["tools"])
-        .serve_acp()?;
-    Ok(())
-}
-
-/// A client of the Agent Client Protocol over a child process's standard input and output, one JSON-RPC message per line.
-struct AcpClient {
-    child: Arc<Mutex<Child>>,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next_id: u64,
-    updates: Vec<Value>,
-    /// Dropped when the exchange is over; until then a child that never answers is killed after twice `WAIT`, which ends the reads.
-    done: mpsc::Sender<()>,
-}
-
-impl AcpClient {
-    fn start() -> std::io::Result<Self> {
-        let mut child = Command::new(std::env::current_exe()?)
-            .env(ACP_CHILD, "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let input = child.stdin.take().expect("a piped input");
-        let output = BufReader::new(child.stdout.take().expect("a piped output"));
-        let child = Arc::new(Mutex::new(child));
-        let (done, over) = mpsc::channel::<()>();
-        let watched = child.clone();
-        std::thread::spawn(move || {
-            if over.recv_timeout(2 * WAIT) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let _ = watched.lock().unwrap().kill();
-            }
-        });
-        Ok(Self {
-            child,
-            input,
-            output,
-            next_id: 0,
-            updates: Vec::new(),
-            done,
-        })
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> std::io::Result<Value> {
-        self.next_id += 1;
-        let id = self.next_id;
-        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        writeln!(self.input, "{message}")?;
-        loop {
-            let mut line = String::new();
-            if self.output.read_line(&mut line)? == 0 {
-                return Err(std::io::Error::other(format!(
-                    "the ACP server ended before it answered {method}"
-                )));
-            }
-            let message: Value = serde_json::from_str(&line)?;
-            if message["method"] == "session/update" {
-                self.updates.push(message["params"]["update"].clone());
-            } else if message["id"] == id && message["method"].is_null() {
-                return Ok(message);
-            }
-        }
-    }
-
-    /// Closes the child's input and waits for the end of its output, then for its exit code.
-    fn close(mut self) -> std::io::Result<(Vec<Value>, Option<i32>)> {
-        drop(self.input);
-        std::io::copy(&mut self.output, &mut std::io::sink())?;
-        let status = self.child.lock().unwrap().wait()?;
-        drop(self.done);
-        Ok((self.updates, status.code()))
-    }
-}
-
-fn drive_acp(spec: &Value, folder: &str) -> std::io::Result<Value> {
-    let mut client = AcpClient::start()?;
-    let initialized = client.request(
-        "initialize",
-        json!({"protocolVersion": 1, "clientCapabilities": {}}),
-    )?;
-    let created = client.request("session/new", json!({"cwd": folder, "mcpServers": []}))?;
-    let answered = client.request(
-        "session/prompt",
-        json!({"sessionId": created["result"]["sessionId"], "prompt": [{"type": "text", "text": spec["prompts"][0]}]}),
-    )?;
-    let (updates, exit_code) = client.close()?;
-    let of = |kind: &'static str| {
-        let updates = updates.iter();
-        updates.filter(move |update| update["sessionUpdate"] == kind)
-    };
-    let results: Vec<Value> = of("tool_call_update")
-        .map(|update| json!({"status": update["status"], "result": update["rawOutput"]}))
-        .collect();
-    let answer: String = of("agent_message_chunk")
-        .map(|update| text(&update["content"]["text"]))
-        .collect();
-    Ok(json!({
-        "protocol_version": initialized["result"]["protocolVersion"], "tool_results": results, "text": answer,
-        "stop_reason": answered["result"]["stopReason"], "error": answered["error"]["message"], "exit_code": exit_code,
-    }))
-}
-
 /// The case, driven as its `drive` says.
 fn drive(spec: &Value, folder: &str) -> Case<Value> {
     let path = Path::new(folder).join("sessions.db").display().to_string();
     let drive = match text(&spec["drive"]) {
-        "acp" => {
-            return drive_acp(spec, folder).map_err(|error| InvokeError::new(error.to_string()))
-        }
         "load" => return drive_load(spec, &path),
         "folders" => return drive_folders(spec, folder),
+        "secret" => return drive_secret(spec, folder),
         "moved_folder" => return drive_moved_folder(spec, folder),
         "session" => drive_session,
         "cancel" | "close" => drive_stopped,
         "two_sessions" => drive_two_sessions,
-        "http" => drive_http,
         other => return Err(InvokeError::new(format!("unknown drive '{other}'"))),
     };
     let store = Persistence::new(PersistenceOptions::new().path(&path))?;

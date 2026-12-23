@@ -48,13 +48,14 @@ function run_claim() {
 async function pulls() {
   let open;
   const gate = new Promise((resolve) => (open = resolve));
-  const async_model_handler = async (_request, chunks) => {
+  // a `model_handler` as in the other SDKs; the asynchronous forms of a run await the promise it returns
+  const model_handler = async (_request, chunks) => {
     chunks.send("a");
     await gate;
     for (const text of "bcd") chunks.send(text);
     return { content: "abcd" };
   };
-  const stream = await new ish.Agent({ async_model_handler }).streamAsync("x");
+  const stream = await new ish.Agent({ model_handler }).streamAsync("x");
   while ((await stream.nextAsync()).event_type !== "token");
   const cancellation = new ish.Cancellation();
   const waiting = stream.nextAsync({ cancellation }).then((event) => event.data, (error) => error.code);
@@ -69,6 +70,24 @@ async function pulls() {
   return { cancelled, texts: events.map((event) => event.data), content };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls };
+function configuration_calls_nothing() {
+  const called = [];
+  const model_handler = ({ messages }) => {
+    called.push("model");
+    if (messages.at(-1).role === "tool") return { content: "done" };
+    return { tool_calls: [{ id: "call_1", name: "lookup_order", arguments: { order: "A1" } }] };
+  };
+  const lookUp = ({ order }) => {
+    called.push(`lookup_order ${order}`);
+    return "shipped";
+  };
+  const agent = new ish.Agent({ model_handler, tools: [new ish.Tool("lookup_order", "Look up an order by its number.", "order: string", lookUp)] });
+  const { tools, models } = agent.configuration();
+  const beforeTheRun = [...called];
+  agent.run("Find order A1.");
+  return { tools, models, called: beforeTheRun, called_by_a_run: called };
+}
+
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, configuration_calls_nothing };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

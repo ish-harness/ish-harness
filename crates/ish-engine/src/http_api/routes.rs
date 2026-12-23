@@ -2,7 +2,7 @@
 //! and body become the members of the operation. A server's rules for its clients are asked here.
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
-use crate::session::{call, call_host, reads_record};
+use crate::session::{call_from, call_host, reads_record};
 use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
 
@@ -261,12 +261,6 @@ fn wrong(message: String) -> UiError {
 /// What this server does not let its clients do.
 fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
     let (allowed, option, what) = match operation {
-        // a trusted folder's settings can name programs that then run
-        "session.set_trust" => (
-            limits.allow_trust,
-            "allow_stdio_mcp_servers",
-            "change which folders are trusted",
-        ),
         "session.add_folder" => (
             limits.allow_cwd,
             "allow_session_cwd",
@@ -278,6 +272,14 @@ fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
         return Ok(());
     }
     Err(refused(option, what))
+}
+
+/// Whether clients may delete stored sessions.
+pub(super) fn may_delete(limits: ClientLimits) -> Result<(), UiError> {
+    match limits.allow_session_delete {
+        true => Ok(()),
+        false => Err(refused("allow_session_delete", "delete stored sessions")),
+    }
 }
 
 fn refused(option: &str, what: &str) -> UiError {
@@ -315,7 +317,8 @@ impl SessionApi {
                 return Ok(loaded);
             }
         }
-        let mut answer = call(&self.host, operation, id, members).await?;
+        let mut answer =
+            call_from(&self.host, operation, id, members, self.limits.allow_trust).await?;
         if operation == "session.jobs" {
             super::hide_log_paths(&mut answer["jobs"]);
         }
@@ -342,7 +345,13 @@ impl SessionApi {
         let session = self.host.session(id)?;
         let body = object_body(request, Some(&["option_id"]), false)?;
         let option_id = super::string_member(&body, "option_id")?;
-        session.answer_permission_from(request_id, &option_id, self.limits.allow_unconfined)?;
+        let limits = self.limits;
+        session.answer_permission_from(
+            request_id,
+            &option_id,
+            limits.allow_unconfined,
+            limits.allow_trust,
+        )?;
         Ok(ok(json!({})))
     }
 }
@@ -360,7 +369,8 @@ mod tests {
         let parts = json!([{"type": "text", "text": "a"}]);
         for route in ROUTES {
             // of its own: some operations change the session
-            let id = create(&api, json!({"mode": "auto"})).await;
+            let options = json!({"mode": "auto", "settings_files": true});
+            let id = create(&api, options).await;
             let segments = route.path.iter().map(|segment| match *segment {
                 member if member.starts_with('{') => "/x".to_string(),
                 fixed => format!("/{fixed}"),

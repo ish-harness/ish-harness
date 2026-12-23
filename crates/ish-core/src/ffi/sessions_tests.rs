@@ -150,7 +150,7 @@ fn a_session_runs_turns_and_reports_its_log() {
     let opened = data("session.start", json!({"agent": agent}));
     let handle = opened["handle"].as_str().unwrap().to_string();
     assert!(handle.starts_with("agent_session_"));
-    assert_eq!(opened["last_sequence"], 0);
+    assert_eq!(opened["last_sequence"], 1, "what confines its commands");
     let session_id = opened["session_id"].as_str().unwrap().to_string();
 
     // a turn: its stream carries the session events and its result is the run response
@@ -185,7 +185,13 @@ fn a_session_runs_turns_and_reports_its_log() {
         .clone();
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["session_id"], session_id.as_str());
-    assert_eq!(first["kind"], "turn_start");
+    assert_eq!(first["kind"], "sandbox_state");
+    let second = data(
+        "session.events.advance",
+        crate::ffi::stream::behind(log.clone()),
+    )["event"]
+        .clone();
+    assert_eq!(second["kind"], "turn_start");
 
     // prompt parts are the same turn with typed parts; a reasoning part is not a prompt part
     let turn = data(
@@ -334,6 +340,8 @@ fn a_readonly_session_offers_only_tools_declared_read_only() {
         tool("silent", json!({})),
         // the name of a tool that is not ish's own says nothing
         tool("search", json!({"arguments_field": "value"})),
+        // nor does the name an app gave to an operation of ish
+        tool("fetch", json!({"mutates": true})),
     ]);
     let opened = data(
         "session.start",
@@ -854,6 +862,78 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
     data("handle.close", json!({"handle": sandbox}));
 }
 
+/// The `bash` of an agent's sandbox runs confined in a session, though the sandbox itself was made without: the
+/// session says so, a load can turn it off, and two sessions of one agent are each confined as they say.
+#[test]
+fn an_agents_bash_is_confined_as_its_session_says() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let place = tempfile::tempdir().unwrap();
+    let top = place.path().canonicalize().unwrap();
+    let (root, beside) = (top.join("root"), top.join("beside"));
+    for folder in [&root, &beside] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    let made = json!({"root_dir": root.to_str().unwrap()});
+    let sandbox = data("sandbox.create", made)["handle"].clone();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools = catalog["tools"].as_array().unwrap().iter();
+    let tools: Vec<Value> = tools.filter(|t| t["name"] == "bash").cloned().collect();
+    let out = beside.join("out");
+    let command = json!({"command": format!("echo x > '{}'", out.display())});
+    let turn = || {
+        [
+            chat_tool_call_reply("bash", &command),
+            chat_reply("done", 3, 2),
+        ]
+    };
+    let model = Model::scripted((0..3).flat_map(|_| turn()).collect());
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    // What the session says, and that its next command meets just that.
+    let check = |handle: &Value, mode: &str| {
+        let info = data("session.info", json!({"handle": handle}));
+        assert_eq!(info["sandbox"]["mode"], mode, "{info}");
+        let options = data("session.config", json!({"handle": handle}))["options"].clone();
+        let option = options.as_array().unwrap().iter();
+        let option = option.into_iter().find(|option| option["key"] == "sandbox");
+        assert_eq!(option.unwrap()["value"], mode, "{options}");
+        let prompt = json!({"handle": handle, "text": "go"});
+        let events = drain(data("session.prompt", prompt)["stream"].as_str().unwrap());
+        let started = events.iter().find(|e| e["event_type"] == "tool_start");
+        let started = started.unwrap_or_else(|| panic!("{events:?}")).to_string();
+        let files = info["sandbox"]["files"].as_str().unwrap();
+        assert!(
+            started.contains(&format!("\"files\":\"{files}\"")),
+            "{started}"
+        );
+        assert_eq!(out.exists(), files != "enforced", "{info}");
+        let _ = std::fs::remove_file(&out);
+        files.to_owned()
+    };
+    let first = data("session.start", json!({"agent": agent}));
+    let off = json!({"agent": agent, "options": {"sandbox": "off"}});
+    let second = data("session.start", off);
+    let files = check(&first["handle"], "workspace");
+    let machine = crate::caps::confine::status().files;
+    let expected = if machine { "enforced" } else { "not_enforced" };
+    assert_eq!(files, expected);
+    assert_eq!(check(&second["handle"], "off"), "off");
+    data("handle.close", json!({"handle": first["handle"]}));
+    let load = json!({"agent": agent, "session_id": first["session_id"], "sandbox": "off"});
+    let loaded = data("session.load", load);
+    assert_eq!(check(&loaded["handle"], "off"), "off");
+    for handle in [
+        &loaded["handle"],
+        &second["handle"],
+        &json!(persistence),
+        &sandbox,
+    ] {
+        data("handle.close", json!({"handle": handle}));
+    }
+}
+
 /// Closing a session ends the background jobs its `bash` calls left, except those of an isolated sandbox, which
 /// outlive the session.
 #[test]
@@ -1091,7 +1171,7 @@ fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
     data("handle.close", json!({"handle": turn}));
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -1240,7 +1320,7 @@ fn an_event_of_the_log_is_answered_until_a_pull_names_it() {
     });
     super::test_pause::clear(&log);
     let taken = data("session.events.advance", first.clone());
-    assert_eq!(taken["event"]["kind"], "turn_start", "{taken}");
+    assert_eq!(taken["event"]["kind"], "sandbox_state", "{taken}");
     assert_eq!(taken["sequence"], taken["event"]["sequence"], "{taken}");
     assert_eq!(data("session.events.advance", first), taken);
     let mut ahead = super::stream::behind(log.clone());
@@ -1285,7 +1365,7 @@ fn an_event_stream_of_a_released_idle_session_ends_after_the_logged_events() {
     run_turn(&handle, "hi");
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -2489,7 +2569,10 @@ fn a_waiting_event_stream_looks_at_its_session_only_when_something_changed() {
         .as_str()
         .unwrap()
         .to_string();
-    let log = data("session.events", json!({"handle": handle}))["stream"]
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 1}),
+    )["stream"]
         .as_str()
         .unwrap()
         .to_string();
@@ -3303,6 +3386,54 @@ fn agent_at(model: &Model, persistence: &str, root: &std::path::Path) -> Value {
     let mut agent = agent(model, persistence);
     agent["tools"] = data("sandbox.tools", json!({"handle": created["handle"]}))["tools"].clone();
     agent
+}
+
+#[test]
+fn a_sessions_tools_reach_a_folder_that_was_added() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let added = tempfile::tempdir().unwrap();
+    std::fs::write(added.path().join("a.txt"), "beside\n").unwrap();
+    let file = added.path().join("a.txt").to_str().unwrap().to_string();
+    let call = || chat_tool_call_reply("read", &json!({"path": file}));
+    // A read outside the folders ends its turn, so the first turn asks the model once.
+    let new = added.path().join("b.txt");
+    let write = json!({"path": new.to_str().unwrap(), "content": "there\n"});
+    let replies = [
+        call(),
+        call(),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("write", &write),
+        chat_reply("done", 3, 2),
+    ];
+    let model = Model::scripted(replies.into());
+    let dir = tempfile::tempdir().unwrap();
+    let agent = agent_at(&model, &store(&dir), root.path());
+    let cwd = root.path().to_str().unwrap();
+    let opened = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mode": "auto", "cwd": cwd}}),
+    );
+    let handle = &opened["handle"];
+    let read = || {
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        let events = drain(turn["stream"].as_str().unwrap());
+        let end = events
+            .iter()
+            .find(|event| event["event_type"] == "tool_end");
+        end.unwrap_or_else(|| panic!("{events:?}"))["data"]["result"].to_string()
+    };
+    assert!(!read().contains("beside"));
+    let added = added.path().to_str().unwrap();
+    data(
+        "session.add_folder",
+        json!({"handle": handle, "path": added}),
+    );
+    let after = read();
+    assert!(after.contains("beside"), "{after}");
+    read();
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "there\n");
+    data("handle.close", json!({"handle": handle}));
 }
 
 #[test]

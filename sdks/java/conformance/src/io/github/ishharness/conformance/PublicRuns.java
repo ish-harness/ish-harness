@@ -97,6 +97,9 @@ final class PublicRuns {
     if (entry.has("max_result_chars")) {
       tool = tool.withMaxResultChars(entry.get("max_result_chars").asLong());
     }
+    if (entry.has("mutates")) {
+      tool = tool.withMutates(entry.get("mutates").asBoolean());
+    }
     return entry.has("read_only") ? tool.withReadOnly(entry.get("read_only").asBoolean()) : tool;
   }
 

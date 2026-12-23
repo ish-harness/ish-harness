@@ -1,19 +1,13 @@
 package main
 
 // session_functions.go: the case kind `session_functions`, an agent's own functions in its sessions, through the public surface of the
-// SDK (Agent.StartSession, LoadSession, ServeHttp, ServeAcp). The member `session` of a case says what the agent has, what its model
-// answers and how the session is driven; every runner reports the same observation.
+// SDK (Agent.StartSession, LoadSession; ServeHttp and ServeAcp with them are the case kind `session_entries`). The member
+// `session` of a case says what the agent has, what its model answers and how the session is driven; every runner reports the same observation.
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -29,9 +23,6 @@ import (
 
 // sessionWait is the longest any wait takes before the case fails.
 const sessionWait = 30 * time.Second
-
-// sessionACPChild is set in the child process that serves the agent of a case over the Agent Client Protocol.
-const sessionACPChild = "ISH_CONFORMANCE_ACP_CHILD"
 
 // reached waits until the latch is closed, sessionWait at most.
 func reached(latch <-chan struct{}, what string) error {
@@ -58,6 +49,8 @@ type observedAgent struct {
 	// session is the session the function of `call_session` calls.
 	session      *ish.AgentSession
 	sessionCalls []any
+	// token is what stands for the case's `secret` wherever the model can see it.
+	token string
 }
 
 func newObservedAgent(spec map[string]any) *observedAgent {
@@ -68,7 +61,7 @@ func newObservedAgent(spec map[string]any) *observedAgent {
 // function is the function of a tool or subagent of the case; its `behaviour` says what it does besides answering.
 func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.Cancellation) (any, error) {
 	name, behaviour := asString(item["name"]), asString(item["behaviour"])
-	if !slices.Contains([]string{"", "answer", "meet", "wait_for_cancel", "throw", "call_session"}, behaviour) {
+	if !slices.Contains([]string{"", "answer", "meet", "wait_for_cancel", "throw", "call_session", "hold"}, behaviour) {
 		panic(fmt.Sprintf("unknown behaviour '%s' of '%s'", behaviour, name))
 	}
 	return func(arguments map[string]any, cancellation *ish.Cancellation) (any, error) {
@@ -83,7 +76,11 @@ func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.
 				close(o.meeting)
 			}
 		}
+		noted := o.note(name, given)
 		o.mu.Unlock()
+		if noted != nil {
+			return nil, noted
+		}
 		switch behaviour {
 		case "meet": // returns only while the other session's call is in flight too
 			if err := reached(o.meeting, "the other call"); err != nil {
@@ -98,6 +95,22 @@ func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.
 			if fired {
 				close(o.cancelled)
 			}
+		case "hold": // outlasts the cancellation of its call, until run.py lets it go
+			fired, err := cancellation.Wait(new(sessionWait.Seconds()))
+			if err != nil {
+				return nil, err
+			}
+			if !fired {
+				return nil, errors.New("the call was never cancelled")
+			}
+			for deadline := time.Now().Add(sessionWait); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(asString(o.spec["calls_file"]) + ".release"); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					return nil, errors.New("the call was never released")
+				}
+			}
 		case "throw":
 			return nil, fmt.Errorf("%s failed on %v", name, given)
 		case "call_session":
@@ -111,8 +124,25 @@ func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.
 				o.mu.Unlock()
 			}
 		}
+		if result, ok := item["result"].(string); ok {
+			return result, nil
+		}
 		return fmt.Sprintf("%s handled %v", name, given), nil
 	}
+}
+
+// note writes a call of a session_entries case where run.py reads it.
+func (o *observedAgent) note(name string, given any) error {
+	path, ok := o.spec["calls_file"].(string)
+	if !ok {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(file, "%s %v\n", name, given)
+	return errors.Join(err, file.Close())
 }
 
 // callSession is what the session answers one call of a function that runs in its turn: a value, or the code of the error.
@@ -146,7 +176,8 @@ func callSession(session *ish.AgentSession, call map[string]any) (any, error) {
 	return nil, err
 }
 
-// model answers with the first entry of `model` whose `match` (and `requires`, when it has one) is in the messages.
+// model answers with the first entry of `model` whose `match` (and `requires`, when it has one) is in the messages; an argument `$secret` is
+// the token of the case's secret.
 func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {
 	raw, err := encodeJSON(request.Messages)
 	if err != nil {
@@ -169,8 +200,14 @@ func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks
 		}
 		calls := []types.ToolCall{}
 		for _, call := range asSlice(entry["tool_calls"]) {
-			member := asMap(call)
-			calls = append(calls, types.ToolCall{ID: asString(member["id"]), Name: asString(member["name"]), Arguments: asMap(member["arguments"])})
+			member, arguments := asMap(call), map[string]any{}
+			for name, value := range asMap(member["arguments"]) {
+				if value == "$secret" {
+					value = o.token
+				}
+				arguments[name] = value
+			}
+			calls = append(calls, types.ToolCall{ID: asString(member["id"]), Name: asString(member["name"]), Arguments: arguments})
 		}
 		answer.ToolCalls = &calls
 		return answer, nil
@@ -208,6 +245,14 @@ func (o *observedAgent) event(event types.StreamEvent) error {
 	return nil
 }
 
+// wholeNumber is the number a case gives, nil when it gives none.
+func wholeNumber(value any) *int {
+	if number, ok := asInt64(value); ok {
+		return new(int(number))
+	}
+	return nil
+}
+
 func (o *observedAgent) tools(items []any) []ish.Tool {
 	out := []ish.Tool{}
 	for _, item := range items {
@@ -218,6 +263,13 @@ func (o *observedAgent) tools(items []any) []ish.Tool {
 			tool.ReadOnly = &readOnly
 		}
 		tool.RequiresApproval = entry["requires_approval"] == true
+		if mutates, ok := entry["mutates"].(bool); ok {
+			tool.Mutates = &mutates
+		}
+		for _, path := range asSlice(entry["secret_inputs"]) {
+			tool.SecretInputs = append(tool.SecretInputs, asString(path))
+		}
+		tool.MaxResultChars = wholeNumber(entry["max_result_chars"])
 		out = append(out, tool)
 	}
 	return out
@@ -226,7 +278,8 @@ func (o *observedAgent) tools(items []any) []ish.Tool {
 // agent is the agent of the case, built from public values only.
 func (o *observedAgent) agent(store *ish.Persistence, tools []any) ish.Agent {
 	agent := ish.Agent{Name: new("clerk"), Instructions: new("Answer briefly."), Persistence: store,
-		Tools: o.tools(tools), Workflows: o.tools(asSlice(o.spec["workflows"]))}
+		Tools: o.tools(tools), Workflows: o.tools(asSlice(o.spec["workflows"])),
+		Subagents: []ish.Subagent{}} // as the other five runners give it: a list, empty without subagents
 	for _, item := range asSlice(o.spec["subagents"]) {
 		entry := asMap(item)
 		agent.Subagents = append(agent.Subagents, ish.Subagent{Name: asString(entry["name"]), Description: asString(entry["description"]),
@@ -243,6 +296,10 @@ func (o *observedAgent) agent(store *ish.Persistence, tools []any) ish.Agent {
 	}
 	if o.spec["on_event"] != nil {
 		agent.OnEvent = o.event
+	}
+	agent.MaxToolResultChars = wholeNumber(o.spec["max_tool_result_chars"])
+	if tools, given := o.spec["operation_tools"].([]any); given {
+		agent.ContextTools = tools // tools Rust runs itself, as descriptors
 	}
 	if o.spec["persistence_hooks"] == true {
 		agent.PersistenceHooks = map[string]func(map[string]any, *ish.Cancellation) (any, error){
@@ -444,9 +501,113 @@ func driveStopped(spec map[string]any, store *ish.Persistence) (any, error) {
 	}
 	out := observed.report()
 	out["turns"], out["permissions"], out["function_cancelled"] = answered, turns.permissions, cancelled
-	// Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-	delete(out, "tool_results")
 	return out, nil
+}
+
+// driveSecret is one turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that
+// show the secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the
+// model's history.
+func driveSecret(spec map[string]any, folder string) (any, error) {
+	observed, answers, places := newObservedAgent(spec), asSlice(spec["answers"]), map[string]string{}
+	path := filepath.Join(folder, "sessions.db")
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Path: path})
+	if err != nil {
+		return nil, err
+	}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	observed.token, err = masker.Register(asString(spec["secret"]))
+	if err != nil {
+		return nil, errors.Join(err, masker.Close(), store.Close())
+	}
+	agent := observed.agent(store, asSlice(spec["tools"]))
+	agent.SecretMasker = masker
+	session, err := agent.StartSessionWith(sessionOptions(spec))
+	if err != nil {
+		return nil, errors.Join(err, masker.Close(), store.Close())
+	}
+	answered, err := secretTurn(session, asString(asSlice(spec["prompts"])[0]), answers, places)
+	if err = errors.Join(err, session.Close(), masker.Close(), store.Close()); err != nil {
+		return nil, err
+	}
+	// the store's files: a committed row is in the write-ahead log until a checkpoint moves it, so the log is read first
+	logged, err := os.ReadFile(path + "-wal")
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	places["file"] = string(logged) + string(kept)
+	for _, request := range observed.requests {
+		history, err := encodeJSON(request.Messages)
+		if err != nil {
+			return nil, err
+		}
+		places["history"] += history
+	}
+	shown := func(text string) []string {
+		in := []string{}
+		for place, content := range places {
+			if strings.Contains(content, text) {
+				in = append(in, place)
+			}
+		}
+		sort.Strings(in)
+		return in
+	}
+	return map[string]any{"turn": answered, "calls": observed.callsSoFar(), "secret_in": shown(asString(spec["secret"])), "token_in": shown(observed.token)}, nil
+}
+
+// secretTurn is the turn of driveSecret; it adds the text of the turn's events, of its permission requests and of the session's log to places.
+func secretTurn(session *ish.AgentSession, prompt string, answers []any, places map[string]string) (map[string]any, error) {
+	stream, err := session.Prompt(prompt)
+	if err != nil {
+		return nil, err
+	}
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
+		data, err := encodeJSON(event.Data)
+		if err != nil {
+			return nil, err
+		}
+		if event.EventType != "permission_requested" {
+			places["events"] += data
+			continue
+		}
+		places["questions"] += data
+		if len(answers) == 0 {
+			return nil, errors.New("the case has no answer left for a permission request")
+		}
+		answer := types.PermissionOptionId(asString(answers[0]))
+		answers = answers[1:]
+		if err := session.AnswerPermission(asString(asMap(event.Data)["request_id"]), answer); err != nil {
+			return nil, err
+		}
+	}
+	stored, err := session.Events()
+	if err != nil {
+		return nil, err
+	}
+	for entry, err := range stored.Events() {
+		if err != nil {
+			return nil, err
+		}
+		payload, err := encodeJSON(entry.Payload)
+		if err != nil {
+			return nil, err
+		}
+		places["log"] += payload
+		if entry.Kind == "turn_end" {
+			break
+		}
+	}
+	return sessionOutcome(stream.Result()), stored.Close()
 }
 
 // driveTwoSessions runs one agent, one session per prompt, both turns at once.
@@ -585,8 +746,12 @@ func driveMovedFolder(spec map[string]any, folder string) (_ any, err error) {
 			session, err = agent.LoadSession(started)
 		}
 		if code := errorCode(err); code != nil {
-			refusal, given := load["refusal"].(string)
-			loads = append(loads, map[string]any{"refused": code, "says_why": given && strings.Contains(err.Error(), refusal)})
+			refusal, missing := refusalOf(load)
+			if missing != nil {
+				return nil, missing
+			}
+			saysWhy := strings.HasPrefix(err.Error(), refusal) && strings.HasSuffix(err.Error(), asString(load["advice"]))
+			loads = append(loads, map[string]any{"refused": code, "message_as_expected": saysWhy})
 			continue
 		} else if err != nil {
 			return nil, err
@@ -625,10 +790,15 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 	agent := observed.agent(store, asSlice(spec["tools"]))
 	agent.Sandbox = sandbox
 	for _, item := range asSlice(spec["cwds"]) {
-		cwd := asString(item)
+		start := asMap(item)
+		cwd := asString(start["cwd"])
 		session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: cwd})
 		if code := errorCode(err); code != nil {
-			sessions = append(sessions, map[string]any{"refused": code, "names_the_cwd": strings.Contains(err.Error(), "'"+cwd+"'")})
+			refusal, missing := refusalOf(start)
+			if missing != nil {
+				return nil, missing
+			}
+			sessions = append(sessions, map[string]any{"refused": code, "message_as_expected": strings.HasPrefix(err.Error(), refusal)})
 			continue
 		} else if err != nil {
 			return nil, err
@@ -647,181 +817,20 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 	return map[string]any{"sessions": sessions, "files": files, "model_requests": len(observed.requests), "tool_results": observed.report()["tool_results"]}, nil
 }
 
-// driveHTTP drives the session API of ServeHttp with a plain HTTP client.
-func driveHTTP(spec map[string]any, store *ish.Persistence) (_ any, err error) {
-	observed := newObservedAgent(spec)
-	server, err := observed.agent(store, asSlice(spec["tools"])).ServeHttpWith(types.SessionHttpServerOptions{Port: new(0), AuthToken: "conformance"})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, server.Close()) }()
-	address, err := server.Address()
-	if err != nil {
-		return nil, err
-	}
-	client := &http.Client{Timeout: sessionWait, Transport: &http.Transport{}}
-	status := []int{}
-	post := func(path string, body map[string]any) ([]byte, error) {
-		encoded, err := encodeJSON(body)
-		if err != nil {
-			return nil, err
-		}
-		request, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://%s:%d%s", address.Host, address.Port, path), strings.NewReader(encoded))
-		if err != nil {
-			return nil, err
-		}
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Authorization", "Bearer conformance")
-		response, err := client.Do(request)
-		if err != nil {
-			return nil, err
-		}
-		defer response.Body.Close()
-		status = append(status, response.StatusCode)
-		return io.ReadAll(response.Body)
-	}
-	created, err := post("/api/sessions", map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	var session map[string]any
-	if err := json.Unmarshal(created, &session); err != nil {
-		return nil, err
-	}
-	reply, err := post("/api/sessions/"+asString(session["session_id"])+"/prompt", map[string]any{"text": asSlice(spec["prompts"])[0]})
-	if err != nil {
-		return nil, err
-	}
-	toolResults, text, stopReason := []any{}, "", []any{}
-	for _, line := range bytes.Split(reply, []byte("\n")) {
-		data, found := bytes.CutPrefix(line, []byte("data: "))
-		if !found {
-			continue
-		}
-		var event map[string]any
-		if err := json.Unmarshal(data, &event); err != nil {
-			return nil, err
-		}
-		payload := asMap(event["payload"])
-		switch event["kind"] {
-		case "tool_end":
-			toolResults = append(toolResults, map[string]any{"name": payload["name"], "status": payload["status"], "result": payload["result"]})
-		case "token":
-			text += asString(payload["text"])
-		case "turn_end":
-			stopReason = append(stopReason, payload["stop_reason"])
-		}
-	}
-	return map[string]any{"status": status, "calls": observed.callsSoFar(), "tool_results": toolResults, "text": text, "stop_reason": stopReason}, nil
-}
-
-// serveSessionACP is the child process of driveACP: the agent of the case, served on standard input and output until the client closes
-// them.
-func serveSessionACP() error {
-	var testCase map[string]any
-	if err := json.Unmarshal([]byte(os.Getenv("ISH_CONFORMANCE_CASE_JSON")), &testCase); err != nil {
-		return err
-	}
-	spec := asMap(testCase["session"])
-	return newObservedAgent(spec).agent(nil, asSlice(spec["tools"])).ServeAcp()
-}
-
-// driveACP is a client of the Agent Client Protocol over a child process's standard input and output, one JSON-RPC message per line.
-func driveACP(spec map[string]any, folder string) (any, error) {
-	program, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	child := exec.Command(program)
-	child.Env = append(os.Environ(), sessionACPChild+"=1")
-	child.Stderr = os.Stderr
-	input, err := child.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	output, err := child.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := child.Start(); err != nil {
-		return nil, err
-	}
-	watchdog := time.AfterFunc(2*sessionWait, func() { _ = child.Process.Kill() }) // a child that never answers ends the reads below
-	defer watchdog.Stop()
-	reader := bufio.NewReader(output)
-	updates, nextID := []map[string]any{}, 0
-	request := func(method string, params map[string]any) (map[string]any, error) {
-		nextID++
-		message, err := encodeJSON(map[string]any{"jsonrpc": "2.0", "id": nextID, "method": method, "params": params})
-		if err != nil {
-			return nil, err
-		}
-		if _, err := io.WriteString(input, message+"\n"); err != nil {
-			return nil, err
-		}
-		for {
-			line, err := reader.ReadBytes('\n')
-			if err != nil {
-				return nil, fmt.Errorf("the ACP server ended before it answered %s: %w", method, err)
-			}
-			var answer map[string]any
-			if err := json.Unmarshal(line, &answer); err != nil {
-				return nil, err
-			}
-			if answer["method"] == "session/update" {
-				updates = append(updates, asMap(asMap(answer["params"])["update"]))
-			} else if answer["id"] == float64(nextID) && answer["method"] == nil {
-				return answer, nil
-			}
-		}
-	}
-	initialized, err := request("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}})
-	if err != nil {
-		return nil, err
-	}
-	created, err := request("session/new", map[string]any{"cwd": folder, "mcpServers": []any{}})
-	if err != nil {
-		return nil, err
-	}
-	answered, err := request("session/prompt", map[string]any{"sessionId": asMap(created["result"])["sessionId"],
-		"prompt": []any{map[string]any{"type": "text", "text": asSlice(spec["prompts"])[0]}}})
-	if err != nil {
-		return nil, err
-	}
-	if err := input.Close(); err != nil {
-		return nil, err
-	}
-	var exit *exec.ExitError
-	if err := child.Wait(); err != nil && !errors.As(err, &exit) {
-		return nil, err
-	}
-	toolResults, text := []any{}, ""
-	for _, update := range updates {
-		switch update["sessionUpdate"] {
-		case "tool_call_update":
-			toolResults = append(toolResults, map[string]any{"status": update["status"], "result": update["rawOutput"]})
-		case "agent_message_chunk":
-			text += asString(asMap(update["content"])["text"])
-		}
-	}
-	return map[string]any{"protocol_version": asMap(initialized["result"])["protocolVersion"], "tool_results": toolResults, "text": text,
-		"stop_reason": asMap(answered["result"])["stopReason"], "error": asMap(answered["error"])["message"], "exit_code": child.ProcessState.ExitCode()}, nil
-}
-
 // sessionDrives is how a case that needs one open store is driven.
 var sessionDrives = map[string]func(map[string]any, *ish.Persistence) (any, error){
-	"session": driveSession, "cancel": driveStopped, "close": driveStopped, "two_sessions": driveTwoSessions, "http": driveHTTP,
+	"session": driveSession, "cancel": driveStopped, "close": driveStopped, "two_sessions": driveTwoSessions,
 }
 
 func driveSessions(spec map[string]any, folder string) (out any, err error) {
 	path, name := filepath.Join(folder, "sessions.db"), asString(spec["drive"])
 	switch name {
-	case "acp":
-		return driveACP(spec, folder)
 	case "load":
 		return driveLoad(spec, path)
 	case "folders":
 		return driveFolders(spec, folder)
+	case "secret":
+		return driveSecret(spec, folder)
 	case "moved_folder":
 		return driveMovedFolder(spec, folder)
 	}
@@ -850,4 +859,13 @@ func sessionFunctionsResults(testCase map[string]any) (any, error) {
 		return map[string]any{"refused": code, "names_the_member": named && strings.HasPrefix(err.Error(), member+": ")}, nil
 	}
 	return out, err
+}
+
+// refusalOf is the beginning the message of a refusal has to have; a case that states none for a refusal is an error, not a match.
+func refusalOf(stated map[string]any) (string, error) {
+	refusal, ok := stated["refusal"].(string)
+	if !ok {
+		return "", errors.New("the case states no refusal for a refused session")
+	}
+	return refusal, nil
 }

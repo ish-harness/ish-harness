@@ -57,3 +57,32 @@ def test_differential_reports_key_set_differences_only():
     assert diffs["case"]["bm25.search"]["go"] == ["handle", "query", "top_k"]
     same = {("case", "go"): [("x.y", '{"a":1}')], ("case", "java"): [("x.y", '{"a":2}')]}
     assert operation_exercise.differential(same) == {}
+
+
+def test_a_null_member_one_sdk_states_and_another_leaves_out_fails_the_run_as_it_is_recorded():
+    traces = {("case", "go"): [("agent.stream.advance", '{"stream": 1, "after": null}')],
+              ("case", "python"): [("agent.stream.advance", '{"stream": 1}')]}
+    assert operation_exercise.differential(traces)["case"]["agent.stream.advance"] == {"go": ["after", "stream"], "python": ["stream"]}
+    assert operation_exercise.differential_errors(traces) == ["request keys differ between SDKs: case/agent.stream.advance: go=['after', 'stream']; python=['stream']"]
+
+
+def test_an_operation_that_loses_its_sdks_fails_whoever_calls_it():
+    matrix = json.loads(operation_exercise.MATRIX.read_text())
+    internal = json.loads((HERE / "operation_exposure.json").read_text())["rust_internal"]
+    assert operation_exercise.matrix_problems(matrix, OPERATIONS, internal) == []
+    for kind, op in (("operations", "context.create"), ("core_operations", "otel.lifecycle_span")):
+        assert operation_exercise.matrix_problems({**matrix, kind: {**matrix[kind], op: []}}, OPERATIONS, internal) != []
+        one_less = {**matrix, kind: {**matrix[kind], op: [sdk for sdk in matrix[kind][op] if sdk != "go"]}}
+        problems = operation_exercise.matrix_problems(one_less, OPERATIONS, internal)
+        assert len(problems) == 1 and f"'{op}'" in problems[0] and problems[0].endswith("in the runs of go"), problems
+
+
+def test_the_cores_own_calls_count_for_operations_no_sdk_calls_only():
+    text = "context.create\t{}\n~core:otel.lifecycle_span\t{}\n~core:context.create\t{}\n"
+    assert operation_exercise.core_calls(text) == {"otel.lifecycle_span", "context.create"}
+    lost = "operation 'otel.lifecycle_span'"
+    everywhere = {("case", sdk): {"otel.lifecycle_span", "context.create"} for sdk in operation_exercise.HOST_SDKS}
+    errors = operation_exercise.evaluate({}, everywhere, write=False)
+    assert not any(lost in message for message in errors)
+    assert any("operation 'context.create' was never reached" in message for message in errors)
+    assert any(lost in message for message in operation_exercise.evaluate({}, write=False))

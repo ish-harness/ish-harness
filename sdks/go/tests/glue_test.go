@@ -222,6 +222,66 @@ func TestACancelledDrainLeavesTheJobsRunning(t *testing.T) {
 	}
 }
 
+// A call sends what every SDK sends: the first pull of a stream names no event (`after` is not sent) and the next one the event handed out; the handle id
+// of an object the caller gives is a member of the request, so a call that fixes no member has Rust layer nothing. The requests are read from the
+// core's trace, which a process opens once, so a child process makes the calls.
+func TestACallSendsTheRequestsEverySDKSends(t *testing.T) {
+	trace := filepath.Join(t.TempDir(), "abi.txt")
+	command := exec.Command(os.Args[0], "-test.run=^TestSentRequestsChild$", "-test.v")
+	command.Env = append(os.Environ(), "ISH_TEST_SENT_REQUESTS_CHILD=1", "ISH_ABI_TRACE_FILE="+trace)
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "--- PASS: TestSentRequestsChild") {
+		t.Fatalf("the child: %v\n%s", err, output)
+	}
+	written, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls := []string{}
+	for line := range strings.Lines(string(written)) {
+		if strings.HasPrefix(line, "agent.stream.advance\t") {
+			pulls = append(pulls, line)
+		}
+	}
+	if len(pulls) < 2 || strings.Contains(pulls[0], `"after"`) || !strings.Contains(pulls[1], `"after":`) {
+		t.Fatalf("the pulls were sent %q", pulls)
+	}
+	if !strings.Contains(string(written), "eval.run.release\t{\"handle\":\"") {
+		t.Fatalf("the release was not sent:\n%s", written)
+	}
+	if strings.Contains(string(written), `"layers":[null,{"run_id":"run-1"}`) {
+		t.Fatalf("a call that fixes no member had its request layered:\n%s", written)
+	}
+}
+
+// TestSentRequestsChild is the child's part of TestACallSendsTheRequestsEverySDKSends.
+func TestSentRequestsChild(t *testing.T) {
+	if os.Getenv("ISH_TEST_SENT_REQUESTS_CHILD") == "" {
+		t.Skip("run by TestACallSendsTheRequestsEverySDKSends")
+	}
+	load(t)
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{Content: new("done")}, nil
+	}
+	stream, err := ish.Agent{ModelHandler: model}.Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range stream.Events() {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer persistence.Close()
+	if _, err := ish.Evaluation.ReleaseRunClaimWith("run-1", types.EvalRunReleaseRequest{Persistence: persistence}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // drainStarted is whether the core has started a fleet drain in this process.
 func drainStarted() bool {
 	trace, _ := os.ReadFile(os.Getenv("ISH_ABI_TRACE_FILE"))

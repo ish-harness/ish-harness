@@ -36,6 +36,14 @@ pub struct CodingAgentOptions {
     pub max_output_tokens: Option<usize>,
     /// The host's statement that the run is inside an isolated container (`--isolated`).
     pub isolated: bool,
+    /// How `bash` is confined by the OS (`--sandbox`). Where the machine can confine nothing the agent runs without
+    /// and [`CodingAgent::sandbox_warning`] says so.
+    pub sandbox: ish_caps::confine::SandboxMode,
+    /// The commands run in a session that confines them itself, as it says at each of them: `sandbox` is then `off`.
+    pub confined_by_session: bool,
+    /// Folders and files of ish's own besides the usual ones (`--config-dir`, `--log-dir`, the files of `--db`): closed
+    /// to commands and file tools.
+    pub own_folders: Vec<PathBuf>,
     /// Model accepts images (`--images`, the model table). `None`: unknown, so off.
     pub images: Option<bool>,
     pub extra_instructions: Option<String>,
@@ -47,11 +55,11 @@ pub struct CodingAgentOptions {
     /// `secret_env_vars`, but, like the standard provider key variables, a placeholder value
     /// shorter than a real key (`ollama`, `1`) removes no other variable.
     pub provider_key_vars: Vec<String>,
-    /// The session this agent serves, when one session builds a new agent for each turn: all of
-    /// its turns store tool output in one folder, so a path stored in one turn is readable in the
-    /// next, and again after a restart that loads the same session id. The folder is not removed
-    /// when the session ends. `None`: a folder of its own for this agent.
-    pub session_id: Option<String>,
+    /// The folder of the session this agent serves, when one session builds a new agent for each turn: all
+    /// of its turns store tool output in it, so a path stored in one turn is readable in the next, and
+    /// again after a restart that loads the same session. It is not removed when the session ends. `None`:
+    /// a folder of its own for this agent.
+    pub session_outputs: Option<ish_caps::session_outputs::SessionOutputs>,
     /// A folder the caller chose for the stored full tool outputs (and the background-job logs),
     /// which is kept after the run. `None`: the session's folder, else a per-user temp folder of
     /// this agent's own, removed when the agent is dropped.
@@ -61,6 +69,9 @@ pub struct CodingAgentOptions {
     /// The job controller `bash` calls run under, shared by every turn of a session host so the host lists,
     /// ends and after a restart takes over the jobs of all of them. `None`: one of the agent's own.
     pub job_controller: Option<ish_caps::jobs::JobController>,
+    /// The agent's runs are the turns of one conversation: the messages a compaction replaced by a
+    /// summary stay readable in the turns after it. Off: each run stands alone.
+    pub one_conversation: bool,
 }
 
 // ish-setting: preset
@@ -73,6 +84,11 @@ pub struct CodingAgent {
     pub context: ContextStore,
     pub skills: SkillCatalog,
     pub plan: Option<PlanState>,
+    /// The sandbox that was asked for is not in force, and why.
+    pub sandbox_warning: Option<String>,
+    /// The line that says how the commands are confined, when they are.
+    pub sandbox_notice: Option<String>,
+    sandbox: Arc<ish_caps::LocalSandbox>,
     /// The job supervisor behind `bash`: background jobs are listed and ended through it.
     pub jobs: ish_caps::jobs::JobController,
     launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
@@ -91,6 +107,21 @@ impl CodingAgent {
     /// Calls started from now on belong to `run_id`.
     pub fn set_run_id(&self, run_id: &str) {
         self.launcher.set_run_id(Some(run_id.to_string()));
+    }
+
+    /// Removes the temporary folder of confined commands as the session ends. It stays while a background job runs, and
+    /// with `--isolated`, whose jobs outlive ish. The stored outputs beside it are not touched.
+    pub fn remove_temp_dir(&self) {
+        use ish_caps::jobs::JobState;
+        let running = |job: &ish_caps::jobs::JobInfo| {
+            matches!(job.state, JobState::Running | JobState::Orphaned)
+        };
+        if self.sandbox.isolated || self.jobs.jobs_now().iter().any(running) {
+            return;
+        }
+        if let Err(error) = self.sandbox.remove_temp_dir() {
+            eprintln!("ish code: could not remove the commands' temporary folder: {error}");
+        }
     }
 
     /// Expands safe `@path` mentions from the configured workspace into the
@@ -143,15 +174,19 @@ impl Default for CodingAgentOptions {
             context_window_tokens: None,
             max_output_tokens: None,
             isolated: false,
+            sandbox: ish_caps::confine::SandboxMode::Off,
+            confined_by_session: false,
+            own_folders: Vec::new(),
             images: None,
             extra_instructions: None,
             database: None,
             secret_env_vars: Vec::new(),
             provider_key_vars: Vec::new(),
-            session_id: None,
+            session_outputs: None,
             output_dir: None,
             full_tool_results: false,
             job_controller: None,
+            one_conversation: false,
         }
     }
 }
@@ -169,6 +204,9 @@ pub fn permission_mode(text: &str) -> Result<&'static str, String> {
         )),
     }
 }
+
+/// What changes how commands are confined, for the texts that name it.
+pub(crate) const SANDBOX_SETTING: &str = "`--sandbox` or `ISH_SANDBOX` (workspace_network or off)";
 
 pub fn create_coding_agent(
     model: Arc<dyn ModelBackend>,
@@ -192,9 +230,16 @@ pub fn create_coding_agent(
     let mut base_sandbox = ish_caps::LocalSandbox::new(&workspace_text)
         .with_isolated(options.isolated)
         .with_secret_env_vars(options.secret_env_vars.clone())
-        .with_provider_key_vars(options.provider_key_vars.clone());
-    if let Some(id) = options.session_id.as_deref() {
-        base_sandbox = base_sandbox.with_session_output_dir(id);
+        .with_provider_key_vars(options.provider_key_vars.clone())
+        .with_own_folders(options.own_folders.clone());
+    let (confinement, sandbox_warning) =
+        ish_caps::confine::for_mode(options.sandbox, SANDBOX_SETTING);
+    let sandbox_notice = ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING);
+    if let Some(confinement) = confinement {
+        base_sandbox = base_sandbox.with_confinement(confinement);
+    }
+    if let Some(folder) = &options.session_outputs {
+        base_sandbox = folder.sandbox(base_sandbox);
     }
     if let Some(dir) = &options.output_dir {
         base_sandbox = base_sandbox.with_output_dir(dir.clone());
@@ -242,6 +287,7 @@ pub fn create_coding_agent(
     config.agent_name = "ish_coder".into();
     config.resolve_source_data_in_rust = true;
     config.full_tool_results = options.full_tool_results;
+    config.context_archives = options.one_conversation.then(Arc::default);
     if let Some(path) = options.database.as_deref() {
         let logger = SqliteWalLogger::open_with_options(
             Some(path),
@@ -249,6 +295,17 @@ pub fn create_coding_agent(
             1024,
             OverflowPolicy::Block,
         )?;
+        // In the workspace a command could else make the files that are not there, for SQLite to read. (A session of a
+        // server confines its commands itself.)
+        if let Ok(Some(file)) = ish_storage::wal::sqlite_database_file(path) {
+            let file = ish_caps::confine::settled(&file);
+            let confined = sandbox.confinement.is_some() || options.confined_by_session;
+            if confined && file.starts_with(&workspace) {
+                logger
+                    .keep_side_files(&file)
+                    .map_err(|e| format!("could not close the database to commands: {e}"))?;
+            }
+        }
         // Also in every run's result; said here once for a person.
         for warning in logger.warnings() {
             eprintln!("ish code: warning: {}", warning.message);
@@ -334,6 +391,9 @@ pub fn create_coding_agent(
         context,
         skills: catalog,
         plan,
+        sandbox_warning,
+        sandbox_notice,
+        sandbox,
         jobs,
         launcher,
         created,
@@ -406,6 +466,9 @@ impl ToolBackend for RecordedTool {
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        self.inner.own_confinement()
     }
     fn own_tool(&self) -> bool {
         self.inner.own_tool()
@@ -492,6 +555,9 @@ impl ToolBackend for ApprovedTool {
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        self.inner.own_confinement()
     }
     fn own_tool(&self) -> bool {
         self.inner.own_tool()

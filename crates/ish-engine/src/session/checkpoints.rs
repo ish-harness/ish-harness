@@ -502,6 +502,14 @@ impl Session {
             Ok(tracker) => {
                 let recovered = tracker.recover();
                 self.tell(tracker.take_notices());
+                // a process that ended between the two commits of a clear left the size there was
+                let bytes = tracker.files_bytes();
+                if self.state.lock().checkpoint_files.bytes != bytes {
+                    let _ = self.commit::<_, UiError>(|state, _| {
+                        state.checkpoint_files.bytes = bytes;
+                        Ok(())
+                    });
+                }
                 if let Err(why) = recovered {
                     self.not_recorded(&why);
                 }
@@ -766,8 +774,17 @@ impl Session {
     ) -> Result<CheckpointRestored, UiError> {
         let id = id.to_string();
         // on a task of its own: a caller that stops waiting does not cut it short
-        self.alone(move |session, tracker| session.restore_now(tracker, id, request))
-            .await
+        self.alone(move |session, tracker| {
+            let files = request.restore != RestoreScope::Conversation;
+            let done = session.restore_now(tracker, id, request);
+            // a settings file or a hook's program may be another one now, also after a restore that failed half way:
+            // the trust of its folder is checked again. A file that cannot be read is said when a turn needs it.
+            if files {
+                let _ = session.read_settings();
+            }
+            done
+        })
+        .await
     }
 
     pub(super) async fn clear_copies(
@@ -1129,6 +1146,7 @@ impl Session {
             Ok(())
         })?;
         if restores_conversation {
+            self.say_sandbox_again_if_hidden(from, end);
             self.meter.compacted(0);
         }
         self.tell(tracker.take_notices());
@@ -1308,9 +1326,14 @@ fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
             Some(DiffOmitted::Binary)
         } else {
             omitted.map(|why| match why.word {
-                RecordReason::TooLarge | RecordReason::TooSlow => DiffOmitted::TooLarge,
+                RecordReason::TooLarge | RecordReason::TooSlow | RecordReason::TooManyFiles => {
+                    DiffOmitted::TooLarge
+                }
                 RecordReason::Secret => DiffOmitted::Secret,
-                _ => DiffOmitted::Cleared,
+                RecordReason::DiskFull => DiffOmitted::DiskFull,
+                RecordReason::Damaged => DiffOmitted::Damaged,
+                RecordReason::Cleared | RecordReason::Forked => DiffOmitted::Cleared,
+                _ => DiffOmitted::Unreadable,
             })
         },
         masked: file.masked,

@@ -362,7 +362,7 @@ async fn an_event_stream_open_during_a_close_ends_with_session_closed() {
     .await;
     let mut seen = Vec::new();
     frames_ready(&mut stream, &mut seen).await;
-    assert_eq!(frame_kinds(&seen), ["mode_changed"]);
+    assert_eq!(frame_kinds(&seen), ["sandbox_state", "mode_changed"]);
     let closing = tokio::spawn({
         let (api, id) = (api.clone(), id.clone());
         async move {
@@ -383,7 +383,12 @@ async fn an_event_stream_open_during_a_close_ends_with_session_closed() {
     assert_eq!(closing.await.unwrap().0, 200);
     assert_eq!(
         frame_kinds(&seen),
-        ["mode_changed", "background_job_ended", "session_closed"]
+        [
+            "sandbox_state",
+            "mode_changed",
+            "background_job_ended",
+            "session_closed"
+        ]
     );
 }
 
@@ -493,7 +498,7 @@ async fn the_event_stream_of_a_stored_session_reads_its_log_a_page_at_a_time() {
     }
     api.host().close_session(&id).await.unwrap();
     let stored = api.host().stored_events(&id, 0).unwrap();
-    assert_eq!(stored.len(), 601);
+    assert_eq!(stored.len(), 602);
     let mut stream = sse(
         &api,
         request("GET", &format!("/api/sessions/{id}/events?after=1"), None),
@@ -521,7 +526,7 @@ async fn the_event_stream_of_a_stored_session_reads_its_log_a_page_at_a_time() {
     while let Some(frame) = stream.next_frame().await {
         ids.push(frame.id.unwrap());
     }
-    assert_eq!(ids, (2..=602).collect::<Vec<u64>>());
+    assert_eq!(ids, (2..=603).collect::<Vec<u64>>());
 }
 
 #[tokio::test]
@@ -890,6 +895,48 @@ async fn closing_the_server_waits_for_a_create_or_load_in_progress() {
         let opened = next.load_session(&stored[0].session_id, Some(vec![])).await;
         assert!(opened.is_ok(), "{case}: {:?}", opened.err());
         releasing.abort();
+    }
+}
+
+/// The server closes while a create or load waits for an MCP server that does not answer: the wait ends with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_the_server_gives_up_the_mcp_servers_a_create_or_load_still_starts() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    use std::time::{Duration, Instant};
+    for load in [false, true] {
+        let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        let limits = ClientLimits {
+            allow_private_mcp_servers: true,
+            ..ClientLimits::default()
+        };
+        let api = limited(api, limits);
+        let servers = serde_json::to_value([stub.spec("silent", "127.0.0.1")]).unwrap();
+        let asked = if load {
+            let id = create(&api, json!({})).await;
+            api.host().close_session(&id).await.unwrap();
+            let body = json!({ "mcp_servers": servers });
+            request("POST", &format!("/api/sessions/{id}/load"), Some(body))
+        } else {
+            let body = json!({ "options": { "mcp_servers": servers } });
+            request("POST", "/api/sessions", Some(body))
+        };
+        let making = tokio::spawn({
+            let api = api.clone();
+            async move { json(&api, asked).await }
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while stub.seen("POST initialize") == 0 {
+            assert!(Instant::now() < deadline, "never started");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // the MCP server never answers
+        let closing = Instant::now();
+        api.close_sessions(Duration::from_secs(20)).await;
+        assert!(closing.elapsed() < Duration::from_secs(10), "load {load}");
+        let (_, body) = making.await.unwrap();
+        let id = body["session_id"].as_str().unwrap();
+        assert!(api.host().session(id).is_err(), "load {load}: {body}");
     }
 }
 

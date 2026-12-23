@@ -171,8 +171,8 @@ pub async fn run_prefetch(
         .filter(|tool| {
             tool.exposed_to_model()
                 && crate::access::offered(&***tool)
-                && tool.read_only()
-                && !tool.mutates()
+                // the draft runs tools nobody has asked for yet: only what is declared harmless
+                && tool.declared_read_only()
         })
         .filter(|tool| tool.requires_approval().is_ok_and(|required| !required))
         .cloned()
@@ -309,6 +309,31 @@ mod tests {
         }
     }
 
+    /// An app's tool that declares nothing: `read_only` is the descriptor's default.
+    struct UndeclaredTool;
+
+    #[async_trait]
+    impl ToolBackend for UndeclaredTool {
+        fn name(&self) -> &str {
+            "undeclared"
+        }
+        fn description(&self) -> &str {
+            "says nothing of what it does"
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type":"object","properties":{}}))
+        }
+        fn read_only(&self) -> bool {
+            true
+        }
+        fn declared_read_only(&self) -> bool {
+            false
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok("ran".into())
+        }
+    }
+
     struct MutatingTool;
 
     #[async_trait]
@@ -407,8 +432,11 @@ mod tests {
     #[tokio::test]
     async fn prefetch_executes_only_read_only_unapproved_tools_and_returns_history() {
         let calls = Arc::new(AtomicUsize::new(0));
-        let tools: Vec<Arc<dyn ToolBackend>> =
-            vec![Arc::new(LookupTool(calls.clone())), Arc::new(MutatingTool)];
+        let tools: Vec<Arc<dyn ToolBackend>> = vec![
+            Arc::new(LookupTool(calls.clone())),
+            Arc::new(MutatingTool),
+            Arc::new(UndeclaredTool),
+        ];
         let mut config = crate::config::RunnerConfig::default();
         config.speculative_draft_model = Some(Arc::new(DraftModel));
         let owner = crate::CoreRunner::with_config(

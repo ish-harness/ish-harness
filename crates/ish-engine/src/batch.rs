@@ -179,11 +179,66 @@ pub(crate) async fn call_tool_parts_live(
     ish_caps::live_output::with_live_output(live, call).await
 }
 
+/// Run one tool call that the policy of the task ([`crate::access`]) lets through, which may ask the user first.
+pub(crate) async fn call_tool_parts_with_cancellation(
+    tool: Arc<dyn ToolBackend>,
+    arguments: serde_json::Value,
+    source_data: Option<&HashMap<String, String>>,
+    cancellation: Option<&CancellationToken>,
+    trace_id: Option<&str>,
+    parent_span_id: Option<&str>,
+) -> ToolPartsCompletion {
+    if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        return ToolPartsCompletion::Cancelled { started: false };
+    }
+    let admitted = match crate::access::current() {
+        None => Ok(None),
+        Some(access) => {
+            let cancelled = async {
+                match cancellation {
+                    Some(token) => token.cancelled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = cancelled => return ToolPartsCompletion::Cancelled { started: false },
+                admitted = access.admit(&tool, &arguments) => admitted,
+            }
+        }
+    };
+    let admitted = match admitted {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(
+                refusal,
+            )))
+        }
+    };
+    let done = run_admitted(
+        tool,
+        arguments,
+        source_data,
+        cancellation,
+        trace_id,
+        parent_span_id,
+    )
+    .await;
+    if let (Some(admitted), ToolPartsCompletion::Completed(result)) = (admitted, &done) {
+        let told = match result {
+            Ok(output) => Ok(ish_caps::mcp::tool_parts_text(&output.parts)),
+            Err(error) => Err(crate::session::gate::message(error)),
+        };
+        admitted.done(told).await;
+    }
+    done
+}
+
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
 /// goes through here: a call does not start once the token fired, an interruptible call is dropped
 /// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
 /// call is discarded when it does not finish.
-pub(crate) async fn call_tool_parts_with_cancellation(
+async fn run_admitted(
     tool: Arc<dyn ToolBackend>,
     arguments: serde_json::Value,
     source_data: Option<&HashMap<String, String>>,
@@ -563,7 +618,8 @@ impl CoreRunner {
                     classes.push(match (tool.parallel_safe(), path) {
                         (true, Some(path)) => CallClass::Path {
                             path,
-                            mutates: tool.mutates(),
+                            // what is not declared read-only may write the path
+                            mutates: !tool.declared_read_only(),
                         },
                         (true, None) if tool.read_only() => CallClass::Free,
                         _ => CallClass::Exclusive,

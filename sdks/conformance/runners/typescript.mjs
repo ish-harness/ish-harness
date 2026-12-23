@@ -2,7 +2,7 @@
 // (sdks/conformance/rust/src/*.rs) case for case: one shared client, the typed call of an operation from a JSON
 // payload (op name -> camelCase client method), the coded error shape every probe reads and the host handlers every
 // probe builds from a plain function. Only the public exports of the SDK are used.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { connect, createServer } from "node:net";
 import { basename, isAbsolute, join } from "node:path";
@@ -15,6 +15,7 @@ import { fromEnvelope } from "../../typescript/dist/error-core.js";
 import { operations as typed_operations } from "../../typescript/dist/operations.js";
 import { decodeShape, encodeShape } from "../../typescript/dist/runtime.js";
 import { inspect } from "node:util";
+import { run_session_entries } from "./session_entries.mjs";
 import { public_surface } from "./public_surface.mjs";
 import {
   ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler, StorageHandler, StorageCloseHandler,
@@ -23,7 +24,7 @@ import {
   CELL, DESCRIPTOR, HANDLER, HANDLE, HANDLE_ASYNC, routed, selectedRoute, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, makeCall, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
-import { ACP_CHILD, acpChild, sessionFunctions } from "./typescript_sessions.mjs";
+import { sessionFunctions } from "./typescript_sessions.mjs";
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
 
@@ -1743,13 +1744,22 @@ async function run_operation_sequence(test_case) {
     }
     if (at(step, "socket_exchange") !== null) {
       // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new one
-      // and the answer read until the server closes it.
+      // and the answer read until the server closes it. A `request` that is a list is its parts joined (so a part can be a `$ref`); a `body`,
+      // a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
       const spec = sequence_ref(at(step, "socket_exchange"), results, test_case);
       const port = num(at(spec, "port"));
       const held = await held_connections(port, as_num(at(spec, "held")));
       let answer;
       try {
-        answer = { response: await socket_exchange(port, latin1(str(at(spec, "request")))) };
+        const request = at(spec, "request");
+        let raw = Array.isArray(request) ? request.map(str).join("") : str(request);
+        // `fill`: what an earlier step answered (a session id), put where the request names it.
+        for (const [name, value] of Object.entries(obj(at(spec, "fill")))) raw = raw.replaceAll(name, str(value));
+        const body = as_array(at(spec, "body"))?.map(str).join("");
+        if (body !== undefined) raw += `Content-Length: ${latin1(body).length}\r\n\r\n${body}`;
+        const response = await socket_exchange(port, latin1(raw));
+        const wanted = at(spec, "contains");
+        answer = wanted === null ? { response } : { contains: wanted.filter((text) => response.includes(text)) };
       } finally {
         for (const socket of held) socket.destroy();
       }
@@ -1764,12 +1774,15 @@ async function run_operation_sequence(test_case) {
     let value;
     // `poll_seconds`: an outcome that does not match the expectation yet is tried again every 20 ms until that many seconds have passed.
     const poll_deadline = Date.now() + num(at(step, "poll_seconds")) * 1000;
+    const polls = num(at(step, "poll_seconds")) > 0;
+    if (polls) mark_poll("~poll", { step: key });
     let outcome;
     for (;;) {
       outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : invoke_async(operation, payload)));
       if (outcome.ok === (expect === null) || Date.now() >= poll_deadline) break;
       await sleep_ms(20);
     }
+    if (polls) mark_poll("~polled", { answered: outcome.ok === (expect === null), step: key });
     if (outcome.ok && expect === null) {
       value = outcome.value ?? null;
     } else if (outcome.ok) {
@@ -2851,6 +2864,11 @@ function latin1(text) {
 }
 
 /** Send raw bytes and read until the server closes the connection (5 s at most). */
+// A string, or a list of strings put together (so that one can name an earlier answer).
+function joined(value) {
+  return Array.isArray(value) ? value.map(str).join("") : str(value);
+}
+
 function socket_exchange(port, raw) {
   return new Promise((resolve) => {
     const chunks = [];
@@ -2915,15 +2933,17 @@ async function http_server_socket_results(test_case) {
   for (const socket of held) socket.destroy();
   // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
   const before_cancel = socket_host().cancelled.size;
-  {
+  // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+  const admitted_by = Date.now() + 5000;
+  for (let admitted = false; !admitted && Date.now() < admitted_by;) {
     const raw = latin1(str(at(spec, "disconnect")));
     const socket = connect({ host: "127.0.0.1", port });
     socket.on("error", () => {});
-    await new Promise((resolve) => {
-      socket.on("connect", () => socket.write(raw, () => resolve()));
-      socket.on("close", () => resolve());
+    admitted = await new Promise((resolve) => {
+      socket.on("connect", () => socket.write(raw, () => setTimeout(() => resolve(true), 200)));
+      socket.on("data", () => resolve(false));
+      socket.on("close", () => resolve(false));
     });
-    await sleep_ms(200);
     socket.destroy();
   }
   const deadline = Date.now() + 5000;
@@ -3905,6 +3925,13 @@ function caught(fn) {
   try { fn(); return null; } catch (error) { return observed_error(error); }
 }
 
+/** A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+ * (operation_exercise.py counts them as one call). */
+function mark_poll(mark, note) {
+  const file = process.env.ISH_ABI_TRACE_FILE;
+  if (file) appendFileSync(file, `${mark}\t${JSON.stringify(note)}\n`);
+}
+
 /** The ISH_ABI_TRACE_FILE rows (operation, request JSON) written since line `from`. */
 function trace_rows(from = 0) {
   const file = process.env.ISH_ABI_TRACE_FILE;
@@ -4358,6 +4385,24 @@ async function simple_api_results(kind, test_case) {
         closed_early: pick(closed_early),
       };
     }
+    case "sandbox_call_of_a_host_tool": {
+      const secret = "correct-horse-battery";
+      const sandbox = new ish.Sandbox({ root_dir: storage });
+      sandbox.writeFile("log.txt", `found ${secret} ${"word ".repeat(30)}\n`.repeat(100));
+      let shown = "";
+      let asked = 0;
+      const agent = new ish.Agent({
+        tools: [new ish.Tool("look", "Look.", "city: string", () => { shown = sandbox.grep("found"); return "looked"; })],
+        model_handler: () => (asked++ === 0 ? { tool_calls: [{ id: "call_1", name: "look", arguments: { city: "x" } }] } : { content: "ok" }),
+        secret_masker: new ish.SecretMasker({ known_secrets: [secret] }),
+      });
+      const content = agent.run(prompt).content;
+      // the answer names the file with all of the output
+      const named = shown.split(/[\s"'`[\](),;]+/).map((word) => word.replace(/\.+$/, "")).find((word) => word.endsWith(".out"));
+      const stored = readFileSync(named, "utf8");
+      sandbox.close();
+      return { content, secret_stored: stored.includes(secret), masked_lines: stored.split(`found ${"*".repeat(secret.length)} word`).length - 1 };
+    }
     case "optional_function_option": {
       const before = trace_length();
       const agent = definition_agent(test_case, { model_handler: plain_host_model([]) });
@@ -4660,7 +4705,7 @@ const public_member = (value, path) =>
 /** The tool of an entry. It answers `result`; with `answers` the argument of that name. `after` maps such an argument to the one
  *  whose call has to end first, so the calls end only when they run together, in the order it gives. */
 function public_tool(tool) {
-  const options = Object.fromEntries(["read_only", "max_result_chars"].filter((key) => key in tool).map((key) => [key, tool[key]]));
+  const options = Object.fromEntries(["read_only", "mutates", "max_result_chars"].filter((key) => key in tool).map((key) => [key, tool[key]]));
   if (!("answers" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, () => tool.result, options);
   if (!("after" in tool)) return new ish.Tool(tool.name, tool.description, tool.parameters, (arguments_) => arguments_[tool.answers], options);
   const after = tool.after;
@@ -4764,7 +4809,7 @@ async function public_runs(test_case) {
   return results;
 }
 
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -4772,6 +4817,7 @@ async function run_case() {
     : env_str("ISH_CONFORMANCE_CASE_JSON");
   var test_case = parse_json(case_json);
   var kind = str(at(test_case, "kind"));
+  if (kind === "session_entries") return run_session_entries(test_case); // it answers run.py on standard output itself
   // The simple API cases run first: nothing has opened or loaded anything before them (no_client).
   var simple_results = {};
   if (SIMPLE_API_KINDS.has(kind)) simple_results[`${kind}_results`] = await simple_api_results(kind, test_case);
@@ -5409,9 +5455,8 @@ async function run_case() {
       if (kind === "provider_model_name_default") {
         mc = { provider: "openai_chat", base_url: mock_url, api_key: "conformance-test-key" };
       } else {
-        // the case says `model`, the name on the wire; the type's member is `name`
-        const { model: name, ...members } = obj(at(test_case, "model_config"));
-        mc = new ish.ModelConfig({ name, ...members, base_url: mock_url });
+        // as the case states it, as the other SDKs hand it on: `model`, the name on the wire
+        mc = { ...obj(at(test_case, "model_config")), base_url: mock_url };
       }
       const outcome = attempt(() => invoke("agent.run", {
         agent_name: "provider-default-probe",
@@ -7908,13 +7953,9 @@ function remove_temp_dirs() {
 
 const { writeSync } = await import("node:fs");
 let exit_code = 0;
-if (process.env[ACP_CHILD]) { // the child process of a `session_functions` case serves the case's agent and prints nothing itself
-  acpChild(JSON.parse(process.env.ISH_CONFORMANCE_CASE_JSON).session);
-  process.exit(0);
-}
 try {
   const out = await run_case();
-  writeSync(1, `${report_text(out)}\n`);
+  if (out !== undefined) writeSync(1, `${report_text(out)}\n`);
 } catch (error) {
   writeSync(2, `TypeScript conformance runner failed: ${String(error?.message ?? error)}\n${error?.stack ?? ""}\n`);
   exit_code = 1;

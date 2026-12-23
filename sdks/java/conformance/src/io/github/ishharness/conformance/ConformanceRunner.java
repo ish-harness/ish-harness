@@ -20,11 +20,12 @@ public final class ConformanceRunner {
     PrintStream stderr = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
     String output;
     try {
-      if (System.getenv(SessionFunctions.ACP_CHILD) != null) {
-        SessionFunctions.serveAcp(); // the child process of a session_functions case serves the case's agent and prints nothing itself
+      Ctx c = CaseSetup.start();
+      if (c.kind.equals("session_entries")) {
+        SessionEntries.run(c.testCase, stdout); // it answers run.py on standard output itself
         System.exit(0);
       }
-      output = Host.MAPPER.writeValueAsString(runCase());
+      output = Host.MAPPER.writeValueAsString(runCase(c));
     } catch (Host.InvokeError error) {
       fail(stderr, error.message);
       return;
@@ -42,8 +43,7 @@ public final class ConformanceRunner {
 
   /** run_case: the early-return kinds answer from CaseSetup.early; every other case runs the agent and the probes.
    * Whatever run_case owned is released when it returns, as the Rust locals are dropped. */
-  static JsonNode runCase() {
-    Ctx c = CaseSetup.start();
+  static JsonNode runCase(Ctx c) {
     try {
       JsonNode early = CaseSetup.early(c);
       if (early != null) {

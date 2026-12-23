@@ -1,7 +1,9 @@
 //! A wait for the session store leaves the async worker to the other tasks.
 
+use super::fork::{Copied, ForkPoint};
 use super::integrity_tests::host_on;
 use super::lifecycle_tests::quiet_factory;
+use super::search::SearchQuery;
 use super::store::{SessionOwner, SessionState, SessionStore, StoreError};
 use super::*;
 use std::sync::mpsc;
@@ -143,8 +145,9 @@ fn a_state_that_waits_leaves_the_worker() {
 fn a_fork_that_waits_leaves_the_worker() {
     for taken in [Taken::Written, Taken::InUse] {
         leaves_the_worker(taken, |store| {
-            assert!(store.fork("s1", "s2").unwrap());
-            assert_eq!(store.last_sequence("s2").unwrap(), 1);
+            let copied = store.fork("s1", "s2", ForkPoint::Whole);
+            assert_eq!(copied.unwrap(), Copied::Made);
+            assert_eq!(store.events_after("s2", 0, 1).unwrap()[0].sequence, 1);
         });
     }
 }
@@ -194,7 +197,8 @@ fn a_delete_that_waits_leaves_the_worker() {
         });
         leaves_the_worker(taken, |store| {
             store.delete_events("s1").unwrap();
-            assert_eq!(store.last_sequence("s1").unwrap(), 0);
+            // the session was not deleted, so its log stays
+            assert_eq!(store.last_sequence("s1").unwrap(), 1);
         });
     }
 }
@@ -203,12 +207,17 @@ fn a_delete_that_waits_leaves_the_worker() {
 #[test]
 fn a_read_that_waits_leaves_the_worker() {
     type Read = fn(&SessionStore) -> Result<bool, StoreError>;
-    let reads: [Read; 9] = [
+    let reads: [Read; 14] = [
         |store| Ok(store.events_after("s1", 0, 10)?.len() == 1),
         |store| Ok(store.load_state("s1")?.is_some()),
+        |store| Ok(store.events_before("s1", None, 10, &[])?.events.len() == 1),
         |store| Ok(store.last_sequence("s1")? == 1),
         |store| Ok(store.last_sequence_of("s1", kind::WARNING)? == Some(1)),
         |store| store.exists("s1"),
+        |store| store.deletable_for("s1", "agent"),
+        |store| Ok(store.load_deleted("s1")?.is_some()),
+        |store| Ok(store.project_rules("project")?.is_empty()),
+        |store| Ok(store.trust_decision("project", "content")?.is_none()),
         |store| Ok(store.list()?.len() == 1),
         |store| Ok(store.holder("s1")? == Some(owner())),
         |store| Ok(store.unfinished_deletes()?.is_empty()),
@@ -216,6 +225,35 @@ fn a_read_that_waits_leaves_the_worker() {
     ];
     for read in reads {
         leaves_the_worker(Taken::InUse, move |store| assert!(read(store).unwrap()));
+    }
+}
+
+/// A search first takes in what is not in the index yet.
+#[test]
+fn a_write_of_the_index_that_waits_leaves_the_worker() {
+    for taken in [Taken::Written, Taken::InUse] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        let store = Arc::new(SessionStore::open(&path).unwrap());
+        let state = SessionState {
+            agent_name: Some("agent".into()),
+            title: Some("needle".into()),
+            ..Default::default()
+        };
+        store.create_session("s1", &state).unwrap();
+        store.execute_batch("DELETE FROM ui_search_sessions");
+        taken_while(&store, &path, taken, |store| async move {
+            let query = SearchQuery {
+                text: "needle".into(),
+                ..Default::default()
+            };
+            let page = store.search("agent", &query, &str::to_string);
+            let page = page.unwrap().unwrap();
+            assert_eq!((page.hits.len(), page.truncated), (1, false));
+        });
+        let indexed = "SELECT COUNT(*) FROM ui_search_sessions";
+        let count = store.read(|conn| conn.query_row(indexed, [], |row| row.get::<_, i64>(0)));
+        assert_eq!(count.unwrap(), 1);
     }
 }
 
@@ -230,9 +268,9 @@ fn a_session_whose_event_waits_leaves_the_worker() {
         let host = host_on(&store, quiet_factory());
         let session = setup.block_on(host.start_session(SessionOptions::default()));
         let session = Arc::new(session.unwrap());
-        let changed = session.clone();
+        let (changed, last) = (session.clone(), session.last_sequence());
         taken_while(&store, &path, taken, move |_| async move {
-            let mut log = changed.events(None);
+            let mut log = changed.events(Some(last));
             changed.set_mode("readonly").unwrap();
             assert_eq!(log.next().await.unwrap().kind, "mode_changed");
         });
@@ -240,7 +278,7 @@ fn a_session_whose_event_waits_leaves_the_worker() {
         let saved = store.load_state(session.id()).unwrap().unwrap();
         assert_eq!(
             (saved.mode.as_str(), session.last_sequence()),
-            ("readonly", 1)
+            ("readonly", last + 1)
         );
         setup.block_on(session.close());
     }
@@ -266,8 +304,7 @@ fn opens(taken: Taken, before: &str) {
 
 #[test]
 fn an_open_that_waits_to_bring_the_tables_up_to_date_leaves_the_worker() {
-    let older = "ALTER TABLE ui_sessions DROP COLUMN indexed_sequence; PRAGMA user_version=0";
-    opens(Taken::Written, older);
+    opens(Taken::Written, "PRAGMA user_version=0");
 }
 
 #[test]
@@ -297,6 +334,7 @@ async fn on_a_runtime_of_one_thread_a_write_waits_where_it_is() {
         other.execute_batch("COMMIT").unwrap();
     });
     store.append_event(&event(1), "h1").unwrap();
-    assert!(store.fork("s1", "s2").unwrap());
+    let copied = store.fork("s1", "s2", ForkPoint::Whole);
+    assert_eq!(copied.unwrap(), Copied::Made);
     holder.join().unwrap();
 }

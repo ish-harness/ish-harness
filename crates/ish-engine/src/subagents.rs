@@ -392,7 +392,7 @@ impl SubagentDispatchTool {
             max_depth: child.max_depth,
             ..state
         });
-        let result = within_delegation(
+        let run = within_delegation(
             position,
             Box::pin(child.runner.run_with_source_data_parented_events(
                 trace_id.unwrap_or(&run_id).to_string(),
@@ -404,8 +404,8 @@ impl SubagentDispatchTool {
                 parent_span_id.map(str::to_string),
                 Some(&mut on_child_event),
             )),
-        )
-        .await?;
+        );
+        let result = RUN_FOR_CALL.scope(parent_call.clone(), run).await?;
         if let Some(scope) = scope {
             scope.records.lock().push(SubagentRecord {
                 parent_call_id: scope.call_id.clone(),
@@ -470,6 +470,8 @@ pub(crate) struct CallScope {
     /// The model made no other call in the same reply.
     pub(crate) alone: bool,
     pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
+    /// The masker that resolved the secrets in the call's arguments.
+    masker: Option<crate::permissions::SecretMasker>,
 }
 
 impl CallScope {
@@ -479,6 +481,20 @@ impl CallScope {
             parent: CURRENT_CALL.try_with(|scope| scope.call_id.clone()).ok(),
             alone: true,
             records: Arc::default(),
+            masker: None,
+        }
+    }
+
+    pub(crate) fn with_masker(mut self, masker: Option<crate::permissions::SecretMasker>) -> Self {
+        self.masker = masker;
+        self
+    }
+
+    /// The call's arguments as others than the tool may see them: a secret is its token.
+    pub(crate) fn shown(&self, arguments: &serde_json::Value) -> serde_json::Value {
+        match &self.masker {
+            Some(masker) => masker.with_tokens(arguments),
+            None => arguments.clone(),
         }
     }
 
@@ -965,6 +981,13 @@ impl DelegationState {
 tokio::task_local! {
     /// The delegation state of the run this task belongs to.
     static RUN_DELEGATION: DelegationState;
+    /// The call that this task's run answers, for the run of a subagent.
+    static RUN_FOR_CALL: Option<String>;
+}
+
+/// The tool call that runs the subagent this task belongs to; `None` in the session's own agent.
+pub(crate) fn call_of_run() -> Option<String> {
+    RUN_FOR_CALL.try_with(Clone::clone).ok().flatten()
 }
 
 /// The delegation state of the run whose task (a tool call of it) this is; `None` outside a run.
@@ -1331,6 +1354,9 @@ impl ToolBackend for HostSubagentDispatchTool {
     fn host_function(&self) -> Option<bool> {
         Some(false)
     }
+    fn declared_read_only(&self) -> bool {
+        false
+    }
     fn requires_approval(&self) -> Result<bool, String> {
         Ok(self
             .descriptors
@@ -1437,6 +1463,8 @@ mod tests {
             false,
         );
         assert_eq!(tool.name(), "task");
+        // Nothing starts it in advance: whatever its options guess, no app declared it read-only.
+        assert!(!tool.declared_read_only());
         assert!(tool.return_direct());
         assert!(!tool.requires_approval().unwrap());
         assert_eq!(

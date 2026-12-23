@@ -24,7 +24,7 @@
 //!
 //! Nothing here falls back: a policy that cannot be enforced is an error, never a command that runs with less.
 //! Running a command unconfined is the caller's separate, explicit choice
-//! ([`LocalSandbox::unconfined`](crate::LocalSandbox::unconfined)).
+//! ([`LocalSandbox::unconfined`](crate::LocalSandbox::unconfined), [`SessionSandbox::let_out`]).
 
 // Shared with the job supervisor's own build, which has the standard library alone.
 #[doc(hidden)]
@@ -35,11 +35,17 @@ mod probe;
 pub mod programs;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod seatbelt;
+mod session;
+
+pub use ish_data_plane::events::SandboxMode;
+pub(crate) use session::enforced;
+pub use session::SessionSandbox;
 
 use crate::os_sandbox::{
     assess_sandbox_profile, SandboxCapabilities, SandboxIsolationLevel, SandboxNetworkPolicy,
     SandboxProfile,
 };
+use ish_data_plane::events::{SandboxLimit, SandboxReason};
 use serde::Serialize;
 use std::collections::BTreeMap;
 #[cfg(unix)]
@@ -60,6 +66,8 @@ pub struct ConfinementStatus {
     pub limits: Vec<Limit>,
     /// Why nothing is enforced.
     pub reason: Option<String>,
+    /// The same as one of the words a session's state has for it.
+    pub reason_word: Option<SandboxReason>,
 }
 
 /// One thing confinement leaves open. The list is closed: what is open and not in it is a defect.
@@ -74,6 +82,20 @@ pub enum Limit {
     FileMetadataWritable,
     SignalsOutside,
     ProcessPriority,
+}
+
+impl From<Limit> for SandboxLimit {
+    fn from(limit: Limit) -> Self {
+        match limit {
+            Limit::HookProgramsWritable => Self::HookProgramsWritable,
+            Limit::GitConfigWritable | Limit::GitRedirectable => Self::GitConfigWritable,
+            Limit::CredentialsReadable => Self::CredentialsReadable,
+            Limit::KeysReadable => Self::KeysReadable,
+            Limit::FileMetadataWritable => Self::FileMetadataWritable,
+            // Its text names signals only; saying more is open than is stays on the safe side.
+            Limit::SignalsOutside | Limit::ProcessPriority => Self::ProcessesReachable,
+        }
+    }
 }
 
 impl Limit {
@@ -120,9 +142,10 @@ impl Limit {
 }
 
 impl ConfinementStatus {
-    fn nothing(reason: impl Into<String>) -> Self {
+    fn nothing(word: SandboxReason, reason: impl Into<String>) -> Self {
         ConfinementStatus {
             reason: Some(reason.into()),
+            reason_word: Some(word),
             ..Self::default()
         }
     }
@@ -173,6 +196,10 @@ pub struct ConfinementSettings {
     /// Programs that hooks and MCP servers run, which stay unchanged also where they lie in a writable folder, as
     /// do every such folder's `.ish` and its git repository's settings and hooks.
     pub protect: Vec<PathBuf>,
+    /// Files of ish's own that the running session names, its store and settings among them: closed like ish's own
+    /// folders, and said to be open ([`Limit::CredentialsReadable`]) where one of them cannot be, also one that is
+    /// not there yet.
+    pub own_files: Vec<PathBuf>,
     /// The name of the setting that confines the commands, for the text the model sees when one fails.
     pub setting: String,
 }
@@ -184,6 +211,8 @@ pub struct Paths {
     pub keys: Vec<PathBuf>,
     /// ish's own: not read, not changed.
     pub own: Vec<PathBuf>,
+    /// Files of the session's own, closed as `own`; a command could make one that is missing.
+    pub own_files: Vec<PathBuf>,
     /// Read although they lie in a folder of the two above.
     pub show: Vec<PathBuf>,
     /// ish's project settings and the programs they name: not changed.
@@ -196,13 +225,6 @@ pub struct Paths {
     pub shared_memory: Option<PathBuf>,
 }
 
-impl apply::Policy {
-    /// Whether a path in a writable folder can be kept as it is.
-    fn keeps(&self, path: &Path) -> bool {
-        cfg!(target_os = "macos") || (self.mounts && path.exists())
-    }
-}
-
 /// The confinement of one command, ready to be applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Confinement {
@@ -210,73 +232,102 @@ pub struct Confinement {
     status: ConfinementStatus,
 }
 
-/// How the commands of a session are confined: the value of the setting `sandbox`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SandboxMode {
-    /// Not at all.
-    Off,
-    /// Writes only in the workspace folders, no network.
-    Workspace,
-    /// Writes only in the workspace folders, with network.
-    WorkspaceNetwork,
+/// The settings of commands confined as `mode` says, `setting` being what the text after a failed command tells the
+/// reader to change. On a machine that can enforce nothing the commands run without: then the second value is the
+/// warning to show. (A command that cannot be confined on a machine that can still fails.)
+pub fn for_mode(mode: SandboxMode, setting: &str) -> (Option<ConfinementSettings>, Option<String>) {
+    if mode == SandboxMode::Off {
+        return (None, None);
+    }
+    if let Some(reason) = status().reason {
+        let warning = format!(
+            "sandbox: not_enforced: commands run without an OS sandbox, with this user's rights and network. {reason}"
+        );
+        return (None, Some(warning));
+    }
+    let settings = ConfinementSettings {
+        network: match mode {
+            SandboxMode::WorkspaceNetwork => SandboxNetworkPolicy::Allow,
+            _ => SandboxNetworkPolicy::Deny,
+        },
+        setting: setting.to_owned(),
+        ..ConfinementSettings::default()
+    };
+    (Some(settings), None)
 }
 
-impl SandboxMode {
-    pub const NAMES: [&'static str; 3] = ["workspace", "workspace_network", "off"];
+/// The line a program shows as it starts when its commands are confined, `setting` being what changes that.
+pub fn notice(mode: SandboxMode, setting: &str) -> Option<String> {
+    let network = match mode {
+        SandboxMode::Off => return None,
+        SandboxMode::Workspace => "without network",
+        SandboxMode::WorkspaceNetwork => "with network",
+    };
+    status().files.then(|| {
+        format!("sandbox: {}: commands write only in the workspace folders and run {network}; set by {setting}", mode.as_str())
+    })
+}
 
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "off" => Some(Self::Off),
-            "workspace" => Some(Self::Workspace),
-            "workspace_network" => Some(Self::WorkspaceNetwork),
-            _ => None,
-        }
-    }
+/// Whether a command can be kept from changing single files of its writable folders: files that are there, and on
+/// Linux only with a view of its own of the file system. A link in such a folder can be replaced all the same.
+pub fn keeps_files() -> bool {
+    status().files && (cfg!(target_os = "macos") || probe::machine().mounts)
+}
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Workspace => "workspace",
-            Self::WorkspaceNetwork => "workspace_network",
-        }
+/// What confines commands that write in `settings.folders` on this machine, before one runs: the folders they may
+/// write in (a linked worktree's repository among them) and what stays open. `own`: ish's own folders besides the
+/// usual ones.
+pub fn describe(
+    settings: &ConfinementSettings,
+    own: &[PathBuf],
+) -> (Vec<PathBuf>, ConfinementStatus) {
+    let machine = probe::machine();
+    let mut status = machine.status.clone();
+    if !status.files {
+        return (Vec::new(), status);
     }
+    let env = crate::shell::process_environment();
+    let output = crate::os_sandbox::user_temp_dir("tool-output");
+    let folders = settings.folders.clone();
+    let (folders, paths) = places(folders, settings, own, &output, &env);
+    status.network = settings.network != SandboxNetworkPolicy::Allow;
+    status.limits.extend(&paths.limits);
+    status
+        .limits
+        .extend(open_limits(&resolved(&folders), machine.mounts, &paths));
+    status.limits.sort();
+    status.limits.dedup();
+    (folders, status)
+}
 
-    /// The confinement of a session's commands, `setting` being what the text after a failed command tells the
-    /// reader to change. On a machine that can enforce nothing the session runs without: then the second value
-    /// is the warning to show. (A command that cannot be confined on a machine that can still fails.)
-    pub fn for_session(self, setting: &str) -> (Option<ConfinementSettings>, Option<String>) {
-        if self == Self::Off {
-            return (None, None);
-        }
-        if let Some(reason) = status().reason {
-            let warning = format!(
-                "sandbox: not_enforced: commands run without an OS sandbox, with this user's rights and network. {reason}"
-            );
-            return (None, Some(warning));
-        }
-        let settings = ConfinementSettings {
-            network: match self {
-                Self::WorkspaceNetwork => SandboxNetworkPolicy::Allow,
-                _ => SandboxNetworkPolicy::Deny,
-            },
-            setting: setting.to_owned(),
-            ..ConfinementSettings::default()
-        };
-        (Some(settings), None)
-    }
-
-    /// The line a session shows as it starts when its commands are confined, `setting` being what changes that.
-    pub fn notice(self, setting: &str) -> Option<String> {
-        let network = match self {
-            Self::Off => return None,
-            Self::Workspace => "without network",
-            Self::WorkspaceNetwork => "with network",
-        };
-        status().files.then(|| {
-            format!("sandbox: {}: commands write only in the workspace folders and run {network}; set by {setting}", self.name())
-        })
-    }
+/// What cannot be kept as it is, or closed, although it lies in one of the writable folders `write`: anything for
+/// Landlock without a mount namespace (`mounts`), and with one a path that is not there yet. And what a link in such
+/// a folder leads to: the link can be replaced.
+fn open_limits(write: &[PathBuf], mounts: bool, paths: &Paths) -> Vec<Limit> {
+    let keeps = |path: &Path| cfg!(target_os = "macos") || (mounts && path.exists());
+    let open = |wanted: &[PathBuf]| {
+        wanted.iter().any(|path| link_in(path, write).is_some())
+            || resolved(wanted)
+                .iter()
+                .any(|path| write.iter().any(|root| path.starts_with(root)) && !keeps(path))
+    };
+    // Nothing is lost by one of these that is not there.
+    let present = |wanted: &[PathBuf]| -> Vec<PathBuf> {
+        let there = wanted.iter().filter(|path| path.exists());
+        there.cloned().collect()
+    };
+    [
+        (Limit::HookProgramsWritable, open(&paths.programs)),
+        (Limit::GitConfigWritable, open(&paths.git)),
+        (
+            Limit::CredentialsReadable,
+            open(&present(&paths.own)) || open(&paths.own_files),
+        ),
+        (Limit::KeysReadable, open(&present(&paths.keys))),
+    ]
+    .into_iter()
+    .filter_map(|(limit, is_open)| is_open.then_some(limit))
+    .collect()
 }
 
 impl Confinement {
@@ -310,7 +361,7 @@ impl Confinement {
         let network = plan.profile.network == SandboxNetworkPolicy::Allow;
         let policy = apply::Policy {
             write: writable(&plan.profile.write_roots)?,
-            hide: resolved(&[&paths.keys[..], &paths.own].concat()),
+            hide: resolved(&[&paths.keys[..], &paths.own, &paths.own_files].concat()),
             show: resolved(&paths.show),
             protect: resolved(&[&paths.programs[..], &paths.git].concat()),
             network,
@@ -323,32 +374,9 @@ impl Confinement {
         let mut status = machine.status.clone();
         status.network = !network;
         status.limits.extend(&paths.limits);
-        // What cannot be kept from changing although it lies in a writable folder: anything for Landlock without
-        // a mount namespace, and with one a path that is not there yet.
-        // And what a link in a writable folder leads to: the link can be replaced.
-        let open = |wanted: &[PathBuf]| {
-            wanted
-                .iter()
-                .any(|path| link_in(path, &policy.write).is_some())
-                || resolved(wanted).iter().any(|path| {
-                    policy.write.iter().any(|root| path.starts_with(root)) && !policy.keeps(path)
-                })
-        };
-        // Nothing is lost by one of these that is not there.
-        let present = |wanted: &[PathBuf]| -> Vec<PathBuf> {
-            let there = wanted.iter().filter(|path| path.exists());
-            there.cloned().collect()
-        };
-        for (limit, is_open) in [
-            (Limit::HookProgramsWritable, open(&paths.programs)),
-            (Limit::GitConfigWritable, open(&paths.git)),
-            (Limit::CredentialsReadable, open(&present(&paths.own))),
-            (Limit::KeysReadable, open(&present(&paths.keys))),
-        ] {
-            if is_open {
-                status.limits.push(limit);
-            }
-        }
+        status
+            .limits
+            .extend(open_limits(&policy.write, policy.mounts, paths));
         status.limits.sort();
         status.limits.dedup();
         Self::with_policy(policy, status)
@@ -381,7 +409,6 @@ impl Confinement {
         let mut limited = self.clone();
         limited.policy.max_abi = landlock;
         limited.policy.mounts &= mounts;
-        limited.policy.terminals &= mounts;
         limited
     }
 
@@ -470,7 +497,8 @@ pub(crate) fn for_call(
         return Err(unavailable(&reason));
     }
     let mut folders = vec![root.to_owned()];
-    folders.extend(settings.folders.iter().cloned());
+    let more = settings.folders.iter().filter(|folder| *folder != root);
+    folders.extend(more.cloned());
     for folder in &folders {
         still_there(folder)?;
     }
@@ -498,27 +526,8 @@ pub(crate) fn for_call(
     #[cfg(target_os = "macos")]
     mac_tools::write_mktemp(&folder("bin")?)
         .map_err(|e| format!("could not write the commands' mktemp: {e}"))?;
-    let mut paths = Paths {
-        programs: settings.protect.clone(),
-        // A repository can always be made in a folder.
-        limits: vec![Limit::GitRedirectable],
-        shared_memory,
-        ..Paths::default()
-    };
-    for folder in folders.clone() {
-        paths.programs.push(folder.join(".ish"));
-        let linked = linked_worktree_folders(&folder);
-        if folder.join(".git").exists() {
-            paths
-                .git
-                .extend(git_paths(&folder, linked.first(), KEEPS_MISSING));
-        } else {
-            // `git init` is ordinary work, and its hooks and settings are then the command's.
-            paths.limits.push(Limit::GitConfigWritable);
-        }
-        folders.extend(linked);
-    }
-    own_paths(&mut paths, &own_folders(own, env), &folders, output);
+    let (mut folders, mut paths) = places(folders, settings, own, output, env);
+    paths.shared_memory = shared_memory;
     folders.push(temp.clone());
     let write_roots = folders
         .iter()
@@ -527,7 +536,6 @@ pub(crate) fn for_call(
             text.ok_or_else(|| format!("{}: a folder whose name is not text", folder.display()))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    paths.keys = key_paths(env);
     let profile = SandboxProfile {
         write_roots,
         network: settings.network,
@@ -540,6 +548,41 @@ pub(crate) fn for_call(
     #[cfg(target_os = "macos")]
     set.extend(mac_tools::environment(&temp, &folder("bin")?, env));
     Ok((confinement, set))
+}
+
+/// The writable `folders` with what belongs to them, and every other path of a confinement, for commands whose
+/// output lies in `output`.
+fn places(
+    folders: Vec<PathBuf>,
+    settings: &ConfinementSettings,
+    own: &[PathBuf],
+    output: &Path,
+    env: &BTreeMap<String, String>,
+) -> (Vec<PathBuf>, Paths) {
+    let mut paths = Paths {
+        programs: settings.protect.clone(),
+        keys: key_paths(env),
+        // A repository can always be made in a folder.
+        limits: vec![Limit::GitRedirectable],
+        ..Paths::default()
+    };
+    let mut write = folders.clone();
+    for folder in &folders {
+        paths.programs.push(folder.join(".ish"));
+        let linked = linked_worktree_folders(folder);
+        if folder.join(".git").exists() {
+            paths
+                .git
+                .extend(git_paths(folder, linked.first(), KEEPS_MISSING));
+        } else {
+            // `git init` is ordinary work, and its hooks and settings are then the command's.
+            paths.limits.push(Limit::GitConfigWritable);
+        }
+        write.extend(linked);
+    }
+    own_paths(&mut paths, &own_folders(own, env), &write, output);
+    paths.own_files = resolved(&settings.own_files);
+    (write, paths)
 }
 
 /// The folders [`for_call`] makes in a sandbox's output folder: the temporary folder, what stands for `/dev/shm`,
@@ -923,28 +966,13 @@ pub fn environment(
     set
 }
 
-/// A `bash` call that asks to run without the confinement of its sandbox.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnconfinedRequest {
-    pub command: String,
-    /// Why, in the model's words.
-    pub reason: String,
-}
-
-/// Decides whether one command runs unconfined: the permission flow. A sandbox without one refuses every request
-/// ([`LocalSandbox::with_unconfined_gate`](crate::LocalSandbox::with_unconfined_gate)).
-#[async_trait::async_trait]
-pub trait UnconfinedGate: std::fmt::Debug + Send + Sync {
-    /// `Ok` once this one command was allowed; else the text the model reads.
-    async fn allow(&self, request: &UnconfinedRequest) -> Result<(), String>;
-}
-
 /// What the model reads after the output of a confined command that failed: what held it, not whether that is why
 /// it failed (the kernels tell no one what they refused), and the setting to change.
 pub(crate) fn failure_note(
     settings: &ConfinementSettings,
     status: &ConfinementStatus,
     command: &str,
+    may_ask: bool,
 ) -> String {
     let mut parts = vec![
         "writes only in the workspace folders and $TMPDIR, which also holds the package caches"
@@ -971,6 +999,10 @@ pub(crate) fn failure_note(
     if !settings.setting.is_empty() {
         parts.push(format!("set by {}", settings.setting));
     }
+    if may_ask {
+        parts
+            .push("if it needs more, call again with `unconfined`: true and a `reason`".to_owned());
+    }
     format!("[ran confined: {}]", parts.join("; "))
 }
 
@@ -978,6 +1010,36 @@ pub(crate) fn failure_note(
 const MAC_TEMPORARY: &str =
     "programs that ask macOS for the temporary folder instead of reading $TMPDIR fail \
      (/usr/bin/mktemp by its full path, Swift and Objective-C tools, xcrun)";
+
+/// A regular expression for `path` and all in it, in any case, and for nothing else. What cannot be written there (a
+/// letter whose other case is another character's, a quote, which would end the expression) stands for any one
+/// character or a few of the same name: a byte that is no `/`. (Text alone, so it is tested on every system.)
+#[cfg(any(target_os = "macos", test))]
+fn any_case(path: &Path) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("^");
+    for c in path.to_string_lossy().chars() {
+        if c.is_ascii_alphabetic() {
+            let _ = write!(
+                out,
+                "[{}{}]",
+                c.to_ascii_lowercase(),
+                c.to_ascii_uppercase()
+            );
+        } else if c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | ' ') {
+            out.push(c);
+        } else if ".()[]{}*+?^$|\\".contains(c) {
+            let _ = write!(out, "\\{c}");
+        } else if c.is_ascii_punctuation() && c != '"' {
+            // Nothing special anywhere, but a backslash before some of them is.
+            let _ = write!(out, "[{c}]");
+        } else {
+            // One character is several bytes there, and its other case may be of another length.
+            out.push_str(if c.is_ascii() { "[^/]" } else { "[^/]+" });
+        }
+    }
+    out + "(/|$)"
+}
 
 #[cfg(test)]
 mod tests;

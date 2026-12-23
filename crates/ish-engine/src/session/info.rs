@@ -1,12 +1,13 @@
 //! `session.info` and `session.list`: what a session is now, open or only stored.
 
+use super::open_mark;
 use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionHost};
 use ish_data_plane::events::{
-    rfc3339, CommandRules, FolderPresence, FolderTrust, ListRequest, ListedSession, Mode,
-    OptionsInForce, PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo,
-    SessionPage, SessionUsage, UiError, WorkspaceFolder,
+    rfc3339, CommandRules, FolderPresence, FolderTrust, FoldersView, ListRequest, ListedSession,
+    Mode, OptionsInForce, PendingRequests, SandboxState, SessionInfo, SessionPage, SessionUsage,
+    UiError, WorkspaceFolder,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -19,6 +20,11 @@ pub(crate) const LIST_PAGE: u64 = 100;
 struct Live {
     turn_running: bool,
     pending: PendingRequests,
+    trust: Vec<FolderTrust>,
+    /// ish's own files that lie in a workspace folder.
+    excluded: Vec<String>,
+    /// ish reads the commands of the session's shell.
+    reads_commands: bool,
 }
 
 impl Session {
@@ -32,9 +38,13 @@ impl Session {
                 Ask::Plan(_) => pending.plan = Some(payload),
             }
         }
+        let read = self.settings_read();
         Live {
             turn_running: self.turn_running(),
             pending,
+            trust: read.iter().flat_map(|read| read.trust()).collect(),
+            excluded: self.own_files_in(&self.state.lock().clone()),
+            reads_commands: read.is_some_and(|read| read.reads_commands()),
         }
     }
 
@@ -52,7 +62,7 @@ pub(super) fn context(
     SessionContext {
         session_id: id.map(str::to_string),
         cwd: state.cwd.clone(),
-        folders: state.folders.clone(),
+        folders: super::in_force::present_folders(&state.folders),
         config: state.config.clone(),
         settings: state.options.clone(),
         sandbox: state.sandbox,
@@ -62,7 +72,7 @@ pub(super) fn context(
 }
 
 fn folder(path: &str) -> WorkspaceFolder {
-    let there = Path::new(path).is_dir();
+    let there = super::in_force::added_folder(path).is_some();
     WorkspaceFolder {
         path: path.to_string(),
         state: if there {
@@ -73,13 +83,11 @@ fn folder(path: &str) -> WorkspaceFolder {
     }
 }
 
-fn sandbox_mode(state: &SessionState) -> SandboxMode {
-    state.sandbox.unwrap_or(SandboxMode::Workspace)
-}
-
-/// What confines the commands of a session.
-fn sandbox(state: &SessionState) -> SandboxState {
-    SandboxState::without_backend(sandbox_mode(state), SandboxReason::NoBackend)
+pub(super) fn folders_view(state: &SessionState) -> FoldersView {
+    FoldersView {
+        cwd: state.cwd.clone(),
+        folders: state.folders.iter().map(|path| folder(path)).collect(),
+    }
 }
 
 fn usage(state: &SessionState) -> SessionUsage {
@@ -93,49 +101,63 @@ fn usage(state: &SessionState) -> SessionUsage {
     }
 }
 
-/// ish's own folders that lie in a workspace folder.
-fn excluded(_state: &SessionState) -> Vec<String> {
-    Vec::new()
-}
-
 fn files_bytes(files: CheckpointFiles) -> u64 {
     files.bytes
 }
 
-/// The size of the stored tool output of session `id`.
-fn outputs_bytes(_id: &str) -> u64 {
-    0
-}
-
-fn command_rules() -> CommandRules {
-    CommandRules::Asked
-}
-
-fn trust(_state: &SessionState) -> Vec<FolderTrust> {
-    Vec::new()
-}
-
 impl SessionHost {
+    /// What the settings files would give the sandbox of the stored session `id`.
+    fn sandbox_of_stored(
+        &self,
+        id: &str,
+        state: &SessionState,
+    ) -> Option<ish_data_plane::events::SandboxMode> {
+        let factory = self.factory();
+        let read = crate::session::in_force::InForce::read(
+            id,
+            &**factory,
+            self.store(),
+            state,
+            None,
+            None,
+        )
+        .ok()?;
+        read.sandbox_mode(state.unconfined_allowed)
+    }
+
     /// `session.info` of a session, open here or only stored.
     pub fn info(&self, id: &str) -> Result<SessionInfo, UiError> {
         let session = self.session(id).ok();
         let summary = self.summary(id)?;
-        let (state, live, options) = match &session {
+        let (state, live, options, sandbox) = match &session {
             Some(session) => {
                 let mut state = session.state.lock().clone();
                 // what is stored leaves out what a running turn may still add
                 state.set_meter(session.meter.read());
-                (state, session.live(), session.config())
+                let sandbox = session.sandbox_state();
+                (state, session.live(), session.config(), sandbox)
             }
             None => {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
                 let options = super::with_values(self.factory().config_options(&context), &state);
-                (state, Live::default(), options)
+                // what this machine can confine may be tried out here for the first time, by a process
+                let of_settings = crate::blocking::off_the_worker(|| {
+                    ish_caps::confine::status();
+                    self.sandbox_of_stored(id, &state)
+                });
+                let sandbox =
+                    super::sandbox::of_stored(&**self.factory(), &context, &state, of_settings);
+                (state, Live::default(), options, sandbox)
             }
         };
-        Ok(described(summary, &state, live, options))
+        let outputs = open_mark::outputs(self.store(), id).bytes();
+        let stored = Stored {
+            outputs_bytes: outputs + open_mark::mcp_outputs(self.store(), id).bytes(),
+            summary,
+        };
+        Ok(described(stored, &state, live, options, sandbox))
     }
 
     /// The stored sessions, the most recently used first.
@@ -191,12 +213,21 @@ impl SessionHost {
     }
 }
 
-fn described(
+/// What the store says of a session beside its state.
+struct Stored {
     summary: SessionSummary,
+    /// The size of its stored tool output.
+    outputs_bytes: u64,
+}
+
+fn described(
+    stored: Stored,
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
+    sandbox: SandboxState,
 ) -> SessionInfo {
+    let summary = stored.summary;
     SessionInfo {
         title: state.title.clone(),
         title_source: state.title_source,
@@ -204,7 +235,7 @@ fn described(
         config,
         cwd: state.cwd.clone(),
         folders: state.folders.iter().map(|path| folder(path)).collect(),
-        excluded: excluded(state),
+        excluded: live.excluded,
         created_at: rfc3339(summary.created_ms),
         updated_at: rfc3339(summary.updated_ms),
         last_sequence: summary.last_sequence,
@@ -215,15 +246,19 @@ fn described(
         plan: state.plan.clone(),
         usage: usage(state),
         files_bytes: files_bytes(state.checkpoint_files),
-        outputs_bytes: outputs_bytes(&summary.session_id),
-        command_rules: command_rules(),
-        sandbox: sandbox(state),
-        trust: trust(state),
+        outputs_bytes: stored.outputs_bytes,
+        command_rules: if live.reads_commands {
+            CommandRules::Matched
+        } else {
+            CommandRules::Asked
+        },
+        trust: live.trust,
         options: OptionsInForce {
             settings: state.options.clone(),
             additional_folders: state.folders.clone(),
-            sandbox: sandbox_mode(state),
+            sandbox: sandbox.mode,
         },
+        sandbox,
         session_id: summary.session_id,
     }
 }

@@ -2,6 +2,7 @@
 //! `session/new` / `session/load`, `AgentSessionOptions.mcp_servers`, HTTP `load`), mounted as tools
 //! of that session only and stopped when it closes.
 
+use super::rules::{McpCall, ServerOrigin};
 use async_trait::async_trait;
 use ish_caps::mcp::transports::{McpTimeouts, NativeMcpClient, StdioServer};
 use ish_caps::mcp::{
@@ -23,6 +24,9 @@ const MAX_TOOL_NAME: usize = 64;
 /// One running MCP server and the tools it listed.
 pub struct McpConnection {
     pub spec: McpServerSpec,
+    /// The settings file it is from; `None`: the host or the client named it.
+    pub(crate) file: Option<crate::settings::resolve::Server>,
+    from_host: bool,
     pub client: Arc<NativeMcpClient>,
     pub tools: Vec<Arc<McpTool>>,
     /// The names the server's tools were last offered under ([`session_tools`]), each with the
@@ -50,6 +54,34 @@ pub(crate) fn rule_server(spec: &McpServerSpec) -> String {
 }
 
 impl McpConnection {
+    /// The tools as [`session_tools`] last offered them, for the rules: by the name of each.
+    pub(crate) fn calls(&self) -> Vec<(String, McpCall)> {
+        let origin = match &self.file {
+            Some(server) => server.origin(),
+            None if self.from_host => ServerOrigin::Host,
+            None => ServerOrigin::Client,
+        };
+        let identity = match &self.file {
+            Some(server) => server.identity(),
+            None => rule_server(&self.spec),
+        };
+        let names = self.offered.lock().unwrap_or_else(|e| e.into_inner());
+        let call = |tool: &String| McpCall {
+            server: self.spec.name.clone(),
+            tool: tool.clone(),
+            origin: origin.clone(),
+            identity: identity.clone(),
+            read_only_hint: self
+                .tools
+                .iter()
+                .any(|listed| listed.remote_name == *tool && listed.read_only),
+        };
+        names
+            .iter()
+            .map(|(name, tool)| (name.clone(), call(tool)))
+            .collect()
+    }
+
     /// Keeps the server's cut results in `store`, the session's, so that the paths they name stay
     /// readable when the servers are started anew.
     pub fn keep_results_in(&self, store: Arc<ish_caps::mcp::McpOutputStore>) {
@@ -197,7 +229,7 @@ impl ToolBackend for McpTool {
 /// from ordinary text.
 pub(crate) mod saved_specs {
     use super::McpServerSpec;
-    use crate::session::store::{immediate, is_busy, now_or_waiting};
+    use crate::session::store::{immediate, is_busy, now_or_waiting, BUSY_WAIT};
     use ish_data_plane::events::mcp_url_cut;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use serde_json::Value;
@@ -315,7 +347,7 @@ pub(crate) mod saved_specs {
         conn: &'a rusqlite::Connection,
         step: impl Fn(&'a rusqlite::Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        now_or_waiting(conn, || (), step)
+        now_or_waiting(conn, BUSY_WAIT, || (), step)
     }
 
     fn not_erased(why: &str) -> String {
@@ -647,6 +679,8 @@ pub async fn start_server(
         .collect();
     Ok(McpConnection {
         spec: spec.clone(),
+        file: None,
+        from_host,
         rejected: client.rejected_tools(),
         client,
         tools,

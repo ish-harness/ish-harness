@@ -45,7 +45,67 @@ def test_a_release_from_a_collector_and_a_no_change_row_are_not_compared():
     differences = ox.request_differences(
         traces(rust=sent, python=sent + [("handle.release", "{\"handle\":\"context_0a1b2c3d\"}"), ("~nochange:context.create", "{}")])
     )
-    assert differences == {"keys": [], "values": [], "counts": []}
+    assert differences == {"keys": [], "values": [], "counts": [], "polls": []}
+
+
+# ---- the tries of a poll -----------------------------------------------------------------------------------------------------
+
+POLLING = [{"id": "case", "operation_sequence": [{"key": "open", "operation": "context.create"}, {"key": "gone", "operation": "context.list", "poll_seconds": 10}]}]
+LIST = ("context.list", '{"handle":"context_0a1b2c3d"}')
+START, END = ("~poll", '{"step":"gone"}'), ("~polled", '{"answered":true,"step":"gone"}')
+SAME = {"keys": [], "values": [], "counts": [], "polls": []}
+
+
+def poll(tries, *, start=(START,), end=(END,), after=()):
+    return [("context.create", "{}"), *start, *tries, *end, *after]
+
+
+def polled(**per_sdk):
+    return ox.request_differences(traces(**per_sdk), POLLING)
+
+
+def test_a_poll_with_two_and_one_with_five_tries_are_the_same_call():
+    assert polled(rust=poll([LIST] * 2), python=poll([LIST] * 5), go=poll([LIST])) == SAME
+
+
+def test_a_poll_whose_tries_differ_is_refused():
+    other_request = polled(rust=poll([LIST] * 2), go=poll([LIST, ("context.list", '{"handle":"context_99999999"}')]))
+    assert other_request["polls"] == ["case/go: the tries of the poll 'gone' differ: ['context.list']"]
+    other_operation = polled(rust=poll([LIST] * 2), go=poll([LIST, ("context.get", LIST[1])]))
+    assert other_operation["polls"] == ["case/go: the tries of the poll 'gone' differ: ['context.get', 'context.list']"]
+
+
+def test_a_missing_poll_is_refused():
+    declared = "but the case's steps with poll_seconds are ['gone']"
+    one_call = polled(rust=poll([LIST] * 2), go=poll([LIST], start=(), end=()))
+    assert one_call["polls"] == [f"case/go: polls [], {declared}"] and one_call["counts"] == []
+    nothing = polled(rust=poll([LIST] * 2), go=[("context.create", "{}")])
+    assert nothing["polls"] == [f"case/go: polls [], {declared}"]
+    assert nothing["counts"] == ["case/context.list: calls per SDK {'go': 0, 'rust': 1}"]
+    in_none = polled(rust=poll([LIST], start=(), end=()), go=poll([LIST], start=(), end=()))
+    assert len(in_none["polls"]) == 2
+    assert polled(rust=poll([LIST]), go=poll([]))["polls"] == ["case/go: the poll 'gone' made no call"]
+
+
+def test_an_extra_call_outside_a_poll_is_counted():
+    extra = polled(rust=poll([LIST] * 2), go=poll([LIST] * 2, after=[LIST]))
+    assert extra == {**SAME, "counts": ["case/context.list: calls per SDK {'go': 2, 'rust': 1}"]}
+
+
+def test_the_last_try_of_a_poll_has_the_expected_answer():
+    unanswered = ("~polled", '{"answered":false,"step":"gone"}')
+    assert polled(rust=poll([LIST]), go=poll([LIST], end=(unanswered,)))["polls"] == ["case/go: the last try of the poll 'gone' did not have the expected answer"]
+
+
+def test_only_a_step_that_says_poll_seconds_may_be_marked_as_a_poll():
+    hidden = [("~poll", '{"step":"open"}'), ("context.create", "{}"), ("context.create", "{}"), ("~polled", '{"answered":true,"step":"open"}')]
+    differences = polled(rust=poll([LIST]), go=[*hidden, *poll([LIST])[1:]])
+    assert differences["polls"] == ["case/go: polls ['open', 'gone'], but the case's steps with poll_seconds are ['gone']"]
+
+
+def test_a_poll_without_its_end_or_its_start_is_refused():
+    assert "case/go: the poll 'gone' has no end" in polled(rust=poll([LIST]), go=poll([LIST], end=()))["polls"]
+    assert "case/go: the end of the poll 'gone' has no start" in polled(rust=poll([LIST]), go=poll([LIST], start=()))["polls"]
 
 
 # ---- what is masked ----------------------------------------------------------------------------------------------------------
@@ -85,6 +145,15 @@ def test_a_request_naming_a_handle_of_the_sdks_process_is_compared_as_sent(monke
 
 
 # ---- a value that differs by system by design --------------------------------------------------------------------------------
+
+def test_a_step_gets_the_payload_of_its_system_and_the_other_steps_keep_theirs(monkeypatch):
+    plain = {"key": "a", "operation": "sandbox.create", "payload": {"root_dir": "."}}
+    step = {"key": "b", "payload": {"handle": "h", "command": "sh"}, "payload_on": {"windows": {"command": "cmd"}}}
+    for system, command in (("windows", "cmd"), ("linux", "sh")):
+        monkeypatch.setattr(run, "this_system", lambda: system)
+        case = run.for_this_system({"id": "x", "operation_sequence": [plain, step]})
+        assert case == {"id": "x", "operation_sequence": [plain, {"key": "b", "payload": {"handle": "h", "command": command}}]}
+
 
 CASE = {
     "expected": {"operation_sequence_results": {"ended": {"signal": "SIGKILL"}}},

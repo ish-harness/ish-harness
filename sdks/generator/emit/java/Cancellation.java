@@ -108,9 +108,10 @@ public final class Cancellation {
    */
   public boolean %%WAIT%%(Double timeout) {
     long limit = Wire.waitMilliseconds(timeout);
-    if (!isCancelled()) {
-      signal.copy().completeOnTimeout(null, limit, TimeUnit.MILLISECONDS).join();
+    if (isCancelled()) {
+      return true; // read once: the call may end meanwhile
     }
+    signal.copy().completeOnTimeout(null, limit, TimeUnit.MILLISECONDS).join();
     return isCancelled();
   }
 

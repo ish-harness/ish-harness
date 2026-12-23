@@ -6,16 +6,39 @@
 //! offered with the next model request, and a call to it that was already decided does not start.
 //! Work moved to another task takes the policy along ([`current`], [`within`]).
 
+use async_trait::async_trait;
 use ish_data_plane::events::ToolKind;
 use ish_data_plane::tool_backend::ToolBackend;
+use serde_json::Value;
 use std::future::Future;
 use std::sync::Arc;
 
 /// Asked before each model request and again as each call starts, so its answer may change while
 /// the turn runs.
+#[async_trait]
 pub trait ToolAccess: Send + Sync {
     /// Why `tool` may not be used now (the text the model gets), or `None`.
     fn refusal(&self, tool: &dyn ToolBackend) -> Option<String>;
+
+    /// Asked as each call starts, with what it runs with; may wait for the user. `Err`: it does not run, and why.
+    async fn admit(
+        &self,
+        _tool: &Arc<dyn ToolBackend>,
+        _arguments: &Value,
+    ) -> Result<Option<Box<dyn Admitted>>, String> {
+        Ok(None)
+    }
+
+    /// The policy for work that goes on when the turn that started it has ended; `None`: this one.
+    fn detached(&self) -> Option<Arc<dyn ToolAccess>> {
+        None
+    }
+}
+
+/// A call that was let through; dropped when the call is cancelled.
+#[async_trait]
+pub trait Admitted: Send {
+    async fn done(self: Box<Self>, result: Result<String, String>);
 }
 
 tokio::task_local! {
@@ -25,6 +48,12 @@ tokio::task_local! {
 /// The policy of the running task, if any.
 pub fn current() -> Option<Arc<dyn ToolAccess>> {
     ACCESS.try_with(Arc::clone).ok()
+}
+
+/// [`current`] for work that goes on beside the turn.
+pub(crate) fn current_detached() -> Option<Arc<dyn ToolAccess>> {
+    let access = current()?;
+    Some(access.detached().unwrap_or(access))
 }
 
 /// Run `future` under `access`; `None` runs it as it is.

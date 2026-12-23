@@ -26,11 +26,12 @@ from pathlib import Path
 from ish import A2aRouter, Agent, McpServer
 from ish import types as T
 from ish.errors import IshError
+from python_session_entries import run_session_entries
 from python_host import *
 from python_agent_host import *
 from python_surfaces import *
 from python_probes import *
-from python_sessions import ACP_CHILD, acp_child, session_functions
+from python_sessions import session_functions
 
 
 def run_case():
@@ -74,6 +75,8 @@ def run_case():
     else:
         case_json = env_str("ISH_CONFORMANCE_CASE_JSON")
     test_case = json.loads(case_json)
+    if test_case.get("kind") == "session_entries":  # it answers run.py on standard output itself
+        return run_session_entries(test_case)
     # no_client: its scenario is the first calls of the process (nothing opened, passed or closed before it).
     simple_before_base_run(test_case)
     kind = _str(test_case.get("kind"))
@@ -4067,15 +4070,13 @@ def run_case():
 
 
 def main():
-    if os.environ.get(ACP_CHILD):  # the child process of a `session_functions` case serves the case's agent and prints nothing itself
-        acp_child(json.loads(os.environ["ISH_CONFORMANCE_CASE_JSON"])["session"])
-        return
     try:
         out = run_case()
     except Exception as err:  # Rust: Err(err) -> the message on stderr, exit 1
         print(f"Python conformance runner failed: {getattr(err, 'message', None) or err}", file=sys.stderr)
         sys.exit(1)
-    print(json.dumps(out, separators=(",", ":")))
+    if out is not None:
+        print(json.dumps(out, separators=(",", ":")))
 
 
 if __name__ == "__main__":

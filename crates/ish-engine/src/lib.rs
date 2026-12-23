@@ -88,6 +88,7 @@ pub use crate::data_plane::tool_backend::{
 pub mod batch;
 pub(crate) use batch::*;
 pub mod turn_loop;
+pub use turn_loop::{CompactReport, CompactRequest};
 
 pub mod config;
 pub use config::*;

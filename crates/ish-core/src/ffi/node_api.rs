@@ -156,11 +156,29 @@ impl Loop {
         *waker = None;
         drop(waker);
         if status != CLOSING {
-            // SAFETY: this thread's share of the function, which the failed call left alive.
-            unsafe { (self.api.napi_release_threadsafe_function)(function, RELEASE) };
-            pump::ish_ffi_pump_release(self.pump);
+            self.give_up(function);
         }
         false
+    }
+
+    /// Nothing will wake the event loop: its function and its pump are released.
+    fn give_up(&self, function: Waker) {
+        // SAFETY: this side's share of the function, which nothing else gives back once `waker` is empty.
+        unsafe { (self.api.napi_release_threadsafe_function)(function, RELEASE) };
+        pump::ish_ffi_pump_release(self.pump);
+    }
+
+    /// Start the thread that wakes the event loop: 0, or the status [`pump::watch`] failed with. A loop that
+    /// cannot be watched is given up.
+    fn watched(self: &Arc<Self>) -> i32 {
+        let event_loop = self.clone();
+        let status = pump::watch(self.pump, move || event_loop.wake());
+        if status != 0 {
+            if let Some(WakerRef(function)) = self.waker.lock().take() {
+                self.give_up(function);
+            }
+        }
+        status
     }
 }
 
@@ -182,7 +200,8 @@ unsafe extern "C" fn environment_ended(_: Env, data: *mut c_void, _: *mut c_void
 }
 
 /// `watch(pump, wake)`: the event loop calls `wake()` when pump `pump` holds something no blocked thread
-/// takes. It does not keep the loop alive. The pump is released with the environment.
+/// takes. It does not keep the loop alive. The pump is released with the environment. Answers 0n, or the status
+/// of `ish_ffi_spawn_completion` for a thread that could not be started: the pump is then released.
 unsafe extern "C" fn watch(env: Env, info: *mut c_void) -> Handle {
     pump::guarded(std::ptr::null_mut(), || {
         let null = std::ptr::null_mut;
@@ -235,8 +254,10 @@ unsafe extern "C" fn watch(env: Env, info: *mut c_void) -> Handle {
         }
         (api.napi_unref_threadsafe_function)(env, function);
         *event_loop.waker.lock() = Some(WakerRef(function));
-        pump::watch(pump, move || event_loop.wake());
-        null()
+        let mut answer = null();
+        let status = u64::from(event_loop.watched().unsigned_abs());
+        (api.napi_create_bigint_uint64)(env, status, &mut answer);
+        answer
     })
 }
 
@@ -319,5 +340,25 @@ mod tests {
         assert_eq!(woken(full), (true, 0, 0));
         assert_eq!(woken(closing), (false, 0, 0));
         assert_eq!(woken(failing), (false, 5, 1));
+
+        // The thread that would wake the loop cannot be started: the caller is told, and nothing is kept.
+        let unwatched = |pump| {
+            let event_loop = Arc::new(Loop {
+                api: Box::leak(Box::new(NodeApi::stubs())),
+                pump,
+                waker: Mutex::new(Some(WakerRef(std::ptr::null_mut()))),
+            });
+            let status = event_loop.watched();
+            let given_up = event_loop.waker.lock().is_none();
+            (status, given_up)
+        };
+        let pump = pump::ish_ffi_pump_create();
+        let refused = crate::ffi::test_pause::refuse_threads(pump::WATCHER);
+        assert_eq!(unwatched(pump), (4, true));
+        drop(refused);
+        assert_eq!(pump::ish_ffi_pump_release(pump), 5);
+        let pump = pump::ish_ffi_pump_create();
+        assert_eq!(unwatched(pump), (0, false));
+        assert_eq!(pump::ish_ffi_pump_release(pump), 0);
     }
 }

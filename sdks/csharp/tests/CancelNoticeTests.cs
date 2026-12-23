@@ -21,6 +21,33 @@ public static class CancelNoticeTests
         session.Release();
     }
 
+    /// <summary>The call can end, and its token be released, while `Wait` reads it: `Wait` never answers "not cancelled" in between.
+    /// The rounds race the release against the read: a round can miss the moment, so this test may pass on a `Wait` that reads twice, but it
+    /// never fails on a right one.</summary>
+    [Test]
+    public static void AWaitDuringWhichTheCancelledCallEndsReportsTheCancel()
+    {
+        for (var round = 0; round < 20000; round++)
+        {
+            var call = new Cancellation();
+            call.Cancel();
+            var request = new Cancellation(call.Token);
+            using var ready = new ManualResetEventSlim();
+            var waiter = Task.Run(() =>
+            {
+                ready.Set();
+                return request.Wait(10);
+            });
+            ready.Wait();
+            Thread.SpinWait(round % 400);
+            call.Release();
+            Thread.SpinWait(200);
+            request.Cancel();
+            Check.That(waiter.Result, $"round {round}");
+            request.Release();
+        }
+    }
+
     /// <summary>Rust's notifying thread is never held by a user callback: a slow on-cancel callback does not delay the next request reaching its handler.</summary>
     [Test]
     public static void ASlowOnCancelCallbackDoesNotDelayAnotherRequest()

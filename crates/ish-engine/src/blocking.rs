@@ -17,3 +17,16 @@ pub fn off_the_worker<T>(work: impl FnOnce() -> T) -> T {
         _ => work(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_only_worker_goes_on_while_the_work_blocks() {
+        let on_the_worker = tokio::spawn(async {
+            let (ran, seen) = std::sync::mpsc::channel();
+            tokio::spawn(async move { ran.send(()) });
+            super::off_the_worker(|| seen.recv_timeout(std::time::Duration::from_secs(5)))
+        });
+        assert_eq!(on_the_worker.await.unwrap(), Ok(()));
+    }
+}

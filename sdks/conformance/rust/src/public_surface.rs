@@ -4,15 +4,15 @@ use crate::host::InvokeError;
 use ish_harness::errors::Error;
 use ish_harness::types::{
     AgentStreamAdvanceRequest, EvalCase, EvalRunPrepareRequest, EvalRunReleaseRequest,
-    HostModelRequest, ModelResponse, StreamEvent,
+    HostModelRequest, ModelResponse, StreamEvent, ToolCall,
 };
 use ish_harness::{
     Agent, Cancellation, Evaluation, Fleet, FleetOptions, ModelChunks, Persistence,
-    PersistenceOptions, Subagent,
+    PersistenceOptions, Subagent, Tool,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::Path;
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 pub fn run(case: &Value) -> Result<Value, InvokeError> {
@@ -21,6 +21,7 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
         "fleet_store_warnings" => fleet_store_warnings()?,
         "run_claim" => run_claim()?,
         "pulls" => pulls()?,
+        "configuration_calls_nothing" => configuration_calls_nothing()?,
         probe => panic!("no probe {probe}"),
     })
 }
@@ -73,13 +74,55 @@ fn run_claim() -> Result<Value, Error> {
             EvalRunReleaseRequest::new().persistence(persistence.clone()),
         )
     };
-    let _abandoned = prepare()?;
-    let claimed = prepare().is_err();
+    let abandoned = prepare()?;
+    let claimed = match prepare() {
+        Ok(run) => {
+            run.close()?;
+            false
+        }
+        Err(_) => true,
+    };
     let (released, again) = (release()?, release()?);
-    prepare()?;
+    prepare()?.close()?;
+    abandoned.close()?;
+    persistence.close()?;
     Ok(json!({
         "claimed": claimed, "released": released.released, "run_id": released.run_id,
         "released_again": again.released, "prepared_again": true,
+    }))
+}
+
+fn configuration_calls_nothing() -> Result<Value, Error> {
+    let called = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (by_the_model, by_the_tool) = (called.clone(), called.clone());
+    let look_up = Tool::new(
+        "lookup_order",
+        "Look up an order by its number.",
+        "order: string",
+        move |arguments: Map<String, Value>, _: Cancellation| -> Result<String, Error> {
+            let order = arguments["order"].as_str().unwrap_or_default();
+            let call = format!("lookup_order {order}");
+            by_the_tool.lock().unwrap().push(call);
+            Ok("shipped".to_string())
+        },
+    );
+    let agent = Agent::new().tools([look_up]).model_handler(
+        move |request: HostModelRequest, _: ModelChunks| -> Result<ModelResponse, Error> {
+            by_the_model.lock().unwrap().push("model".to_string());
+            if request.messages.last().is_some_and(|m| m.role == "tool") {
+                return Ok(ModelResponse::new().content("done"));
+            }
+            let call = ToolCall::new().id("call_1").name("lookup_order");
+            let arguments = Map::from_iter([("order".to_string(), json!("A1"))]);
+            Ok(ModelResponse::new().tool_calls([call.arguments(arguments)]))
+        },
+    );
+    let configuration = agent.configuration()?;
+    let before_the_run = called.lock().unwrap().clone();
+    agent.run("Find order A1.")?;
+    let called = called.lock().unwrap().clone();
+    Ok(json!({
+        "tools": configuration.tools, "models": configuration.models, "called": before_the_run, "called_by_a_run": called,
     }))
 }
 

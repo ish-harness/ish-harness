@@ -153,7 +153,7 @@ ish code run \
 
 Every setting also has an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
 `ISH_EFFORT`, `ISH_CONTEXT_WINDOW`, `ISH_MAX_OUTPUT_TOKENS`, `ISH_IMAGES`, `ISH_CONFIG_DIR`, `ISH_TRAJECTORY`,
-`ISH_LOG_DIR`); the flag wins. See the headless guide in `docs/coding-cli/headless-and-ci.md` for the result line and
+`ISH_LOG_DIR`, `ISH_SANDBOX`); the flag wins. See the headless guide in `docs/coding-cli/headless-and-ci.md` for the result line and
 exit statuses.
 
 | Option | Default |
@@ -165,6 +165,7 @@ exit statuses.
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
+| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
 | `--db` | none; selects the SQLite persistence file |
 
 ### Permission modes
@@ -207,9 +208,9 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
-The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`, and the full outputs of its commands and tools in `sessions.db.outputs/`. An ACP client deletes a session with
 `session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
-folders `sessions.db.open/` and `sessions.db.mcp/`.
+folders `sessions.db.open/`, `sessions.db.mcp/` and `sessions.db.outputs/`.
 
 ### Benchmarking
 

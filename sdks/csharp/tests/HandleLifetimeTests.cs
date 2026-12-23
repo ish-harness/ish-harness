@@ -309,7 +309,7 @@ public static class HandleLifetimeTests
             Check.That(SessionIsOpen(handle), "the session closed while its log was read");
             if (item.Kind == CoreEventKind.TurnEnd) break; // leaving the loop closes the log
         }
-        Check.That(kinds.Count >= 2 && kinds[0] == CoreEventKind.TurnStart && kinds[^1] == CoreEventKind.TurnEnd, "the log of the collected session");
+        Check.That(kinds.Count >= 3 && kinds[0] == CoreEventKind.SandboxState && kinds[1] == CoreEventKind.TurnStart && kinds[^1] == CoreEventKind.TurnEnd, "the log of the collected session");
         WaitSessionClosed(handle);
     }
 

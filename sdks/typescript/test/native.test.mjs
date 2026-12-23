@@ -379,6 +379,14 @@ function toolThenDone() {
   return () => (++calls === 1 ? { tool_calls: [{ id: "call_1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
 }
 
+test("a cancel that arrives as a wait begins, and whose call then ends, is reported", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The state read as not cancelled, then as cancelled (another thread cancelled the call), then as not cancelled (its token was released).
+  const cancellation = new ish.Cancellation();
+  const reads = [false, true];
+  cancellation.isCancelled = () => reads.shift() ?? false;
+  assert.equal(await cancellation.wait(0.01), true);
+});
+
 test("a handler's wait and onCancel see a call that is already cancelled", { timeout: TEST_TIMEOUT_MS }, async () => {
   // The Cancellation a handler receives reads its call's token too: once the call is cancelled, wait returns at once and onCancel runs at
   // once, before (or without) the request's own cancel notice.
@@ -1115,6 +1123,47 @@ test("every cancelled run wakes a tool that waits without limit", { timeout: TES
   assert.equal(woke, runs);
 });
 
+test("a tool that already runs when Rust gives its request up is told of the cancel once", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A cancel drops the request of a read-only tool at once. Here Rust has done so before the event loop says that it serves the request,
+  // and the request's cancel notice comes only after that: the function runs already, so the notice must still find its Cancellation.
+  const native = core().native;
+  const { ish_ffi_callback_on_loop: onLoop } = native;
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  const answers = [];
+  native.ish_ffi_callback_on_loop = (id, loop) => {
+    for (const deadline = Date.now() + 10_000; onLoop(id, 0) === 0 && Date.now() < deadline; ) Atomics.wait(cell, 0, 0, 1);
+    answers.push(onLoop(id, loop) !== 0);
+    return onLoop(id, loop);
+  };
+  const cancellation = new ish.Cancellation();
+  let told = 0;
+  let wake;
+  const woke = new Promise((resolve) => (wake = resolve));
+  const wait = (_args, request) => {
+    request.onCancel(() => {
+      told += 1;
+      wake("woke");
+    });
+    cancellation.cancel();
+    return woke;
+  };
+  const hold = new ish.Tool("hold", "d", "text: string", wait, { read_only: true });
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  try {
+    const response = await new ish.Agent({ model_handler, tools: [hold] }).runAsync("x", { cancellation });
+    assert.equal(response.stop_reason, "cancelled");
+    assert.deepEqual(answers, [true], "the request was not over when the event loop took it: the test proves nothing");
+    let timer;
+    const late = new Promise((resolve) => (timer = setTimeout(resolve, 10_000, "never told")));
+    assert.equal(await Promise.race([woke, late]), "woke");
+    clearTimeout(timer);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(told, 1);
+  } finally {
+    native.ish_ffi_callback_on_loop = onLoop;
+  }
+});
+
 test("an asynchronously opened stream read to its end with blocking pulls keeps no failed handler's error", { timeout: TEST_TIMEOUT_MS }, async () => {
   let turns = 0;
   const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "fail", arguments: { text: "x" } }] } : { content: "done" });
@@ -1270,6 +1319,28 @@ test("a Node that does not offer what the library's module needs is library_load
   `;
   const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
   assert.deepEqual([child.status, child.stdout.trim()], [0, "library_load_failed"], child.stderr);
+});
+
+test("a pump nothing can watch is spawn_failed, and the next call tries again", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const source = `
+    (async () => {
+      const load = process.dlopen;
+      process.dlopen = (module, path, ...flags) => {
+        load.call(process, module, path, ...flags);
+        if (path.includes("ish_core")) module.exports = { notify: module.exports.notify, watch: () => 4n };
+      };
+      const ish = await import(process.env.ISH_SDK_URL);
+      const told = (error) => console.log(error.code, error.details.status);
+      const use = async () => new ish.Context().setAsync("k", 1);
+      await use().catch(told);
+      process.dlopen = load;
+      await use().then(() => console.log("works"), told);
+    })();
+  `;
+  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([child.status, child.stdout.trim()], [0, "spawn_failed 4\nworks"], child.stderr);
 });
 
 // Only workers open ish here, one after the other: each ends in its own way, most of them in the middle of a run whose tools and model

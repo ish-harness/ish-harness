@@ -125,5 +125,5 @@ internal static partial class Core
 
     /// <summary>The members that are given: an unset member is absent on the wire, never null.</summary>
     internal static Dictionary<string, object?> Present(params (string Key, object? Value)[] members) =>
-        members.Where(m => m.Value is not null).ToDictionary(m => m.Key, m => m.Value);
+        members.Where(m => Codec.IsSet(m.Value)).ToDictionary(m => m.Key, m => m.Value);
 }

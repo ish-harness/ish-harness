@@ -182,13 +182,18 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
             places: own(CODE_CONFIG, "ish-setting: isolated"),
         },
         Entry {
+            name: "sandbox",
+            value: json!({"mode": crate::cli::sandbox_mode(options, s), "enforced": agent.sandbox_warning.is_none() && crate::cli::sandbox_mode(options, s) != ish_caps::confine::SandboxMode::Off}),
+            places: own(CODE_CONFIG, "ish-setting: sandbox"),
+        },
+        Entry {
             name: "config_dir",
             value: json!(s.config_dir.as_ref().map(|p| p.display().to_string())),
             places: own(CODE_HEADLESS, "ish-setting: config_dir"),
         },
         Entry {
             name: "network",
-            value: json!({"model_endpoint": ish_data_plane::http_wire::redact_url(&s.base_url), "telemetry": false, "update_check": false, "catalog_fetch": false, "web_tools": false, "shell_commands": "follow the host's network policy"}),
+            value: json!({"model_endpoint": ish_data_plane::http_wire::redact_url(&s.base_url), "telemetry": false, "update_check": false, "catalog_fetch": false, "web_tools": false, "shell_commands": if crate::cli::sandbox_mode(options, s) == ish_caps::confine::SandboxMode::Workspace && agent.sandbox_warning.is_none() { "refused" } else { "follow the host's network policy" }}),
             places: own(CODE_HEADLESS, "ish-setting: network"),
         },
         Entry {

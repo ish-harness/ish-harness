@@ -26,9 +26,11 @@ use tokio_util::sync::CancellationToken;
 mod guard;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod manage_tests;
 mod routes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use guard::{guard_request, GuardRefusal};
 use routes::Found;
@@ -92,6 +94,34 @@ impl std::fmt::Debug for ApiReply {
     }
 }
 
+/// `reply` for a client that may not answer for a project: wherever a permission request is shown, the answer that
+/// keeps a rule for the project is not offered. Answering with it is refused all the same.
+fn without_project_answers(reply: ApiReply) -> ApiReply {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            Value::Object(members) => {
+                if let Some(Value::Array(options)) = members.get_mut("options") {
+                    options.retain(|option| {
+                        option["option_id"]
+                            != ish_data_plane::events::PermissionOption::ALLOW_PROJECT
+                    });
+                }
+                members.values_mut().for_each(strip);
+            }
+            _ => {}
+        }
+    }
+    match reply {
+        ApiReply::Json { status, mut body } => {
+            strip(&mut body);
+            ApiReply::Json { status, body }
+        }
+        ApiReply::Sse(stream) => ApiReply::Sse(stream.editing(strip)),
+        ApiReply::NotMine => ApiReply::NotMine,
+    }
+}
+
 /// What differs between the two servers that mount the API.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiPolicy {
@@ -144,6 +174,9 @@ pub struct ClientLimits {
     /// Clients may turn a session's sandbox off and let a command run outside it. Refused with 403
     /// otherwise.
     pub allow_unconfined: bool,
+    /// Clients may delete a stored session with its history and outputs. Refused with 403
+    /// otherwise; closing one is always allowed.
+    pub allow_session_delete: bool,
 }
 
 impl ClientLimits {
@@ -155,6 +188,7 @@ impl ClientLimits {
             allow_private_mcp_servers: true,
             allow_cwd: true,
             allow_trust: true,
+            allow_session_delete: true,
             ..Self::default()
         }
     }
@@ -172,6 +206,7 @@ impl Default for ClientLimits {
             allow_cwd: false,
             allow_trust: false,
             allow_unconfined: false,
+            allow_session_delete: false,
         }
     }
 }
@@ -578,7 +613,9 @@ impl SessionApi {
         let refused = refused.clone();
         ClientOrigin {
             keep: None,
+            stop: self.owned.stop.clone(),
             allow_unconfined: limits.allow_unconfined,
+            allow_trust: limits.allow_trust,
             mcp_guard: guard.clone(),
             admit: Arc::new(move |state: SessionState| {
                 let (guard, refused) = (guard.clone(), refused.clone());
@@ -801,6 +838,7 @@ impl SessionApi {
             None => routed.await,
         };
         match routed {
+            Ok(reply) if !self.limits.allow_trust => without_project_answers(reply),
             Ok(reply) => reply,
             Err(error) => error_reply(error),
         }
@@ -1076,6 +1114,7 @@ impl SessionApi {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
             _ if deletes_stored(query) => {
+                routes::may_delete(self.limits)?;
                 let mut deleted = json!(self.host.delete_session(id).await?);
                 hide_log_paths(&mut deleted["jobs_not_ended"]);
                 return Ok(ok(deleted));

@@ -1664,6 +1664,45 @@ def test_a_cancel_notice_right_after_its_request_reaches_the_handler():
     assert woke == [True], "the cancel notice that followed the request did not reach its handler"
 
 
+@pytest.mark.parametrize("answer", ["future", "coroutine"])
+def test_a_handler_whose_request_is_over_before_the_loop_takes_it_is_told_of_the_cancel_once(answer, monkeypatch):
+    """Rust can give a request up before the event loop takes the awaitable its function returned, and the cancel notice comes only after
+    that. A future runs already: its request is kept, so the notice finds the handler. A coroutine is not started any more, and what its
+    function registered is told at once."""
+    told, started, asked = [], [], []
+    placed = _kernel._placed
+    monkeypatch.setattr(_kernel, "_placed", lambda *args: (asked.append(True), placed(*args))[1])
+    rid = 2**63  # no request of Rust has this id, so Rust answers that it is over
+    assert _kernel.native_library().ish_ffi_callback_on_loop(rid, 0) != 0
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        running = loop.create_future()
+
+        async def later():
+            started.append(True)
+
+        def tell():
+            told.append(True)
+            loop.call_soon_threadsafe(running.set_result, "woke")
+
+        def route(name, args, cancel, rid):
+            cancel.on_cancel(tell)
+            return running if answer == "future" else later()
+
+        session = _kernel.Session({"work": route}, None, loop, allow_async=True)
+        session.receive(rid, "work", "{}")
+        # Asked by the handler's thread and then by the loop, which runs the future to its end; or the request is forgotten.
+        assert await asyncio.to_thread(eventually, lambda: len(asked) == 2 or rid not in session.pending)
+        session.receive(0, "__ish_cancel", json.dumps({"id": rid}))
+        assert await asyncio.to_thread(eventually, lambda: told, 5), "the handler was never told"
+        assert await asyncio.to_thread(eventually, lambda: rid not in session.pending), "the request was kept after its handler ended"
+
+    asyncio.run(scenario())
+    assert told == [True]
+    assert started == []
+
+
 def test_a_cancel_notice_for_a_request_that_ended_leaves_nothing_behind():
     """A cancel notice can arrive after its request was answered: it names no running handler and is dropped, so a long-lived session
     does not grow by one entry per late notice."""
@@ -1979,6 +2018,13 @@ def test_an_interrupt_as_the_call_starts_does_not_leave_the_run_going(monkeypatc
     with pytest.raises(KeyboardInterrupt):
         agent.run("x")
     assert ended.wait(8) and woke == [True], "the run went on after the interrupt"
+
+
+def test_a_wait_during_which_the_cancelled_call_ends_reports_the_cancel(monkeypatch):
+    """The call can end, and its token be released, right after `wait` read it as cancelled: `wait` does not take the answer back."""
+    cancellation, answers = Cancellation(), iter([True])
+    monkeypatch.setattr(cancellation, "is_cancelled", lambda: next(answers, False))
+    assert cancellation.wait(0) is True
 
 
 def test_an_interrupt_between_two_waits_does_not_leave_the_run_going(monkeypatch):

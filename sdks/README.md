@@ -195,6 +195,15 @@ Agent tools may be implemented as Rust operations or host-language callbacks. Ru
 
 A tool message of Chat Completions carries text only, so images that tools return are sent in one user message after the tool results. A turn that returns images therefore ends on a user message. Some chat templates drop the reasoning of the turns before the last user message: the model may then not see its earlier reasoning, although ish sends it. Responses, Anthropic and Gemini carry the images in the tool result or beside it in the same message.
 
+### What Chat Completions providers do not give
+
+Many servers speak Chat Completions (`openai_chat`), and each reports what it chooses to. ish sends the same requests to all of them, and with some of them has less to work with:
+
+- Reasoning: ish shows and sends back the reasoning of a reply only when the server streams it (`reasoning`, `reasoning_content` or `reasoning_details`). OpenAI's own endpoint does not, so its reasoning models start each turn without their earlier reasoning; use `openai_responses`, where it comes back encrypted.
+- Token counts: `cache_write_tokens` is always 0, because this API has no such count. `cached_prompt_tokens` and `reasoning_tokens` are 0 when the server leaves them out, which does not mean that nothing was cached or reasoned. When a server reports no usage at all, ish works with its own estimates of the context and warns with `usage_missing`.
+- Reasoning effort: any text is sent as given, so a level the model does not have is refused by the server, not by ish.
+- End of a reply: some servers send no finish reason. ish then takes the reply as complete when it ends with `[DONE]` and every tool call in it is whole, and otherwise repeats the request as for a broken stream.
+
 ### Agent runs
 
 Construct an `Agent` directly. Use `subagents` for host subagents and `subagent_definitions` for declarative definitions. Run and stream options include `approved_actions`, `history`, `trace_id`, `trace_context`, `checkpoint_run_id` and `resume_checkpoint`.
@@ -226,6 +235,7 @@ The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved 
 
 Security limits:
 
+- A process that a command leaves in the background ends when the sandbox is closed (not with `isolated`); one that cannot be ended is named in the close warnings.
 - Shell children do not directly inherit arbitrary application variables; they receive a small environment allowlist.
 - ish removes its own credentials (the model providers' keys, `ISH_ADMIN_API_KEY`, the tracing exporters' secrets), the variables `secret_env_vars` names, and every variable whose value holds one of them (shorter secrets than 16 characters only as a whole value, and only those of `secret_env_vars`). A sandbox with `isolated` passes on every other variable. ish leaves the environment of the host process as it is, and a command may be able to read it: other secrets are the host's to remove.
 - This reduces ambient credential exposure, but it is not a complete secret boundary, because host-shell execution can inspect other host resources.

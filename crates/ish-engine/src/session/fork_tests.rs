@@ -3,10 +3,9 @@ use super::super::{Session, SessionHost, SessionHostConfig, SessionOptions, Turn
 use super::*;
 use crate::models::ModelBackend;
 use crate::session::store::{ClientSet, JobRecord, SessionOwner};
-use crate::types::ModelResponse;
+use ish_data_plane::events::TitleSource;
 use serde_json::json;
 use std::sync::Arc;
-use tokio_util::sync::CancellationToken;
 
 const HOST: &str = "test";
 
@@ -53,24 +52,6 @@ impl Log {
         self.put("turn_start", json!({"turn_id": "t", "prompt": text(words)}))
     }
 
-    fn say(&mut self, words: &str, attempt: u64) {
-        self.put("token", json!({"text": words, "attempt": attempt}));
-    }
-
-    fn call(&mut self, id: &str) {
-        self.put(
-            "tool_start",
-            json!({"id": id, "name": "read", "arguments": {"path": id}}),
-        );
-    }
-
-    fn result(&mut self, id: &str, result: Value) {
-        self.put(
-            "tool_end",
-            json!({"id": id, "name": "read", "result": result}),
-        );
-    }
-
     fn end(&mut self, reason: &str, content: &str) {
         self.put(
             "turn_end",
@@ -78,14 +59,26 @@ impl Log {
         );
     }
 
-    /// What the copy before `sequence` holds.
+    /// The checkpoint of the prompt at `sequence`, before which there were `messages` messages.
+    fn checkpoint(&self, sequence: u64, messages: usize) {
+        checkpoint(&self.store, "s", sequence, (0, messages));
+    }
+
+    /// What the copy at the checkpoint of the prompt at `sequence` holds.
     fn before(&self, sequence: u64) -> SessionState {
-        let forked = self
-            .store
-            .fork("s", "copy", ForkPoint::BeforePrompt(sequence));
-        assert!(matches!(forked, Ok(Forked::Made { .. })), "{forked:?}");
+        let point = format!("c{sequence}");
+        let forked = self.store.fork("s", "copy", ForkPoint::Checkpoint(&point));
+        assert_eq!(forked.unwrap(), Copied::Made);
         self.store.load_state("copy").unwrap().unwrap()
     }
+}
+
+/// Checkpoint `c<sequence>` of session `id`, as the turn whose prompt is at `sequence` makes it.
+fn checkpoint(store: &SessionStore, id: &str, sequence: u64, (epoch, messages): (i64, usize)) {
+    store.execute_batch(&format!(
+        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json) \
+         VALUES ('{id}', 'c{sequence}', {sequence}, 'turn', 't', 1, {sequence}, {epoch}, {messages}, '[]', '[]', '{{}}')"
+    ));
 }
 
 fn messages(history: &[Value]) -> Vec<ChatMessage> {
@@ -112,127 +105,6 @@ fn told(history: &[Value]) -> Vec<String> {
         .collect()
 }
 
-// ----- the history from the log -----
-
-#[test]
-fn the_history_before_a_prompt_is_built_from_the_log_when_no_mark_tells_it() {
-    let system = json!(ChatMessage::system("be brief"));
-    let mut log = Log::new(&SessionState {
-        history: vec![system, json!(ChatMessage::user("what a compaction left"))],
-        ..Default::default()
-    });
-    log.prompt("one");
-    log.say("let me ", 1);
-    log.say("look", 1);
-    // two calls at once, whose results come in the other order, and a subagent's events between
-    log.call("a");
-    log.call("b");
-    log.put_for("token", json!({"text": "child", "attempt": 1}), Some("a"));
-    log.put_for("tool_start", json!({"id": "x", "name": "read"}), Some("a"));
-    log.put_for(
-        "tool_end",
-        json!({"id": "x", "name": "read", "result": "r"}),
-        Some("a"),
-    );
-    log.result("b", json!("text b"));
-    log.result("a", json!([{"type": "text", "text": "part a"}]));
-    // a second reply that only calls, and a third without calls that was tried again
-    log.call("c");
-    log.result("c", json!({"n": 1}));
-    log.put("usage", json!({"prompt_tokens": 1}));
-    log.say("wro", 1);
-    log.put("stream_retry", json!({"attempt": 2}));
-    log.say("right", 2);
-    log.end("end_turn", "right");
-    let second = log.prompt("two");
-    log.say("later", 1);
-    log.end("end_turn", "later");
-
-    let state = log.before(second);
-    assert_eq!(
-        told(&state.history),
-        [
-            "system: be brief",
-            "user: one",
-            "assistant: let me look +read(a) +read(b)",
-            "tool: part a <a",
-            "tool: text b <b",
-            "assistant:  +read(c)",
-            "tool: {\"n\":1} <c",
-            "assistant: right",
-        ]
-    );
-    let history = messages(&state.history);
-    assert_eq!(crate::history_shape::check_tool_pairing(&history), Ok(()));
-    assert_eq!(
-        history[2].tool_calls.as_ref().unwrap()[0].arguments,
-        json!({"path": "a"})
-    );
-}
-
-#[test]
-fn a_turn_that_failed_is_not_in_the_history_and_one_that_was_cancelled_is() {
-    let mut log = Log::new(&SessionState::default());
-    for (n, reason) in [
-        "error",
-        "context_overflow",
-        "interrupted",
-        "cancelled",
-        "max_turns",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        log.prompt(&format!("p{n}"));
-        log.say(reason, 1);
-        log.end(reason, reason);
-    }
-    // a model that does not stream: its reply is only in the turn's result
-    log.prompt("quiet");
-    log.end("end_turn", "whole");
-    let last = log.prompt("last");
-    assert_eq!(
-        told(&log.before(last).history),
-        [
-            "user: p3",
-            "assistant: cancelled",
-            "user: p4",
-            "assistant: max_turns",
-            "user: quiet",
-            "assistant: whole",
-        ]
-    );
-}
-
-#[test]
-fn a_call_without_a_result_gets_one_in_the_history() {
-    let mut log = Log::new(&SessionState::default());
-    log.prompt("one");
-    log.call("a");
-    log.end("cancelled", "");
-    let second = log.prompt("two");
-    let history = messages(&log.before(second).history);
-    assert_eq!(history.len(), 3);
-    assert_eq!(crate::history_shape::check_tool_pairing(&history), Ok(()));
-}
-
-#[test]
-fn a_log_longer_than_a_page_is_read_whole() {
-    let mut log = Log::new(&SessionState::default());
-    log.prompt("one");
-    for _ in 0..FORK_PAGE + 5 {
-        log.say("x", 1);
-    }
-    log.end("end_turn", "");
-    let second = log.prompt("two");
-    let state = log.before(second);
-    let history = messages(&state.history);
-    assert_eq!(history[1].text().len(), FORK_PAGE + 5);
-    assert_eq!(log.store.last_sequence("copy").unwrap(), second - 1);
-}
-
-// ----- the marks -----
-
 fn values(texts: &[&str]) -> Vec<Value> {
     texts
         .iter()
@@ -243,66 +115,6 @@ fn values(texts: &[&str]) -> Vec<Value> {
             None => unreachable!(),
         })
         .collect()
-}
-
-#[test]
-fn marks_follow_a_system_prompt_put_in_front_and_end_with_a_replaced_head() {
-    let mut state = SessionState {
-        prompts: Some(PromptMarks::default()),
-        ..Default::default()
-    };
-    state.take_history(1, values(&["user:one", "assistant:1"]));
-    assert_eq!(state.messages_before(1), Some(0));
-    // the second turn puts a system prompt in front
-    state.take_history(
-        5,
-        values(&[
-            "system:s",
-            "user:one",
-            "assistant:1",
-            "user:two",
-            "assistant:2",
-        ]),
-    );
-    assert_eq!(state.messages_before(1), Some(1));
-    assert_eq!(state.messages_before(5), Some(3));
-    // the turn at 9 failed and left nothing; the one at 12 did
-    let mut third = state.history.clone();
-    third.extend(values(&["user:three", "assistant:3"]));
-    state.take_history(12, third);
-    assert_eq!(state.messages_before(9), Some(5));
-    assert_eq!(state.messages_before(12), Some(5));
-    // a prompt running now, or whose turn failed: all there is stands before it
-    assert_eq!(state.messages_before(20), Some(7));
-    // a compaction inside a turn replaces the head, for that turn's prompt too
-    state.take_history(20, values(&["system:s", "user:four", "user:summary"]));
-    for before in [1, 5, 12, 20] {
-        assert_eq!(state.messages_before(before), None, "{before}");
-    }
-    let mut fifth = state.history.clone();
-    fifth.extend(values(&["user:five", "assistant:5"]));
-    state.take_history(25, fifth);
-    assert_eq!(state.messages_before(25), Some(3));
-    // and so does one between two turns
-    state.replace_history(30, values(&["system:s", "user:five", "user:summary"]));
-    assert_eq!(state.messages_before(25), None);
-    assert_eq!(state.messages_before(31), Some(3));
-}
-
-/// The state of a release that kept no marks: what came before its next prompt is known, what
-/// came before earlier ones is read from the log.
-#[test]
-fn a_state_without_marks_gets_them_from_its_next_turn_on() {
-    let mut state = SessionState {
-        history: values(&["system:s", "user:one", "assistant:1"]),
-        ..Default::default()
-    };
-    assert_eq!(state.messages_before(1), None);
-    let mut history = state.history.clone();
-    history.extend(values(&["user:two", "assistant:2"]));
-    state.take_history(7, history);
-    assert_eq!(state.messages_before(1), None);
-    assert_eq!(state.messages_before(7), Some(3));
 }
 
 // ----- what goes along -----
@@ -320,15 +132,14 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
         client_set: ClientSet {
             mcp_servers: true,
             cwd: true,
+            ..Default::default()
         },
         mcp_servers: vec![serde_json::from_value(
             json!({"name": "docs", "transport": "http", "url": "http://docs"}),
         )
         .unwrap()],
-        prompts: Some(PromptMarks::default()),
         ..Default::default()
     };
-    state.always.insert("bash".into(), "allow".into());
     state.config.insert("effort".into(), json!("low"));
     state.config_set.insert("effort".into());
     state.jobs.push(JobRecord {
@@ -352,24 +163,37 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
     ]
     .into();
     let head = values(&[&format!("user:kept in {}", key("a"))]);
-    let mut history = head.clone();
-    history.extend(values(&["user:one", &format!("assistant:{}", key("c"))]));
     state.history = head.clone();
-    state.take_history(1, history);
+    (state.history).extend(values(&["user:one", &format!("assistant:{}", key("c"))]));
+    state.context.used = Some(9);
+    state.cost.known_usd = 1.5;
 
     let mut log = Log::new(&state);
     let first = log.prompt("one");
     log.end("end_turn", "x");
+    log.checkpoint(first, 1);
     let copy = log.before(first);
+    let title = Some("Mine (fork)".to_string());
+    let title_source = Some(TitleSource::Auto);
+    let from = |checkpoint: Option<&str>| {
+        Some(ForkedFrom {
+            session_id: "s".into(),
+            checkpoint_id: checkpoint.map(str::to_string),
+        })
+    };
     let expected = SessionState {
         jobs: Vec::new(),
+        title: title.clone(),
+        title_source,
+        forked_from: from(Some("c1")),
+        context: Default::default(),
+        cost: Default::default(),
         history: head,
         context_archives: [
             (key("a"), format!("see {}", key("b"))),
             (key("b"), "old".into()),
         ]
         .into(),
-        prompts: Some(PromptMarks::default()),
         ..state.clone()
     };
     assert_eq!(copy, expected);
@@ -382,34 +206,27 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
         log.store.load_state("whole").unwrap().unwrap(),
         SessionState {
             jobs: Vec::new(),
+            title,
+            title_source,
+            forked_from: from(None),
+            cost: Default::default(),
             ..state
         }
     );
 }
 
 #[test]
-fn a_derived_title_goes_with_the_prompt_it_came_from() {
-    for (source, first_keeps) in [
-        (Some(TitleSource::Prompt), false),
-        (Some(TitleSource::Model), false),
-        (Some(TitleSource::User), true),
-        (None, true),
-    ] {
-        let mut log = Log::new(&SessionState {
-            title: Some("T".into()),
-            title_source: source,
-            ..Default::default()
-        });
-        let first = log.prompt("one");
-        log.end("end_turn", "x");
-        let second = log.prompt("two");
-        assert_eq!(log.before(first).title.is_some(), first_keeps, "{source:?}");
-        log.store.delete("copy", HOST).unwrap();
-        assert_eq!(log.before(second).title.as_deref(), Some("T"));
-        // the listed title is the state's
-        let listed = log.store.summary("copy").unwrap().unwrap();
-        assert_eq!(listed.title.as_deref(), Some("T"));
-    }
+fn a_copys_title_says_that_it_is_one_within_the_bound_of_a_title() {
+    assert_eq!(fork_title("Fix it"), "Fix it (fork)");
+    let longest = fork_title(&"word ".repeat(40));
+    assert!(longest.chars().count() <= limits::TITLE_CHARS);
+    assert!(longest.ends_with(" (fork)"), "{longest}");
+    let mut log = Log::new(&SessionState::default());
+    log.prompt("one");
+    log.end("end_turn", "x");
+    log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    let copy = log.store.load_state("copy").unwrap().unwrap();
+    assert_eq!(copy.title, None, "one without a title has none");
 }
 
 #[test]
@@ -423,17 +240,19 @@ fn the_copy_has_the_events_before_the_prompt_under_ids_of_its_own() {
     log.end("end_turn", "x");
     let second = log.prompt("two");
     log.end("end_turn", "y");
-    let forked = log.store.fork("s", "copy", ForkPoint::BeforePrompt(second));
-    assert_eq!(
-        forked.unwrap(),
-        Forked::Made {
-            prompt: Some(text("two"))
-        }
-    );
+    log.checkpoint(second, 0);
+    log.before(second);
     let source = log.store.all_events("s").unwrap();
     let copy = log.store.all_events("copy").unwrap();
-    assert_eq!(copy.len(), 3);
-    for (copied, event) in copy.iter().zip(&source) {
+    assert_eq!(copy.len(), 4);
+    let first = &copy[3];
+    assert_eq!((first.kind.as_str(), first.sequence), ("session_forked", 4));
+    assert_eq!(
+        first.payload,
+        json!({"from_session_id": "s", "checkpoint_id": "c4"})
+    );
+    assert_eq!(first.event_id, CoreEvent::event_id_for("copy", 4));
+    for (copied, event) in copy.iter().zip(&source[..3]) {
         let expected = CoreEvent {
             event_id: CoreEvent::event_id_for("copy", event.sequence),
             session_id: "copy".into(),
@@ -448,52 +267,682 @@ fn the_copy_has_the_events_before_the_prompt_under_ids_of_its_own() {
 }
 
 #[test]
-fn only_a_prompt_of_the_session_itself_can_be_forked_before() {
+fn an_unknown_checkpoint_or_session_is_not_copied() {
     let mut log = Log::new(&SessionState::default());
     log.prompt("one");
-    let token = log.last + 1;
-    log.say("x", 1);
-    let child = log.put_for(
-        "turn_start",
-        json!({"turn_id": "c", "prompt": text("child")}),
-        Some("a"),
-    );
     log.end("end_turn", "x");
-    for sequence in [0, token, child, log.last, log.last + 1, u64::MAX] {
-        let forked = log
-            .store
-            .fork("s", "copy", ForkPoint::BeforePrompt(sequence));
-        assert_eq!(forked.unwrap(), Forked::NoPrompt, "{sequence}");
+    log.checkpoint(1, 0);
+    // that of another session
+    checkpoint(&log.store, "other", 7, (0, 0));
+    for (id, point, answer) in [
+        ("s", ForkPoint::Checkpoint("c2"), Copied::NoCheckpoint),
+        ("s", ForkPoint::Checkpoint("c7"), Copied::NoCheckpoint),
+        ("nope", ForkPoint::Checkpoint("c1"), Copied::NoSession),
+        ("nope", ForkPoint::Whole, Copied::NoSession),
+    ] {
+        assert_eq!(log.store.fork(id, "copy", point).unwrap(), answer);
         assert!(!log.store.exists("copy").unwrap());
     }
-    for point in [ForkPoint::Whole, ForkPoint::BeforePrompt(1)] {
-        assert_eq!(
-            log.store.fork("nope", "copy", point).unwrap(),
-            Forked::NoSession
-        );
+}
+
+/// The conversation of a checkpoint is that of its time, also when it was rewritten since.
+#[test]
+fn a_copy_at_a_checkpoint_has_the_conversation_from_before_a_compaction() {
+    let mut state = SessionState {
+        history: values(&["system:s", "user:one", "assistant:1"]),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    log.prompt("one");
+    log.end("end_turn", "1");
+    let second = log.prompt("two");
+    log.checkpoint(second, 3);
+    (state.history).extend(values(&["user:two", "assistant:2"]));
+    log.store.save_state("s", &state, HOST).unwrap();
+    log.end("end_turn", "2");
+    state.rewrite_history(values(&["system:s", "user:one", "user:summary"]));
+    log.store.save_state("s", &state, HOST).unwrap();
+    let third = log.prompt("three");
+    checkpoint(&log.store, "s", third, (1, 3));
+    let copy = log.before(second);
+    assert_eq!(
+        told(&copy.history),
+        ["system: s", "user: one", "assistant: 1"]
+    );
+    assert_eq!(log.store.last_sequence("copy").unwrap(), second);
+    log.store.delete_record("copy", HOST).unwrap();
+    let point = format!("c{third}");
+    let point = ForkPoint::Checkpoint(&point);
+    log.store.fork("s", "later", point).unwrap();
+    let copy = log.store.load_state("later").unwrap().unwrap();
+    assert_eq!(copy.history, state.history);
+    assert_eq!(copy.history_epoch, 0, "its rows are its own");
+}
+
+/// A log longer than what is copied at a time is copied whole.
+#[test]
+fn a_log_longer_than_a_page_is_copied_whole() {
+    let mut log = Log::new(&SessionState::default());
+    log.prompt("one");
+    for _ in 0..FORK_PAGE + 5 {
+        log.put("token", json!({"text": "x", "attempt": 1}));
     }
+    log.end("end_turn", "");
+    let second = log.prompt("two");
+    log.checkpoint(second, 0);
+    log.before(second);
+    assert_eq!(log.store.last_sequence("copy").unwrap(), second);
+    let copied = log.store.all_events("copy").unwrap();
+    assert_eq!(copied.len() as u64, second);
 }
 
 #[test]
 fn a_copy_that_fails_half_way_leaves_nothing() {
     let mut log = Log::new(&SessionState::default());
     log.prompt("one");
-    log.say("x", 1);
+    log.put("token", json!({"text": "x"}));
     log.end("end_turn", "x");
     let second = log.prompt("two");
+    log.checkpoint(second, 0);
     log.store.execute_batch(
         "CREATE TRIGGER refuse BEFORE INSERT ON ui_events WHEN NEW.session_id='copy' AND NEW.sequence=3 \
          BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
     );
-    let point = ForkPoint::BeforePrompt(second);
+    let point = format!("c{second}");
+    let point = ForkPoint::Checkpoint(&point);
     assert!(log.store.fork("s", "copy", point).is_err());
     assert!(!log.store.exists("copy").unwrap());
     assert!(log.store.all_events("copy").unwrap().is_empty());
     log.store.execute_batch("DROP TRIGGER refuse");
-    assert!(matches!(
-        log.store.fork("s", "copy", point),
-        Ok(Forked::Made { .. })
-    ));
+    assert_eq!(log.store.fork("s", "copy", point).unwrap(), Copied::Made);
+}
+
+/// The copy has the source's checkpoints as far as it goes: copied at one of them, it is the source copied
+/// there. One whose conversation the copy does not hold is not there.
+#[test]
+fn a_copy_can_be_copied_at_its_checkpoints() {
+    let mut state = SessionState {
+        history: values(&["system:s", "user:old"]),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    let old = log.prompt("old");
+    log.checkpoint(old, 1);
+    log.end("end_turn", "");
+    state.rewrite_history(values(&["system:s", "user:summary"]));
+    let first = log.prompt("one");
+    checkpoint(&log.store, "s", first, (1, 2));
+    state.history.extend(values(&["user:one", "assistant:1"]));
+    log.end("end_turn", "1");
+    let second = log.prompt("two");
+    checkpoint(&log.store, "s", second, (1, 4));
+    state.history.extend(values(&["user:two", "assistant:2"]));
+    log.end("end_turn", "2");
+    log.store.save_state("s", &state, HOST).unwrap();
+    let points = |id: &str| -> Vec<(String, i64, String)> {
+        let conn = log.store.conn.lock();
+        let sql = "SELECT checkpoint_id, history_epoch, files_json FROM ui_checkpoints WHERE session_id=?1 ORDER BY number";
+        let mut rows = conn.prepare(sql).unwrap();
+        let rows = rows.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+        rows.unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    let fork = |from: &str, to: &str, point: ForkPoint<'_>| {
+        assert_eq!(log.store.fork(from, to, point).unwrap(), Copied::Made);
+        log.store.load_state(to).unwrap().unwrap().history
+    };
+    let (one, two) = (format!("c{first}"), format!("c{second}"));
+    let mark = |id: &str| {
+        (
+            id.to_string(),
+            0,
+            json!({"unavailable": "forked"}).to_string(),
+        )
+    };
+    fork("s", "whole", ForkPoint::Whole);
+    assert_eq!(points("whole"), [mark(&one), mark(&two)]);
+    fork("s", "part", ForkPoint::Checkpoint(&two));
+    assert_eq!(points("part"), [mark(&one)]);
+    let at_first = fork("s", "at first", ForkPoint::Checkpoint(&one));
+    assert_eq!(told(&at_first), ["system: s", "user: summary"]);
+    for (from, to) in [("whole", "of whole"), ("part", "of part")] {
+        assert_eq!(
+            fork(from, to, ForkPoint::Checkpoint(&one)),
+            at_first,
+            "{from}"
+        );
+        let last = |id: &str| log.store.last_sequence(id).unwrap();
+        assert_eq!(last(to), last("at first"));
+        assert_eq!(points(to), []);
+    }
+}
+
+/// What a restore hides in the source is hidden in the copy: in its pages, in a search and in what the
+/// model is sent; at a checkpoint it is what was hidden then.
+#[tokio::test]
+async fn a_copy_hides_what_a_restore_hid() {
+    let mut state = SessionState {
+        history: values(&["system:s", "user:needle one", "assistant:1"]),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    log.prompt("needle one");
+    log.end("end_turn", "1");
+    let first = log.prompt("needle two");
+    log.end("end_turn", "2");
+    let hidden = (first, log.last);
+    // the prompt that took the place of the second, which a later restore hid as well
+    let third = log.prompt("needle three");
+    checkpoint(&log.store, "s", third, (0, 3));
+    let undone = format!(
+        "UPDATE ui_checkpoints SET undone_json='[[{},{}]]'",
+        hidden.0, hidden.1
+    );
+    log.store.execute_batch(&undone);
+    log.end("end_turn", "3");
+    state.undone = vec![hidden, (third, log.last)];
+    let last = log.prompt("needle four");
+    log.end("end_turn", "4");
+    state
+        .history
+        .extend(values(&["user:needle four", "assistant:4"]));
+    log.store.save_state("s", &state, HOST).unwrap();
+    let model = ScriptModel::new(vec![]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(log.store),
+        factory: TestFactory::new(model.clone(), vec![]),
+        jobs: Arc::new(super::super::NoJobs),
+    });
+    let owner = host.factory().agent_info().0;
+    let sql = format!("UPDATE ui_sessions SET state_json=json_set(state_json, '$.agent_name', '{owner}'), updated_ms=updated_ms+1");
+    host.store().execute_batch(&sql);
+    let prompts = |id: &str| -> Vec<u64> {
+        let page = host.history(id, Default::default()).unwrap();
+        let prompts = page.events.iter().filter(|e| e.kind == "turn_start");
+        prompts.map(|e| e.sequence).collect()
+    };
+    let point = format!("c{third}");
+    for (point, shown, sent) in [
+        (None, vec![1, last], vec!["needle one", "needle four"]),
+        (Some(point.as_str()), vec![1], vec!["needle one"]),
+    ] {
+        let copy = host.fork("s", point).await.unwrap().session_id;
+        assert_eq!(prompts(&copy), shown);
+        let ask = ish_data_plane::events::SearchRequest {
+            query: "needle".into(),
+            ..Default::default()
+        };
+        let found = host.search(ask).await.unwrap().results;
+        let found = found.iter().find(|result| result.session_id == copy);
+        let mut found: Vec<_> = (found.unwrap().matches.iter())
+            .filter_map(|found| found.sequence)
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, shown);
+        let loaded = host.load_session(&copy, None).await.unwrap().session;
+        turn(&loaded, "go on").await;
+        // what a later restore hides in the source are other events in the copy
+        assert_eq!(prompts(&copy).len(), shown.len() + 1);
+        let page = host.history(&copy, Default::default()).unwrap();
+        assert!(page.events.iter().any(|e| e.kind == "session_forked"));
+        let seen = model.seen.lock().last().unwrap().history.clone();
+        for text in ["needle one", "needle two", "needle three", "needle four"] {
+            assert_eq!(seen.contains(text), sent.contains(&text), "{text}: {seen}");
+        }
+    }
+}
+
+/// A compaction that runs has changed nothing yet, and will not end in the copy.
+#[test]
+fn a_whole_copy_stops_before_a_compaction_that_runs() {
+    let mut log = Log::new(&SessionState::default());
+    log.put("compaction_started", json!({"compaction_id": "a"}));
+    log.put("compaction", json!({"compaction_id": "a"}));
+    let ended = log.last;
+    log.put("compaction_started", json!({"compaction_id": "b"}));
+    log.put("usage", json!({}));
+    log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    let kinds: Vec<_> = (log.store.all_events("copy").unwrap().into_iter())
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        ["compaction_started", "compaction", "session_forked"]
+    );
+    assert_eq!(log.store.last_sequence("copy").unwrap(), ended + 1);
+}
+
+// ----- long logs -----
+
+/// A store in a file with a session `s` of `events` chunks of a reply, each about `bytes` long.
+fn long_log(path: &std::path::Path, events: usize, bytes: usize) -> Log {
+    let store = SessionStore::open(path).unwrap();
+    store.create_session("s", &SessionState::default()).unwrap();
+    let owner = SessionOwner {
+        host: HOST.into(),
+        pid: 1,
+        start_token: None,
+    };
+    store.claim("s", &owner, |_| false).unwrap();
+    let mut log = Log { store, last: 0 };
+    log.prompt("needle");
+    for _ in 0..events {
+        log.put("token", json!({"text": "x".repeat(bytes)}));
+    }
+    log.end("end_turn", "answer");
+    log
+}
+
+/// The rows that a session id has in the tables a copy writes.
+fn rows(path: &std::path::Path, id: &str) -> i64 {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    [
+        "ui_sessions WHERE id",
+        "ui_events WHERE session_id",
+        "ui_history WHERE session_id",
+        "ui_checkpoints WHERE session_id",
+        "ui_search_docs WHERE session_id",
+        "ui_search_sessions WHERE session_id",
+    ]
+    .into_iter()
+    .map(|of| {
+        let count = format!("SELECT COUNT(*) FROM {of}=?1");
+        conn.query_row(&count, [id], |row| row.get::<_, i64>(0))
+            .unwrap()
+    })
+    .sum()
+}
+
+/// Between its pieces a copy holds no lock: another process writes without waiting, also in the source,
+/// and the copy ends where the source did when it began.
+#[test]
+fn a_long_copy_is_written_in_pieces_between_which_others_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let last = log.last;
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let written = std::rc::Rc::new(std::cell::Cell::new(Vec::new()));
+    let seen = written.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let tx = "BEGIN IMMEDIATE;
+            INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms)
+            SELECT 's', MAX(sequence) + 1, 'later' || MAX(sequence), 'usage', '{}', 1 FROM ui_events WHERE session_id='s';
+            COMMIT;";
+        let mut pieces = seen.take();
+        // (an end: a copy that follows its source would follow these for ever)
+        if pieces.len() < 8 {
+            other.execute_batch(tx).expect("a second writer does not wait");
+        }
+        pieces.push(store.last_sequence(copy).unwrap());
+        seen.set(pieces);
+        Ok(())
+    })));
+    assert_eq!(
+        log.store.fork("s", "copy", ForkPoint::Whole).unwrap(),
+        Copied::Made
+    );
+    BETWEEN.set(None);
+    let pieces = written.take();
+    // a megabyte of chunks, the chunk that passes it and the short prompt
+    let piece = (FORK_PIECE_BYTES / 100_000 + 2) as u64;
+    let mut reached = 0;
+    for sequence in pieces.iter().copied().take_while(|sequence| *sequence > 0) {
+        assert!(sequence - reached <= piece, "{pieces:?}");
+        reached = sequence;
+    }
+    assert!(pieces.len() >= 4, "{pieces:?}");
+    assert!(log.store.last_sequence("s").unwrap() >= last + 4);
+    assert_eq!(log.store.last_sequence("copy").unwrap(), last + 1);
+    let kinds = log.store.all_events("copy").unwrap();
+    assert_eq!(kinds.last().unwrap().kind, "session_forked");
+    assert!(kinds.iter().all(|event| event.kind != "usage"));
+}
+
+/// A copy that stops in the middle is no session: nothing of it is listed, searched or loaded, and no
+/// row of it stays. What a dead process left goes with the unfinished deletes.
+#[tokio::test]
+async fn a_copy_stopped_in_the_middle_leaves_nothing() {
+    // stopped while the events are copied, and once all of them and the searched texts are
+    for (abandoned, late) in [(false, false), (true, false), (false, true), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        let log = long_log(&path, 40, 100_000);
+        let mut pieces = 0;
+        let stopped = path.clone();
+        BETWEEN.set(Some(Box::new(move |_, copy| {
+            pieces += 1;
+            let stored = rows(&stopped, copy);
+            let conn = rusqlite::Connection::open(&stopped).unwrap();
+            let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+            let texts: i64 = conn.query_row(texts, [copy], |row| row.get(0)).unwrap();
+            if (!late && pieces == 2) || (late && texts > 0) {
+                assert!(stored > 0);
+                // another process that looks for leftovers leaves a copy that runs alone
+                let other = host_at(&stopped, ScriptModel::new(Vec::new()));
+                assert!(other.inner.unfinished(None).unwrap().is_empty());
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                assert_eq!(rows(&stopped, copy), stored, "the running copy was removed");
+                return Err(stop());
+            }
+            Ok(())
+        })));
+        ABANDON.set(abandoned);
+        let failed = log.store.fork("s", "copy", ForkPoint::Whole);
+        ABANDON.set(false);
+        BETWEEN.set(None);
+        assert!(failed.is_err());
+        assert!(!log.store.exists("copy").unwrap());
+        assert_eq!(rows(&path, "copy") > 0, abandoned);
+        let host = host_at(&path, ScriptModel::new(Vec::new()));
+        let listed = host.list_sessions().unwrap();
+        assert!(listed.iter().all(|s| s.session_id != "copy"));
+        assert!(host.load_session("copy", None).await.is_err());
+        for _ in 0..200 {
+            if rows(&path, "copy") == 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            rows(&path, "copy"),
+            0,
+            "abandoned: {abandoned}, late: {late}"
+        );
+    }
+}
+
+/// A source deleted while it is copied gives no copy.
+#[test]
+fn a_source_deleted_while_it_is_copied_gives_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let mut once = false;
+    BETWEEN.set(Some(Box::new(move |store, _| {
+        if !std::mem::replace(&mut once, true) {
+            store.delete_record("s", HOST).unwrap();
+        }
+        Ok(())
+    })));
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!(answer, Copied::NoSession);
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+/// Without a mark, another process takes the pieces of a copy for the leftovers of a delete. The copy
+/// then fails; it does not become a session without its first events.
+#[test]
+fn a_copy_that_lost_rows_while_it_was_made_is_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    // the folder of the marks cannot be made
+    let marks = dir.path().join("sessions.db.open");
+    std::fs::write(&marks, "").unwrap();
+    let mut pieces = 0;
+    let other = path.clone();
+    BETWEEN.set(Some(Box::new(move |_, copy| {
+        pieces += 1;
+        if pieces == 2 {
+            assert!(OpenMark::take(&SessionStore::open(&other).unwrap(), copy)
+                .is_ok_and(|mark| mark.is_none()));
+            let finisher = SessionStore::open(&other).unwrap();
+            finisher.delete_events(copy).unwrap();
+        }
+        Ok(())
+    })));
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole);
+    BETWEEN.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(!log.store.exists("copy").unwrap());
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+#[test]
+fn a_copy_nobody_waits_for_stops_between_two_pieces() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let (gone, pieces) = (stop.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+    let seen = pieces.clone();
+    BETWEEN.set(Some(Box::new(move |_, _| {
+        seen.set(seen.get() + 1);
+        gone.cancel();
+        Ok(())
+    })));
+    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    BETWEEN.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
+}
+
+/// One that is given up when all of it is copied, and before its session row is written, leaves none.
+#[test]
+fn a_copy_given_up_after_its_last_piece_is_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 4, 10);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let gone = stop.clone();
+    ALL_COPIED.set(Some(Box::new(move || gone.cancel())));
+    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    ALL_COPIED.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+/// Without a file lock, another process can take a copy that was just stored for leftovers: what has
+/// a session keeps its events.
+#[test]
+fn the_events_of_a_stored_copy_are_not_removed_as_leftovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 4, 10);
+    log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    let before = rows(&path, "copy");
+    log.store.delete_events("copy").unwrap();
+    assert_eq!(rows(&path, "copy"), before);
+}
+
+/// A source whose files a delete removed while the copy brought them is a source that is not there.
+#[test]
+fn a_source_whose_files_a_delete_took_is_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 1, 10);
+    let folders = Folders::beside(&path);
+    log.store
+        .create_session(&folders.id, &SessionState::default())
+        .unwrap();
+    folders.put(false, "bash-1.out", "x");
+    let named = folders.path(&folders.id).join("bash-1.out");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let event = json!({"output": named.to_string_lossy()}).to_string();
+    let insert = "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms) VALUES (?1, 1, 'e', 'plan', ?2, 1)";
+    conn.execute(insert, [folders.id.as_str(), &event]).unwrap();
+    let (gone, id) = (path.clone(), folders.id.clone());
+    let folder = folders.path(&folders.id);
+    FILES_AHEAD.set(Some(Box::new(move || {
+        // what stands there now is no folder to read from
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "").unwrap();
+        let conn = rusqlite::Connection::open(&gone).unwrap();
+        conn.execute("DELETE FROM ui_sessions WHERE id=?1", [&id])
+            .unwrap();
+    })));
+    let answer = log.store.fork(&folders.id, "copy", ForkPoint::Whole);
+    FILES_AHEAD.set(None);
+    // for the folders to be cleared away behind the test
+    std::fs::remove_file(folders.path(&folders.id)).unwrap();
+    std::fs::create_dir(folders.path(&folders.id)).unwrap();
+    assert_eq!(answer.unwrap(), Copied::NoSession);
+}
+
+/// The operation that is dropped while its copy is written leaves none.
+#[tokio::test]
+async fn a_dropped_fork_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    drop(long_log(&path, 60, 200_000));
+    let host = host_at(&path, ScriptModel::new(Vec::new()));
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let count = |sql: &str| -> i64 { other.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let events = "SELECT COUNT(*) FROM ui_events WHERE session_id<>'s'";
+    {
+        let fork = host.fork("s", None);
+        tokio::pin!(fork);
+        for _ in 0..2000 {
+            tokio::select! {
+                answer = &mut fork => panic!("the copy was made before it was seen: {answer:?}"),
+                () = tokio::time::sleep(std::time::Duration::from_millis(1)) => {}
+            }
+            if count(events) > 0 {
+                break;
+            }
+        }
+        assert!(count(events) > 0);
+    }
+    for _ in 0..200 {
+        if count(events) == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(count(events), 0);
+    assert_eq!(count("SELECT COUNT(*) FROM ui_sessions"), 1);
+}
+
+/// A search while a copy is written finds the source alone.
+#[test]
+fn a_search_during_a_copy_does_not_find_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let agent = SessionState {
+        agent_name: Some("a".into()),
+        ..Default::default()
+    };
+    log.store.save_state("s", &agent, HOST).unwrap();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let kept = seen.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+        let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+        let texts: i64 = conn.query_row(texts, [copy], |row| row.get(0)).unwrap();
+        let query = crate::session::search::SearchQuery {
+            text: "needle".into(),
+            ..Default::default()
+        };
+        let page = store.search("a", &query, &str::to_string).unwrap().unwrap();
+        let found: Vec<String> = page.hits.into_iter().map(|hit| hit.session_id).collect();
+        kept.borrow_mut().push((texts, found));
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!(made, Copied::Made);
+    let seen = seen.take();
+    assert!(seen.iter().any(|(texts, _)| *texts > 0), "{seen:?}");
+    assert!(seen.iter().all(|(_, found)| found == &["s"]), "{seen:?}");
+}
+
+/// A source indexed anew while its texts were copied leaves the copy to be indexed from its own log.
+#[test]
+fn a_copy_of_a_source_whose_index_changed_is_indexed_from_its_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let agent = SessionState {
+        agent_name: Some("a".into()),
+        ..Default::default()
+    };
+    log.store.save_state("s", &agent, HOST).unwrap();
+    let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = gone.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+        let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+        if conn
+            .query_row(texts, [copy], |row| row.get::<_, i64>(0))
+            .unwrap()
+            > 0
+            && !seen.get()
+        {
+            // as if the source had been indexed anew between two pieces: the copy missed a text, and
+            // the source has another number of them
+            let missed = "DELETE FROM ui_search_docs WHERE session_id=?1 AND sequence=1";
+            assert_eq!(conn.execute(missed, [copy]).unwrap(), 1);
+            let other = "DELETE FROM ui_search_docs WHERE session_id='s' AND sequence=2";
+            assert_eq!(conn.execute(other, []).unwrap(), 1);
+            seen.set(true);
+        }
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!((made, gone.get()), (Copied::Made, true));
+    let query = crate::session::search::SearchQuery {
+        text: "needle".into(),
+        ..Default::default()
+    };
+    let page = log.store.search("a", &query, &str::to_string);
+    let hits = page.unwrap().unwrap().hits;
+    assert!(
+        hits.iter()
+            .any(|hit| hit.session_id == "copy" && hit.sequence == Some(1)),
+        "{:?}",
+        hits.iter()
+            .map(|hit| (&hit.session_id, hit.sequence))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A source that is only the row of a delete that was not finished is no session to copy.
+#[test]
+fn what_is_left_of_a_deleted_session_is_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 1, 10);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let stub = "UPDATE ui_sessions SET closed_reason='deleted', state_json='{\"closed_reason\":\"deleted\"}' WHERE id='s'";
+    assert_eq!(conn.execute(stub, []).unwrap(), 1);
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    assert_eq!(answer, Copied::NoSession);
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+/// What compacts and takes back the source's conversation while it is copied is not the copy's.
+#[test]
+fn a_compaction_and_a_restore_between_two_pieces_stay_the_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let last = log.last;
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let once = done.clone();
+    BETWEEN.set(Some(Box::new(move |store, _| {
+        if !once.replace(true) {
+            let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+            let next = "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms)
+                SELECT 's', MAX(sequence) + 1, 'compacted', 'compaction', '{}', 1 FROM ui_events WHERE session_id='s'";
+            conn.execute(next, []).unwrap();
+            let restored = "UPDATE ui_sessions SET state_json=json_set(state_json, '$.history_epoch', 1, '$.undone', json('[[0,2]]')) WHERE id='s'";
+            assert_eq!(conn.execute(restored, []).unwrap(), 1);
+        }
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!((made, done.get()), (Copied::Made, true));
+    let copy = log.store.load_state("copy").unwrap().unwrap();
+    assert_eq!((copy.history_epoch, copy.undone.len()), (0, 0));
+    let events = log.store.all_events("copy").unwrap();
+    assert_eq!(events.len() as u64, last + 1);
+    assert!(events.iter().all(|event| event.kind != "compaction"));
 }
 
 // ----- sessions -----
@@ -515,101 +964,51 @@ async fn turn(session: &Arc<Session>, prompt: &str) -> u64 {
     start.sequence
 }
 
-/// A copy before each prompt of a session, after a restart, holds what the model was sent with
-/// that prompt, and takes its next turn from there.
+/// A copy, after a restart of both, holds what the model was sent with the next prompt of the
+/// source, and takes its own turns from there.
 #[tokio::test]
-async fn a_copy_goes_on_from_where_the_prompt_was_sent() {
+async fn a_copy_goes_on_from_where_the_source_was() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sessions.db");
     let model = ScriptModel::new(vec![
-        response(Some("first"), vec![]),
         response(None, vec![call("c1", "read", json!({"path": "a"}))]),
+        response(Some("first"), vec![]),
         response(Some("second"), vec![]),
-        response(Some("third"), vec![]),
     ]);
     let host = host_at(&path, model.clone());
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
-    let mut prompts = Vec::new();
-    for prompt in ["one", "two", "three"] {
-        prompts.push(turn(&session, prompt).await);
-    }
-    // the requests that opened the three turns, without the prompt each ended with
-    let sent: Vec<Vec<Value>> = [0, 1, 3]
-        .map(|n| {
-            let mut sent: Vec<Value> = serde_json::from_str(&model.seen.lock()[n].history).unwrap();
-            sent.pop();
-            sent
-        })
-        .into();
+    turn(&session, "one").await;
+    let copy = host.fork(&id, None).await.unwrap();
+    assert_eq!(copy.title.as_deref(), Some("one (fork)"));
+    assert_eq!(copy.files, "unchanged");
+    turn(&session, "two").await;
+    let sent = |model: &ScriptModel| {
+        let seen = model.seen.lock().last().unwrap().history.clone();
+        let mut sent: Vec<Value> = serde_json::from_str(&seen).unwrap();
+        (sent.pop().unwrap()["content"][0]["text"].clone(), sent)
+    };
+    let (_, before) = sent(&model);
     host.close_session(&id).await.unwrap();
     drop((session, host));
 
     let model = ScriptModel::new(vec![]);
     let host = host_at(&path, model.clone());
-    for (n, (at, sent)) in prompts.iter().zip(&sent).enumerate() {
-        let (copy, prompt) = host
-            .fork_session_at(&id, ForkPoint::BeforePrompt(*at))
-            .await
-            .unwrap();
-        assert_eq!(prompt.unwrap(), text(["one", "two", "three"][n]));
-        let loaded = host.load_session(&copy, None).await.unwrap().session;
-        assert_eq!(loaded.last_sequence(), at - 1);
-        assert_eq!(turn(&loaded, "another way").await, *at);
-        let seen = model.seen.lock().last().unwrap().history.clone();
-        let mut seen: Vec<Value> = serde_json::from_str(&seen).unwrap();
-        assert_eq!(seen.pop().unwrap()["content"][0]["text"], "another way");
-        let system = vec![json!(ChatMessage::system("test agent"))];
-        // the first request's system prompt is the run's own
-        assert_eq!(&seen, if sent.is_empty() { &system } else { sent });
-        // and the copy can be forked in turn, before the prompt it was just sent
-        let again = host
-            .fork_session_at(&copy, ForkPoint::BeforePrompt(*at))
-            .await;
-        assert_eq!(again.unwrap().1.unwrap(), text("another way"));
-        host.close_session(&copy).await.unwrap();
-    }
+    let loaded = host.load_session(&copy.session_id, None).await.unwrap();
+    let last = loaded.session.last_sequence();
+    assert_eq!(turn(&loaded.session, "another way").await, last + 1);
+    assert_eq!(sent(&model), (json!("another way"), before));
     let stored = host.store().load_state(&id).unwrap().unwrap();
-    assert_eq!(messages(&stored.history).len(), 9);
-}
-
-/// The log tells the same history as the marks do.
-#[tokio::test]
-async fn the_history_from_the_log_is_the_one_the_marks_give() {
-    let (host, _) = host_with(TestFactory::new(
-        ScriptModel::new(vec![
-            response(
-                Some("both"),
-                vec![
-                    call("c1", "read", json!({"path": "a"})),
-                    call("c2", "read", json!({"path": "b"})),
-                ],
-            ),
-            response(None, vec![call("c3", "read", json!({"path": "c"}))]),
-            response(Some("read"), vec![]),
-        ]),
-        vec![FixedTool::new("read", true, "contents")],
-    ));
-    let session = host.start_session(SessionOptions::default()).await.unwrap();
-    turn(&session, "one").await;
-    let second = turn(&session, "two").await;
-    let point = ForkPoint::BeforePrompt(second);
-    let store = host.store();
-    store.fork(session.id(), "marks", point).unwrap();
-    let mut state = store.load_state(session.id()).unwrap().unwrap();
-    assert!(state.messages_before(second).is_some());
-    state.prompts = None;
-    store
-        .save_state(
-            session.id(),
-            &state,
-            &store.holder(session.id()).unwrap().unwrap().host,
-        )
-        .unwrap();
-    store.fork(session.id(), "log", point).unwrap();
-    let history = |id: &str| store.load_state(id).unwrap().unwrap().history;
-    assert_eq!(history("log").len(), 8);
-    assert_eq!(history("log"), history("marks"));
+    assert_eq!(messages(&stored.history).len(), 7);
+    // and it can be copied in turn
+    let again = host.fork(&copy.session_id, None).await.unwrap();
+    let state = host.store().load_state(&again.session_id).unwrap().unwrap();
+    assert_eq!(state.history, loaded.session.history());
+    let refused = host.fork(&id, Some("nope")).await.unwrap_err();
+    assert_eq!(refused.code.as_str(), "item_not_found");
+    assert_eq!(refused.details["kind"], "checkpoint");
+    let refused = host.fork("nope", None).await.unwrap_err();
+    assert_eq!(refused.code.as_str(), "session_not_found");
 }
 
 #[tokio::test]
@@ -632,84 +1031,20 @@ async fn a_session_with_a_turn_running_can_be_forked_before_it() {
     let mut running = session.prompt(text("two")).await.unwrap();
     let at = running.next().await.unwrap().sequence;
     waiting.await;
-    let (copy, _) = host
-        .fork_session_at(session.id(), ForkPoint::BeforePrompt(at))
-        .await
-        .unwrap();
-    let state = host.store().load_state(&copy).unwrap().unwrap();
+    // the copy ends before the turn, and takes the next prompt there
+    let whole = host.fork(session.id(), None).await.unwrap().session_id;
+    let state = host.store().load_state(&whole).unwrap().unwrap();
     assert_eq!(
         told(&state.history),
         ["system: test agent", "user: one", "assistant: first"]
     );
-    assert!(host
-        .fork_session_at(session.id(), ForkPoint::BeforePrompt(at + 1))
-        .await
-        .is_err());
-    // a copy of the whole session ends before the turn too, and takes the next prompt there
-    let whole = host.fork_session(session.id()).await.unwrap();
-    assert_eq!(host.store().load_state(&whole).unwrap().unwrap(), state);
-    assert_eq!(host.store().last_sequence(&whole).unwrap(), at - 1);
+    let events = host.store().all_events(&whole).unwrap();
+    let last = events.last().unwrap();
+    assert_eq!((last.kind.as_str(), last.sequence), ("session_forked", at));
     let loaded = host.load_session(&whole, None).await.unwrap().session;
-    assert_eq!(loaded.last_sequence(), at - 1, "nothing was interrupted");
+    assert_eq!(loaded.last_sequence(), at, "nothing was interrupted");
     release.notify_one();
     running.finish().await;
-}
-
-/// Answers `done`, but fails a prompt `two` as the turn is cancelled.
-#[derive(Default)]
-struct FailsAsCancelled(CancellationToken);
-
-#[async_trait::async_trait]
-impl ModelBackend for FailsAsCancelled {
-    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
-        if history.last().is_some_and(|last| last.text() == "two") {
-            self.0.cancel();
-            return Err("400 refused".into());
-        }
-        Ok(response(Some("done"), vec![]))
-    }
-}
-
-/// The marks are gone, so the history is read from the log: only the state tells that a cancelled
-/// turn left nothing in it.
-#[tokio::test]
-async fn a_cancelled_turn_that_left_nothing_is_not_in_a_history_from_the_log() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sessions.db");
-    let model = Arc::new(FailsAsCancelled::default());
-    let cancel = model.0.clone();
-    let host = host_at(&path, model);
-    let session = host.start_session(SessionOptions::default()).await.unwrap();
-    let id = session.id().to_string();
-    turn(&session, "one").await;
-    let kept = session.history();
-    let cancelled = session.prompt_cancellable(text("two"), cancel).await;
-    let end = cancelled.unwrap().finish().await.unwrap();
-    assert_eq!(end.payload["stop_reason"], "cancelled");
-    assert_eq!(session.history(), kept, "it left nothing");
-    let third = turn(&session, "three").await;
-    // what a compaction does
-    let (last, history) = (session.last_sequence(), session.history());
-    session.state.lock().replace_history(last, history);
-    session.save_state();
-    host.close_session(&id).await.unwrap();
-    drop((session, host));
-
-    let store = SessionStore::open(&path).unwrap();
-    let point = ForkPoint::BeforePrompt(third);
-    store.fork(&id, "copy", point).unwrap();
-    let copy = store.load_state("copy").unwrap().unwrap();
-    assert_eq!(
-        told(&copy.history),
-        ["system: test agent", "user: one", "assistant: done"]
-    );
-    // the copy knows it of the turns it has, and of no other
-    let dropped = |state: &SessionState| state.prompts.clone().unwrap().dropped.len();
-    assert_eq!(dropped(&copy), 1);
-    store
-        .fork(&id, "first", ForkPoint::BeforePrompt(1))
-        .unwrap();
-    assert_eq!(dropped(&store.load_state("first").unwrap().unwrap()), 0);
 }
 
 #[tokio::test]
@@ -720,7 +1055,7 @@ async fn a_turns_end_and_its_history_are_stored_together_or_not_at_all() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     turn(&session, "one").await;
-    let kept = session.history();
+    let mut kept = session.history();
     host.store().execute_batch(
         "CREATE TRIGGER refuse BEFORE INSERT ON ui_events WHEN NEW.kind='turn_end' \
          BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
@@ -734,6 +1069,8 @@ async fn a_turns_end_and_its_history_are_stored_together_or_not_at_all() {
     let loaded = host.load_session(&id, None).await.unwrap().session;
     let end = host.store().all_events(&id).unwrap().pop().unwrap();
     assert_eq!(end.payload["stop_reason"], "interrupted");
+    // the prompt was stored as its turn started
+    kept.push(json!(ChatMessage::user("two")));
     assert_eq!(loaded.history(), kept);
 }
 
@@ -747,6 +1084,8 @@ fn a_job_that_has_not_ended_in_the_copy_never_started_there() {
     log.end("end_turn", "x");
     let second = log.prompt("two");
     log.end("end_turn", "y");
+    log.checkpoint(second, 0);
+    let point = format!("c{second}");
     let jobs = |id: &str| -> Vec<u64> {
         let events = log.store.all_events(id).unwrap();
         let jobs = events.iter().filter(|e| e.kind.contains("job"));
@@ -755,25 +1094,12 @@ fn a_job_that_has_not_ended_in_the_copy_never_started_there() {
     assert_eq!(jobs("s"), [ended, open, open + 1]);
     for (copy, point) in [
         ("whole", ForkPoint::Whole),
-        ("before", ForkPoint::BeforePrompt(second)),
+        ("before", ForkPoint::Checkpoint(&point)),
     ] {
         log.store.fork("s", copy, point).unwrap();
         assert_eq!(jobs(copy), [ended, open + 1], "{copy}");
     }
-    assert_eq!(log.store.last_sequence("before").unwrap(), second - 1);
-}
-
-#[test]
-fn a_title_goes_with_the_prompt_it_came_from_and_not_with_a_command_before_it() {
-    let mut log = Log::new(&SessionState {
-        title: Some("Fix it".into()),
-        title_source: Some(TitleSource::Prompt),
-        ..Default::default()
-    });
-    log.prompt("/compact");
-    log.end("end_turn", "x");
-    let second = log.prompt("Fix it");
-    assert_eq!(log.before(second).title, None);
+    assert_eq!(log.store.last_sequence("before").unwrap(), second);
 }
 
 /// The one thread of the runtime is free while a copy waits for the store: what frees the store
@@ -796,7 +1122,7 @@ async fn a_copy_does_not_hold_up_the_runtime() {
         in_time
     });
     held.recv().unwrap();
-    let (copy, ()) = tokio::join!(host.fork_session(session.id()), async {
+    let (copy, ()) = tokio::join!(host.fork(session.id(), None), async {
         let _ = free.send(());
     });
     copy.unwrap();
@@ -808,39 +1134,49 @@ async fn a_copy_does_not_hold_up_the_runtime() {
 /// The two output folders of a session, removed when the test ends.
 struct Folders {
     id: String,
+    /// Where a store on disk keeps the outputs.
+    root: Option<std::path::PathBuf>,
 }
 
 impl Folders {
     fn new() -> Self {
         let id = uuid::Uuid::new_v4().to_string();
-        Self { id }
+        Self { id, root: None }
+    }
+
+    /// Those of a session in the store at `db`.
+    fn beside(db: &std::path::Path) -> Self {
+        let root = db.with_file_name("sessions.db.outputs");
+        assert!(db.ends_with("sessions.db"));
+        Self {
+            root: Some(root),
+            id: uuid::Uuid::new_v4().to_string(),
+        }
     }
 
     fn path(&self, id: &str) -> std::path::PathBuf {
-        ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy())
-            .with_session_output_dir(id)
-            .output_dir
+        let sandbox = ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy());
+        let outputs = ish_caps::session_outputs::SessionOutputs::new(self.root.clone(), id);
+        outputs.sandbox(sandbox).output_dir
     }
 
     /// Store `text` in the folder of the outputs, or of the MCP results; its path.
     fn put(&self, mcp: bool, name: &str, text: &str) -> String {
-        let id = if mcp {
-            format!("mcp/{}", self.id)
-        } else {
-            self.id.clone()
+        let folder = match mcp {
+            true => self.path(&format!("mcp/{}", self.id)),
+            false => self.path(&self.id),
         };
-        let folder = ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy())
-            .with_session_output_dir(&id)
-            .output_folder()
-            .unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);
         std::fs::write(&path, text).unwrap();
         path.to_string_lossy().into_owned()
     }
 
     fn remove(&self) {
-        ish_caps::LocalSandbox::remove_session_output_dir(&self.id).unwrap();
-        ish_caps::mcp::McpOutputStore::for_session(&self.id)
+        ish_caps::session_outputs::SessionOutputs::new(self.root.clone(), &self.id)
+            .remove()
+            .unwrap();
+        ish_caps::mcp::McpOutputStore::for_session(None, &self.id)
             .remove()
             .unwrap();
     }
@@ -906,7 +1242,12 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
 
     let state = store.load_state(&copy.id).unwrap().unwrap();
     let events = store.all_events(&copy.id).unwrap();
-    let everything = format!("{}{}", json!(state), events[0].payload);
+    let everything = format!(
+        "{}{}{}",
+        json!(state.history),
+        json!(state.context_archives),
+        events[0].payload
+    );
     assert!(!everything.contains(&source.id) && !everything.contains(&outer));
     let told = json!(state.history).to_string();
     let read = |path: String| std::fs::read_to_string(path).unwrap();
@@ -958,10 +1299,57 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+type Once = std::cell::RefCell<Option<Box<dyn FnOnce()>>>;
+
+thread_local! {
+    /// What a test does once the files of a copy are named and before they are brought.
+    static FILES_AHEAD: Once = const { std::cell::RefCell::new(None) };
+    /// What a test does when all of a copy is there and before its session row is written.
+    static ALL_COPIED: Once = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn files_ahead() {
+    if let Some(work) = FILES_AHEAD.take() {
+        work();
+    }
+}
+
+pub(super) fn all_copied() {
+    if let Some(work) = ALL_COPIED.take() {
+        work();
+    }
+}
+
 pub(super) fn files_brought(store: &SessionStore) {
     if let Some(work) = MEANWHILE.take() {
         work(store);
     }
+}
+
+/// What a test does between two pieces of a copy; an error stops the copy there.
+type Between = Box<dyn FnMut(&SessionStore, &str) -> Result<(), StoreError>>;
+
+thread_local! {
+    static BETWEEN: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
+    /// The copy that stops is left as it is, as by a process that dies.
+    static ABANDON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn piece_copied(store: &SessionStore, new_id: &str) -> Result<(), StoreError> {
+    let Some(mut work) = BETWEEN.take() else {
+        return Ok(());
+    };
+    let answer = work(store, new_id);
+    BETWEEN.set(Some(work));
+    answer
+}
+
+pub(super) fn abandoned() -> bool {
+    ABANDON.get()
+}
+
+fn stop() -> StoreError {
+    std::io::Error::other("stopped here").into()
 }
 
 fn exited(job_id: &str, log: &str) -> JobRecord {
@@ -1035,14 +1423,17 @@ fn a_copy_takes_only_the_files_of_the_turns_it_has() {
         .fork(&source.id, &whole.id, ForkPoint::Whole)
         .unwrap();
     assert_eq!(has(&whole), [true, true, false]);
-    let point = ForkPoint::BeforePrompt(prompts[1]);
+    checkpoint(&log.store, &source.id, prompts[1], (0, 0));
+    let point = format!("c{}", prompts[1]);
+    let point = ForkPoint::Checkpoint(&point);
     log.store.fork(&source.id, &before.id, point).unwrap();
     assert_eq!(has(&before), [true, false, false]);
 }
 
-/// Files are brought before the store is held; what is stored until then still goes along.
+/// Files are brought before the store is written; what is stored after the copying began is not of the
+/// copy, and neither is a file that only it names.
 #[test]
-fn what_is_new_since_the_files_were_brought_goes_along() {
+fn what_the_source_stores_while_it_is_copied_stays_out() {
     let (source, copy) = (Folders::new(), Folders::new());
     let first = source.put(false, "bash-1.out", "first");
     let second = source.put(false, "bash-2.out", "second");
@@ -1067,12 +1458,13 @@ fn what_is_new_since_the_files_were_brought_goes_along() {
         .unwrap();
     assert!(looked.get(), "the first file was not brought before");
     let events = log.store.all_events(&copy.id).unwrap();
-    let texts = events.iter().map(|event| {
-        let path = event.payload["raw_output_path"].as_str().unwrap();
-        assert!(path.contains(&copy.id));
-        std::fs::read_to_string(path).unwrap()
-    });
-    assert_eq!(texts.collect::<Vec<_>>(), ["first", "second"]);
+    let kinds: Vec<_> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(kinds, ["tool_end", "session_forked"]);
+    assert_eq!(log.store.last_sequence(&source.id).unwrap(), 2);
+    let path = events[0].payload["raw_output_path"].as_str().unwrap();
+    assert!(path.contains(&copy.id));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "first");
+    assert!(!copy.path(&copy.id).join("bash-2.out").exists());
 }
 
 #[test]
@@ -1083,7 +1475,7 @@ fn a_session_whose_delete_is_under_way_is_not_copied() {
             ..Default::default()
         });
         let forked = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
-        assert_eq!(forked == Forked::NoSession, reason == "deleted");
+        assert_eq!(forked == Copied::NoSession, reason == "deleted");
         assert_eq!(log.store.exists("copy").unwrap(), reason != "deleted");
     }
 }
@@ -1094,7 +1486,7 @@ fn a_session_whose_delete_is_under_way_is_not_copied() {
 async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("sessions.db");
-    let (source, copy, early) = (Folders::new(), Folders::new(), Folders::new());
+    let [source, copy, early] = [(); 3].map(|()| Folders::beside(&db));
     let shared = dir.path().join("session-jobs");
     std::fs::create_dir(&shared).unwrap();
     let outside = shared.join("bash-9.log").to_string_lossy().into_owned();
@@ -1139,9 +1531,10 @@ async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_delet
     log.put_in(&id, "background_job_ended", json!({"job_id": "j2"}));
     log.put_in(&id, "turn_end", end);
     log.store.fork(&id, &copy.id, ForkPoint::Whole).unwrap();
-    log.store
-        .fork(&id, &early.id, ForkPoint::BeforePrompt(second))
-        .unwrap();
+    checkpoint(&log.store, &id, second, (0, 0));
+    let point = format!("c{second}");
+    let point = ForkPoint::Checkpoint(&point);
+    log.store.fork(&id, &early.id, point).unwrap();
     let kept = |id: &str| -> Vec<String> {
         let state = log.store.load_state(id).unwrap().unwrap();
         for job in &state.jobs {
@@ -1166,11 +1559,12 @@ async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_delet
     let host = host_at(&db, ScriptModel::new(vec![]));
     let session = host.load_session(&copy.id, None).await.unwrap().session;
     for (job, text) in [("j1", "inside"), ("j2", "head tail")] {
-        let output = session.job_output(job, 0, None).await.unwrap();
+        let output = session.job_output(job, Default::default()).await.unwrap();
         assert_eq!(output.text, text);
     }
     // and the copy's go with it, not those of the other copy
-    host.delete_session(&copy.id).await.unwrap();
+    let deleted = host.delete_session(&copy.id).await.unwrap();
+    assert_eq!(deleted, Default::default());
     assert!(!copy.path(&copy.id).exists());
     assert!(early.path(&early.id).join("jobs/bash-1.log").exists());
 }
@@ -1179,14 +1573,14 @@ async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_delet
 #[tokio::test]
 async fn deleting_a_copy_leaves_the_log_of_its_source() {
     let dir = tempfile::tempdir().unwrap();
-    let (source, copy) = (Folders::new(), Folders::new());
+    let db = dir.path().join("sessions.db");
+    let [source, copy] = [(); 2].map(|()| Folders::beside(&db));
     let outside = dir.path().join("bash-9.log");
     std::fs::write(&outside, "text").unwrap();
     let state = SessionState {
         jobs: vec![exited("j", &outside.to_string_lossy())],
         ..Default::default()
     };
-    let db = dir.path().join("sessions.db");
     let mut log = Log::of(&source, SessionStore::open(&db).unwrap(), &state);
     log.put_in(&source.id, "background_job_ended", json!({"job_id": "j"}));
     log.store
@@ -1204,7 +1598,7 @@ async fn deleting_a_copy_leaves_the_log_of_its_source() {
 async fn opening_the_store_removes_what_a_dead_process_left_of_a_copy() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("sessions.db");
-    let (lost, stored) = (Folders::new(), Folders::new());
+    let [lost, stored] = [(); 2].map(|()| Folders::beside(&db));
     let store = SessionStore::open(&db).unwrap();
     store
         .create_session(&stored.id, &SessionState::default())

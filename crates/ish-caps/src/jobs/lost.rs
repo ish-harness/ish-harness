@@ -6,6 +6,8 @@
 //! the group (`setsid`) is not found. Windows: the call's Job Object, which
 //! holds every process of the call. ish opens it by name while the call runs, so it outlives the supervisor.
 
+#[cfg(windows)]
+use super::job_object::{members, TerminateJobObject};
 use super::{client, procid};
 use std::time::{Duration, Instant};
 
@@ -224,12 +226,12 @@ fn end_cgroup(cgroup: &std::path::Path) -> Vec<u32> {
 pub(super) fn end(shell: &Shell, program: &std::path::Path, _grace: Duration) -> Vec<u32> {
     use std::os::windows::io::AsRawHandle;
     let job = shell.job.as_raw_handle();
-    let _held = (!win::members(job).is_empty()).then(|| super::runtime_hold::hold(program));
+    let _held = (!members(job).is_empty()).then(|| super::runtime_hold::hold(program));
     let until = Instant::now() + Duration::from_secs(2);
     super::runtime_hold::ending();
     loop {
-        unsafe { win::TerminateJobObject(job, 1) };
-        let left = win::members(job);
+        unsafe { TerminateJobObject(job, 1) };
+        let left = members(job);
         if left.is_empty() || Instant::now() >= until {
             return left;
         }
@@ -243,46 +245,10 @@ mod win {
 
     pub const QUERY: u32 = 0x0004;
     pub const TERMINATE: u32 = 0x0008;
-    const BASIC_PROCESS_ID_LIST: i32 = 3;
 
     #[link(name = "kernel32")]
     extern "system" {
         pub fn OpenJobObjectW(access: u32, inherit: i32, name: *const u16) -> RawHandle;
-        pub fn TerminateJobObject(job: RawHandle, code: u32) -> i32;
-        fn QueryInformationJobObject(
-            job: RawHandle,
-            class: i32,
-            info: *mut std::ffi::c_void,
-            len: u32,
-            ret: *mut u32,
-        ) -> i32;
-    }
-
-    #[repr(C)]
-    struct ProcessIds {
-        assigned: u32,
-        listed: u32,
-        ids: [usize; 1024],
-    }
-
-    /// The pids of the job's processes. A list longer than the buffer is cut: the first 1024 are returned.
-    pub fn members(job: RawHandle) -> Vec<u32> {
-        let mut list = ProcessIds {
-            assigned: 0,
-            listed: 0,
-            ids: [0; 1024],
-        };
-        unsafe {
-            QueryInformationJobObject(
-                job,
-                BASIC_PROCESS_ID_LIST,
-                (&mut list as *mut ProcessIds).cast(),
-                std::mem::size_of::<ProcessIds>() as u32,
-                std::ptr::null_mut(),
-            );
-        }
-        let listed = (list.listed as usize).min(list.ids.len());
-        list.ids[..listed].iter().map(|id| *id as u32).collect()
     }
 }
 
@@ -538,7 +504,7 @@ mod tests {
         let other = unsafe {
             let job = OpenJobObjectW(super::win::QUERY, 0, r.name.as_ptr());
             assert!(!job.is_null(), "{}", std::io::Error::last_os_error());
-            let members = super::win::members(job);
+            let members = job_object::members(job);
             CloseHandle(job);
             members
         };
